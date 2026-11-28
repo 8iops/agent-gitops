@@ -29,7 +29,6 @@ TENANT_RUNTIME_OBSERVATION_RULES = [
 PUBLISHABLE_EMPTY_SECRETS = {
     'core/Secret/tenant-infrastructure/mcp-catalog-database',
 }
-
 def group(item):
     return item['apiVersion'].split('/')[0] if '/' in item['apiVersion'] else 'core'
 
