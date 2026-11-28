@@ -23,7 +23,6 @@ URLs. See [`docs/CONTEXT-MODEL.md`](docs/CONTEXT-MODEL.md).
 
 - `clusters/re8ch` is the production root.
 - GitHub Actions and the bounded cloud SSA executor are the only delivery path.
-- Local Flux writers are permanently retired and forbidden, including recovery.
 - Product-publisher and control-plane-direct workloads remain outside this
   repository's runtime ownership.
 - Secret values, personal mappings, topology and raw runtime evidence do not
