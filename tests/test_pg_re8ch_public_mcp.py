@@ -130,6 +130,20 @@ def test_facade_identity_egress_uses_only_public_supabase_authorities():
     assert ("supabase-identity", "supabase-identity-rest-ro") not in internal_services
     assert ("tenant-infrastructure", "tenant-control-controller") in internal_services
 
+    tenant_control = next(
+        rule for rule in egress
+        if any(
+            service["k8sService"] == {
+                "namespace": "tenant-infrastructure",
+                "serviceName": "tenant-control-controller",
+            }
+            for service in rule.get("toServices", [])
+        )
+    )
+    assert tenant_control["toPorts"] == [{
+        "ports": [{"port": "80", "protocol": "TCP"}],
+    }]
+
 
 def test_facade_matches_the_existing_tenant_identity_authority_boundary():
     items = documents(f"releases/{RELEASE_ID}/resources.yaml")
