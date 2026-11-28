@@ -39,11 +39,12 @@ spec:
     - pg-re8ch-mcp-dns-authority
     - pg-re8ch-mcp-egress
     - pg-re8ch-mcp-modules
+    - tenant-control-controller-from-pg-re8ch-mcp
     allowClusterScoped: false
     requireExisting: false
     forceConflictObjects: []
   inventory:
-    digest: sha256:254085e745df2c089e410e39f05563144044dd6ddfbdaa7bb8c5ec7ef205f877
+    digest: sha256:3d554a9e8fc3d9b5094642e0e88683e346d923c024fd8bb13079696e3a63842a
   lifecycle:
     prune: true
     healthTimeoutSeconds: 300
