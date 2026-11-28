@@ -28,6 +28,18 @@ def test_facade_uses_immutable_product_image_and_private_studio_backend():
         "runAsUser": 100,
         "runAsGroup": 101,
     }
+    assert container["livenessProbe"] == {
+        "httpGet": {"path": "/livez", "port": "http"},
+        "periodSeconds": 15,
+        "timeoutSeconds": 3,
+        "failureThreshold": 3,
+    }
+    assert container["readinessProbe"] == {
+        "httpGet": {"path": "/readyz", "port": "http"},
+        "periodSeconds": 5,
+        "timeoutSeconds": 10,
+        "failureThreshold": 3,
+    }
     env = {item["name"]: item for item in container["env"]}
     assert env["PG_RE8CH_PUBLIC_MCP_URL"]["value"] == PUBLIC_URL
     assert env["PG_RE8CH_RESOURCE_METADATA_URL"]["value"] == METADATA_URL
