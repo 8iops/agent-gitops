@@ -20,6 +20,14 @@ def test_facade_uses_immutable_product_image_and_private_studio_backend():
     deployment = next(item for item in items if item["kind"] == "Deployment")
     container = deployment["spec"]["template"]["spec"]["containers"][0]
     assert container["image"] == IMAGE
+    assert container["securityContext"] == {
+        "allowPrivilegeEscalation": False,
+        "capabilities": {"drop": ["ALL"]},
+        "readOnlyRootFilesystem": True,
+        "runAsNonRoot": True,
+        "runAsUser": 100,
+        "runAsGroup": 101,
+    }
     env = {item["name"]: item for item in container["env"]}
     assert env["PG_RE8CH_PUBLIC_MCP_URL"]["value"] == PUBLIC_URL
     assert env["PG_RE8CH_RESOURCE_METADATA_URL"]["value"] == METADATA_URL
