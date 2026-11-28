@@ -63,7 +63,7 @@ def test_publicedge_publishes_only_fixed_https_contract():
     assert dns["spec"]["ingressClassName"] == "external-dns-only"
 
 
-def test_exact_release_and_executor_access_are_name_bounded():
+def test_exact_release_is_name_bounded_and_bootstrap_access_is_external():
     contract = yaml.safe_load((ROOT / f"contracts/{RELEASE_ID}.yaml").read_text())
     auth = contract["spec"]["authorization"]
     assert auth["fieldManager"] == f"re8ch-release/{RELEASE_ID}"
@@ -72,17 +72,7 @@ def test_exact_release_and_executor_access_are_name_bounded():
         "pg-re8ch-mcp", "pg-re8ch-mcp-dns-authority", "pg-re8ch-mcp-egress", "pg-re8ch-mcp-http",
         "pg-re8ch-mcp-https", "pg-re8ch-mcp-modules",
     }
-    access = documents("clusters/re8ch/pg-re8ch-mcp-exact-release-access.yaml")
-    assert [item["kind"] for item in access] == ["ConfigMap", "Role", "RoleBinding", "Role", "RoleBinding"]
-    role = access[1]
-    assert role["metadata"]["name"] == RELEASE_ID
-    serialized = yaml.safe_dump(role)
-    assert "*" not in serialized
-    credential_role = access[3]
-    assert credential_role["metadata"] == {
-        "name": "pg-re8ch-mcp-upstream-credential", "namespace": "supabase-pg-re8ch",
-    }
-    assert credential_role["rules"] == [{
-        "apiGroups": [""], "resources": ["secrets"],
-        "resourceNames": ["supabase-pg-re8ch-secrets"], "verbs": ["get"],
-    }]
+    assert not (ROOT / "clusters/re8ch/pg-re8ch-mcp-exact-release-access.yaml").exists()
+    domain = documents("releases/agent-runtime-domain-tenant-infrastructure/resources.yaml")
+    assert not any(item["metadata"]["name"] == "ssa-state-agent-runtime-exact-pg-re8ch-mcp"
+                   for item in domain)
