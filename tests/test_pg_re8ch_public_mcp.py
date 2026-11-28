@@ -43,6 +43,15 @@ def test_facade_uses_immutable_product_image_and_private_studio_backend():
     env = {item["name"]: item for item in container["env"]}
     assert env["PG_RE8CH_PUBLIC_MCP_URL"]["value"] == PUBLIC_URL
     assert env["PG_RE8CH_RESOURCE_METADATA_URL"]["value"] == METADATA_URL
+    assert env["AUTH_DISCOVERY_URL"]["value"] == (
+        "https://db-rw.re8ch.com/.well-known/oauth-authorization-server/auth/v1"
+    )
+    assert env["SUPABASE_USER_URL"]["value"] == "https://db-rw.re8ch.com/auth/v1/user"
+    assert env["PLATFORM_MEMBERSHIP_URL"]["value"] == (
+        "https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_memberships"
+    )
+    for name in ("AUTH_DISCOVERY_URL", "SUPABASE_USER_URL", "PLATFORM_MEMBERSHIP_URL"):
+        assert ".svc" not in env[name]["value"]
     assert env["MCP_CATALOG_DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "mcp-catalog-database"
     assert env["TENANT_CLAIM_SERVICE_TOKEN"]["valueFrom"]["secretKeyRef"]["name"] == "tenant-claim-internal-auth"
     modules = next(item for item in items if item["kind"] == "ConfigMap")
@@ -94,6 +103,32 @@ def test_publicedge_gateway_identity_can_reach_only_the_facade_port():
         "fromEntities": ["ingress"],
         "toPorts": [{"ports": [{"port": "19448", "protocol": "TCP"}]}],
     }]
+
+
+def test_facade_identity_egress_uses_only_public_supabase_authorities():
+    items = documents(f"releases/{RELEASE_ID}/resources.yaml")
+    policy = next(
+        item for item in items
+        if item["kind"] == "CiliumNetworkPolicy"
+        and item["metadata"]["name"] == "pg-re8ch-mcp-egress"
+    )
+    egress = policy["spec"]["egress"]
+    identity_fqdns = next(
+        rule for rule in egress
+        if {target["matchName"] for target in rule.get("toFQDNs", [])}
+        == {"db-rw.re8ch.com", "db-ro.re8ch.com"}
+    )
+    assert identity_fqdns["toPorts"] == [{
+        "ports": [{"port": "443", "protocol": "TCP"}],
+    }]
+    internal_services = {
+        (service["k8sService"]["namespace"], service["k8sService"]["serviceName"])
+        for rule in egress
+        for service in rule.get("toServices", [])
+    }
+    assert ("supabase-identity", "supabase-identity-auth") not in internal_services
+    assert ("supabase-identity", "supabase-identity-rest-ro") not in internal_services
+    assert ("tenant-infrastructure", "tenant-control-controller") in internal_services
 
 
 def test_facade_matches_the_existing_tenant_identity_authority_boundary():

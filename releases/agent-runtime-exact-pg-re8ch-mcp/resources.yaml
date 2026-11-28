@@ -88,11 +88,11 @@ spec:
         - name: PLATFORM_MODULE_REGISTRY
           value: /etc/re8ch/modules/modules.json
         - name: AUTH_DISCOVERY_URL
-          value: http://supabase-identity-auth.supabase-identity.svc:9999/.well-known/oauth-authorization-server
+          value: https://db-rw.re8ch.com/.well-known/oauth-authorization-server/auth/v1
         - name: SUPABASE_USER_URL
-          value: http://supabase-identity-auth.supabase-identity.svc:9999/user
+          value: https://db-rw.re8ch.com/auth/v1/user
         - name: PLATFORM_MEMBERSHIP_URL
-          value: http://supabase-identity-rest-ro.supabase-identity.svc:3000/rpc/my_tenant_runtime_memberships
+          value: https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_memberships
         - name: TENANT_CONTROL_URL
           value: http://tenant-control-controller.tenant-infrastructure.svc
         - name: MCP_CATALOG_DATABASE_URL
@@ -227,20 +227,12 @@ spec:
     toPorts:
     - ports:
       - {port: "443", protocol: TCP}
-  - toServices:
-    - k8sService:
-        serviceName: supabase-identity-auth
-        namespace: supabase-identity
+  - toFQDNs:
+    - matchName: db-rw.re8ch.com
+    - matchName: db-ro.re8ch.com
     toPorts:
     - ports:
-      - {port: "9999", protocol: TCP}
-  - toServices:
-    - k8sService:
-        serviceName: supabase-identity-rest-ro
-        namespace: supabase-identity
-    toPorts:
-    - ports:
-      - {port: "3000", protocol: TCP}
+      - {port: "443", protocol: TCP}
   - toServices:
     - k8sService:
         serviceName: tenant-control-controller
