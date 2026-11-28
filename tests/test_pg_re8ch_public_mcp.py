@@ -161,6 +161,22 @@ def test_facade_matches_the_existing_tenant_identity_authority_boundary():
         "ports": [{"port": 19447, "protocol": "TCP"}],
     }
 
+    exact = next(
+        item for item in items
+        if item["kind"] == "NetworkPolicy"
+        and item["metadata"]["name"] == "tenant-control-controller-from-pg-re8ch-mcp"
+    )
+    assert exact["spec"] == {
+        "podSelector": {"matchLabels": {"app": "tenant-control-controller"}},
+        "policyTypes": ["Ingress"],
+        "ingress": [{
+            "from": [{"podSelector": {"matchLabels": {
+                "app.kubernetes.io/name": "pg-re8ch-mcp",
+            }}}],
+            "ports": [{"port": 19447, "protocol": "TCP"}],
+        }],
+    }
+
 
 def test_exact_release_is_name_bounded_and_bootstrap_access_is_external():
     contract = yaml.safe_load((ROOT / f"contracts/{RELEASE_ID}.yaml").read_text())
@@ -169,7 +185,7 @@ def test_exact_release_is_name_bounded_and_bootstrap_access_is_external():
     assert auth["forceConflictObjects"] == []
     assert set(auth["objectNames"]) == {
         "pg-re8ch-mcp", "pg-re8ch-mcp-dns-authority", "pg-re8ch-mcp-egress", "pg-re8ch-mcp-http",
-        "pg-re8ch-mcp-https", "pg-re8ch-mcp-modules",
+        "pg-re8ch-mcp-https", "pg-re8ch-mcp-modules", "tenant-control-controller-from-pg-re8ch-mcp",
     }
     assert not (ROOT / "clusters/re8ch/pg-re8ch-mcp-exact-release-access.yaml").exists()
     domain = documents("releases/agent-runtime-domain-tenant-infrastructure/resources.yaml")
