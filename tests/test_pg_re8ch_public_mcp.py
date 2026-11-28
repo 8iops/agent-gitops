@@ -96,6 +96,23 @@ def test_publicedge_gateway_identity_can_reach_only_the_facade_port():
     }]
 
 
+def test_facade_matches_the_existing_tenant_identity_authority_boundary():
+    items = documents(f"releases/{RELEASE_ID}/resources.yaml")
+    deployment = next(item for item in items if item["kind"] == "Deployment")
+    assert deployment["spec"]["template"]["metadata"]["labels"]["tenant-runtime"] == "true"
+
+    domain = documents("releases/agent-runtime-domain-tenant-infrastructure/resources.yaml")
+    policy = next(
+        item for item in domain
+        if item["kind"] == "NetworkPolicy"
+        and item["metadata"]["name"] == "tenant-control-controller"
+    )
+    assert policy["spec"]["ingress"][0] == {
+        "from": [{"podSelector": {"matchLabels": {"tenant-runtime": "true"}}}],
+        "ports": [{"port": 19447, "protocol": "TCP"}],
+    }
+
+
 def test_exact_release_is_name_bounded_and_bootstrap_access_is_external():
     contract = yaml.safe_load((ROOT / f"contracts/{RELEASE_ID}.yaml").read_text())
     auth = contract["spec"]["authorization"]
