@@ -259,6 +259,13 @@ spec:
     toPorts:
     - ports:
       - {port: "80", protocol: TCP}
+  - toEndpoints:
+    - matchLabels:
+        k8s:app: tenant-control-controller
+        k8s:io.kubernetes.pod.namespace: tenant-infrastructure
+    toPorts:
+    - ports:
+      - {port: "19447", protocol: TCP}
   - toServices:
     - k8sService:
         serviceName: mcp-registry-postgresql
