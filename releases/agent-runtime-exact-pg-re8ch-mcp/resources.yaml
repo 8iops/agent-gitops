@@ -64,7 +64,7 @@ spec:
               topologyKey: kubernetes.io/hostname
       containers:
       - name: facade
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:f6344bf787b425586b23f371c4128b4eb4f3655a6ce10402fe866d6871c50974
+        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:61c3d86516489b2371f9606ccf7303200015167717ec27bbcf75e7297f635b67
         imagePullPolicy: IfNotPresent
         env:
         - name: LISTEN_PORT
