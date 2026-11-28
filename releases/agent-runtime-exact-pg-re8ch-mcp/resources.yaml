@@ -137,6 +137,8 @@ spec:
             drop: [ALL]
           readOnlyRootFilesystem: true
           runAsNonRoot: true
+          runAsUser: 100
+          runAsGroup: 101
         volumeMounts:
         - name: modules
           mountPath: /etc/re8ch/modules
