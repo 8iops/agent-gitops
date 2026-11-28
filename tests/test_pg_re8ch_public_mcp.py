@@ -83,6 +83,19 @@ def test_publicedge_publishes_only_fixed_https_contract():
     assert dns["spec"]["ingressClassName"] == "external-dns-only"
 
 
+def test_publicedge_gateway_identity_can_reach_only_the_facade_port():
+    items = documents(f"releases/{RELEASE_ID}/resources.yaml")
+    policy = next(
+        item for item in items
+        if item["kind"] == "CiliumNetworkPolicy"
+        and item["metadata"]["name"] == "pg-re8ch-mcp-egress"
+    )
+    assert policy["spec"]["ingress"] == [{
+        "fromEntities": ["ingress"],
+        "toPorts": [{"ports": [{"port": "19448", "protocol": "TCP"}]}],
+    }]
+
+
 def test_exact_release_is_name_bounded_and_bootstrap_access_is_external():
     contract = yaml.safe_load((ROOT / f"contracts/{RELEASE_ID}.yaml").read_text())
     auth = contract["spec"]["authorization"]
