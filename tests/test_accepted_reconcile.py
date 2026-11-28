@@ -60,7 +60,7 @@ def test_scheduled_matrix_is_small_explicit_control_plane_scope(monkeypatch):
     scheduled = scheduled_replay_matrix()
     assert [entry['release-id'] for entry in scheduled] == [
         'agent-runtime-exact-catalog-runtime-manager',
-        'agent-runtime-exact-tenant-api-manager',
+        'agent-runtime-exact-tenant-service-api-manager',
         'agent-runtime-exact-tenant-provider-reconciler',
         'agent-runtime-tenant-crd-authority',
         'agent-runtime-toolhive-operator',
