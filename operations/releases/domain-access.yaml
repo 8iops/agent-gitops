@@ -1261,7 +1261,6 @@ rules:
   - configmaps
   resourceNames:
   - ssa-state-agent-runtime-domain-tenant-infrastructure
-  - ssa-state-agent-runtime-exact-pg-re8ch-mcp
   - tenant-platform-modules
   verbs:
   - get
@@ -1328,26 +1327,6 @@ rules:
   - poddisruptionbudgets
   resourceNames:
   - tenant-control-controller
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
-  - rbac.authorization.k8s.io
-  resources:
-  - rolebindings
-  resourceNames:
-  - agent-runtime-exact-pg-re8ch-mcp
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
-  - rbac.authorization.k8s.io
-  resources:
-  - roles
-  resourceNames:
-  - agent-runtime-exact-pg-re8ch-mcp
   verbs:
   - get
   - patch
