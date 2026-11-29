@@ -33,5 +33,10 @@ jobs:
             --rendered "$RUNNER_TEMP/toolhive-rendered.yaml" \
             --output "$RUNNER_TEMP/toolhive-release.bundle"
       - run: python -m pytest -q
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: operations/gitops-cli/go.mod
+          cache-dependency-path: operations/gitops-cli/go.sum
+      - run: go test -C operations/gitops-cli ./...
       - name: Check complete native domain cohort
         run: python operations/releases/compile_domain.py --check

@@ -24,7 +24,7 @@ def test_reuse_shell_uses_fixed_reference_and_never_builds_or_signs(tmp_path,sel
     for key,value in {'environment':spec['provenance']['environment'],'domain':spec['authorityDomain'],'signer':spec['provenance']['signer']}.items():
         script=script.replace('${{ needs.validate.outputs.'+key+' }}',value)
     bins=tmp_path/'bin';bins.mkdir();(bins/'python').symlink_to(sys.executable)
-    for name in ['kubectl','flux','cosign','git']:
+    for name in ['kubectl','gitops','cosign','git']:
         p=bins/name;p.write_text('#!/bin/sh\nprintf "%s\\n" "'+name+' $*" >> "$CALLS"\n'+('exit 0\n' if name in {'cosign','git'} else 'exit 73\n'));p.chmod(0o755)
     calls=tmp_path/'calls'; output=tmp_path/'output'
     result=subprocess.run(['bash','-c',script],cwd=tmp_path,capture_output=True,text=True,env={**os.environ,'PATH':str(bins)+os.pathsep+os.environ['PATH'],'CONTRACT':'contracts/current.yaml','REUSE_DIGEST':selected,'REUSE_SOURCE_COMMIT':'b'*40,'RUNNER_TEMP':str(tmp_path),'GITHUB_OUTPUT':str(output),'CALLS':str(calls)})
@@ -36,7 +36,7 @@ def test_reuse_shell_uses_fixed_reference_and_never_builds_or_signs(tmp_path,sel
         assert '--insecure-ignore-tlog' in calls.read_text()
         assert '--certificate-' not in calls.read_text()
         assert reference+'@'+selected in calls.read_text()
-        assert ' sign ' not in calls.read_text() and 'kubectl' not in calls.read_text() and 'flux ' not in calls.read_text()
+        assert ' sign ' not in calls.read_text() and 'kubectl' not in calls.read_text() and 'gitops ' not in calls.read_text()
         assert f'digest={selected}' in output.read_text()
     else:
         assert result.returncode!=0 and not calls.exists() and not output.exists()
