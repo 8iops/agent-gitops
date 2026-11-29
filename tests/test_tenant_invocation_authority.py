@@ -6,6 +6,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "clusters/re8ch/tenant-runtime-authority-resources.yaml"
 EXACT_TENANT_API = ROOT / "releases/agent-runtime-exact-tenant-api-manager/tenant-api.yaml"
+EXACT_TENANT_CONTROL = ROOT / "releases/agent-runtime-exact-tenant-api-manager/tenant-control-controller.yaml"
 
 
 def objects():
@@ -38,6 +39,16 @@ def test_exact_tenant_api_release_keeps_native_resource_parity():
     assert env["PUBLIC_MCP_URL"]["value"] == "https://tools.service.re8ch.com/tenant-native/mcp"
     assert env["PUBLIC_RESOURCE_METADATA_URL"]["value"] == (
         "https://tools.service.re8ch.com/.well-known/oauth-protected-resource/tenant-native/mcp"
+    )
+
+
+def test_exact_tenant_control_uses_bounded_snapshot_image():
+    exact = yaml.safe_load(EXACT_TENANT_CONTROL.read_text())
+    container = exact["spec"]["template"]["spec"]["containers"][0]
+    assert container["name"] == "controller"
+    assert container["image"] == (
+        "registry.re8ch.com/image/re8ch-ai-operations@sha256:"
+        "c405d550bbb548e8e4e6985ec6089686e46c14fe41f54eb95d06ca226dae0399"
     )
 
 
