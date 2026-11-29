@@ -38,13 +38,7 @@ def test_tenant_stalwart_uses_publicedge_and_reviewed_oauth():
             assert ".svc" not in env[name] and ".cluster.local" not in env[name]
 
     _, exact_env = tenant_runtime_environment(EXACT)
-    assert exact_env["STALWART_TOOL_CLIENT"] == "system:serviceaccount:toolhive-system:stalwart-agent-tools"
-    assert exact_env["STALWART_TOOL_REF"] == "tool://8iops/stalwart-agent-tools"
-    assert exact_env["STALWART_TOOL_OWNER_ORG_REF"] == "publisher"
-    assert exact_env["STALWART_TOOL_AUDIENCE"] == "re8ch-tenant-tool"
-    assert exact_env["STALWART_TOOL_ENDPOINT"] == (
-        "http://mcp-stalwart-agent-tools-shadow-v2.toolhive-system.svc.cluster.local:8088/mcp"
-    )
+    assert not any(name.startswith("STALWART_TOOL_") for name in exact_env)
 
 
 def test_tenant_provider_admin_uses_publicedge():
@@ -67,11 +61,11 @@ def test_tenant_provider_admin_uses_publicedge():
     assert ".svc" not in env["STALWART_URL"] and ".cluster.local" not in env["STALWART_URL"]
 
 
-def test_all_exact_tenant_consumers_use_the_v2_shadow_service():
-    expected = "http://mcp-stalwart-agent-tools-shadow-v2.toolhive-system.svc.cluster.local:8088/mcp"
+def test_all_exact_tenant_consumers_omit_retired_shadow_service():
     for path in (
         ROOT / "releases/agent-runtime-exact-tenant-api-manager/tenant-api.yaml",
         ROOT / "releases/agent-runtime-exact-catalog-runtime-manager/resources.yaml",
     ):
-        assert expected in path.read_text()
-        assert "mcp-stalwart-agent-tools-shadow.toolhive-system" not in path.read_text()
+        text = path.read_text()
+        assert "STALWART_TOOL_" not in text
+        assert "mcp-stalwart-agent-tools-shadow" not in text

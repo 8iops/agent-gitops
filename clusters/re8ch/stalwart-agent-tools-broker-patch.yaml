@@ -10,10 +10,12 @@ spec:
       - name: runtime
         env:
         - name: STALWART_TOOL_CLIENT
-          value: system:serviceaccount:toolhive-system:stalwart-agent-tools
+          $patch: delete
         - name: STALWART_TOOL_REF
-          value: tool://8iops/stalwart-agent-tools
+          $patch: delete
         - name: STALWART_TOOL_OWNER_ORG_REF
-          value: publisher
+          $patch: delete
         - name: STALWART_TOOL_AUDIENCE
-          value: re8ch-tenant-tool
+          $patch: delete
+        - name: STALWART_TOOL_ENDPOINT
+          $patch: delete
