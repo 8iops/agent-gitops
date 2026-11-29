@@ -185,7 +185,7 @@ spec:
         - name: STALWART_TOOL_AUDIENCE
           value: re8ch-tenant-tool
         - name: STALWART_TOOL_ENDPOINT
-          value: http://mcp-stalwart-agent-tools-shadow.toolhive-system.svc.cluster.local:8088/mcp
+          value: http://mcp-stalwart-agent-tools-shadow-v2.toolhive-system.svc.cluster.local:8088/mcp
         envFrom:
         - secretRef:
             name: tenant-claim-internal-auth
