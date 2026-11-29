@@ -65,7 +65,9 @@ def test_exact_provider_contract_and_access_are_bounded_to_provider_objects():
     }
 
     access = documents("operations/releases/tenant-provider-exact-release-access.yaml")
-    assert [item["kind"] for item in access] == ["ConfigMap", "Role", "RoleBinding"]
+    assert [item["kind"] for item in access] == [
+        "ConfigMap", "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding",
+    ]
     role = access[1]
     assert role["metadata"]["name"] == RELEASE_ID
     assert role["rules"] == [
@@ -82,3 +84,16 @@ def test_exact_provider_contract_and_access_are_bounded_to_provider_objects():
             "verbs": ["get", "patch", "update"],
         },
     ]
+    cluster_role = access[3]
+    assert cluster_role["metadata"]["name"] == RELEASE_ID
+    assert cluster_role["rules"] == [{
+        "apiGroups": ["rbac.authorization.k8s.io"],
+        "resources": ["clusterroles", "clusterrolebindings"],
+        "resourceNames": ["tenant-provider-reconciler"],
+        "verbs": ["get", "patch", "update"],
+    }]
+    assert access[4]["subjects"] == [{
+        "apiGroup": "rbac.authorization.k8s.io",
+        "kind": "Group",
+        "name": "re8ch:release-executor:agent-runtime",
+    }]
