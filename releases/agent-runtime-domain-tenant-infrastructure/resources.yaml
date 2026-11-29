@@ -349,6 +349,9 @@ data:
     \n    },\n    \"tenant_admin\": {\n      \"namespace\": \"tenant-infrastructure\"\
     ,\n      \"secret\": \"admin-vmcp-backend-auth\",\n      \"secretKey\": \"token\"\
     ,\n      \"header\": \"Authorization\",\n      \"url\": \"http://admin-api.tenant-infrastructure.svc.cluster.local/mcp\"\
+    \n    },\n    \"ops_admin\": {\n      \"namespace\": \"toolhive-system\",\n  \
+    \    \"secret\": \"ops-mcp-admin-upstream\",\n      \"secretKey\": \"x-ops-token\"\
+    ,\n      \"header\": \"X-Ops-Token\",\n      \"url\": \"http://mcp-ops-admin-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp\"\
     \n    },\n    \"pg_re8ch\": {\n      \"authMode\": \"none\",\n      \"url\": \"\
     http://supabase-studio.supabase-pg-re8ch.svc.cluster.local:3000/api/mcp\"\n  \
     \  },\n    \"pg_billing\": {\n      \"authMode\": \"none\",\n      \"url\": \"\
