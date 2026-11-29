@@ -1708,62 +1708,6 @@ spec:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: connectool-cloud-mcp
-  namespace: toolhive-system
-spec:
-  hostnames:
-  - tools.re8ch.com
-  parentRefs:
-  - name: re8ch-gateway-canary
-    namespace: kube-system
-    sectionName: tools-https
-  rules:
-  - backendRefs:
-    - name: vmcp-re8ch-tools-vmcp
-      port: 4483
-    matches:
-    - path:
-        type: PathPrefix
-        value: /cloud
-  - backendRefs:
-    - name: vmcp-re8ch-tools-vmcp
-      port: 4483
-    matches:
-    - path:
-        type: PathPrefix
-        value: /.well-known/oauth-protected-resource/cloud
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: tenant-mcp
-  namespace: toolhive-system
-spec:
-  hostnames:
-  - tools.re8ch.com
-  parentRefs:
-  - name: re8ch-gateway-canary
-    namespace: kube-system
-    sectionName: tools-https
-  rules:
-  - backendRefs:
-    - name: vmcp-tenant-vmcp
-      port: 4483
-    matches:
-    - path:
-        type: PathPrefix
-        value: /tenant
-  - backendRefs:
-    - name: vmcp-tenant-vmcp
-      port: 4483
-    matches:
-    - path:
-        type: PathPrefix
-        value: /.well-known/oauth-protected-resource/tenant
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
   name: toolhive-cloud-ui
   namespace: toolhive-system
 spec:
@@ -1967,7 +1911,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: stalwart-agent-tools-shadow
+  name: stalwart-agent-tools-shadow-v2
   namespace: toolhive-system
 spec:
   egress:
@@ -2009,7 +1953,7 @@ spec:
       protocol: TCP
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: stalwart-agent-tools
+      app.kubernetes.io/instance: stalwart-agent-tools-shadow-v2
   policyTypes:
   - Ingress
   - Egress
@@ -2209,11 +2153,12 @@ metadata:
     re8ch.com/source-revision: c1e86597abce52936ef0fa0b39623e6ce0cbb43d
     re8ch.com/tool-catalog-sha256: 60920e5b8648b1d4f4ecc07dd85571fe5afc63c9a1cb5f663f2e73ac8ef2bbaf
   labels:
+    app.kubernetes.io/instance: stalwart-agent-tools-shadow-v2
     app.kubernetes.io/name: stalwart-agent-tools
     app.kubernetes.io/part-of: re8ch-collaboration
     re8ch.com/publication-stage: shadow
     re8ch.com/risk: user-delegated-write
-  name: stalwart-agent-tools-shadow
+  name: stalwart-agent-tools-shadow-v2
   namespace: toolhive-system
 spec:
   audit:
@@ -2233,6 +2178,7 @@ spec:
   podTemplateSpec:
     metadata:
       labels:
+        app.kubernetes.io/instance: stalwart-agent-tools-shadow-v2
         app.kubernetes.io/name: stalwart-agent-tools
         app.kubernetes.io/part-of: re8ch-collaboration
         re8ch.com/publication-stage: shadow

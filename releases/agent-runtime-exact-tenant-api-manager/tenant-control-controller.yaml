@@ -48,7 +48,7 @@ spec:
       - name: harbor-registry-pull
       containers:
       - name: controller
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:58be167ac6ea988314c7f8d4c8189f1abe228fff601593fb1ec0a64e6fa7d913
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:c405d550bbb548e8e4e6985ec6089686e46c14fe41f54eb95d06ca226dae0399
         command:
         - python
         - /app/tenant_control_controller.py

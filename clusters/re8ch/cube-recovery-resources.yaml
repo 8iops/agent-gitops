@@ -1538,6 +1538,8 @@ spec:
           value: ''
         - name: GODEBUG
           value: http2client=0
+        - name: CUBEMASTER_MIGRATION_SKIP_FINGERPRINT_CHECK
+          value: '1'
         ports:
         - name: cubemaster
           containerPort: 8089
@@ -2347,3 +2349,9 @@ spec:
   ingress:
   - from:
     - podSelector: {}
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: tenant-provider-reconciler

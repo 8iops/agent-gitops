@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASE_ID = "agent-runtime-exact-pg-re8ch-mcp"
 PUBLIC_URL = "https://pg-re8ch-mcp.service.re8ch.com/mcp"
 METADATA_URL = "https://pg-re8ch-mcp.service.re8ch.com/.well-known/oauth-protected-resource/mcp"
-IMAGE = "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:f6344bf787b425586b23f371c4128b4eb4f3655a6ce10402fe866d6871c50974"
+IMAGE = "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:a5f496c57ef2611cda98907293e9187e7b0aaa3424abf1ad0a87a6ca90faa206"
 
 
 def documents(path):
@@ -20,9 +20,46 @@ def test_facade_uses_immutable_product_image_and_private_studio_backend():
     deployment = next(item for item in items if item["kind"] == "Deployment")
     container = deployment["spec"]["template"]["spec"]["containers"][0]
     assert container["image"] == IMAGE
+    assert container["securityContext"] == {
+        "allowPrivilegeEscalation": False,
+        "capabilities": {"drop": ["ALL"]},
+        "readOnlyRootFilesystem": True,
+        "runAsNonRoot": True,
+        "runAsUser": 100,
+        "runAsGroup": 101,
+    }
+    assert container["livenessProbe"] == {
+        "httpGet": {"path": "/livez", "port": "http"},
+        "periodSeconds": 15,
+        "timeoutSeconds": 3,
+        "failureThreshold": 3,
+    }
+    assert container["readinessProbe"] == {
+        "httpGet": {"path": "/readyz", "port": "http"},
+        "periodSeconds": 5,
+        "timeoutSeconds": 10,
+        "failureThreshold": 3,
+    }
     env = {item["name"]: item for item in container["env"]}
     assert env["PG_RE8CH_PUBLIC_MCP_URL"]["value"] == PUBLIC_URL
     assert env["PG_RE8CH_RESOURCE_METADATA_URL"]["value"] == METADATA_URL
+    assert env["AUTH_DISCOVERY_URL"]["value"] == (
+        "https://db-rw.re8ch.com/.well-known/oauth-authorization-server/auth/v1"
+    )
+    assert env["SUPABASE_USER_URL"]["value"] == "https://db-rw.re8ch.com/auth/v1/user"
+    assert env["PLATFORM_MEMBERSHIP_URL"]["value"] == (
+        "https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_memberships"
+    )
+    assert env["PLATFORM_SESSION_URL"]["value"] == (
+        "https://api.re8ch.com/auth/v2/platform/session"
+    )
+    for name in (
+        "AUTH_DISCOVERY_URL",
+        "SUPABASE_USER_URL",
+        "PLATFORM_MEMBERSHIP_URL",
+        "PLATFORM_SESSION_URL",
+    ):
+        assert ".svc" not in env[name]["value"]
     assert env["MCP_CATALOG_DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "mcp-catalog-database"
     assert env["TENANT_CLAIM_SERVICE_TOKEN"]["valueFrom"]["secretKeyRef"]["name"] == "tenant-claim-internal-auth"
     modules = next(item for item in items if item["kind"] == "ConfigMap")
@@ -63,6 +100,97 @@ def test_publicedge_publishes_only_fixed_https_contract():
     assert dns["spec"]["ingressClassName"] == "external-dns-only"
 
 
+def test_publicedge_gateway_identity_can_reach_only_the_facade_port():
+    items = documents(f"releases/{RELEASE_ID}/resources.yaml")
+    policy = next(
+        item for item in items
+        if item["kind"] == "CiliumNetworkPolicy"
+        and item["metadata"]["name"] == "pg-re8ch-mcp-egress"
+    )
+    assert policy["spec"]["ingress"] == [{
+        "fromEntities": ["ingress"],
+        "toPorts": [{"ports": [{"port": "19448", "protocol": "TCP"}]}],
+    }]
+
+
+def test_facade_identity_egress_uses_only_public_identity_authorities():
+    items = documents(f"releases/{RELEASE_ID}/resources.yaml")
+    policy = next(
+        item for item in items
+        if item["kind"] == "CiliumNetworkPolicy"
+        and item["metadata"]["name"] == "pg-re8ch-mcp-egress"
+    )
+    egress = policy["spec"]["egress"]
+    identity_fqdns = next(
+        rule for rule in egress
+        if {target["matchName"] for target in rule.get("toFQDNs", [])}
+        == {"api.re8ch.com", "db-rw.re8ch.com", "db-ro.re8ch.com"}
+    )
+    assert identity_fqdns["toPorts"] == [{
+        "ports": [{"port": "443", "protocol": "TCP"}],
+    }]
+    internal_services = {
+        (service["k8sService"]["namespace"], service["k8sService"]["serviceName"])
+        for rule in egress
+        for service in rule.get("toServices", [])
+    }
+    assert ("supabase-identity", "supabase-identity-auth") not in internal_services
+    assert ("supabase-identity", "supabase-identity-rest-ro") not in internal_services
+    assert ("tenant-infrastructure", "tenant-control-controller") in internal_services
+
+    tenant_control = next(
+        rule for rule in egress
+        if any(
+            service["k8sService"] == {
+                "namespace": "tenant-infrastructure",
+                "serviceName": "tenant-control-controller",
+            }
+            for service in rule.get("toServices", [])
+        )
+    )
+    assert set(tenant_control) == {"toServices"}
+    assert not any(
+        rule.get("toEndpoints") == [{"matchLabels": {
+            "k8s:app": "tenant-control-controller",
+            "k8s:io.kubernetes.pod.namespace": "tenant-infrastructure",
+        }}]
+        for rule in egress
+    )
+
+
+def test_facade_matches_the_existing_tenant_identity_authority_boundary():
+    items = documents(f"releases/{RELEASE_ID}/resources.yaml")
+    deployment = next(item for item in items if item["kind"] == "Deployment")
+    assert deployment["spec"]["template"]["metadata"]["labels"]["tenant-runtime"] == "true"
+
+    domain = documents("releases/agent-runtime-domain-tenant-infrastructure/resources.yaml")
+    policy = next(
+        item for item in domain
+        if item["kind"] == "NetworkPolicy"
+        and item["metadata"]["name"] == "tenant-control-controller"
+    )
+    assert policy["spec"]["ingress"][0] == {
+        "from": [{"podSelector": {"matchLabels": {"tenant-runtime": "true"}}}],
+        "ports": [{"port": 19447, "protocol": "TCP"}],
+    }
+
+    exact = next(
+        item for item in items
+        if item["kind"] == "NetworkPolicy"
+        and item["metadata"]["name"] == "tenant-control-controller-from-pg-re8ch-mcp"
+    )
+    assert exact["spec"] == {
+        "podSelector": {"matchLabels": {"app": "tenant-control-controller"}},
+        "policyTypes": ["Ingress"],
+        "ingress": [{
+            "from": [{"podSelector": {"matchLabels": {
+                "app.kubernetes.io/name": "pg-re8ch-mcp",
+            }}}],
+            "ports": [{"port": 19447, "protocol": "TCP"}],
+        }],
+    }
+
+
 def test_exact_release_is_name_bounded_and_bootstrap_access_is_external():
     contract = yaml.safe_load((ROOT / f"contracts/{RELEASE_ID}.yaml").read_text())
     auth = contract["spec"]["authorization"]
@@ -70,7 +198,7 @@ def test_exact_release_is_name_bounded_and_bootstrap_access_is_external():
     assert auth["forceConflictObjects"] == []
     assert set(auth["objectNames"]) == {
         "pg-re8ch-mcp", "pg-re8ch-mcp-dns-authority", "pg-re8ch-mcp-egress", "pg-re8ch-mcp-http",
-        "pg-re8ch-mcp-https", "pg-re8ch-mcp-modules",
+        "pg-re8ch-mcp-https", "pg-re8ch-mcp-modules", "tenant-control-controller-from-pg-re8ch-mcp",
     }
     assert not (ROOT / "clusters/re8ch/pg-re8ch-mcp-exact-release-access.yaml").exists()
     domain = documents("releases/agent-runtime-domain-tenant-infrastructure/resources.yaml")

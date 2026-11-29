@@ -16,15 +16,6 @@ spec:
         app: tenant-provider-reconciler
         saas.re8ch.com/tenant: platform
     spec:
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-            - matchExpressions:
-              - key: kubernetes.io/hostname
-                operator: In
-                values:
-                - r640
       containers:
       - command:
         - python
@@ -41,7 +32,9 @@ spec:
               name: tenant-provider-identity
         - name: GRAFANA_DATABASE_BINDINGS_JSON
           value: '[{"database":"anysite","namespace":"re8ch-anysite","secretName":"anysite-db-credentials","secretUID":"ecb4edf3-eb40-4b0e-ab28-7bf3dab490c4","tenantRef":"re8ch"},{"database":"secretary","namespace":"re8ch-secretary","secretName":"secretary-db-credentials","secretUID":"e31d554c-5cf8-4663-adcd-811849a31b3c","tenantRef":"re8ch"}]'
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:07515ac19cebfbeedeb1dbc42cac237eea98952f8b47293120e19cd7fd30cd52
+        - name: CUBE_TEMPLATE_ID
+          value: tpl-78dc15ba4e8a43ff8078f848
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:2a90df238c0b7ea1e710f2d0d7de37eb3ae98d266c155cb7a168e71c562ca2fd
         name: reconciler
         resources:
           limits:

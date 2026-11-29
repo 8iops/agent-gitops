@@ -38,7 +38,7 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: tenant-mcp@296a404a14f6556a30553be9e8b14e88f40d1c0c
+          value: tenant-mcp@5ff0f4b6b04f6d17d23537d3c9417163541d306e
         - name: RE8CH_TOOL_PROFILE
           value: tenant
         - name: RE8CH_TOOL_AUDIENCE
@@ -161,6 +161,12 @@ spec:
           value: https://tools.service.re8ch.com/collaboration/oauth/callback
         - name: PLATFORM_MODULE_REGISTRY
           value: /etc/re8ch/modules/modules.json
+        - name: MCP_CATALOG_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: mcp-catalog-database
+              key: MCP_CATALOG_DATABASE_URL
+              optional: false
         - name: DYNAMIC_SKILL_DB
           value: /var/lib/tenant-platform/dynamic-skills.db
         - name: DYNAMIC_SKILL_ADMIN_TOKEN
@@ -179,7 +185,7 @@ spec:
         - name: STALWART_TOOL_AUDIENCE
           value: re8ch-tenant-tool
         - name: STALWART_TOOL_ENDPOINT
-          value: http://mcp-stalwart-agent-tools-shadow.toolhive-system.svc.cluster.local:8088/mcp
+          value: http://mcp-stalwart-agent-tools-shadow-v2.toolhive-system.svc.cluster.local:8088/mcp
         envFrom:
         - secretRef:
             name: tenant-claim-internal-auth
@@ -190,7 +196,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:9627dec87e6f4217693dae060b6324fa1481bddc612faca984c3fba9ee427ecb
+        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:ea7c49e57ea831b58ce58ebf47d84d17373ae15e644898687c5a642c6a3dc0f3
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3

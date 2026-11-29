@@ -3,7 +3,6 @@ kind: Kustomization
 resources:
 - resources.yaml
 - tenant-runtime-authority-resources.yaml
-- tenant-mcp-publication-resources.yaml
 - stalwart-agent-tools-shadow.yaml
 - mail-authority-resources.yaml
 - litellm-authority-resources.yaml
