@@ -131,7 +131,7 @@ EOF
     role=resource('Role','cube-recovery-node',api='rbac.authorization.k8s.io/v1');role['rules']=[{'apiGroups':['coordination.k8s.io'],'resources':['leases'],'verbs':['get','list','create','update','patch']}];seed.append(role)
     binding=resource('RoleBinding','cube-recovery-node',api='rbac.authorization.k8s.io/v1');binding.update(roleRef={'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'cube-recovery-node'},subjects=[{'kind':'ServiceAccount','name':'cube-recovery-node','namespace':NS}]);seed.append(binding)
     # Only same-namespace peers can reach the new unauthenticated control plane.
-    runtime.append(resource('NetworkPolicy','cube-recovery-internal',{'podSelector':{'matchLabels':{'app.kubernetes.io/instance':'cube-recovery'}},'policyTypes':['Ingress'],'ingress':[{'from':[{'podSelector':{}}]}]},'networking.k8s.io/v1'))
+    runtime.append(resource('NetworkPolicy','cube-recovery-internal',{'podSelector':{'matchLabels':{'app.kubernetes.io/instance':'cube-recovery'}},'policyTypes':['Ingress'],'ingress':[{'from':[{'podSelector':{}},{'namespaceSelector':{'matchLabels':{'kubernetes.io/metadata.name':'tenant-infrastructure'}},'podSelector':{'matchLabels':{'app':'tenant-provider-reconciler'}}}]}]},'networking.k8s.io/v1'))
     return {ROOT/'clusters/re8ch/cube-recovery-resources.yaml':yaml.safe_dump_all(runtime,sort_keys=False,explicit_start=True),HERE/'platform-seed.yaml':yaml.safe_dump_all(seed,sort_keys=False,explicit_start=True)}
 
 
