@@ -46,6 +46,8 @@ spec:
       app.kubernetes.io/name: pg-re8ch-mcp
   template:
     metadata:
+      annotations:
+        delivery.re8ch.com/startup-discovery-revision: pg-readback-after-identity-egress-v1
       labels:
         app.kubernetes.io/name: pg-re8ch-mcp
         app.kubernetes.io/component: public-mcp-facade

@@ -18,6 +18,9 @@ def documents(path):
 def test_facade_uses_immutable_product_image_and_private_studio_backend():
     items = documents(f"releases/{RELEASE_ID}/resources.yaml")
     deployment = next(item for item in items if item["kind"] == "Deployment")
+    assert deployment["spec"]["template"]["metadata"]["annotations"] == {
+        "delivery.re8ch.com/startup-discovery-revision": "pg-readback-after-identity-egress-v1",
+    }
     container = deployment["spec"]["template"]["spec"]["containers"][0]
     assert container["image"] == IMAGE
     assert container["securityContext"] == {
