@@ -90,7 +90,12 @@ EOF
         if kind in ('Deployment', 'StatefulSet', 'DaemonSet', 'Job'):
             pod = obj['spec']['template']['spec']
             if name == 'cube-recovery-master':
-                pod['containers'][0].setdefault('env', []).append({'name': 'GODEBUG', 'value': 'http2client=0'})
+                pod['containers'][0].setdefault('env', []).extend([
+                    {'name': 'GODEBUG', 'value': 'http2client=0'},
+                    # CubeOps and CubeMaster share the migration table. A pinned
+                    # Master must tolerate migrations applied by the newer peer.
+                    {'name': 'CUBEMASTER_MIGRATION_SKIP_FINGERPRINT_CHECK', 'value': '1'},
+                ])
             if name == 'cube-recovery-node':
                 obj['spec']['updateStrategy'].pop('rollingUpdate', None)
                 for container in pod['containers']:
