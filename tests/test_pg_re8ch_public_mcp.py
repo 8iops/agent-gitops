@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASE_ID = "agent-runtime-exact-pg-re8ch-mcp"
 PUBLIC_URL = "https://pg-re8ch-mcp.service.re8ch.com/mcp"
 METADATA_URL = "https://pg-re8ch-mcp.service.re8ch.com/.well-known/oauth-protected-resource/mcp"
-IMAGE = "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:61c3d86516489b2371f9606ccf7303200015167717ec27bbcf75e7297f635b67"
+IMAGE = "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:23ef1a7b6fad5d6018c1db2fa343d206ce67bc446a604cc1eef4251d220f918b"
 
 
 def documents(path):
