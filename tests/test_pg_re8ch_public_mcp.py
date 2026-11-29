@@ -140,20 +140,14 @@ def test_facade_identity_egress_uses_only_public_supabase_authorities():
             for service in rule.get("toServices", [])
         )
     )
-    assert tenant_control["toPorts"] == [{
-        "ports": [{"port": "80", "protocol": "TCP"}],
-    }]
-
-    tenant_control_backend = next(
-        rule for rule in egress
-        if rule.get("toEndpoints") == [{"matchLabels": {
+    assert set(tenant_control) == {"toServices"}
+    assert not any(
+        rule.get("toEndpoints") == [{"matchLabels": {
             "k8s:app": "tenant-control-controller",
             "k8s:io.kubernetes.pod.namespace": "tenant-infrastructure",
         }}]
+        for rule in egress
     )
-    assert tenant_control_backend["toPorts"] == [{
-        "ports": [{"port": "19447", "protocol": "TCP"}],
-    }]
 
 
 def test_facade_matches_the_existing_tenant_identity_authority_boundary():
