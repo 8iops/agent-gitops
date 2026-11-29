@@ -27,6 +27,10 @@ def test_exact_provider_release_has_one_digest_pinned_deployment():
         "namespace": "tenant-infrastructure",
     }
     assert deployment["spec"]["template"]["spec"]["containers"][0]["image"] == IMAGE
+    env = deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+    assert next(item["value"] for item in env if item["name"] == "CUBE_TEMPLATE_ID") == (
+        "tpl-78dc15ba4e8a43ff8078f848"
+    )
     pod_spec = deployment["spec"]["template"]["spec"]
     assert pod_spec["imagePullSecrets"] == []
     assert pod_spec["volumes"][0]["image"]["reference"] == (
