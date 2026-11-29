@@ -158,7 +158,7 @@ class Runner:
                                             "readyReplicas": 1, "availableReplicas": 1,
                                             "unavailableReplicas": 0}}
             return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
-        if argv[:3] == ["flux", "pull", "artifact"] and self.pulled_bundle:
+        if argv[:3] == ["gitops", "artifact", "pull"] and self.pulled_bundle:
             Path(argv[argv.index("--output") + 1], "release.bundle").write_bytes(self.pulled_bundle)
         return subprocess.CompletedProcess(argv, 0, "ok", "")
 
@@ -429,7 +429,7 @@ def test_rollback_pull_keeps_oci_scheme(tmp_path):
     instance = executor.Executor(runner=runner, now=lambda: NOW, sleeper=lambda _: None)
     observed, _ = instance.rollback(previous, manifest, objects, value, operation, "re8ch-release/demo",
                                     executor.Store(tmp_path / "state", "demo"), "drill")
-    pull = next(call[0] for call in runner.calls if call[0][:3] == ["flux", "pull", "artifact"])
+    pull = next(call[0] for call in runner.calls if call[0][:3] == ["gitops", "artifact", "pull"])
     assert pull[3].startswith("oci://registry.example/releases/demo@sha256:")
     assert observed == operation["bundle"]["digest"]
     applied = [json.loads(call[1]) for call in runner.calls if call[0][:2] == ["kubectl", "apply"]]
