@@ -45,6 +45,10 @@ rules:
   resources: [clusterroles, clusterrolebindings]
   resourceNames: [tenant-provider-reconciler]
   verbs: [get, patch, update]
+- apiGroups: [rbac.authorization.k8s.io]
+  resources: [clusterroles]
+  resourceNames: [tenant-provider-reconciler]
+  verbs: [bind, escalate]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

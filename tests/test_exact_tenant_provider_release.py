@@ -86,12 +86,20 @@ def test_exact_provider_contract_and_access_are_bounded_to_provider_objects():
     ]
     cluster_role = access[3]
     assert cluster_role["metadata"]["name"] == RELEASE_ID
-    assert cluster_role["rules"] == [{
-        "apiGroups": ["rbac.authorization.k8s.io"],
-        "resources": ["clusterroles", "clusterrolebindings"],
-        "resourceNames": ["tenant-provider-reconciler"],
-        "verbs": ["get", "patch", "update"],
-    }]
+    assert cluster_role["rules"] == [
+        {
+            "apiGroups": ["rbac.authorization.k8s.io"],
+            "resources": ["clusterroles", "clusterrolebindings"],
+            "resourceNames": ["tenant-provider-reconciler"],
+            "verbs": ["get", "patch", "update"],
+        },
+        {
+            "apiGroups": ["rbac.authorization.k8s.io"],
+            "resources": ["clusterroles"],
+            "resourceNames": ["tenant-provider-reconciler"],
+            "verbs": ["bind", "escalate"],
+        },
+    ]
     assert access[4]["subjects"] == [{
         "apiGroup": "rbac.authorization.k8s.io",
         "kind": "Group",
