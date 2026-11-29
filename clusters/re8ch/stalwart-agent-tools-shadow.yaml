@@ -22,7 +22,7 @@ spec:
 apiVersion: toolhive.stacklok.dev/v1beta1
 kind: MCPServer
 metadata:
-  name: stalwart-agent-tools-shadow
+  name: stalwart-agent-tools-shadow-v2
   namespace: toolhive-system
   annotations:
     re8ch.com/source-revision: c1e86597abce52936ef0fa0b39623e6ce0cbb43d
@@ -31,6 +31,7 @@ metadata:
     re8ch.com/rollback-mode: remove-shadow-preserve-tenant-mcp
   labels:
     app.kubernetes.io/name: stalwart-agent-tools
+    app.kubernetes.io/instance: stalwart-agent-tools-shadow-v2
     app.kubernetes.io/part-of: re8ch-collaboration
     re8ch.com/publication-stage: shadow
     re8ch.com/risk: user-delegated-write
@@ -53,6 +54,7 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: stalwart-agent-tools
+        app.kubernetes.io/instance: stalwart-agent-tools-shadow-v2
         app.kubernetes.io/part-of: re8ch-collaboration
         re8ch.com/publication-stage: shadow
     spec:
@@ -117,12 +119,12 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: stalwart-agent-tools-shadow
+  name: stalwart-agent-tools-shadow-v2
   namespace: toolhive-system
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: stalwart-agent-tools
+      app.kubernetes.io/instance: stalwart-agent-tools-shadow-v2
   policyTypes:
   - Ingress
   - Egress

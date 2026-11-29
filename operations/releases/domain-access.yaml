@@ -1447,8 +1447,6 @@ rules:
   - httproutes
   resourceNames:
   - admin-tools-public
-  - connectool-cloud-mcp
-  - tenant-mcp
   - toolhive-cloud-ui
   verbs:
   - get
@@ -1473,7 +1471,7 @@ rules:
   - networkpolicies
   resourceNames:
   - re8ch-plugin-runtime
-  - stalwart-agent-tools-shadow
+  - stalwart-agent-tools-shadow-v2
   - vmcp-internal-backends
   verbs:
   - get
@@ -1533,7 +1531,7 @@ rules:
   - mcpservers
   resourceNames:
   - re8ch-catalog-runtime-backend
-  - stalwart-agent-tools-shadow
+  - stalwart-agent-tools-shadow-v2
   verbs:
   - get
   - patch
@@ -1572,6 +1570,25 @@ rules:
   - patch
   - update
   - create
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - connectool-cloud-mcp
+  - tenant-mcp
+  verbs:
+  - get
+  - delete
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  resourceNames:
+  - stalwart-agent-tools-shadow
+  verbs:
+  - get
+  - delete
 - apiGroups:
   - toolhive.stacklok.dev
   resources:
@@ -1620,6 +1637,15 @@ rules:
   - ops-admin-vmcp-backend
   - ops-observe-vmcp-backend
   - ops-operate-vmcp-backend
+  verbs:
+  - get
+  - delete
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpservers
+  resourceNames:
+  - stalwart-agent-tools-shadow
   verbs:
   - get
   - delete

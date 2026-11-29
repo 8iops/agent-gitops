@@ -1,5 +1,8 @@
 {
   "toolhive-system": [
+    "gateway.networking.k8s.io/HTTPRoute/toolhive-system/connectool-cloud-mcp",
+    "gateway.networking.k8s.io/HTTPRoute/toolhive-system/tenant-mcp",
+    "networking.k8s.io/NetworkPolicy/toolhive-system/stalwart-agent-tools-shadow",
     "toolhive.stacklok.dev/MCPExternalAuthConfig/toolhive-system/admin-vmcp-backend-auth",
     "toolhive.stacklok.dev/MCPExternalAuthConfig/toolhive-system/vmcp-internal-backend",
     "toolhive.stacklok.dev/MCPGroup/toolhive-system/platform-admin",
@@ -19,6 +22,7 @@
     "toolhive.stacklok.dev/MCPServerEntry/toolhive-system/ops-admin-vmcp-backend",
     "toolhive.stacklok.dev/MCPServerEntry/toolhive-system/ops-observe-vmcp-backend",
     "toolhive.stacklok.dev/MCPServerEntry/toolhive-system/ops-operate-vmcp-backend",
+    "toolhive.stacklok.dev/MCPServer/toolhive-system/stalwart-agent-tools-shadow",
     "toolhive.stacklok.dev/MCPToolConfig/toolhive-system/ops-observe-tools",
     "toolhive.stacklok.dev/VirtualMCPServer/toolhive-system/re8ch-admin-vmcp",
     "toolhive.stacklok.dev/VirtualMCPServer/toolhive-system/re8ch-operate-vmcp",
