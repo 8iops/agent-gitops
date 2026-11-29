@@ -50,7 +50,15 @@ def test_facade_uses_immutable_product_image_and_private_studio_backend():
     assert env["PLATFORM_MEMBERSHIP_URL"]["value"] == (
         "https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_memberships"
     )
-    for name in ("AUTH_DISCOVERY_URL", "SUPABASE_USER_URL", "PLATFORM_MEMBERSHIP_URL"):
+    assert env["PLATFORM_SESSION_URL"]["value"] == (
+        "https://api.re8ch.com/auth/v2/platform/session"
+    )
+    for name in (
+        "AUTH_DISCOVERY_URL",
+        "SUPABASE_USER_URL",
+        "PLATFORM_MEMBERSHIP_URL",
+        "PLATFORM_SESSION_URL",
+    ):
         assert ".svc" not in env[name]["value"]
     assert env["MCP_CATALOG_DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "mcp-catalog-database"
     assert env["TENANT_CLAIM_SERVICE_TOKEN"]["valueFrom"]["secretKeyRef"]["name"] == "tenant-claim-internal-auth"
@@ -105,7 +113,7 @@ def test_publicedge_gateway_identity_can_reach_only_the_facade_port():
     }]
 
 
-def test_facade_identity_egress_uses_only_public_supabase_authorities():
+def test_facade_identity_egress_uses_only_public_identity_authorities():
     items = documents(f"releases/{RELEASE_ID}/resources.yaml")
     policy = next(
         item for item in items
@@ -116,7 +124,7 @@ def test_facade_identity_egress_uses_only_public_supabase_authorities():
     identity_fqdns = next(
         rule for rule in egress
         if {target["matchName"] for target in rule.get("toFQDNs", [])}
-        == {"db-rw.re8ch.com", "db-ro.re8ch.com"}
+        == {"api.re8ch.com", "db-rw.re8ch.com", "db-ro.re8ch.com"}
     )
     assert identity_fqdns["toPorts"] == [{
         "ports": [{"port": "443", "protocol": "TCP"}],
