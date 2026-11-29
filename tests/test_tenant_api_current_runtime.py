@@ -30,7 +30,14 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
 
     registry = json.loads(config["data"]["modules.json"])
     assert set(registry["backends"]) == {
-        "grafana", "native", "pg_billing", "pg_identity", "pg_re8ch", "ssh", "tenant_admin",
+        "grafana", "native", "ops_admin", "pg_billing", "pg_identity", "pg_re8ch", "ssh", "tenant_admin",
+    }
+    assert registry["backends"]["ops_admin"] == {
+        "namespace": "toolhive-system",
+        "secret": "ops-mcp-admin-upstream",
+        "secretKey": "x-ops-token",
+        "header": "X-Ops-Token",
+        "url": "http://mcp-ops-admin-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp",
     }
     assert all("allowed" not in backend for backend in registry["backends"].values())
     assert not {"cloud", "infra", "admin"} & set(registry["backends"])
