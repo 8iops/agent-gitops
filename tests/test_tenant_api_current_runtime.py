@@ -20,9 +20,9 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
         if item["name"] == "runtime"
     )
     assert "imagePullSecrets" not in deployment["spec"]["template"]["spec"]
-    assert container["image"] == "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:916cb1b6bc2c0cd8fe46eca26e386662937ce0c8920cc8d05cd4fdfceb5deecc"
+    assert container["image"] == "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:9627dec87e6f4217693dae060b6324fa1481bddc612faca984c3fba9ee427ecb"
     release = next(item for item in container["env"] if item["name"] == "SENTRY_RELEASE")
-    assert release["value"] == "tenant-mcp@65e8729405c01dc865912a23d11f478af1d7a409"
+    assert release["value"] == "tenant-mcp@296a404a14f6556a30553be9e8b14e88f40d1c0c"
     assert not any(item["name"] == "MCP_CATALOG_DATABASE_URL" for item in container["env"])
 
     registry = json.loads(config["data"]["modules.json"])
