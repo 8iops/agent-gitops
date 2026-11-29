@@ -23,6 +23,9 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
     assert container["image"] == "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:9a53fb955be72ed17b332084939c3e7327f4fd3532b56739bea9cabc447dc102"
     release = next(item for item in container["env"] if item["name"] == "SENTRY_RELEASE")
     assert release["value"] == "tenant-mcp@2f6877cc5aad57b5653982f0eac690c9e8094f90"
+    assert deployment["spec"]["template"]["metadata"]["annotations"] == {
+        "re8ch.com/platform-modules-sha256": "5f1415d45bafad5005e714bfe43933771a4a403e86379b2db3ba3892d4902d67"
+    }
     env = {item["name"]: item for item in container["env"]}
     assert env["MCP_CATALOG_DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {
         "name": "mcp-catalog-database", "key": "MCP_CATALOG_DATABASE_URL", "optional": False,

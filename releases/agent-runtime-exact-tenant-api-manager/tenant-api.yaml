@@ -15,6 +15,8 @@ spec:
     type: Recreate
   template:
     metadata:
+      annotations:
+        re8ch.com/platform-modules-sha256: 5f1415d45bafad5005e714bfe43933771a4a403e86379b2db3ba3892d4902d67
       labels:
         ai.connectool.io/mcp-backend: 'true'
         app: tenant-api
