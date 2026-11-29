@@ -26,7 +26,10 @@ def test_catalog_runtime_has_independent_identity_and_database_contract():
     env = {item["name"]: item for item in containers[0]["env"]}
     assert containers[0]["image"] == (
         "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:"
-        "f2ea38a7b54587c25da579fbe664bb4d30c41aa8b3decb4049c6c4555e6020d2"
+        "916cb1b6bc2c0cd8fe46eca26e386662937ce0c8920cc8d05cd4fdfceb5deecc"
+    )
+    assert env["SENTRY_RELEASE"]["value"] == (
+        "re8ch-catalog-runtime@65e8729405c01dc865912a23d11f478af1d7a409"
     )
     assert env["MCP_CATALOG_DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {
         "key": "MCP_CATALOG_DATABASE_URL",
@@ -72,6 +75,7 @@ def test_catalog_runtime_has_independent_identity_and_database_contract():
         "external-dns.alpha.kubernetes.io/hostname": "catalog-runtime.service.re8ch.com",
         "external-dns.alpha.kubernetes.io/target": "tools.service.re8ch.com",
         "external-dns.alpha.kubernetes.io/ttl": "60",
+        "networking.re8ch.com/provider": "public-edge-manager",
     }
     assert dns["spec"]["ingressClassName"] == "external-dns-only"
     policy = by_identity[("NetworkPolicy", "re8ch-catalog-runtime")]

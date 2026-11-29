@@ -45,7 +45,7 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: re8ch-catalog-runtime@43b6af33eee60292c5608464f51c136234c357ac
+          value: re8ch-catalog-runtime@65e8729405c01dc865912a23d11f478af1d7a409
         - name: RE8CH_TOOL_PROFILE
           value: tenant
         - name: RE8CH_TOOL_AUDIENCE
@@ -239,7 +239,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:f2ea38a7b54587c25da579fbe664bb4d30c41aa8b3decb4049c6c4555e6020d2
+        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:916cb1b6bc2c0cd8fe46eca26e386662937ce0c8920cc8d05cd4fdfceb5deecc
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
@@ -408,6 +408,7 @@ metadata:
     external-dns.alpha.kubernetes.io/hostname: catalog-runtime.service.re8ch.com
     external-dns.alpha.kubernetes.io/target: tools.service.re8ch.com
     external-dns.alpha.kubernetes.io/ttl: '60'
+    networking.re8ch.com/provider: public-edge-manager
   labels:
     networking.re8ch.com/dns-authority: public-edge
   name: catalog-runtime-dns-authority
