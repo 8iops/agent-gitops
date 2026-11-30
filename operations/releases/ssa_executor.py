@@ -575,6 +575,9 @@ class Executor:
         if not previous or not contract["spec"]["lifecycle"]["prune"]:
             return
         allowed = set(contract["spec"]["lifecycle"].get("deletionAllowlist", []))
+        protected_allowed = set(contract["spec"]["lifecycle"].get("protectedDeletionAllowlist", []))
+        if not protected_allowed.issubset(allowed):
+            raise Rejected("protected deletion authorization must be a subset of the deletion allowlist")
         stale = set(previous["inventory"]) - new_inventory
         refs = {f"{ref['apiVersion'].split('/', 1)[0] if '/' in ref['apiVersion'] else 'core'}/{ref['kind']}/{ref.get('namespace', '_')}/{ref['name']}": ref for ref in previous["objectRefs"]}
         # ToolHive provider CRs use finalizers to reject deletion while a
@@ -591,7 +594,9 @@ class Executor:
         ordered = sorted(stale, key=lambda identity: (prune_kind_order.get(refs[identity]["kind"], 50), identity))
         for identity in ordered:
             ref = refs[identity]
-            if identity not in allowed or ref["kind"] in PROTECTED_KINDS or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]):
+            protected = (ref["kind"] in PROTECTED_KINDS
+                         or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]))
+            if identity not in allowed or (protected and identity not in protected_allowed):
                 raise Rejected(f"stale object is not deletion-authorized: {identity}")
             manifest = {"apiVersion": ref["apiVersion"], "kind": ref["kind"], "metadata": {"name": ref["name"]}}
             if ref.get("namespace"):

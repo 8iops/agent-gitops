@@ -25,7 +25,7 @@ MATERIALIZE_SPEC.loader.exec_module(materialize)
 NOW = dt.datetime(2026, 10, 23, tzinfo=dt.timezone.utc)
 
 
-def contract(inventory=None, deletion=None):
+def contract(inventory=None, deletion=None, protected_deletion=None):
     inventory = inventory or ["apps/Deployment/demo/demo"]
     return {
         "apiVersion": "delivery.re8ch.com/v1alpha1", "kind": "ReleaseContract",
@@ -42,7 +42,13 @@ def contract(inventory=None, deletion=None):
             },
             "authorization": {"fieldManager": "re8ch-release/demo", "resources": ["apps/Deployment"], "objectNames": ["demo"]},
             "inventory": {"digest": digest(canonical(inventory))},
-            "lifecycle": {"prune": True, "healthTimeoutSeconds": 1, "protectedKinds": [], "deletionAllowlist": deletion or []},
+            "lifecycle": {
+                "prune": True,
+                "healthTimeoutSeconds": 1,
+                "protectedKinds": [],
+                "deletionAllowlist": deletion or [],
+                "protectedDeletionAllowlist": protected_deletion or [],
+            },
         },
     }
 
@@ -230,6 +236,38 @@ def test_prune_keeps_unknown_kinds_deterministic_after_known_consumers():
     deleted = [(json.loads(stdin)["kind"], json.loads(stdin)["metadata"]["name"])
                for argv, stdin in runner.calls if argv[:2] == ["kubectl", "delete"]]
     assert deleted == [("VirtualMCPServer", "publication"), ("Alpha", "alpha"), ("Zeta", "zeta")]
+
+
+def test_prune_requires_two_exact_authorizations_for_protected_resource():
+    identity = "core/PersistentVolumeClaim/demo/legacy"
+    previous = {
+        "inventory": [identity],
+        "objectRefs": [{
+            "apiVersion": "v1", "kind": "PersistentVolumeClaim", "namespace": "demo", "name": "legacy",
+        }],
+    }
+
+    with pytest.raises(executor.Rejected, match="stale object is not deletion-authorized"):
+        executor.Executor(runner=Runner()).prune(
+            previous, set(), contract(deletion=[identity]), "re8ch-release/demo")
+
+    runner = Runner()
+    executor.Executor(runner=runner).prune(
+        previous, set(), contract(deletion=[identity], protected_deletion=[identity]), "re8ch-release/demo")
+    deleted = [json.loads(stdin) for argv, stdin in runner.calls if argv[:2] == ["kubectl", "delete"]]
+    assert deleted == [{
+        "apiVersion": "v1", "kind": "PersistentVolumeClaim",
+        "metadata": {"name": "legacy", "namespace": "demo"},
+    }]
+
+
+def test_protected_deletion_authorization_must_also_be_in_deletion_allowlist():
+    identity = "core/PersistentVolumeClaim/demo/legacy"
+    value = contract(protected_deletion=[identity])
+
+    with pytest.raises(executor.Rejected, match="must be a subset"):
+        executor.Executor(runner=Runner()).prune(
+            {"inventory": [], "objectRefs": []}, set(), value, "re8ch-release/demo")
 
 
 def test_reconcile_dry_runs_applies_persists_and_is_idempotent(tmp_path):
