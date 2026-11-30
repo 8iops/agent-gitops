@@ -33,8 +33,12 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
             - matchExpressions:
-              - key: kubernetes.io/hostname
-                operator: Exists
+              - key: scheduling.re8ch.com/ceph-serving
+                operator: In
+                values: ['true']
+              - key: scheduling.re8ch.com/placement-general-reliable
+                operator: In
+                values: ['true']
         podAffinity:
           requiredDuringSchedulingIgnoredDuringExecution: []
       automountServiceAccountToken: true
@@ -304,8 +308,6 @@ spec:
       serviceAccountName: re8ch-catalog-runtime
       imagePullSecrets: []
       terminationGracePeriodSeconds: 75
-      tolerations:
-      - operator: Exists
       volumes:
       - name: runtime-state
         persistentVolumeClaim:
@@ -323,18 +325,6 @@ spec:
   accessModes:
   - ReadWriteOnce
   storageClassName: rbd-r640
-  resources:
-    requests:
-      storage: 4Gi
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: re8ch-catalog-runtime-state
-  namespace: tenant-infrastructure
-spec:
-  accessModes:
-  - ReadWriteOnce
   resources:
     requests:
       storage: 4Gi
