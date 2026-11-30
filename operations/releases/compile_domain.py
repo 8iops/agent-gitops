@@ -57,7 +57,7 @@ def classify(item,reserved):
     if contains_encrypted(item):
         try:validate_envelope(item)
         except RestrictedConfigError:return 'restricted-cloud-decryption'
-    if group(item) in FLUX_GROUPS:return 'helm-render' if item['kind']=='HelmRelease' else 'retired-flux-control-resource'
+    if group(item) in FLUX_GROUPS:raise ValueError('Flux control resource is forbidden: '+ident)
     if not item['metadata'].get('namespace'):return 'cluster-scoped-bootstrap'
     if mutable_image(item):return 'image-digest-required'
     if item['kind'] not in PLURALS and group(item)+'/'+item['kind'] not in CUSTOM_TYPES:return 'custom-resource-access-required'

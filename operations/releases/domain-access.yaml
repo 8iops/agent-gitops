@@ -614,56 +614,6 @@ subjects:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: ssa-state-agent-runtime-domain-flux-system
-  namespace: flux-system
-  labels:
-    delivery.re8ch.com/state: accepted
-    delivery.re8ch.com/authority-domain: agent-runtime
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: agent-runtime-domain-flux-system
-  namespace: flux-system
-rules:
-- apiGroups:
-  - ''
-  resources:
-  - configmaps
-  resourceNames:
-  - ssa-state-agent-runtime-domain-flux-system
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
-  - ''
-  resources:
-  - serviceaccounts
-  resourceNames:
-  - retire-toolhive-session-redis
-  verbs:
-  - get
-  - patch
-  - update
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: agent-runtime-domain-flux-system
-  namespace: flux-system
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: agent-runtime-domain-flux-system
-subjects:
-- apiGroup: rbac.authorization.k8s.io
-  kind: Group
-  name: re8ch:release-executor:agent-runtime
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
   name: ssa-state-agent-runtime-domain-git-workspaces
   namespace: git-workspaces
   labels:
@@ -840,6 +790,56 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: agent-runtime-domain-git-workspaces
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:agent-runtime
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-state-agent-runtime-domain-gitops-system
+  namespace: gitops-system
+  labels:
+    delivery.re8ch.com/state: accepted
+    delivery.re8ch.com/authority-domain: agent-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-runtime-domain-gitops-system
+  namespace: gitops-system
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-agent-runtime-domain-gitops-system
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - serviceaccounts
+  resourceNames:
+  - retire-toolhive-session-redis
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-domain-gitops-system
+  namespace: gitops-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-runtime-domain-gitops-system
 subjects:
 - apiGroup: rbac.authorization.k8s.io
   kind: Group

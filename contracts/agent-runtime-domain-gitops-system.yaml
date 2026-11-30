@@ -1,17 +1,17 @@
 apiVersion: delivery.re8ch.com/v1alpha1
 kind: ReleaseContract
 metadata:
-  name: agent-runtime-domain-flux-system
+  name: agent-runtime-domain-gitops-system
 spec:
   authorityDomain: agent-runtime
   target:
     cluster: re8ch
-    namespace: flux-system
+    namespace: gitops-system
   source:
     renderer: kustomize
     revision: github-main-reviewed
     repository: 8iops/agent-gitops
-    path: releases/agent-runtime-domain-flux-system
+    path: releases/agent-runtime-domain-gitops-system
   provenance:
     repository: 8iops/agent-gitops
     workflow: .github/workflows/static-release.yml
@@ -21,7 +21,7 @@ spec:
     signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
   authorization:
-    fieldManager: re8ch-release/agent-runtime-domain-flux-system
+    fieldManager: re8ch-release/agent-runtime-domain-gitops-system
     resources:
     - core/ServiceAccount
     objectNames:
@@ -29,9 +29,9 @@ spec:
     allowClusterScoped: false
     requireExisting: true
     forceConflictObjects:
-    - core/ServiceAccount/flux-system/retire-toolhive-session-redis
+    - core/ServiceAccount/gitops-system/retire-toolhive-session-redis
   inventory:
-    digest: sha256:ddf438dd0d37afe3812d1fccd5c3bd300ace7a402ef90bfadda173ba30e18169
+    digest: sha256:6ea0cd6e16b39f37c5fc0e6dfbc89e759aa44ea573cd316baccd26a063264767
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

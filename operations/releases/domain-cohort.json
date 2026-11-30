@@ -1,6 +1,6 @@
 {
   "domain": "agent-runtime",
-  "sourceObjects": 404,
+  "sourceObjects": 401,
   "releases": [
     {
       "name": "agent-runtime-domain-ai-operations",
@@ -45,16 +45,16 @@
       "contract": "contracts/agent-runtime-domain-cube-trial.yaml"
     },
     {
-      "name": "agent-runtime-domain-flux-system",
-      "namespace": "flux-system",
-      "objects": 1,
-      "contract": "contracts/agent-runtime-domain-flux-system.yaml"
-    },
-    {
       "name": "agent-runtime-domain-git-workspaces",
       "namespace": "git-workspaces",
       "objects": 108,
       "contract": "contracts/agent-runtime-domain-git-workspaces.yaml"
+    },
+    {
+      "name": "agent-runtime-domain-gitops-system",
+      "namespace": "gitops-system",
+      "objects": 1,
+      "contract": "contracts/agent-runtime-domain-gitops-system.yaml"
     },
     {
       "name": "agent-runtime-domain-llm-gateway",
@@ -114,7 +114,7 @@
       "reason": "one-shot-job-platform-owned"
     },
     {
-      "identity": "batch/Job/flux-system/retire-toolhive-session-redis-v3",
+      "identity": "batch/Job/gitops-system/retire-toolhive-session-redis-v3",
       "reason": "one-shot-job-platform-owned"
     },
     {
@@ -156,14 +156,6 @@
     {
       "identity": "core/ServiceAccount/tenant-infrastructure/re8ch-catalog-runtime",
       "reason": "existing-release-contract"
-    },
-    {
-      "identity": "helm.toolkit.fluxcd.io/HelmRelease/flux-agent-system/toolhive-operator",
-      "reason": "helm-render"
-    },
-    {
-      "identity": "kustomize.toolkit.fluxcd.io/Kustomization/flux-agent-system/api-conformance-runner-bootstrap",
-      "reason": "retired-flux-control-resource"
     },
     {
       "identity": "networking.k8s.io/NetworkPolicy/tenant-infrastructure/postgresql-provider-catalog-runtime",
@@ -404,10 +396,6 @@
     {
       "identity": "rbac.authorization.k8s.io/RoleBinding/toolhive-system/retire-toolhive-session-redis",
       "reason": "platform-owned-rbac"
-    },
-    {
-      "identity": "source.toolkit.fluxcd.io/OCIRepository/flux-agent-system/toolhive-operator",
-      "reason": "retired-flux-control-resource"
     },
     {
       "identity": "toolhive.stacklok.dev/MCPServer/toolhive-system/ops-admin-vmcp-internal",

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from pathlib import Path
+import subprocess
 import sys
 import yaml
 
@@ -18,14 +19,21 @@ for item in policy.get("forbidden", []):
     identity = (item["apiVersion"], item["kind"], item.get("namespace", ""), item["name"])
     if identity in seen:
         errors.append(f"product-owned object is forbidden: {identity}")
+native_toolhive = [d for d in yaml.safe_load_all(
+    subprocess.check_output(
+        ['kubectl', 'kustomize', str(root / 'releases/agent-runtime-toolhive-operator')],
+        text=True,
+    )
+) if d]
 toolhive = next(
-    (d for d in documents if d.get("kind") == "HelmRelease" and d.get("metadata", {}).get("name") == "toolhive-operator"),
+    (d for d in native_toolhive if d.get("kind") == "Deployment" and d.get("metadata", {}).get("name") == "toolhive-operator"),
     None,
 )
-operator = (toolhive or {}).get("spec", {}).get("values", {}).get("operator", {})
-if operator.get("replicaCount") != 1 or operator.get("nodeSelector") != {"kubernetes.io/hostname": "r640"}:
+pod_spec = (toolhive or {}).get("spec", {}).get("template", {}).get("spec", {})
+if (toolhive or {}).get("spec", {}).get("replicas") != 1 or pod_spec.get("nodeSelector") != {"kubernetes.io/hostname": "r640"}:
     errors.append("ToolHive must remain a single R640 replica until the cross-node API path is restored")
-environment = {entry.get("name"): str(entry.get("value")) for entry in operator.get("env", [])}
+containers = pod_spec.get("containers", [])
+environment = {entry.get("name"): str(entry.get("value")) for entry in (containers[0].get("env", []) if containers else [])}
 if any(name in environment for name in ("KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT")):
     errors.append("ToolHive must use Kubernetes Service discovery; R640 is a worker, not an API server")
 for name in ("re8ch-plugin-runtime", "toolhive-cloud-ui"):
