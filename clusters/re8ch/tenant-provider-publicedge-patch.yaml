@@ -11,4 +11,4 @@ spec:
         image: registry.re8ch.com/image/re8ch-ai-operations@sha256:cd47325ab6f192e7d2d0960e709cac3048b5920d8fb1212d4384967f979ac655
         env:
         - name: STALWART_URL
-          value: https://stalwart-admin.service.re8ch.com
+          value: https://id.re8ch.com

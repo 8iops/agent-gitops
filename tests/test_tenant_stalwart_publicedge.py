@@ -57,7 +57,7 @@ def test_tenant_provider_admin_uses_publicedge():
     )
     assert container["image"] == "registry.re8ch.com/image/re8ch-ai-operations@sha256:cd47325ab6f192e7d2d0960e709cac3048b5920d8fb1212d4384967f979ac655"
     env = {item["name"]: item.get("value") for item in container["env"]}
-    assert env["STALWART_URL"] == "https://stalwart-admin.service.re8ch.com"
+    assert env["STALWART_URL"] == "https://id.re8ch.com"
     assert ".svc" not in env["STALWART_URL"] and ".cluster.local" not in env["STALWART_URL"]
 
 
