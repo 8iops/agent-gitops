@@ -24,7 +24,7 @@ jobs:
       - run: python operations/cube-recovery/render.py --check
       - run: kubectl kustomize clusters/re8ch >/dev/null
       - run: python3 policies/validate.py
-      - name: Validate static release shadow bundle
+      - name: Validate native ToolHive operator bundle
         run: |
           python operations/releases/profile.py --contract contracts/agent-runtime-toolhive-operator.yaml
           kubectl kustomize releases/agent-runtime-toolhive-operator > "$RUNNER_TEMP/toolhive-rendered.yaml"
