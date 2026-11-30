@@ -1,0 +1,50 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-api-conformance-runner-bootstrap
+spec:
+  authorityDomain: agent-runtime
+  target: {cluster: re8ch, namespace: api-conformance-runners}
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-api-conformance-runner-bootstrap
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-exact-api-conformance-runner-bootstrap
+    resources:
+    - cilium.io/CiliumNetworkPolicy
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    objectNames:
+    - api-conformance-controller
+    - api-conformance-default-deny
+    - api-conformance-pull-target
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects:
+    - cilium.io/CiliumNetworkPolicy/api-conformance-runners/api-conformance-default-deny
+    - rbac.authorization.k8s.io/Role/api-conformance-runners/api-conformance-controller
+    - rbac.authorization.k8s.io/Role/api-conformance-runners/api-conformance-pull-target
+    - rbac.authorization.k8s.io/RoleBinding/api-conformance-runners/api-conformance-controller
+    - rbac.authorization.k8s.io/RoleBinding/api-conformance-runners/api-conformance-pull-target
+  inventory:
+    digest: sha256:060876d2054690c98fde826741a1fe7398014d34534ee7a35d0db985220dffd6
+  lifecycle:
+    prune: true
+    healthTimeoutSeconds: 300
+    protectedKinds: [Namespace, CustomResourceDefinition, PersistentVolume, PersistentVolumeClaim, StorageClass]
+    deletionAllowlist:
+    - cilium.io/CiliumNetworkPolicy/api-conformance-runners/api-conformance-default-deny
+    - rbac.authorization.k8s.io/Role/api-conformance-runners/api-conformance-controller
+    - rbac.authorization.k8s.io/Role/api-conformance-runners/api-conformance-pull-target
+    - rbac.authorization.k8s.io/RoleBinding/api-conformance-runners/api-conformance-controller
+    - rbac.authorization.k8s.io/RoleBinding/api-conformance-runners/api-conformance-pull-target

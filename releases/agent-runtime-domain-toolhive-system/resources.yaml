@@ -1669,8 +1669,6 @@ metadata:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  annotations:
-    kustomize.toolkit.fluxcd.io/ssa: Override
   name: admin-tools-public
   namespace: toolhive-system
 spec:

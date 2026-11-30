@@ -1,5 +1,5 @@
 # Execution credentials never share a namespace with the GitHub App private key.
-# Bootstrap RBAC first; admit the Kyverno clone policy only after Flux applies it.
+# Cloud SSA establishes this RBAC before the runner projection is admitted.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: {name: api-conformance-controller, namespace: api-conformance-runners}
