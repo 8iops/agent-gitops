@@ -13,10 +13,7 @@ def test_catalog_runtime_has_independent_identity_and_database_contract():
     objects = [item for item in yaml.safe_load_all(RELEASE.read_text()) if item]
     by_identity = {(item["kind"], item["metadata"]["name"]): item for item in objects}
     deployment = by_identity[("Deployment", "re8ch-catalog-runtime")]
-    assert deployment["spec"]["strategy"] == {
-        "type": "RollingUpdate",
-        "rollingUpdate": {"maxUnavailable": 0, "maxSurge": 1},
-    }
+    assert deployment["spec"]["strategy"] == {"type": "Recreate"}
     assert deployment["spec"]["template"]["spec"]["serviceAccountName"] == "re8ch-catalog-runtime"
     assert deployment["spec"]["template"]["spec"]["imagePullSecrets"] == []
     pod_spec = deployment["spec"]["template"]["spec"]
