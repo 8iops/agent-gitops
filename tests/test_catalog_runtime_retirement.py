@@ -60,6 +60,9 @@ def test_catalog_runtime_release_is_create_capable_and_bounded():
     assert contract["spec"]["lifecycle"]["deletionAllowlist"] == [
         "core/PersistentVolumeClaim/tenant-infrastructure/re8ch-catalog-runtime-state"
     ]
+    assert contract["spec"]["lifecycle"]["protectedDeletionAllowlist"] == [
+        "core/PersistentVolumeClaim/tenant-infrastructure/re8ch-catalog-runtime-state"
+    ]
     assert set(auth["objectNames"]) == {
         "postgresql-provider-catalog-runtime",
         "re8ch-catalog-runtime",
