@@ -39,7 +39,11 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
     assert pod_spec["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"][0]["matchExpressions"][0] == {
         "key": "kubernetes.io/hostname", "operator": "In", "values": ["r640"],
     }
-    assert pod_spec["affinity"]["podAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"][0]["topologyKey"] == "kubernetes.io/hostname"
+    pod_affinity = pod_spec["affinity"]["podAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"][0]
+    assert pod_affinity == {
+        "labelSelector": {"matchLabels": {"app": "admin-api"}},
+        "topologyKey": "kubernetes.io/hostname",
+    }
     for name in (
         "GITHUB_DELIVERY_APP_ID", "GITHUB_DELIVERY_PRIVATE_KEY",
         "GITHUB_SECURITY_APP_ID", "GITHUB_SECURITY_PRIVATE_KEY",
