@@ -1,6 +1,6 @@
 {
   "domain": "agent-runtime",
-  "sourceObjects": 398,
+  "sourceObjects": 401,
   "releases": [
     {
       "name": "agent-runtime-domain-ai-operations",
@@ -41,7 +41,7 @@
     {
       "name": "agent-runtime-domain-cube-trial",
       "namespace": "cube-trial",
-      "objects": 39,
+      "objects": 41,
       "contract": "contracts/agent-runtime-domain-cube-trial.yaml"
     },
     {
@@ -77,7 +77,7 @@
     {
       "name": "agent-runtime-domain-tenant-infrastructure",
       "namespace": "tenant-infrastructure",
-      "objects": 27,
+      "objects": 28,
       "contract": "contracts/agent-runtime-domain-tenant-infrastructure.yaml"
     },
     {
@@ -87,7 +87,7 @@
       "contract": "contracts/agent-runtime-domain-toolhive-system.yaml"
     }
   ],
-  "publishableObjects": 318,
+  "publishableObjects": 321,
   "deferred": [
     {
       "identity": "apps/Deployment/tenant-infrastructure/re8ch-catalog-runtime",
