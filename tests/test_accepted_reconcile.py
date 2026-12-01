@@ -77,6 +77,9 @@ def test_exact_tenant_api_adopts_legacy_manager_without_scheduling_domain_writer
     releases = scheduled['spec']['releases']
     assert 'agent-runtime-exact-tenant-api-manager' in releases
     assert 'agent-runtime-domain-tenant-infrastructure' not in releases
+    package = yaml.safe_load((ROOT / 'releases/agent-runtime-exact-tenant-api-manager/kustomization.yaml').read_text())
+    assert package['resources'] == ['tenant-api.yaml', 'tenant-platform-state.yaml']
+    assert exact['spec']['authorization']['objectNames'] == ['tenant-api', 'tenant-platform-state']
 
 
 def test_blocked_reset_is_wired_only_to_execute_job():
