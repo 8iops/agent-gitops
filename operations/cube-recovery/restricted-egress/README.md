@@ -169,3 +169,31 @@ successful native up/status cycles separated by the existing 30s interval,
 with correct observed gateway, unchanged VM/Cubelet identities and no reapply
 warning. Counter observations must be taken within one short interval because
 the original native up flushes/rebuilds its own chain and resets counters.
+
+## Controlled public resolution
+
+For delivery #572, update only the existing network-agent image through the
+same `stage=network` guards. Keep the original proxy/helper, CA and VMs.
+The native strict-host owner resolves only `tools.service.re8ch.com` on the
+node. Its qualified response exposes `resolvedPublicIPs`,
+`resolutionExpiresAt` and `resolutionHash`; no guest DNS permission is added.
+Preview the same exact Aurora policy, review its public IP set and TTL, then
+apply the same request with `expectedResolutionHash` equal to that preview.
+A changed DNS set requires another preview. Require durable get readback of
+the same policy and resolution commitment, restrictedHTTPS and convergence.
+
+Run `resolution.py --response FILE` on that applied native response. It checks
+exact Sandbox identity, policy commitment, canonical public IPv4 set, native
+resolution commitment and unexpired deadline of at most 120 seconds. Transfer
+only its public output to `/root/.re8ch/tools-endpoint.json` through the existing
+private file sink. The CLI must dial those addresses only for the original
+HTTPS hostname on port443, preserve that hostname for SNI/Host, verify TLS and
+stop at the native deadline. Never add ordinary allowOut entries, open private
+DNS, modify guest DNS/hosts, disable TLS verification or extend the deadline.
+
+After the image change, first verify existing private envd file/process access
+and original VM identities. Then test exact tools HTTPS, unrelated SNI on the
+same resolved address, plaintext, other ports, and private destinations. All
+negative traffic must remain denied. Normal Agent session and authorized mail
+acceptance run only after those checks; renew native public metadata through
+another reviewed native preview/apply when its short deadline expires.
