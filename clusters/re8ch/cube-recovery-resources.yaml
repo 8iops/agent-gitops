@@ -536,7 +536,7 @@ spec:
         - name: LOOPBACK_IMAGE_PATH
           value: /data/cube-recovery/cubelet-xfs.img
         - name: LOOPBACK_SIZE
-          value: 25G
+          value: 41G
         - name: CHECK_MEMORY
           value: 'true'
         - name: MIN_MEMORY_KB
