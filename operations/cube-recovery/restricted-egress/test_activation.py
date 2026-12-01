@@ -34,3 +34,22 @@ class ActivationTests(unittest.TestCase):
             with self.assertRaises(ValueError):render(s,'net' if mutation=='gateway' else 'network')
 
 if __name__=='__main__':unittest.main()
+
+class NativeCIDRTests(unittest.TestCase):
+    def setUp(self):ActivationTests.setUp(self)
+    def test_native_variable_matches_validated_cidr_for_all_private_ranges(self):
+        for cidr,gateway in [('172.16.0.0/24','172.16.0.1'),('10.42.0.0/16','10.42.0.1'),('192.168.8.0/24','192.168.8.1')]:
+            self.snapshot.update(networkCIDR=cidr,gateway=gateway)
+            env={e['name']:e['value'] for e in render(self.snapshot,'net')[-1]['value']['env']}
+            self.assertEqual(env['CUBE_SANDBOX_NETWORK_CIDR'],cidr)
+            self.assertNotIn('CUBE_TPROXY_ON_IP',env)
+    def test_existing_helper_repair_uses_native_script_not_custom_rules(self):
+        from repair_net import repair
+        self.snapshot['ephemeralContainerNames']=['restricted-egress-net-d2167f9']
+        command=repair(self.snapshot)['command'][-1]
+        self.assertIn('export CUBE_SANDBOX_NETWORK_CIDR=172.16.0.0/18',command)
+        self.assertIn('"$script" up',command)
+        self.assertNotIn('iptables ',command)
+        self.assertNotIn('kill ',command)
+        self.snapshot['gateway']='10.1.1.1'
+        with self.assertRaises(ValueError):repair(self.snapshot)

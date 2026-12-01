@@ -114,3 +114,37 @@ remove ephemeral-container records, clear persisted state, restart Cubelet,
 recreate a Pod or resume Eclipse. Verify unrelated/private traffic remains
 denied and existing VM identities unchanged; otherwise report recovery_required
 and escalate the exact owner, without weakening isolation.
+
+## Existing helper with the wrong default gateway
+
+The pinned script reads **`CUBE_SANDBOX_NETWORK_CIDR`**, assigns its own local
+`SANDBOX_NETWORK_CIDR`, and derives TPROXY_ON_IP. Neither CUBE_TPROXY_ON_IP nor
+an externally supplied SANDBOX_NETWORK_CIDR is an input. The helper supervisor
+re-executes `/usr/local/bin/cube-proxy-iptables-init.sh up` every 30 seconds;
+it has no mutable process-env or signal-based reload API.
+
+For the already-running exact helper only, use `snapshot.py` to obtain a fresh
+metadata-only snapshot including the helper name, and render `repair_net.py
+--snapshot FILE`. Review the resulting target and command without executing it.
+The sole bounded executor verifies the same Pod/controller UIDs, RV and Cubelet
+ID/restarts immediately before its exact-container exec. There is no native
+server dry-run for exec: do not claim otherwise or substitute an unguarded SSH
+operation. Abort if any identity changed; verify again after execution.
+
+The rendered operation SHA-checks the original immutable native script, saves
+it unchanged inside the same ephemeral filesystem, and atomically installs a
+thin wrapper exporting only the validated observed CIDR. A replay checks both
+hashes; it refuses foreign or partly modified files. The wrapper invokes the
+original **native `up` and `status`** commands. Existing supervisor iterations
+then invoke the same wrapper, preserving configuration without restarting it.
+No iptables command/rule is handwritten, no new controller/container/process
+supervisor is introduced, and no Pod field/env is patched. If the original
+script hash differs, stop and qualify the real image before any write.
+
+Require two native status readbacks across at least one full 30-second supervisor
+interval to show the observed cube-dev gateway for both transparent
+ports, route table100 intact, proxy health ready, Pod/Cubelet IDs unchanged and
+Eclipse memory/state unchanged. Then repeat Aurora's exact-tools positive and
+unrelated/private/non443 negative probes. Native `down` through the wrapper
+remains the existing bounded rollback path. Do not revert to the incorrect
+gateway, remove rules outside native ownership, or create another helper.
