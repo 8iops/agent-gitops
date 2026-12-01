@@ -58,8 +58,6 @@ spec:
           value: https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088
         - name: SENTRY_ENVIRONMENT
           value: production
-        - name: SENTRY_RELEASE
-          value: tenant-mcp@8692a4e315a9a815a0be7815c10509fd6f35d973
         - name: RE8CH_TOOL_PROFILE
           value: tenant
         - name: RE8CH_TOOL_AUDIENCE
