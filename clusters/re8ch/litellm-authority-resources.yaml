@@ -268,13 +268,13 @@ spec:
         - name: OPENAI_API_KEY_PRIMARY
           valueFrom:
             secretKeyRef:
-              name: litellm-provider-credentials
+              name: litellm-openai-provider-credentials
               key: OPENAI_API_KEY_PRIMARY
               optional: true
         - name: OPENAI_API_KEY_SECONDARY
           valueFrom:
             secretKeyRef:
-              name: litellm-provider-credentials
+              name: litellm-openai-provider-credentials
               key: OPENAI_API_KEY_SECONDARY
               optional: true
         - name: XAI_API_KEY

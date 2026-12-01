@@ -49,9 +49,10 @@ def test_litellm_routes_openai_across_two_write_only_secret_slots():
     expected = ["OPENAI_API_KEY", "OPENAI_API_KEY_PRIMARY", "OPENAI_API_KEY_SECONDARY"]
 
     for name in expected:
+        secret_name = "litellm-provider-credentials" if name == "OPENAI_API_KEY" else "litellm-openai-provider-credentials"
         assert env[name]["valueFrom"]["secretKeyRef"] == {
             "key": name,
-            "name": "litellm-provider-credentials",
+            "name": secret_name,
             "optional": True,
         }
 
