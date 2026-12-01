@@ -35,7 +35,8 @@ class ActivationTests(unittest.TestCase):
 
 if __name__=='__main__':unittest.main()
 
-class NativeCIDRTests(ActivationTests):
+class NativeCIDRTests(unittest.TestCase):
+    def setUp(self):ActivationTests.setUp(self)
     def test_native_variable_matches_validated_cidr_for_all_private_ranges(self):
         for cidr,gateway in [('172.16.0.0/24','172.16.0.1'),('10.42.0.0/16','10.42.0.1'),('192.168.8.0/24','192.168.8.1')]:
             self.snapshot.update(networkCIDR=cidr,gateway=gateway)

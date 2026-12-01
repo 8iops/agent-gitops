@@ -141,7 +141,8 @@ No iptables command/rule is handwritten, no new controller/container/process
 supervisor is introduced, and no Pod field/env is patched. If the original
 script hash differs, stop and qualify the real image before any write.
 
-Require native status to show the observed cube-dev gateway for both transparent
+Require two native status readbacks across at least one full 30-second supervisor
+interval to show the observed cube-dev gateway for both transparent
 ports, route table100 intact, proxy health ready, Pod/Cubelet IDs unchanged and
 Eclipse memory/state unchanged. Then repeat Aurora's exact-tools positive and
 unrelated/private/non443 negative probes. Native `down` through the wrapper
