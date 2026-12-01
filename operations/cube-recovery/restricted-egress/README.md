@@ -17,10 +17,17 @@ and CIDR, absence of existing 8080/8443/9090 listeners, and that network-agent
 uses `cube_egress_admin_url=http://127.0.0.1:9090`. Stop on an existing egress
 service, unknown image/configuration, absent gateway or changed identities.
 
-Provide a sanitized snapshot to `activation.py --snapshot FILE --stage STAGE`:
+Run `snapshot.py --network-cidr OBSERVED --gateway OBSERVED` on the bounded
+executor, streaming the exact Kubernetes Pod response into stdin without displaying
+or retaining the full object. The extractor emits only the named metadata fields;
+networkCIDR/gateway must come from the native read-only network configuration,
+not user-created claims. Retain the first snapshot's Pod/controller UIDs and
+Cubelet containerID/restart count as immutable acceptance baselines.
+
+Provide that sanitized snapshot to `activation.py --snapshot FILE --stage STAGE`:
 
 ```json
-{"metadata":{"namespace":"cube-trial","name":"cube-recovery-node-EXACT","uid":"OBSERVED","resourceVersion":"OBSERVED"},"hostNetwork":false,"containers":[{"name":"network-agent","image":"EXACT_CURRENT_IMAGE"},{"name":"cubelet","image":"EXACT_CURRENT_IMAGE"}],"ephemeralContainersFieldPresent":false,"ephemeralContainerNames":[],"networkCIDR":"OBSERVED_CIDR","gateway":"OBSERVED_GATEWAY"}
+{"metadata":{"namespace":"cube-trial","name":"cube-recovery-node-EXACT","uid":"OBSERVED","resourceVersion":"OBSERVED"},"hostNetwork":false,"controller":{"kind":"DaemonSet","name":"cube-recovery-node","uid":"OBSERVED","index":0},"cubelet":{"containerID":"OBSERVED","restartCount":0,"index":0},"containers":[{"name":"network-agent","image":"EXACT_CURRENT_IMAGE"},{"name":"cubelet","image":"EXACT_CURRENT_IMAGE"}],"ephemeralContainersFieldPresent":false,"ephemeralContainerNames":[],"networkCIDR":"OBSERVED_CIDR","gateway":"OBSERVED_GATEWAY"}
 ```
 
 Container array order must match the real Pod; omit all other fields. No token,
@@ -44,10 +51,12 @@ these PATCH/subresource operations; SSA of a whole Pod is not a substitute.
    unchanged. Its ordinary image restart stages only its own component.
 2. `stage=proxy`: PATCH the same Pod's `/ephemeralcontainers` subresource. This
    appends the fixed proxy image in the existing netns, without hostPath,
-   credentials, ports, volume changes or Pod recreation. Privileged mode is
-   required by this existing native TPROXY runtime for its private tmpfs and
-   socket operations; no other target or general-purpose command is permitted.
-   `proxy-start.sh` generates a two-day CA entirely inside root-only tmpfs;
+   credentials, ports, volume changes or Pod recreation. The proxy drops all capabilities then adds only its native network/socket,
+   CHOWN/SETUID/SETGID/DAC_READ_SEARCH set. It is not privileged and has no
+   SYS_ADMIN. The net helper uses only NET_ADMIN/NET_RAW/SYS_MODULE. No other
+   target or general-purpose command is permitted.
+   `proxy-start.sh` generates a two-day CA entirely inside a root-only directory on existing `/dev/shm` tmpfs
+   (verified filesystem type, no mount syscall);
    only file paths appear in the command. Never extract the key, run `set -x`,
    dump `/etc/cube/ca`, or put CA/key material into args/env/Pod fields/logs.
    Require loopback `/admin/v1/health` ready with `strict_https_port=true` and
