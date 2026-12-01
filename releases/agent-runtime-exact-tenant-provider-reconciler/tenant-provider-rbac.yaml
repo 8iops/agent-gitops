@@ -10,6 +10,18 @@ rules:
   resources: [tenantserviceinstances/status]
   verbs: [get, patch]
 - apiGroups: [""]
+  resources: [services, endpoints]
+  resourceNames:
+  - ledger-api-gateway-local
+  - pg-re8ch-primary
+  - supabase-studio
+  - supabase-identity-studio
+  - supabase-billing-studio
+  - cube-trial-api
+  - cube-trial-ops
+  - cube-trial-proxy
+  verbs: [get]
+- apiGroups: [""]
   resources: [secrets]
   resourceNames: [cube-recovery-secret]
   verbs: [get]
