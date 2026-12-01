@@ -15,6 +15,7 @@ def repair(snapshot):
     wrapper=f'#!/bin/bash\nset -euo pipefail\nexport CUBE_SANDBOX_NETWORK_CIDR={cidr}\nexec /usr/local/bin/cube-proxy-iptables-init.native-d2167f9.sh "$@"\n'
     expected=hashlib.sha256(wrapper.encode()).hexdigest()
     nativehash=LOCK['nativeNetScriptSHA256']
+    fixedhash=LOCK['nativeNetRouteFixedSHA256']
     script=f'''set -euo pipefail
 umask 077
 script=/usr/local/bin/cube-proxy-iptables-init.sh
@@ -22,7 +23,8 @@ native=/usr/local/bin/cube-proxy-iptables-init.native-d2167f9.sh
 test ! -L "$script"
 current="$(sha256sum "$script" | cut -d' ' -f1)"
 if test "$current" = {expected}; then
-  test "$(sha256sum "$native" | cut -d' ' -f1)" = {nativehash}
+  native_current="$(sha256sum "$native" | cut -d' ' -f1)"
+  test "$native_current" = {nativehash} || test "$native_current" = {fixedhash}
 else
   test "$current" = {nativehash}
   test ! -e "$native"
