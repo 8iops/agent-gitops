@@ -6,5 +6,6 @@
   "networkAgent": "ghcr.io/woomou/cubesandbox-network-agent@sha256:c5f189bf016e1feda391446e0e539de2fa0c4c0ec449cd981684a0a743a39b73",
   "cubeEgress": "ghcr.io/woomou/cubesandbox-cube-egress@sha256:b6cf7a15312e2f69f4c0afc4f9c92013c93e6676936da86123c5ad4a826e306e",
   "previousNetworkAgent": "cube-sandbox-int.tencentcloudcr.com/cube-sandbox/network-agent:v0.6.0@sha256:5efe25ab120f4ac2fb948db66260dbd85b747c2339c907d7f5943288b9b9e801",
-  "cubeEgressNet": "cube-sandbox-int.tencentcloudcr.com/cube-sandbox/cube-egress-net:v0.6.0@sha256:f9d87cbbaaf61a2cc26f8c24d352140549bdec3f61f89de4e074e0a6b718f5df"
+  "cubeEgressNet": "cube-sandbox-int.tencentcloudcr.com/cube-sandbox/cube-egress-net:v0.6.0@sha256:f9d87cbbaaf61a2cc26f8c24d352140549bdec3f61f89de4e074e0a6b718f5df",
+  "nativeNetScriptSHA256": "b478ed7c442bc668a3d49f6aacf428414e35cdca35f6ccc1dc14b8cc07dedb99"
 }

@@ -42,7 +42,7 @@ def render(snapshot, stage):
         network=ipaddress.ip_network(snapshot['networkCIDR'],strict=True)
         if network.version!=4 or not network.is_private or str(network.network_address+1)!=snapshot['gateway']:
             raise ValueError('gateway must match observed private sandbox CIDR')
-        config['env']=[{'name':'CUBE_INGRESS_IFACE','value':'cube-dev'},{'name':'CUBE_TPROXY_ON_IP','value':snapshot['gateway']},{'name':'CUBE_EGRESS_NET_INITIAL_WAIT_SECONDS','value':'30'},{'name':'CUBE_EGRESS_NET_REAPPLY_INTERVAL_SECONDS','value':'30'}]
+        config['env']=[{'name':'CUBE_INGRESS_IFACE','value':'cube-dev'},{'name':'CUBE_SANDBOX_NETWORK_CIDR','value':snapshot['networkCIDR']},{'name':'CUBE_EGRESS_NET_INITIAL_WAIT_SECONDS','value':'30'},{'name':'CUBE_EGRESS_NET_REAPPLY_INTERVAL_SECONDS','value':'30'}]
     if not snapshot.get('ephemeralContainersFieldPresent'):
         guard.append({'op':'add','path':'/spec/ephemeralContainers','value':[]})
     return guard + [{'op':'add','path':'/spec/ephemeralContainers/-','value':config}]
