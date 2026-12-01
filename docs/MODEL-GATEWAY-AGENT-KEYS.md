@@ -12,12 +12,18 @@ each. Personal subscription credentials (Claude Pro/Max OAuth tokens, ChatGPT
 | --- | --- | --- |
 | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` | Anthropic | `ANTHROPIC_API_KEY` |
 | `anthropic/*` | Anthropic, any model | `ANTHROPIC_API_KEY` |
-| `openai/*` | OpenAI, any model | `OPENAI_API_KEY` |
+| `openai/*` | OpenAI, any model; routed deployments in one model group | `OPENAI_API_KEY` (migration fallback), `OPENAI_API_KEY_PRIMARY`, `OPENAI_API_KEY_SECONDARY` |
 | `xai/*` | xAI, any model | `XAI_API_KEY` |
 
 The new Secret keys are `optional`, so the gateway starts and DeepSeek/Kimi keep
 working before a vendor key exists. A call to a vendor without a key fails at
 request time only.
+
+The OpenAI entries intentionally share the same `model_name`. LiteLLM treats
+them as deployments in one model group, so `simple-shuffle` balances requests
+across credentials and can cool down a deployment independently. The legacy
+`OPENAI_API_KEY` slot remains during the two-key migration so the gateway cannot
+lose its existing route before both new write-only projections are verified.
 
 ## Per-agent virtual key
 
