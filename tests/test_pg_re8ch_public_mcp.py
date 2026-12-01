@@ -51,13 +51,12 @@ def test_facade_uses_immutable_product_image_and_private_studio_backend():
         "https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_memberships"
     )
     assert env["PLATFORM_SESSION_URL"]["value"] == (
-        "https://api.re8ch.com/auth/v2/platform/session"
+        "http://re8ch-auth-gateway.auth.svc.cluster.local:8080/auth/v2/platform/session"
     )
     for name in (
         "AUTH_DISCOVERY_URL",
         "SUPABASE_USER_URL",
         "PLATFORM_MEMBERSHIP_URL",
-        "PLATFORM_SESSION_URL",
     ):
         assert ".svc" not in env[name]["value"]
     assert env["MCP_CATALOG_DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "mcp-catalog-database"
