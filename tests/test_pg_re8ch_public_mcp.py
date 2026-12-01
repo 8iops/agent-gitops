@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASE_ID = "agent-runtime-exact-pg-re8ch-mcp"
 PUBLIC_URL = "https://pg-re8ch-mcp.service.re8ch.com/mcp"
 METADATA_URL = "https://pg-re8ch-mcp.service.re8ch.com/.well-known/oauth-protected-resource/mcp"
-IMAGE = "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:cf94349b43da6b906c0e9b8e4393a0659de26adde2433e5c8b51269b76eb380d"
+IMAGE = "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:383a01e8033123bb7584609a3983452978a2d084f4aa1454f4270838b0d0952e"
 
 
 def documents(path):
@@ -63,7 +63,14 @@ def test_facade_uses_immutable_product_image_and_private_studio_backend():
     registry = json.loads(modules["data"]["modules.json"])
     assert registry["version"] == 1
     backends = registry["backends"]
-    assert set(backends) == {"pg_re8ch"}
+    assert set(backends) == {"pg_re8ch", "ops_admin"}
+    assert backends["ops_admin"] == {
+        "namespace": "toolhive-system",
+        "secret": "ops-mcp-admin-upstream",
+        "secretKey": "x-ops-token",
+        "header": "X-Ops-Token",
+        "url": "http://mcp-ops-admin-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp",
+    }
     assert backends["pg_re8ch"] == {
         "url": "https://supabase.service.re8ch.com/api/mcp",
         "authMode": "basic",
@@ -72,7 +79,7 @@ def test_facade_uses_immutable_product_image_and_private_studio_backend():
         "usernameSecretKey": "DASHBOARD_USERNAME",
         "passwordSecretKey": "DASHBOARD_PASSWORD",
     }
-    assert ".svc" not in modules["data"]["modules.json"]
+    assert ".svc" not in backends["pg_re8ch"]["url"]
     assert "Basic " not in yaml.safe_dump(items)
 
 
@@ -201,3 +208,16 @@ def test_exact_release_is_name_bounded_and_bootstrap_access_is_external():
     domain = documents("releases/agent-runtime-domain-tenant-infrastructure/resources.yaml")
     assert not any(item["metadata"]["name"] == "ssa-state-agent-runtime-exact-pg-re8ch-mcp"
                    for item in domain)
+
+
+def test_governed_migration_backend_has_exact_transport():
+    items = documents(f"releases/{RELEASE_ID}/resources.yaml")
+    policy = next(item for item in items if item["kind"] == "CiliumNetworkPolicy")
+    rule = next(rule for rule in policy["spec"]["egress"] if any(
+        service["k8sService"]["serviceName"] == "mcp-ops-admin-vmcp-internal"
+        for service in rule.get("toServices", [])
+    ))
+    assert rule == {
+        "toServices": [{"k8sService": {"serviceName": "mcp-ops-admin-vmcp-internal", "namespace": "toolhive-system"}}],
+        "toPorts": [{"ports": [{"port": "8088", "protocol": "TCP"}]}],
+    }
