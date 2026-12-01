@@ -22,12 +22,14 @@ def tenant_runtime_environment(path):
 def test_tenant_stalwart_uses_publicedge_and_reviewed_oauth():
     for path in (SOURCE, EXACT):
         runtime, env = tenant_runtime_environment(path)
-        expected_digest = (
-            "a861a576490451e673a11fd8b7a89a4ab5cfd32074a178ba59cd00a18dcb2cd0"
+        expected_image = (
+            "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:"
+            "eb71baa88a05955ad22c0cb53a739b9e4cc9b52be5c1e8cfd1e280e516edc537"
             if path == EXACT
-            else "b6d5e3f4d568801e448f0269171895d2a33a2345f3bba8a0e38959174a59d589"
+            else "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:"
+            "b6d5e3f4d568801e448f0269171895d2a33a2345f3bba8a0e38959174a59d589"
         )
-        assert runtime["image"] == f"ghcr.io/re8ch/service-backend-tenant-mcp@sha256:{expected_digest}"
+        assert runtime["image"] == expected_image
         assert env["LITELLM_GATEWAY_URL"] == "https://litellm.service.re8ch.com/v1"
         assert env["STALWART_URL"] == "https://id.re8ch.com"
         assert "STALWART_CONNECT_URL" not in env
