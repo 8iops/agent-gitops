@@ -23,6 +23,7 @@ spec:
   authorization:
     fieldManager: re8ch-release/agent-runtime-exact-tenant-provider-reconciler
     resources:
+    - apps/Deployment
     - rbac.authorization.k8s.io/ClusterRole
     - rbac.authorization.k8s.io/ClusterRoleBinding
     objectNames:
@@ -30,6 +31,7 @@ spec:
     allowClusterScoped: true
     requireExisting: true
     forceConflictObjects:
+    - apps/Deployment/tenant-infrastructure/tenant-provider-reconciler
     - rbac.authorization.k8s.io/ClusterRole/_/tenant-provider-reconciler
     - rbac.authorization.k8s.io/ClusterRoleBinding/_/tenant-provider-reconciler
   inventory:
