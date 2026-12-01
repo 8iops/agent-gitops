@@ -1,0 +1,13 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tenant-api
+  namespace: tenant-infrastructure
+spec:
+  template:
+    spec:
+      containers:
+      - name: runtime
+        env:
+        - name: AGENT_SESSION_CUSTODY_TARGETS
+          value: '[{"instance":"centurion-aurora","mailboxInstance":"centurion-aurora-mail","target":{"userId":"a5881e3d-c8ca-4662-9d0f-bd41b3e79dcd","expectedEmail":"aurora@re8ch.com","organizationRef":"re8ch","runtimeUID":"43aafdd3-a1aa-4e90-9f65-9b0ae08eb436","providerSandboxId":"1ec5b2aff241444abfa0540eff315be1","agentManaged":true}},{"instance":"centurion-eclipse","mailboxInstance":"centurion-eclipse-mail","target":{"userId":"789281c2-4061-4e77-b9fd-39d7cec19a86","expectedEmail":"eclipse@re8ch.com","organizationRef":"re8ch","runtimeUID":"60f6d9f9-df2a-4154-873f-f4ffe5f65b82","providerSandboxId":"7064d90f5c6b4c79a54171a7abac52c5","agentManaged":true}}]'
