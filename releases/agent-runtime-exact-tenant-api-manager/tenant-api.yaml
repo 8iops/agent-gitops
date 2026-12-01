@@ -42,7 +42,7 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: tenant-mcp@96eb62f75a4e36bfe4183f202545a8a1dfa358ff
+          value: tenant-mcp@e83bd3309a9cb8c508df817a8a81bf5d69232d26
         - name: RE8CH_TOOL_PROFILE
           value: tenant
         - name: RE8CH_TOOL_AUDIENCE
@@ -190,7 +190,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:a861a576490451e673a11fd8b7a89a4ab5cfd32074a178ba59cd00a18dcb2cd0
+        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:eb71baa88a05955ad22c0cb53a739b9e4cc9b52be5c1e8cfd1e280e516edc537
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
