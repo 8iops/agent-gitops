@@ -20,9 +20,9 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
         if item["name"] == "runtime"
     )
     assert "imagePullSecrets" not in deployment["spec"]["template"]["spec"]
-    assert container["image"] == "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:56243fc5fed2fc3a5dabb5579626984723e2e42392ef72aa57b95662b84a1a36"
+    assert container["image"] == "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:a861a576490451e673a11fd8b7a89a4ab5cfd32074a178ba59cd00a18dcb2cd0"
     release = next(item for item in container["env"] if item["name"] == "SENTRY_RELEASE")
-    assert release["value"] == "tenant-mcp@523254bd9860b0321c349e0c84f899c7b0cf27cb"
+    assert release["value"] == "tenant-mcp@96eb62f75a4e36bfe4183f202545a8a1dfa358ff"
     assert deployment["spec"]["template"]["metadata"]["annotations"] == {
         "re8ch.com/platform-modules-sha256": "5f1415d45bafad5005e714bfe43933771a4a403e86379b2db3ba3892d4902d67"
     }
