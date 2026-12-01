@@ -23,7 +23,7 @@ def test_tenant_stalwart_uses_publicedge_and_reviewed_oauth():
     for path in (SOURCE, EXACT):
         runtime, env = tenant_runtime_environment(path)
         expected_digest = (
-            "85afe624c4c37a4e0baab113e2a51a90e8358c93e6df976a887bde52f521502b"
+            "9564158bacea66e3b93a421b23de87bf229e7ed6f394c03d0f55ed1f5cb4166a"
             if path == EXACT
             else "b6d5e3f4d568801e448f0269171895d2a33a2345f3bba8a0e38959174a59d589"
         )
