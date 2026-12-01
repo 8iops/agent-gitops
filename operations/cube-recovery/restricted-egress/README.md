@@ -148,3 +148,24 @@ Eclipse memory/state unchanged. Then repeat Aurora's exact-tools positive and
 unrelated/private/non443 negative probes. Native `down` through the wrapper
 remains the existing bounded rollback path. Do not revert to the incorrect
 gateway, remove rules outside native ownership, or create another helper.
+
+## Native local-default route idempotency correction
+
+Some iproute2 versions print `local 0.0.0.0/0 dev lo` as
+`local default dev lo scope host`. The original native textual check therefore
+tries to add an existing route and returns File exists on every supervisor
+cycle. Native source PR Woomou/CubeSandbox#5 accepts those two exact spellings
+on `lo`; neither a wrong device nor a different prefix matches.
+
+After the CIDR wrapper is installed, render `repair_route.py --snapshot FILE`
+from a fresh metadata-only snapshot. The sole executor applies the same
+Pod/controller/Cubelet guards as the preceding repair. The command checks the
+original script SHA, atomically replaces only its reviewed line115 and checks
+the entire corrected file SHA before publication. It invokes the existing
+wrapper's native up/status; replay accepts only the corrected full-file hash.
+No raw firewall operation, route deletion, new helper or restart is introduced.
+`repair_net.py` replay recognizes both reviewed native revisions. Require two
+successful native up/status cycles separated by the existing 30s interval,
+with correct observed gateway, unchanged VM/Cubelet identities and no reapply
+warning. Counter observations must be taken within one short interval because
+the original native up flushes/rebuilds its own chain and resets counters.

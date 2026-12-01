@@ -53,3 +53,17 @@ class NativeCIDRTests(unittest.TestCase):
         self.assertNotIn('kill ',command)
         self.snapshot['gateway']='10.1.1.1'
         with self.assertRaises(ValueError):repair(self.snapshot)
+
+class NativeRouteRepairTests(unittest.TestCase):
+    def setUp(self):ActivationTests.setUp(self)
+    def test_native_route_repair_is_hash_guarded_and_native_only(self):
+        from repair_route import repair_route, FIXED_LINE
+        self.snapshot['ephemeralContainerNames']=['restricted-egress-net-d2167f9']
+        operation=repair_route(self.snapshot);command=operation['command'][-1]
+        self.assertIn(LOCK['nativeNetScriptSHA256'],command)
+        self.assertIn(LOCK['nativeNetRouteFixedSHA256'],command)
+        self.assertIn('default|0\\.0\\.0\\.0/0',FIXED_LINE)
+        self.assertIn('mv "$temporary" "$native"',command)
+        self.assertNotIn('iptables ',command)
+        self.assertNotIn('route add ',command)
+        self.assertNotIn('kill ',command)
