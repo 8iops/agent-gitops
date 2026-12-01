@@ -50,9 +50,7 @@ def test_facade_uses_immutable_product_image_and_private_studio_backend():
     assert env["PLATFORM_MEMBERSHIP_URL"]["value"] == (
         "https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_memberships"
     )
-    assert env["PLATFORM_SESSION_URL"]["value"] == (
-        "http://re8ch-auth-gateway.auth.svc.cluster.local:8080/auth/v2/platform/session"
-    )
+    assert "PLATFORM_SESSION_URL" not in env
     for name in (
         "AUTH_DISCOVERY_URL",
         "SUPABASE_USER_URL",

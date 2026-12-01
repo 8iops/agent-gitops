@@ -93,8 +93,6 @@ spec:
           value: https://db-rw.re8ch.com/auth/v1/user
         - name: PLATFORM_MEMBERSHIP_URL
           value: https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_memberships
-        - name: PLATFORM_SESSION_URL
-          value: http://re8ch-auth-gateway.auth.svc.cluster.local:8080/auth/v2/platform/session
         - name: TENANT_CONTROL_URL
           value: http://tenant-control-controller.tenant-infrastructure.svc
         - name: MCP_CATALOG_DATABASE_URL
