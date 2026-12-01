@@ -22,7 +22,7 @@ spec:
         - /app/tenant_provider_reconciler.py
         env:
         - name: STALWART_URL
-          value: https://stalwart-admin.service.re8ch.com
+          value: https://id.re8ch.com
         - name: IDENTITY_REST_URL
           value: http://supabase-identity-rest.supabase-identity.svc:3000
         - name: IDENTITY_SERVICE_KEY
@@ -34,7 +34,7 @@ spec:
           value: '[{"database":"anysite","namespace":"re8ch-anysite","secretName":"anysite-db-credentials","secretUID":"ecb4edf3-eb40-4b0e-ab28-7bf3dab490c4","tenantRef":"re8ch"},{"database":"secretary","namespace":"re8ch-secretary","secretName":"secretary-db-credentials","secretUID":"e31d554c-5cf8-4663-adcd-811849a31b3c","tenantRef":"re8ch"}]'
         - name: CUBE_TEMPLATE_ID
           value: tpl-78dc15ba4e8a43ff8078f848
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:2a90df238c0b7ea1e710f2d0d7de37eb3ae98d266c155cb7a168e71c562ca2fd
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:7e06f689b1f3fea19821a61d3a3ba429381ac322a791d6c91408315f9eef6715
         name: reconciler
         resources:
           limits:

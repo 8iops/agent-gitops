@@ -2,6 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
 - resources.yaml
+- agent-session-custody-transport.yaml
 - tenant-runtime-authority-resources.yaml
 - mail-authority-resources.yaml
 - litellm-authority-resources.yaml
@@ -10,6 +11,8 @@ resources:
 - compocv-cube-test.yaml
 - dissosy-resources.yaml
 patches:
+- path: catalog-runtime-rotation-patch.yaml
+- path: agent-session-custody-env-patch.yaml
 - path: tenant-api-current-runtime-patch.yaml
 - path: tenant-provider-publicedge-patch.yaml
 - path: webmail-session-patch.yaml

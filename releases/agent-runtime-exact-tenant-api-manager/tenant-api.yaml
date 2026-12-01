@@ -29,18 +29,35 @@ spec:
             nodeSelectorTerms:
             - matchExpressions:
               - key: kubernetes.io/hostname
-                operator: Exists
+                operator: In
+                values:
+                - r640
         podAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution: []
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchLabels:
+                app: admin-api
+            topologyKey: kubernetes.io/hostname
       automountServiceAccountToken: true
       containers:
       - env:
+        - name: NATIVE_SERVICE_MCP_ENABLED
+          value: 'true'
+        - name: KUBERNETES_SERVICE_HOST
+          valueFrom:
+            fieldRef:
+              apiVersion: v1
+              fieldPath: status.hostIP
+        - name: KUBERNETES_SERVICE_PORT
+          value: '6443'
+        - name: KUBERNETES_SERVICE_PORT_HTTPS
+          value: '6443'
+        - name: AGENT_SESSION_CUSTODY_TARGETS
+          value: '[{"instance":"centurion-aurora","mailboxInstance":"centurion-aurora-mail","target":{"userId":"a5881e3d-c8ca-4662-9d0f-bd41b3e79dcd","expectedEmail":"aurora@re8ch.com","organizationRef":"re8ch","runtimeUID":"43aafdd3-a1aa-4e90-9f65-9b0ae08eb436","providerSandboxId":"1ec5b2aff241444abfa0540eff315be1","agentManaged":true}},{"instance":"centurion-eclipse","mailboxInstance":"centurion-eclipse-mail","target":{"userId":"789281c2-4061-4e77-b9fd-39d7cec19a86","expectedEmail":"eclipse@re8ch.com","organizationRef":"re8ch","runtimeUID":"60f6d9f9-df2a-4154-873f-f4ffe5f65b82","providerSandboxId":"7064d90f5c6b4c79a54171a7abac52c5","agentManaged":true}}]'
         - name: SENTRY_DSN
           value: https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088
         - name: SENTRY_ENVIRONMENT
           value: production
-        - name: SENTRY_RELEASE
-          value: tenant-mcp@fd56c16fcd6efeece8b0bc24eb6b9ddf4a925f7b
         - name: RE8CH_TOOL_PROFILE
           value: tenant
         - name: RE8CH_TOOL_AUDIENCE
@@ -107,40 +124,40 @@ spec:
             secretKeyRef: {name: github-enterprise-governance-app, key: private-key}
         - name: GITHUB_DELIVERY_APP_ID
           valueFrom:
-            secretKeyRef: {name: github-enterprise-delivery-app, key: app-id, optional: true}
+            secretKeyRef: {name: github-enterprise-delivery-app, key: app-id}
         - name: GITHUB_DELIVERY_PRIVATE_KEY
           valueFrom:
-            secretKeyRef: {name: github-enterprise-delivery-app, key: private-key, optional: true}
+            secretKeyRef: {name: github-enterprise-delivery-app, key: private-key}
         - name: GITHUB_SECURITY_APP_ID
           valueFrom:
-            secretKeyRef: {name: github-enterprise-security-app, key: app-id, optional: true}
+            secretKeyRef: {name: github-enterprise-security-app, key: app-id}
         - name: GITHUB_SECURITY_PRIVATE_KEY
           valueFrom:
-            secretKeyRef: {name: github-enterprise-security-app, key: private-key, optional: true}
+            secretKeyRef: {name: github-enterprise-security-app, key: private-key}
         - name: GITHUB_COLLABORATION_APP_ID
           valueFrom:
-            secretKeyRef: {name: github-enterprise-collaboration-app, key: app-id, optional: true}
+            secretKeyRef: {name: github-enterprise-collaboration-app, key: app-id}
         - name: GITHUB_COLLABORATION_PRIVATE_KEY
           valueFrom:
-            secretKeyRef: {name: github-enterprise-collaboration-app, key: private-key, optional: true}
+            secretKeyRef: {name: github-enterprise-collaboration-app, key: private-key}
         - name: GITHUB_DEVELOPER_AI_APP_ID
           valueFrom:
-            secretKeyRef: {name: github-enterprise-developer-ai-app, key: app-id, optional: true}
+            secretKeyRef: {name: github-enterprise-developer-ai-app, key: app-id}
         - name: GITHUB_DEVELOPER_AI_PRIVATE_KEY
           valueFrom:
-            secretKeyRef: {name: github-enterprise-developer-ai-app, key: private-key, optional: true}
+            secretKeyRef: {name: github-enterprise-developer-ai-app, key: private-key}
         - name: GITHUB_IDENTITY_APP_ID
           valueFrom:
-            secretKeyRef: {name: github-enterprise-identity-app, key: app-id, optional: true}
+            secretKeyRef: {name: github-enterprise-identity-app, key: app-id}
         - name: GITHUB_IDENTITY_PRIVATE_KEY
           valueFrom:
-            secretKeyRef: {name: github-enterprise-identity-app, key: private-key, optional: true}
+            secretKeyRef: {name: github-enterprise-identity-app, key: private-key}
         - name: GITHUB_BILLING_APP_ID
           valueFrom:
-            secretKeyRef: {name: github-enterprise-billing-app, key: app-id, optional: true}
+            secretKeyRef: {name: github-enterprise-billing-app, key: app-id}
         - name: GITHUB_BILLING_PRIVATE_KEY
           valueFrom:
-            secretKeyRef: {name: github-enterprise-billing-app, key: private-key, optional: true}
+            secretKeyRef: {name: github-enterprise-billing-app, key: private-key}
         - name: PLATFORM_USERS_URL
           value: https://api.re8ch.com/auth/v2/users
         - name: PLATFORM_ORGANIZATIONS_URL
@@ -151,14 +168,16 @@ spec:
           value: stalwart-credentials
         - name: STALWART_URL
           value: https://id.re8ch.com
+        - name: STALWART_CONNECT_URL
+          value: http://stalwart.mail-system.svc.cluster.local:8080
         - name: STALWART_CLIENT_ID
-          value: 705c1168-43d8-4ec3-980a-0327a59c7fc6
+          value: stalwart-webui
         - name: COLLABORATION_AUTH_MODE
           value: auth-hub-pkce
         - name: STALWART_AUTHORIZATION_URL
-          value: https://db-rw.re8ch.com/auth/v1/oauth/authorize
+          value: https://auth.re8ch.com/authorize
         - name: STALWART_TOKEN_URL
-          value: https://db-rw.re8ch.com/auth/v1/oauth/token
+          value: https://auth.re8ch.com/token
         - name: STALWART_REDIRECT_URI
           value: https://tools.service.re8ch.com/collaboration/oauth/callback
         - name: PLATFORM_MODULE_REGISTRY
@@ -188,7 +207,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:85afe624c4c37a4e0baab113e2a51a90e8358c93e6df976a887bde52f521502b
+        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:53ab051779d27c42a30a8276d8f987099f0e83bf2e8c373525d553a455c44bf6
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
@@ -212,11 +231,11 @@ spec:
           timeoutSeconds: 10
         resources:
           limits:
-            cpu: '4'
-            memory: 4Gi
+            cpu: '1'
+            memory: 512Mi
           requests:
-            cpu: 500m
-            memory: 1Gi
+            cpu: 50m
+            memory: 128Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -237,6 +256,8 @@ spec:
           name: platform-modules
           readOnly: true
       - env:
+        - name: NATIVE_SERVICE_MCP_ENABLED
+          value: 'true'
         - name: SENTRY_DSN
           value: https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088
         - name: SENTRY_ENVIRONMENT
@@ -290,6 +311,8 @@ spec:
         - svc.cluster.local
         - cluster.local
       dnsPolicy: None
+      imagePullSecrets:
+      - name: harbor-registry-pull
       securityContext:
         fsGroup: 101
         fsGroupChangePolicy: OnRootMismatch

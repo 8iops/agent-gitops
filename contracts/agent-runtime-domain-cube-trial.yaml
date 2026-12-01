@@ -34,6 +34,8 @@ spec:
     - networking.k8s.io/NetworkPolicy
     objectNames:
     - cube-compocv-router
+    - cube-custody-api
+    - cube-custody-cube-proxy
     - cube-dns-authority
     - cube-public
     - cube-recovery-api
@@ -94,10 +96,12 @@ spec:
     - gateway.networking.k8s.io/HTTPRoute/cube-trial/cube-public
     - networking.k8s.io/Ingress/cube-trial/cube-dns-authority
     - networking.k8s.io/NetworkPolicy/cube-trial/cube-compocv-router
+    - networking.k8s.io/NetworkPolicy/cube-trial/cube-custody-api
+    - networking.k8s.io/NetworkPolicy/cube-trial/cube-custody-cube-proxy
     - networking.k8s.io/NetworkPolicy/cube-trial/cube-recovery-internal
     - networking.k8s.io/NetworkPolicy/cube-trial/cube-warehouse-minio
   inventory:
-    digest: sha256:7d024ec7c7b3c958dea28435616d31867c1fd7627af60e36aacf4ee65444d425
+    digest: sha256:a44607429974837129d159390eb0e260c1951b2191a6f5a92f86a6384db03836
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

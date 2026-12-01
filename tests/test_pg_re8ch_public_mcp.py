@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASE_ID = "agent-runtime-exact-pg-re8ch-mcp"
 PUBLIC_URL = "https://pg-re8ch-mcp.service.re8ch.com/mcp"
 METADATA_URL = "https://pg-re8ch-mcp.service.re8ch.com/.well-known/oauth-protected-resource/mcp"
-IMAGE = "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:a5f496c57ef2611cda98907293e9187e7b0aaa3424abf1ad0a87a6ca90faa206"
+IMAGE = "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:59840e1200db6e3b9bba811e0519c2d2c63fffcfde93a9e5eee2cdb20d9d3012"
 
 
 def documents(path):
@@ -50,14 +50,11 @@ def test_facade_uses_immutable_product_image_and_private_studio_backend():
     assert env["PLATFORM_MEMBERSHIP_URL"]["value"] == (
         "https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_memberships"
     )
-    assert env["PLATFORM_SESSION_URL"]["value"] == (
-        "https://api.re8ch.com/auth/v2/platform/session"
-    )
+    assert "PLATFORM_SESSION_URL" not in env
     for name in (
         "AUTH_DISCOVERY_URL",
         "SUPABASE_USER_URL",
         "PLATFORM_MEMBERSHIP_URL",
-        "PLATFORM_SESSION_URL",
     ):
         assert ".svc" not in env[name]["value"]
     assert env["MCP_CATALOG_DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "mcp-catalog-database"
@@ -66,7 +63,14 @@ def test_facade_uses_immutable_product_image_and_private_studio_backend():
     registry = json.loads(modules["data"]["modules.json"])
     assert registry["version"] == 1
     backends = registry["backends"]
-    assert set(backends) == {"pg_re8ch"}
+    assert set(backends) == {"pg_re8ch", "ops_admin"}
+    assert backends["ops_admin"] == {
+        "namespace": "toolhive-system",
+        "secret": "ops-mcp-admin-upstream",
+        "secretKey": "x-ops-token",
+        "header": "X-Ops-Token",
+        "url": "http://mcp-ops-admin-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp",
+    }
     assert backends["pg_re8ch"] == {
         "url": "https://supabase.service.re8ch.com/api/mcp",
         "authMode": "basic",
@@ -75,7 +79,7 @@ def test_facade_uses_immutable_product_image_and_private_studio_backend():
         "usernameSecretKey": "DASHBOARD_USERNAME",
         "passwordSecretKey": "DASHBOARD_PASSWORD",
     }
-    assert ".svc" not in modules["data"]["modules.json"]
+    assert ".svc" not in backends["pg_re8ch"]["url"]
     assert "Basic " not in yaml.safe_dump(items)
 
 
@@ -204,3 +208,31 @@ def test_exact_release_is_name_bounded_and_bootstrap_access_is_external():
     domain = documents("releases/agent-runtime-domain-tenant-infrastructure/resources.yaml")
     assert not any(item["metadata"]["name"] == "ssa-state-agent-runtime-exact-pg-re8ch-mcp"
                    for item in domain)
+
+
+def test_governed_migration_backend_has_exact_transport():
+    items = documents(f"releases/{RELEASE_ID}/resources.yaml")
+    policy = next(item for item in items if item["kind"] == "CiliumNetworkPolicy")
+    rule = next(rule for rule in policy["spec"]["egress"] if any(
+        service["k8sService"]["serviceName"] == "mcp-ops-admin-vmcp-internal"
+        for service in rule.get("toServices", [])
+    ))
+    assert rule == {
+        "toServices": [{"k8sService": {"serviceName": "mcp-ops-admin-vmcp-internal", "namespace": "toolhive-system"}}],
+        "toPorts": [{"ports": [{"port": "8088", "protocol": "TCP"}]}],
+    }
+
+
+def test_governed_admin_ingress_admits_only_exact_migration_facade():
+    items = documents('releases/agent-runtime-exact-pg-re8ch-admin-ingress/resources.yaml')
+    assert len(items) == 1
+    policy = items[0]
+    assert policy['metadata'] == {'name':'ops-admin-from-pg-re8ch-mcp', 'namespace':'toolhive-system'}
+    assert policy['spec'] == {
+        'podSelector': {'matchLabels': {'app':'ops-admin-vmcp-internal', 'toolhive-name':'ops-admin-vmcp-internal'}},
+        'policyTypes':['Ingress'],
+        'ingress':[{'from':[{
+            'namespaceSelector':{'matchLabels':{'kubernetes.io/metadata.name':'tenant-infrastructure'}},
+            'podSelector':{'matchLabels':{'app.kubernetes.io/name':'pg-re8ch-mcp'}},
+        }], 'ports':[{'port':8088, 'protocol':'TCP'}]}],
+    }

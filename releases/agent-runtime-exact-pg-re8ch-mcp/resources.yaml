@@ -8,6 +8,13 @@ data:
     {
       "version": 1,
       "backends": {
+        "ops_admin": {
+          "namespace": "toolhive-system",
+          "secret": "ops-mcp-admin-upstream",
+          "secretKey": "x-ops-token",
+          "header": "X-Ops-Token",
+          "url": "http://mcp-ops-admin-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp"
+        },
         "pg_re8ch": {
           "url": "https://supabase.service.re8ch.com/api/mcp",
           "authMode": "basic",
@@ -64,7 +71,7 @@ spec:
               topologyKey: kubernetes.io/hostname
       containers:
       - name: facade
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:a5f496c57ef2611cda98907293e9187e7b0aaa3424abf1ad0a87a6ca90faa206
+        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:59840e1200db6e3b9bba811e0519c2d2c63fffcfde93a9e5eee2cdb20d9d3012
         imagePullPolicy: IfNotPresent
         env:
         - name: LISTEN_PORT
@@ -93,8 +100,6 @@ spec:
           value: https://db-rw.re8ch.com/auth/v1/user
         - name: PLATFORM_MEMBERSHIP_URL
           value: https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_memberships
-        - name: PLATFORM_SESSION_URL
-          value: https://api.re8ch.com/auth/v2/platform/session
         - name: TENANT_CONTROL_URL
           value: http://tenant-control-controller.tenant-infrastructure.svc
         - name: MCP_CATALOG_DATABASE_URL
@@ -255,6 +260,13 @@ spec:
     toPorts:
     - ports:
       - {port: "443", protocol: TCP}
+  - toServices:
+    - k8sService:
+        serviceName: mcp-ops-admin-vmcp-internal
+        namespace: toolhive-system
+    toPorts:
+    - ports:
+      - {port: "8088", protocol: TCP}
   - toServices:
     - k8sService:
         serviceName: tenant-control-controller

@@ -6,7 +6,7 @@
     "previousSourceCommit": "a527dc8383b6dcfd99a520f7c04e0aea2aa3056f",
     "fieldManager": "re8ch-release/observability-chart-birfucate-metering-tenant-infrastructure",
     "sourcePath": "clusters/re8ch/tenant-runtime-authority-resources.yaml",
-    "sourceDigest": "sha256:5cc00b0a73b2bdc64c6707b49901d4ba46db9c2f9403b7717122a1f68df9ab24",
+    "sourceDigest": "sha256:4bf80245868bb41258f9e517193616340ff9f09d5eb67e5bb3297350a5fdf84a",
     "mode": "accepted-runtime-update",
     "forceConflictObjects": [
       "apps/DaemonSet/tenant-infrastructure/tenant-runtime-image-cache",

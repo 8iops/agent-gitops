@@ -36,7 +36,7 @@ def test_replay_requires_exact_healthy_acceptance(tmp_path,monkeypatch,fault):
 def test_matrix_and_workflow_have_no_publishing_inputs(monkeypatch):
     monkeypatch.chdir(ROOT)
     matrix=replay_matrix()
-    assert len(matrix)==21
+    assert len(matrix)==22
     assert all(p['audience']==REPLAY_AUDIENCE for p in matrix)
     text=(ROOT/'.github/workflows/agent-runtime-reconcile.yml').read_text()
     workflow=yaml.safe_load(text)
@@ -67,6 +67,19 @@ def test_scheduled_matrix_is_small_explicit_control_plane_scope(monkeypatch):
         'agent-runtime-toolhive-operator',
     ]
     assert all('-domain-' not in entry['release-id'] for entry in scheduled)
+
+
+def test_exact_tenant_api_adopts_legacy_manager_without_scheduling_domain_writer():
+    exact = yaml.safe_load((ROOT / 'contracts/agent-runtime-exact-tenant-api-manager.yaml').read_text())
+    legacy = yaml.safe_load((ROOT / 'contracts/agent-runtime-domain-tenant-infrastructure.yaml').read_text())
+    assert exact['spec']['authorization']['fieldManager'] == legacy['spec']['authorization']['fieldManager']
+    scheduled = yaml.safe_load((ROOT / 'operations/releases/scheduled-reconcile.yaml').read_text())
+    releases = scheduled['spec']['releases']
+    assert 'agent-runtime-exact-tenant-api-manager' in releases
+    assert 'agent-runtime-domain-tenant-infrastructure' not in releases
+    package = yaml.safe_load((ROOT / 'releases/agent-runtime-exact-tenant-api-manager/kustomization.yaml').read_text())
+    assert package['resources'] == ['tenant-api.yaml', 'tenant-platform-state.yaml']
+    assert exact['spec']['authorization']['objectNames'] == ['tenant-api', 'tenant-platform-state']
 
 
 def test_blocked_reset_is_wired_only_to_execute_job():

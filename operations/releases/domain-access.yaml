@@ -590,6 +590,8 @@ rules:
   - networkpolicies
   resourceNames:
   - cube-compocv-router
+  - cube-custody-api
+  - cube-custody-cube-proxy
   - cube-recovery-internal
   - cube-warehouse-minio
   verbs:
@@ -1243,6 +1245,7 @@ rules:
   resourceNames:
   - admin-api
   - postgresql-provider
+  - tenant-control-controller
   verbs:
   - get
   - patch
@@ -1302,6 +1305,7 @@ rules:
   resources:
   - httproutes
   resourceNames:
+  - agent-session-custody
   - tenant-billing-auth-center
   - tenant-billing-read
   - tenant-credential-redemption

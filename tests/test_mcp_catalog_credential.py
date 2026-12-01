@@ -18,7 +18,7 @@ def test_catalog_runtime_uses_immutable_provider_and_metadata_only_projection():
     container = deployment["spec"]["template"]["spec"]["containers"][0]
     assert container["image"] == (
         "registry.re8ch.com/image/re8ch-postgresql-provider@sha256:"
-        "952eb68c47989e143fe1da14c33216b79ca426ec9a8b14eb762b473668cbb6b7"
+        "740dc318d8df8347ad73dffe198f4a33d26806132fed967b019f19b9e7171ab8"
     )
     assert not {"MCP_CATALOG_ADMIN_TOKEN", "MCP_CATALOG_ADMIN_URL"} & {
         value["name"] for value in container["env"]
@@ -71,3 +71,14 @@ def test_catalog_projection_rbac_is_exact_and_broker_only_adds_patch():
     assert catalog_broker["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
                                         "resourceNames": ["postgresql-mcp-catalog-runtime"],
                                         "verbs": ["get", "patch"]}]
+
+
+def test_catalog_rotation_changes_only_the_fixed_profile_annotation():
+    patch = yaml.safe_load((ROOT / "clusters/re8ch/catalog-runtime-rotation-patch.yaml").read_text())
+    assert patch == {
+        "apiVersion": "tenancy.re8ch.com/v1alpha1", "kind": "TenantServiceInstance",
+        "metadata": {"name": "mcp-catalog-runtime", "namespace": "tenant-infrastructure",
+                     "annotations": {"credentials.re8ch.com/rotation": "20261201-a387cb5e"}},
+    }
+    root = yaml.safe_load((ROOT / "clusters/re8ch/kustomization.yaml").read_text())
+    assert {"path": "catalog-runtime-rotation-patch.yaml"} in root["patches"]
