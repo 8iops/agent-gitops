@@ -19,7 +19,8 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
         item for item in deployment["spec"]["template"]["spec"]["containers"]
         if item["name"] == "runtime"
     )
-    assert "imagePullSecrets" not in deployment["spec"]["template"]["spec"]
+    pod_spec = deployment["spec"]["template"]["spec"]
+    assert pod_spec["imagePullSecrets"] == [{"name": "harbor-registry-pull"}]
     assert container["image"] == "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:53ab051779d27c42a30a8276d8f987099f0e83bf2e8c373525d553a455c44bf6"
     release = next(item for item in container["env"] if item["name"] == "SENTRY_RELEASE")
     assert release["value"] == "tenant-mcp@8692a4e315a9a815a0be7815c10509fd6f35d973"
@@ -27,6 +28,27 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
         "re8ch.com/platform-modules-sha256": "5f1415d45bafad5005e714bfe43933771a4a403e86379b2db3ba3892d4902d67"
     }
     env = {item["name"]: item for item in container["env"]}
+    assert env["NATIVE_SERVICE_MCP_ENABLED"]["value"] == "true"
+    assert env["KUBERNETES_SERVICE_HOST"]["valueFrom"]["fieldRef"] == {
+        "apiVersion": "v1", "fieldPath": "status.hostIP",
+    }
+    assert container["resources"] == {
+        "limits": {"cpu": "1", "memory": "512Mi"},
+        "requests": {"cpu": "50m", "memory": "128Mi"},
+    }
+    assert pod_spec["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"][0]["matchExpressions"][0] == {
+        "key": "kubernetes.io/hostname", "operator": "In", "values": ["r640"],
+    }
+    assert pod_spec["affinity"]["podAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"][0]["topologyKey"] == "kubernetes.io/hostname"
+    for name in (
+        "GITHUB_DELIVERY_APP_ID", "GITHUB_DELIVERY_PRIVATE_KEY",
+        "GITHUB_SECURITY_APP_ID", "GITHUB_SECURITY_PRIVATE_KEY",
+        "GITHUB_COLLABORATION_APP_ID", "GITHUB_COLLABORATION_PRIVATE_KEY",
+        "GITHUB_DEVELOPER_AI_APP_ID", "GITHUB_DEVELOPER_AI_PRIVATE_KEY",
+        "GITHUB_IDENTITY_APP_ID", "GITHUB_IDENTITY_PRIVATE_KEY",
+        "GITHUB_BILLING_APP_ID", "GITHUB_BILLING_PRIVATE_KEY",
+    ):
+        assert "optional" not in env[name]["valueFrom"]["secretKeyRef"]
     assert env["MCP_CATALOG_DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {
         "name": "mcp-catalog-database", "key": "MCP_CATALOG_DATABASE_URL", "optional": False,
     }
