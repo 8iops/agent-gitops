@@ -62,6 +62,24 @@ def test_exact_provider_contract_and_access_are_bounded_to_provider_objects():
         "releases/agent-runtime-exact-tenant-provider-reconciler/tenant-provider-rbac.yaml"
     )
     assert [item["kind"] for item in release] == ["ClusterRole", "ClusterRoleBinding"]
+    service_rule = next(
+        rule for rule in release[0]["rules"] if rule["resources"] == ["services", "endpoints"]
+    )
+    assert service_rule == {
+        "apiGroups": [""],
+        "resources": ["services", "endpoints"],
+        "resourceNames": [
+            "ledger-api-gateway-local",
+            "pg-re8ch-primary",
+            "supabase-studio",
+            "supabase-identity-studio",
+            "supabase-billing-studio",
+            "cube-trial-api",
+            "cube-trial-ops",
+            "cube-trial-proxy",
+        ],
+        "verbs": ["get"],
+    }
     secret_rule = next(rule for rule in release[0]["rules"] if rule["resources"] == ["secrets"])
     assert secret_rule == {
         "apiGroups": [""], "resources": ["secrets"],
