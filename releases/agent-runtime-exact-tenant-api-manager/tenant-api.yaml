@@ -35,11 +35,8 @@ spec:
         podAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
           - labelSelector:
-              matchExpressions:
-              - key: app
-                operator: In
-                values:
-                - admin-api
+              matchLabels:
+                app: admin-api
             topologyKey: kubernetes.io/hostname
       automountServiceAccountToken: true
       containers:

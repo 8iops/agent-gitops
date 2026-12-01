@@ -69,6 +69,16 @@ def test_scheduled_matrix_is_small_explicit_control_plane_scope(monkeypatch):
     assert all('-domain-' not in entry['release-id'] for entry in scheduled)
 
 
+def test_exact_tenant_api_adopts_legacy_manager_without_scheduling_domain_writer():
+    exact = yaml.safe_load((ROOT / 'contracts/agent-runtime-exact-tenant-api-manager.yaml').read_text())
+    legacy = yaml.safe_load((ROOT / 'contracts/agent-runtime-domain-tenant-infrastructure.yaml').read_text())
+    assert exact['spec']['authorization']['fieldManager'] == legacy['spec']['authorization']['fieldManager']
+    scheduled = yaml.safe_load((ROOT / 'operations/releases/scheduled-reconcile.yaml').read_text())
+    releases = scheduled['spec']['releases']
+    assert 'agent-runtime-exact-tenant-api-manager' in releases
+    assert 'agent-runtime-domain-tenant-infrastructure' not in releases
+
+
 def test_blocked_reset_is_wired_only_to_execute_job():
     publisher = yaml.safe_load((ROOT / '.github/workflows/static-release.yml').read_text())
     dry_run = next(step['run'] for step in publisher['jobs']['runtime-dry-run']['steps']

@@ -21,7 +21,10 @@ spec:
     signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
   authorization:
-    fieldManager: re8ch-release/agent-runtime-exact-tenant-api
+    # Preserve the accepted legacy SSA manager identity while the exact
+    # release becomes the sole scheduled writer for tenant-api. This adopts
+    # ownership without a broad force-conflicts takeover.
+    fieldManager: re8ch-release/observability-chart-birfucate-metering-tenant-infrastructure
     resources:
     - apps/Deployment
     - core/PersistentVolumeClaim
