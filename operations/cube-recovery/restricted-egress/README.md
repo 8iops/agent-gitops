@@ -197,3 +197,12 @@ same resolved address, plaintext, other ports, and private destinations. All
 negative traffic must remain denied. Normal Agent session and authorized mail
 acceptance run only after those checks; renew native public metadata through
 another reviewed native preview/apply when its short deadline expires.
+
+After any controlled L7 seed is applied, **do not immediately downgrade to the
+previous network-agent/BPF image**: its old ordinary-NAT behavior treats those
+L7 entries as direct IP permission. Stop CLI/refresh, retain the corrected
+image until the last native resolution deadline has passed (at most120s), and
+confirm by native mapdump that the exact TAP has no unexpired L7 entries before
+rendering a fresh guarded downgrade. Preserve proxy/helper/CA and all original
+VM identities. Before any seed was applied, the ordinary prior-image rollback
+remains available. Never weaken this expiry-and-map-readback fence.
