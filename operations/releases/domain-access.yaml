@@ -1242,6 +1242,7 @@ rules:
   resourceNames:
   - admin-api
   - postgresql-provider
+  - tenant-control-controller
   verbs:
   - get
   - patch
