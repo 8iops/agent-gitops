@@ -842,7 +842,7 @@ apiVersion: tenancy.re8ch.com/v1alpha1
 kind: TenantServiceInstance
 metadata:
   annotations:
-    credentials.re8ch.com/rotation: '1'
+    credentials.re8ch.com/rotation: 20261201-a387cb5e
     tenancy.re8ch.com/idempotency-key: platform-mcp-catalog-runtime-v1
   labels:
     app.kubernetes.io/part-of: birfucate-metering

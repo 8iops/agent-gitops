@@ -71,3 +71,14 @@ def test_catalog_projection_rbac_is_exact_and_broker_only_adds_patch():
     assert catalog_broker["rules"] == [{"apiGroups": [""], "resources": ["secrets"],
                                         "resourceNames": ["postgresql-mcp-catalog-runtime"],
                                         "verbs": ["get", "patch"]}]
+
+
+def test_catalog_rotation_changes_only_the_fixed_profile_annotation():
+    patch = yaml.safe_load((ROOT / "clusters/re8ch/catalog-runtime-rotation-patch.yaml").read_text())
+    assert patch == {
+        "apiVersion": "tenancy.re8ch.com/v1alpha1", "kind": "TenantServiceInstance",
+        "metadata": {"name": "mcp-catalog-runtime", "namespace": "tenant-infrastructure",
+                     "annotations": {"credentials.re8ch.com/rotation": "20261201-a387cb5e"}},
+    }
+    root = yaml.safe_load((ROOT / "clusters/re8ch/kustomization.yaml").read_text())
+    assert {"path": "catalog-runtime-rotation-patch.yaml"} in root["patches"]
