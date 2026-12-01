@@ -4,7 +4,7 @@ from activation import LOCK, render
 
 class ActivationTests(unittest.TestCase):
     def setUp(self):
-        self.snapshot={'metadata':{'namespace':'cube-trial','name':'cube-recovery-cube-node-test','uid':'uid','resourceVersion':'42'},'hostNetwork':False,'containers':[{'name':'cubelet','image':'unchanged'},{'name':'network-agent','image':LOCK['previousNetworkAgent']}],'ephemeralContainersFieldPresent':False,'ephemeralContainerNames':[],'networkCIDR':'172.16.0.0/18','gateway':'172.16.0.1'}
+        self.snapshot={'metadata':{'namespace':'cube-trial','name':'cube-recovery-node-test','uid':'uid','resourceVersion':'42'},'hostNetwork':False,'containers':[{'name':'cubelet','image':'unchanged'},{'name':'network-agent','image':LOCK['previousNetworkAgent']}],'ephemeralContainersFieldPresent':False,'ephemeralContainerNames':[],'networkCIDR':'172.16.0.0/18','gateway':'172.16.0.1'}
     def test_network_only_image_with_uid_rv_and_index_guards(self):
         patch=render(self.snapshot,'network')
         self.assertEqual([p['path'] for p in patch[:2]],['/metadata/uid','/metadata/resourceVersion'])

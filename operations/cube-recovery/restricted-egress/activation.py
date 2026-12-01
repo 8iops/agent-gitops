@@ -9,7 +9,7 @@ LOCK = json.loads((HERE / 'release.json').read_text())
 
 def render(snapshot, stage):
     meta = snapshot['metadata']
-    if meta['namespace'] != 'cube-trial' or not meta['name'].startswith('cube-recovery-cube-node-'):
+    if meta['namespace'] != 'cube-trial' or not meta['name'].startswith('cube-recovery-node-'):
         raise ValueError('exact existing Cube recovery Pod required')
     if not meta.get('uid') or not meta.get('resourceVersion') or snapshot.get('hostNetwork'):
         raise ValueError('UID/resourceVersion and isolated Pod netns required')

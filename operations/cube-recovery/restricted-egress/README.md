@@ -20,7 +20,7 @@ service, unknown image/configuration, absent gateway or changed identities.
 Provide a sanitized snapshot to `activation.py --snapshot FILE --stage STAGE`:
 
 ```json
-{"metadata":{"namespace":"cube-trial","name":"cube-recovery-cube-node-EXACT","uid":"OBSERVED","resourceVersion":"OBSERVED"},"hostNetwork":false,"containers":[{"name":"network-agent","image":"EXACT_CURRENT_IMAGE"},{"name":"cubelet","image":"EXACT_CURRENT_IMAGE"}],"ephemeralContainersFieldPresent":false,"ephemeralContainerNames":[],"networkCIDR":"OBSERVED_CIDR","gateway":"OBSERVED_GATEWAY"}
+{"metadata":{"namespace":"cube-trial","name":"cube-recovery-node-EXACT","uid":"OBSERVED","resourceVersion":"OBSERVED"},"hostNetwork":false,"containers":[{"name":"network-agent","image":"EXACT_CURRENT_IMAGE"},{"name":"cubelet","image":"EXACT_CURRENT_IMAGE"}],"ephemeralContainersFieldPresent":false,"ephemeralContainerNames":[],"networkCIDR":"OBSERVED_CIDR","gateway":"OBSERVED_GATEWAY"}
 ```
 
 Container array order must match the real Pod; omit all other fields. No token,
