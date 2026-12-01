@@ -27,3 +27,8 @@ commit-addressed release asset. Production workflows install that asset with
 `operations/gitops-cli-install.sh`, which rejects mutable versions and verifies
 the pinned SHA-256 before execution. Go is needed by the release builder and
 tests, not by delivery jobs.
+
+Production jobs still check out their exact source revision because the Python
+release engine, signed contracts, schemas, and rendered desired state are
+reviewed inputs to the delivery transaction. A CLI-only consumer can run the
+POSIX installer directly without a repository checkout.
