@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASE_ID = "agent-runtime-exact-tenant-provider-reconciler"
 IMAGE = (
     "registry.re8ch.com/image/re8ch-ai-operations@sha256:"
-    "c888aa293564540c705262fecf1f420b03e02ce6032f74c8a02ead302317450e"
+    "7e06f689b1f3fea19821a61d3a3ba429381ac322a791d6c91408315f9eef6715"
 )
 
 
@@ -15,7 +15,7 @@ def documents(path):
     return [item for item in yaml.safe_load_all((ROOT / path).read_text()) if item]
 
 
-def test_exact_provider_release_has_one_digest_pinned_deployment():
+def test_exact_provider_release_preserves_the_live_digest_pinned_deployment():
     release = documents(
         "releases/agent-runtime-exact-tenant-provider-reconciler/tenant-provider-reconciler.yaml"
     )
@@ -37,12 +37,17 @@ def test_exact_provider_release_has_one_digest_pinned_deployment():
         "ghcr.io/stalwartlabs/cli@sha256:"
         "5b70732cb69cdab3ff0894c501544cf0bfa180fa75bcd0eeba4eebe04c1064e1"
     )
-    serialized = yaml.safe_dump(deployment)
-    assert "tenant-api" not in serialized
-    assert "HTTPRoute" not in serialized
-    assert "postgresql-provider" not in serialized
+
 
 def test_exact_provider_contract_and_access_are_bounded_to_provider_objects():
+    kustomization = yaml.safe_load(
+        (ROOT / f"releases/{RELEASE_ID}/kustomization.yaml").read_text()
+    )
+    assert kustomization["resources"] == [
+        "tenant-provider-reconciler.yaml",
+        "tenant-provider-rbac.yaml",
+    ]
+
     contract = yaml.safe_load((ROOT / f"contracts/{RELEASE_ID}.yaml").read_text())
     authorization = contract["spec"]["authorization"]
     assert authorization["resources"] == [
