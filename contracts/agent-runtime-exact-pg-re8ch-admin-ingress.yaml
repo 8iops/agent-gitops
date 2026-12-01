@@ -1,0 +1,47 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-pg-re8ch-admin-ingress
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: toolhive-system
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-pg-re8ch-admin-ingress
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-exact-pg-re8ch-admin-ingress
+    resources:
+    - networking.k8s.io/NetworkPolicy
+    objectNames:
+    - ops-admin-from-pg-re8ch-mcp
+    allowClusterScoped: false
+    requireExisting: false
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:43ee4352f1392aa0d06788210477d83bcd46373dd2ca3caeeae45032062dc472
+  lifecycle:
+    prune: true
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - PersistentVolume
+    - PersistentVolumeClaim
+    - Secret
+    - StorageClass
+    deletionAllowlist: []
+    stages:
+    - name: runtime
+      kinds:
+      - NetworkPolicy

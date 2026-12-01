@@ -221,3 +221,18 @@ def test_governed_migration_backend_has_exact_transport():
         "toServices": [{"k8sService": {"serviceName": "mcp-ops-admin-vmcp-internal", "namespace": "toolhive-system"}}],
         "toPorts": [{"ports": [{"port": "8088", "protocol": "TCP"}]}],
     }
+
+
+def test_governed_admin_ingress_admits_only_exact_migration_facade():
+    items = documents('releases/agent-runtime-exact-pg-re8ch-admin-ingress/resources.yaml')
+    assert len(items) == 1
+    policy = items[0]
+    assert policy['metadata'] == {'name':'ops-admin-from-pg-re8ch-mcp', 'namespace':'toolhive-system'}
+    assert policy['spec'] == {
+        'podSelector': {'matchLabels': {'app':'ops-admin-vmcp-internal', 'toolhive-name':'ops-admin-vmcp-internal'}},
+        'policyTypes':['Ingress'],
+        'ingress':[{'from':[{
+            'namespaceSelector':{'matchLabels':{'kubernetes.io/metadata.name':'tenant-infrastructure'}},
+            'podSelector':{'matchLabels':{'app.kubernetes.io/name':'pg-re8ch-mcp'}},
+        }], 'ports':[{'port':8088, 'protocol':'TCP'}]}],
+    }
