@@ -17,7 +17,7 @@ def runtime():
                 if container['name'] == 'runtime')
 
 
-def test_unprovisioned_additional_capabilities_do_not_block_the_shared_login_runtime():
+def test_live_adopted_capability_secrets_are_required():
     env = {item['name']: item for item in runtime()['env']}
     roles = {'DELIVERY': 'delivery', 'SECURITY': 'security',
              'COLLABORATION': 'collaboration', 'DEVELOPER_AI': 'developer-ai',
@@ -25,7 +25,7 @@ def test_unprovisioned_additional_capabilities_do_not_block_the_shared_login_run
     for variable, role in roles.items():
         for suffix, key in [('APP_ID', 'app-id'), ('PRIVATE_KEY', 'private-key')]:
             ref = env[f'GITHUB_{variable}_{suffix}']['valueFrom']['secretKeyRef']
-            assert ref == {'name': f'github-enterprise-{role}-app', 'key': key, 'optional': True}
+            assert ref == {'name': f'github-enterprise-{role}-app', 'key': key}
 
 
 def test_primary_governance_and_claim_credentials_remain_required():
