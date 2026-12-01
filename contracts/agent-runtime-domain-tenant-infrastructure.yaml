@@ -86,7 +86,7 @@ spec:
     - policy/PodDisruptionBudget/tenant-infrastructure/tenant-control-controller
     - tenancy.re8ch.com/TenantServiceInstance/tenant-infrastructure/mcp-catalog-runtime
   inventory:
-    digest: sha256:4e7f6316d79e5944032c571c61d9f22541126a350b91972a62d42c04280695d7
+    digest: sha256:97a95d38b9f15b55134f031cc2cb255521174e0967bcb6dd708250741295c914
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
