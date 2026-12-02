@@ -1,0 +1,38 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-doubao-auth
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-doubao-auth
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-exact-doubao-auth
+    resources:
+    - core/Secret
+    objectNames:
+    - tenant-doubao-auth
+    allowClusterScoped: false
+    requireExisting: false
+  inventory:
+    digest: sha256:f2398c31720ffcbcb42848b290e073652451e2eb54e883ebb9289a7bd66b008c
+  lifecycle:
+    prune: true
+    healthTimeoutSeconds: 60
+    protectedKinds:
+    - Secret
+    deletionAllowlist: []
