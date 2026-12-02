@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: tenant-doubao-auth
+  namespace: tenant-infrastructure
+type: Opaque
+stringData:
+  app-secret: ENC[AES256_GCM,data:WH2LBYA/hveEJx438QLqay5WbJyZq1DgiLScVBqf8kQ=,iv:D2PKLUp/i86+iGsM6LqYf9rZvZpBcj3SBJfUlezZ9LM=,tag:g0KJ/Gz++kVFm8tY+o/AVg==,type:str]
+  token-encryption-key: ENC[AES256_GCM,data:PBPLYBBrO8cs7pb9Fh19LlwZLcM0gi5fPvSh/GiLG3/aeRns5SIZ6GQtB4k=,iv:47kIJqhEe+RbRcu8s87HZNt6vjs/Tp/9jNm6PqQpvD8=,tag:R6wbdgLnRrWCY31WfxOX4g==,type:str]
+sops:
+  age:
+  - enc: |
+      -----BEGIN AGE ENCRYPTED FILE-----
+      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBVRDBIRlg4b2ltdnN4NHVL
+      NHU3T2I0dUxlM0wzdGlIVWpYaFhsQTZtQUY0CnprY1k2OTZ0OWVabnc1YzRBcEhH
+      eEhCYXU5UTI0bTU1UlFpV2xlQWZJWDQKLS0tIGZKQ1VUdkxiT3o1QzFNQzI0YU0v
+      RGcrTGliZzdrelVDMmxMT1kybXNJNkEKlP9ex3To/j85ZXjhcf+uVFIhpkAaIaf+
+      ePsIuU/Hs9/B5DShr550m82C6aMOHHLQQss0XprpXb7FNnSQ2e9C6g==
+      -----END AGE ENCRYPTED FILE-----
+    recipient: age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj
+  encrypted_regex: ^(data|stringData)$
+  lastmodified: "2026-12-02T23:25:10Z"
+  mac: ENC[AES256_GCM,data:MxbdEKuWkIjvxpS6e5pLfx/vFce3rzDEYKnONEB5f5QcxdZiQvKeLsxYxLmgO1n91Rh+HiouDYekLf+fANv44JGnNEZCyssMs2Upf2W+nIlIjT6PpCePamuIfnXJVFspOft1zNFmNIyhNxM83jK/rCNQ8N4J6iHc1R8eK3uHbCo=,iv:GiDdJ54q+U5nYYYDtJszEjJav49wK9lrdQKCx1wNw+0=,tag:gki+rcb8wotfIyA6dh4C8g==,type:str]
+  version: 3.13.3
