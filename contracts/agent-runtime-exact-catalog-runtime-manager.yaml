@@ -31,6 +31,7 @@ spec:
     - networking.k8s.io/Ingress
     - networking.k8s.io/NetworkPolicy
     - policy/PodDisruptionBudget
+    - cilium.io/CiliumNetworkPolicy
     objectNames:
     - catalog-runtime-dns-authority
     - catalog-runtime-mcp
@@ -38,12 +39,13 @@ spec:
     - re8ch-catalog-runtime
     - re8ch-catalog-runtime-state
     - re8ch-catalog-runtime-state-rbd
+    - catalog-runtime-gateway-ingress
     allowClusterScoped: false
     requireExisting: false
     forceConflictObjects:
     - apps/Deployment/tenant-infrastructure/re8ch-catalog-runtime
   inventory:
-    digest: sha256:103b1872b23136b7c919467a2382941aafa944253227d35c818dca57712c0bac
+    digest: sha256:450e09a5315a50d4adcede3bcc43746f1e2dcf66a3e03c0e9bcfcad1ee76e258
   lifecycle:
     prune: true
     healthTimeoutSeconds: 300

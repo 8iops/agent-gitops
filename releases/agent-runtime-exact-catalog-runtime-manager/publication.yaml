@@ -58,3 +58,20 @@ spec:
               number: 19448
         path: /
         pathType: Prefix
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: catalog-runtime-gateway-ingress
+  namespace: tenant-infrastructure
+spec:
+  endpointSelector:
+    matchLabels:
+      app: re8ch-catalog-runtime
+  ingress:
+  - fromEntities:
+    - ingress
+    toPorts:
+    - ports:
+      - port: '19448'
+        protocol: TCP
