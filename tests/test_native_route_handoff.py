@@ -1,0 +1,23 @@
+from pathlib import Path
+import yaml
+
+ROOT = Path(__file__).parents[1]
+
+
+def test_existing_tenant_entry_hands_off_only_native_mcp():
+    exact = yaml.safe_load((ROOT / 'releases/agent-runtime-exact-tenant-api-manager/tenant-native-mcp.yaml').read_text())
+    source = next(d for d in yaml.safe_load_all((ROOT / 'clusters/re8ch/tenant-runtime-authority-resources.yaml').read_text()) if d and d.get('kind') == 'HTTPRoute' and d['metadata']['name'] == 'tenant-native-mcp')
+    assert exact == source
+    paths = {m['path']['value'] for r in exact['spec']['rules'] for m in r.get('matches', [])}
+    assert '/tenant-native/mcp' not in paths
+    assert {'/tenant-self-service/mcp', '/collaboration/oauth/callback', '/.well-known/oauth-protected-resource/tenant-native/mcp', '/.well-known/openai-apps-challenge'} <= paths
+    assert all(b['name'] == 'tenant-api' for r in exact['spec']['rules'] for b in r['backendRefs'])
+    contract = yaml.safe_load((ROOT / 'contracts/agent-runtime-exact-tenant-api-manager.yaml').read_text())
+    assert contract['spec']['lifecycle']['prune'] is False
+    assert contract['spec']['authorization']['requireExisting'] is True
+    assert 'gateway.networking.k8s.io/HTTPRoute' in contract['spec']['authorization']['resources']
+    assert 'tenant-native-mcp' in contract['spec']['authorization']['objectNames']
+    assert contract['spec']['authorization']['forceConflictObjects'] == [
+        'apps/Deployment/tenant-infrastructure/tenant-api',
+        'gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-native-mcp',
+    ]
