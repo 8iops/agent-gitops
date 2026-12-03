@@ -250,7 +250,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: runtime
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:b6d5e3f4d568801e448f0269171895d2a33a2345f3bba8a0e38959174a59d589
+        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:51314f82cace5e1bafece1ebebe072a9d179bed8ef5cf7d75ecba92f0284e461
         imagePullPolicy: IfNotPresent
         envFrom:
         - secretRef:
@@ -1875,7 +1875,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:35844ccbcc0a4069f1e33d3ee9cf8c6992d02769661334b8cb21de373dff4507
+        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:51314f82cace5e1bafece1ebebe072a9d179bed8ef5cf7d75ecba92f0284e461
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
