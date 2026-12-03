@@ -22,7 +22,9 @@ def run(script, *, contract=None, cluster=None):
         raise ValueError('unsupported writer protocol')
     if protocol == 'shared-v1' and cluster == 're8ch':
         with hold(Executor().command):
-            subprocess.run(['bash', '-euo', 'pipefail', str(script)], check=True)
+            child_env = os.environ.copy()
+            child_env.pop('CLOUD_SSA_WRITER_PROTOCOL', None)
+            subprocess.run(['bash', '-euo', 'pipefail', str(script)], check=True, env=child_env)
     else:
         # Other cluster APIs retain their existing independent writer protocol.
         subprocess.run(['bash', '-euo', 'pipefail', str(script)], check=True)
