@@ -106,7 +106,8 @@ def test_publish_never_receives_age_key_and_runtime_steps_are_protected():
             "inputs.contract == 'contracts/agent-runtime-exact-doubao-auth.yaml'",
             "inputs.contract != 'contracts/agent-runtime-exact-doubao-auth.yaml'",
         }
-        assert all('SOPS_AGE_KEY_FILE=' in step['run'] for step in secret_steps)
+        assert all('test -n "$SELECTED_SOPS_AGE_KEY"' in step['run'] for step in secret_steps)
+        assert all('SOPS_AGE_KEY<<SOPS_KEY_EOF' in step['run'] for step in secret_steps)
         runtime_step=next(step for step in job['steps'] if 'cosign verify' in step.get('run',''))
         assert 'SOPS_AGE_KEY' not in runtime_step.get('env',{})
 

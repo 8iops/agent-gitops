@@ -221,16 +221,14 @@ jobs:
         if: inputs.contract == 'contracts/agent-runtime-exact-doubao-auth.yaml'
         env: {SELECTED_SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY_NEXT }}'}
         run: |
-          umask 077
-          printf '%s\n' "$SELECTED_SOPS_AGE_KEY" > "$RUNNER_TEMP/sops-age-key.txt"
-          echo "SOPS_AGE_KEY_FILE=$RUNNER_TEMP/sops-age-key.txt" >> "$GITHUB_ENV"
+          test -n "$SELECTED_SOPS_AGE_KEY"
+          printf 'SOPS_AGE_KEY<<SOPS_KEY_EOF\n%s\nSOPS_KEY_EOF\n' "$SELECTED_SOPS_AGE_KEY" >> "$GITHUB_ENV"
       - name: Select current SOPS key for other contracts
         if: inputs.contract != 'contracts/agent-runtime-exact-doubao-auth.yaml'
         env: {SELECTED_SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY }}'}
         run: |
-          umask 077
-          printf '%s\n' "$SELECTED_SOPS_AGE_KEY" > "$RUNNER_TEMP/sops-age-key.txt"
-          echo "SOPS_AGE_KEY_FILE=$RUNNER_TEMP/sops-age-key.txt" >> "$GITHUB_ENV"
+          test -n "$SELECTED_SOPS_AGE_KEY"
+          printf 'SOPS_AGE_KEY<<SOPS_KEY_EOF\n%s\nSOPS_KEY_EOF\n' "$SELECTED_SOPS_AGE_KEY" >> "$GITHUB_ENV"
       - name: Acquire exact OIDC identity
         env:
           EXECUTOR_AUDIENCE: '${{ needs.validate.outputs.audience }}'
@@ -352,16 +350,14 @@ jobs:
         if: inputs.contract == 'contracts/agent-runtime-exact-doubao-auth.yaml'
         env: {SELECTED_SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY_NEXT }}'}
         run: |
-          umask 077
-          printf '%s\n' "$SELECTED_SOPS_AGE_KEY" > "$RUNNER_TEMP/sops-age-key.txt"
-          echo "SOPS_AGE_KEY_FILE=$RUNNER_TEMP/sops-age-key.txt" >> "$GITHUB_ENV"
+          test -n "$SELECTED_SOPS_AGE_KEY"
+          printf 'SOPS_AGE_KEY<<SOPS_KEY_EOF\n%s\nSOPS_KEY_EOF\n' "$SELECTED_SOPS_AGE_KEY" >> "$GITHUB_ENV"
       - name: Select current SOPS key for other contracts
         if: inputs.contract != 'contracts/agent-runtime-exact-doubao-auth.yaml'
         env: {SELECTED_SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY }}'}
         run: |
-          umask 077
-          printf '%s\n' "$SELECTED_SOPS_AGE_KEY" > "$RUNNER_TEMP/sops-age-key.txt"
-          echo "SOPS_AGE_KEY_FILE=$RUNNER_TEMP/sops-age-key.txt" >> "$GITHUB_ENV"
+          test -n "$SELECTED_SOPS_AGE_KEY"
+          printf 'SOPS_AGE_KEY<<SOPS_KEY_EOF\n%s\nSOPS_KEY_EOF\n' "$SELECTED_SOPS_AGE_KEY" >> "$GITHUB_ENV"
       - name: Acquire exact OIDC identity
         env:
           EXECUTOR_AUDIENCE: '${{ needs.validate.outputs.audience }}'
