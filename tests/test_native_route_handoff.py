@@ -17,3 +17,7 @@ def test_existing_tenant_entry_hands_off_only_native_mcp():
     assert contract['spec']['authorization']['requireExisting'] is True
     assert 'gateway.networking.k8s.io/HTTPRoute' in contract['spec']['authorization']['resources']
     assert 'tenant-native-mcp' in contract['spec']['authorization']['objectNames']
+    assert contract['spec']['authorization']['forceConflictObjects'] == [
+        'apps/Deployment/tenant-infrastructure/tenant-api',
+        'gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-native-mcp',
+    ]

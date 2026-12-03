@@ -37,6 +37,7 @@ spec:
     requireExisting: true
     forceConflictObjects:
     - apps/Deployment/tenant-infrastructure/tenant-api
+    - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-native-mcp
   inventory:
     digest: sha256:95a6d8ee9a5cbbfad270efcbbb1fb53f0943a72a271a73936cf37da568a1df6b
   lifecycle:
