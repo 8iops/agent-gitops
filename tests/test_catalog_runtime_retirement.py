@@ -63,6 +63,7 @@ def test_catalog_runtime_release_is_create_capable_and_bounded():
     assert set(auth["objectNames"]) == {
         "catalog-runtime-mcp",
         "catalog-runtime-dns-authority",
+        "catalog-runtime-gateway-ingress",
         "postgresql-provider-catalog-runtime",
         "re8ch-catalog-runtime",
         "re8ch-catalog-runtime-state",
