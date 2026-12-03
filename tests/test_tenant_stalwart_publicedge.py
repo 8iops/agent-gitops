@@ -22,7 +22,7 @@ def tenant_runtime_environment(path):
 def test_tenant_stalwart_uses_reviewed_live_adoption():
     for path in (SOURCE, EXACT):
         runtime, env = tenant_runtime_environment(path)
-        expected_image = "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:51314f82cace5e1bafece1ebebe072a9d179bed8ef5cf7d75ecba92f0284e461"
+        expected_image = "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:dd4c8b49cd39c6bd5ee3479ec1be8f504fda3cf13bd9e3a087f7ddbfe929109c"
         assert runtime["image"] == expected_image
         assert env["LITELLM_GATEWAY_URL"] == "https://litellm.service.re8ch.com/v1"
         assert env["STALWART_URL"] == "https://id.re8ch.com"

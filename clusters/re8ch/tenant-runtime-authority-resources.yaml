@@ -250,7 +250,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: runtime
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:51314f82cace5e1bafece1ebebe072a9d179bed8ef5cf7d75ecba92f0284e461
+        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:dd4c8b49cd39c6bd5ee3479ec1be8f504fda3cf13bd9e3a087f7ddbfe929109c
         imagePullPolicy: IfNotPresent
         envFrom:
         - secretRef:
@@ -301,6 +301,8 @@ spec:
           value: '19448'
         - name: PUBLIC_MCP_URL
           value: https://tools.service.re8ch.com/tenant-native/mcp
+        - name: CATALOG_SESSION_ACCEPTANCE
+          value: 'true'
         - name: OPENAI_APPS_CHALLENGE_TOKEN
           value: 6n3O48vy3O89euYVrri4aHJMeUJ_vkofxLpzxv-6TTE
         - name: PUBLIC_ORIGIN
@@ -1875,7 +1877,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:51314f82cace5e1bafece1ebebe072a9d179bed8ef5cf7d75ecba92f0284e461
+        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:dd4c8b49cd39c6bd5ee3479ec1be8f504fda3cf13bd9e3a087f7ddbfe929109c
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
