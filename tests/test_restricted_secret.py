@@ -1,3 +1,4 @@
+import base64
 import copy
 import json
 import subprocess
@@ -69,6 +70,19 @@ def test_decrypted_secret_identity_and_key_parity_cannot_change(mutation):
             envelope(),
             lambda *args, **kwargs: subprocess.CompletedProcess([], 0, json.dumps(plain), ""),
         )
+
+
+def test_decrypted_string_data_is_normalized_for_server_side_apply():
+    result = decrypt_secret(
+        envelope(),
+        lambda *args, **kwargs: subprocess.CompletedProcess([], 0, json.dumps(plaintext()), ""),
+    )
+
+    assert "stringData" not in result
+    assert result["data"] == {
+        "app-secret": base64.b64encode(b"secret-value").decode(),
+        "token-encryption-key": base64.b64encode(b"key-value").decode(),
+    }
 
 
 def test_doubao_release_is_exact_and_contains_no_plaintext():
