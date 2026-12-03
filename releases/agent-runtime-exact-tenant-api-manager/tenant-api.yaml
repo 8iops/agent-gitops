@@ -101,11 +101,11 @@ spec:
         - name: TENANT_CONTROL_URL
           value: http://tenant-control-controller.tenant-infrastructure.svc
         - name: AUTH_DISCOVERY_URL
-          value: http://supabase-identity-auth.supabase-identity.svc:9999/.well-known/oauth-authorization-server
+          value: https://db-rw.re8ch.com/auth/v1/.well-known/oauth-authorization-server
         - name: DEX_USERINFO_URL
-          value: https://api.re8ch.com/auth/userinfo
+          value: https://db-rw.re8ch.com/auth/v1/oauth/userinfo
         - name: SUPABASE_USER_URL
-          value: http://supabase-identity-auth.supabase-identity.svc:9999/user
+          value: https://db-rw.re8ch.com/auth/v1/user
         - name: HARBOR_SUPPLY_CHAIN_URL
           value: http://harbor-supply-chain.tenant-infrastructure.svc
         - name: HARBOR_SUPPLY_CHAIN_REQUIRED
@@ -173,13 +173,13 @@ spec:
         - name: STALWART_CONNECT_URL
           value: http://stalwart.mail-system.svc.cluster.local:8080
         - name: STALWART_CLIENT_ID
-          value: stalwart-webui
+          value: 705c1168-43d8-4ec3-980a-0327a59c7fc6
         - name: COLLABORATION_AUTH_MODE
           value: auth-hub-pkce
         - name: STALWART_AUTHORIZATION_URL
-          value: https://auth.re8ch.com/authorize
+          value: https://db-rw.re8ch.com/auth/v1/oauth/authorize
         - name: STALWART_TOKEN_URL
-          value: https://auth.re8ch.com/token
+          value: https://db-rw.re8ch.com/auth/v1/oauth/token
         - name: STALWART_REDIRECT_URI
           value: https://tools.service.re8ch.com/collaboration/oauth/callback
         - name: PLATFORM_MODULE_REGISTRY

@@ -28,9 +28,9 @@ def test_tenant_stalwart_uses_reviewed_live_adoption():
         assert env["STALWART_URL"] == "https://id.re8ch.com"
         if path == EXACT:
             assert env["STALWART_CONNECT_URL"] == "http://stalwart.mail-system.svc.cluster.local:8080"
-            assert env["STALWART_CLIENT_ID"] == "stalwart-webui"
-            assert env["STALWART_AUTHORIZATION_URL"] == "https://auth.re8ch.com/authorize"
-            assert env["STALWART_TOKEN_URL"] == "https://auth.re8ch.com/token"
+            assert env["STALWART_CLIENT_ID"] == "705c1168-43d8-4ec3-980a-0327a59c7fc6"
+            assert env["STALWART_AUTHORIZATION_URL"] == "https://db-rw.re8ch.com/auth/v1/oauth/authorize"
+            assert env["STALWART_TOKEN_URL"] == "https://db-rw.re8ch.com/auth/v1/oauth/token"
         else:
             assert "STALWART_CONNECT_URL" not in env
             assert env["STALWART_CLIENT_ID"] == "705c1168-43d8-4ec3-980a-0327a59c7fc6"
