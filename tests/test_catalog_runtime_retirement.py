@@ -61,6 +61,8 @@ def test_catalog_runtime_release_is_create_capable_and_bounded():
         "core/PersistentVolumeClaim/tenant-infrastructure/re8ch-catalog-runtime-state"
     ]
     assert set(auth["objectNames"]) == {
+        "catalog-runtime-mcp",
+        "catalog-runtime-dns-authority",
         "postgresql-provider-catalog-runtime",
         "re8ch-catalog-runtime",
         "re8ch-catalog-runtime-state",
@@ -86,3 +88,16 @@ def test_catalog_runtime_exact_access_tracks_rbd_claim():
         "resourceNames": ["re8ch-catalog-runtime-state"],
         "verbs": ["delete"],
     }]
+
+
+def test_catalog_publication_reuses_publicedge_without_changing_aggregate():
+    docs = list(yaml.safe_load_all((RELEASE.parent / 'publication.yaml').read_text()))
+    route = next(x for x in docs if x['kind'] == 'HTTPRoute')
+    dns = next(x for x in docs if x['kind'] == 'Ingress')
+    assert route['spec']['hostnames'] == ['catalog-runtime.service.re8ch.com']
+    assert route['spec']['parentRefs'][0]['sectionName'] == 'service-wildcard-https'
+    for rule in route['spec']['rules']:
+        assert rule['backendRefs'] == [{'name': 're8ch-catalog-runtime', 'port': 19448}]
+    assert dns['spec']['ingressClassName'] == 'external-dns-only'
+    assert dns['metadata']['annotations']['external-dns.alpha.kubernetes.io/target'] == 'tools.service.re8ch.com'
+    assert all(x['kind'] != 'VirtualMCPServer' for x in docs)
