@@ -67,3 +67,9 @@ def test_toolhive_release_can_create_only_reviewed_native_crs():
     assert {rule["resources"][0] for rule in create_rules} == {
         "mcpgroups", "mcpoidcconfigs", "mcpservers", "serviceaccounts", "virtualmcpservers",
     }
+    by_resource = {rule["resources"][0]: rule for rule in create_rules}
+    assert "mobile-control-gateway-backend" in by_resource["serviceaccounts"]["resourceNames"]
+    assert "mobile-control-gateway-backend" in by_resource["mcpservers"]["resourceNames"]
+    assert all("mobile-control-gateway-backend" not in rule["resourceNames"]
+               for rule in role["rules"]
+               if rule["resources"][0] not in {"serviceaccounts", "mcpservers"})
