@@ -36,7 +36,8 @@ spec:
     - re8ch-catalog-runtime-state-rbd
     allowClusterScoped: false
     requireExisting: false
-    forceConflictObjects: []
+    forceConflictObjects:
+    - apps/Deployment/tenant-infrastructure/re8ch-catalog-runtime
   inventory:
     digest: sha256:3ecd97a1e5b28dd0d58d692d26cb9b200cd1ff98a87d4aad455091568893f05d
   lifecycle:
