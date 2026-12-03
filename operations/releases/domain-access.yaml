@@ -164,7 +164,7 @@ rules:
   resources:
   - configmaps
   resourceNames:
-  - api-conformance-code-b85hdm9t6c
+  - api-conformance-code-c7m4gf45g6
   - ssa-state-agent-runtime-domain-api-conformance-system
   verbs:
   - get

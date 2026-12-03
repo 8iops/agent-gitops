@@ -29,7 +29,7 @@ spec:
     - core/ConfigMap
     - core/ServiceAccount
     objectNames:
-    - api-conformance-code-b85hdm9t6c
+    - api-conformance-code-c7m4gf45g6
     - api-conformance-controller
     - api-conformance-default-deny
     - cloud-functions-commerce
@@ -50,10 +50,10 @@ spec:
     - conformance.re8ch.com/APIConformanceTarget/api-conformance-system/commerce-public-contract
     - conformance.re8ch.com/APIConformanceTarget/api-conformance-system/identity-public-denial-contract
     - conformance.re8ch.com/APIConformanceTarget/api-conformance-system/payment-public-contract
-    - core/ConfigMap/api-conformance-system/api-conformance-code-b85hdm9t6c
+    - core/ConfigMap/api-conformance-system/api-conformance-code-c7m4gf45g6
     - core/ServiceAccount/api-conformance-system/api-conformance-controller
   inventory:
-    digest: sha256:8920ccaa6fe7978f2861bcce277b58af5b28e21b3a50e1088715b60d9014f7ca
+    digest: sha256:8460dc5c8b016dfe7a314faade1e9a9110b9e7ee8542b6d4c7032af776fe5595
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

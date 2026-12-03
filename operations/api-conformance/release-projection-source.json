@@ -1,0 +1,17 @@
+{
+  "repository": "re8ch/service-backend",
+  "revision": "b6e89e55ee557f8d089c710d8116f63de5dd0a7f",
+  "pullRequest": 4172,
+  "configMapName": "api-conformance-code-c7m4gf45g6",
+  "files": {
+    "budget_hooks.py": "sha256:fb3b4f4374f3805c6f65fbe02d091fc34436509e1a3afdd1469de5490e2a82f7",
+    "contract.py": "sha256:494e318c3a22324081885b09454b31b41d583c068fb428c995b1043ba66b1627",
+    "controller.py": "sha256:2c072d5344ef4ca08006397b9faaa9dbda75b3a329204c6f4658dcda46624dae",
+    "delivery.py": "sha256:1800c7131032bdbbf1e216fce906f63d0053c5107db838db24059eabb1523685",
+    "release_projection_controller.py": "sha256:1fc550c1d9d35e0943e773e3ad4f204260a286bf5ca90e4de482bcf2813654b6",
+    "release_projection_probe.py": "sha256:fa9e49e1b6e12220992dd390564b96933c27518c478d1e62eb6906b6ae8ac54e",
+    "request_budget.py": "sha256:6ae837b02d4053471ea02ca4e30c7ae41c78df7d897ad7e0589ba6c8c1f509e0",
+    "runner.py": "sha256:910f9beca76cc4e41c1f2cac37fa5fe825dc65cf5855d7d5b7228ba23d35c59e"
+  },
+  "runCRDSpecDigest": "sha256:26e81998ab9448bc416d6902411e8b129eaaeaee2a4f29f542148210ebe5d129"
+}
