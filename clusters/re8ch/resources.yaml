@@ -7799,7 +7799,7 @@ metadata:
   labels:
     ai.connectool.io/distribution-plane: toolhive
     ai.connectool.io/runtime-owner: catalog-runtime
-    re8ch.com/publication-stage: shadow
+    re8ch.com/publication-stage: active
 spec:
   audit:
     enabled: true
@@ -7880,7 +7880,7 @@ spec:
     aggregation:
       conflictResolution: prefix
       conflictResolutionConfig: {prefixFormat: "{workload}_"}
-      tools: [{workload: tenant-api-backend}]
+      tools: [{workload: re8ch-catalog-runtime-backend}]
     operational:
       failureHandling:
         partialFailureMode: best_effort
@@ -7888,7 +7888,7 @@ spec:
         healthCheckTimeout: 10s
         unhealthyThreshold: 3
         circuitBreaker: {enabled: false, failureThreshold: 5, timeout: 1m}
-      listChanged: {disabledWorkloads: [tenant-api-backend]}
+      listChanged: {disabledWorkloads: []}
     audit: {enabled: true, component: re8ch-native, includeRequestData: false, includeResponseData: false}
   podTemplateSpec:
     spec:

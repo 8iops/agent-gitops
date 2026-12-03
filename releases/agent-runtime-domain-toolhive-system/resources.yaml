@@ -2040,7 +2040,7 @@ metadata:
   labels:
     ai.connectool.io/distribution-plane: toolhive
     ai.connectool.io/runtime-owner: catalog-runtime
-    re8ch.com/publication-stage: shadow
+    re8ch.com/publication-stage: active
   name: re8ch-catalog-runtime-backend
   namespace: toolhive-system
 spec:
@@ -2166,7 +2166,7 @@ spec:
       conflictResolutionConfig:
         prefixFormat: '{workload}_'
       tools:
-      - workload: tenant-api-backend
+      - workload: re8ch-catalog-runtime-backend
     audit:
       component: re8ch-native
       enabled: true
@@ -2183,8 +2183,7 @@ spec:
         partialFailureMode: best_effort
         unhealthyThreshold: 3
       listChanged:
-        disabledWorkloads:
-        - tenant-api-backend
+        disabledWorkloads: []
   groupRef:
     name: tenant-public
   incomingAuth:
