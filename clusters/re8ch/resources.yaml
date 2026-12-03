@@ -1584,8 +1584,10 @@ data:
     \ and run[\"spec\"].get(\"trigger\") == \"manual\"):\n            continue\n \
     \       job = jobs.get(run[\"metadata\"][\"name\"])\n        if not job or not\
     \ (job.get(\"status\", {}).get(\"succeeded\") or job.get(\"status\", {}).get(\"\
-    failed\")):\n            continue\n        text = pod_log(run[\"metadata\"][\"\
-    name\"])\n        try:\n            report = project_report(json.loads(next(line\
+    failed\")):\n            continue\n        if run['spec'].get('mode') == 'probe':\n\
+    \            from release_projection_controller import collect\n            collect(run,\
+    \ job, kube_request, patch_status)\n            continue\n        text = pod_log(run[\"\
+    metadata\"][\"name\"])\n        try:\n            report = project_report(json.loads(next(line\
     \ for line in reversed(text.splitlines()) if line.startswith(\"{\"))), run)\n\
     \        except Exception:\n            report = failed_report(run)\n        target\
     \ = targets.get(run[\"spec\"][\"targetRef\"])\n        previous = int(target.get(\"\
@@ -1684,25 +1686,31 @@ data:
     \ = {item[\"spec\"][\"targetRef\"] for item in running}\n    for run in active:\n\
     \        phase = run.get(\"status\", {}).get(\"phase\", \"Pending\")\n       \
     \ if phase != \"Pending\" or run.get(\"spec\", {}).get(\"trigger\") != \"manual\"\
-    :\n            continue\n        target = targets.get(run.get(\"spec\", {}).get(\"\
-    targetRef\"))\n        mode = run.get(\"spec\", {}).get(\"mode\")\n        valid\
-    \ = (target and not target[\"spec\"].get(\"suspend\", False) and\n           \
-    \      run[\"spec\"].get(\"commit\") == target[\"spec\"].get(\"commit\") and\n\
-    \                 run[\"spec\"].get(\"imageDigest\") == target[\"spec\"].get(\"\
-    imageDigest\") and\n                 run[\"spec\"].get(\"publication\") == authority(target)\
-    \ and\n                 (mode == \"read\" or (mode == \"mutation\" and not target.get(\"\
-    status\", {}).get(\"mutationBlocked\") and\n                                 \
-    \     bool(target[\"spec\"].get(\"operations\", {}).get(\"mutationOperationIds\"\
-    )))))\n        if not valid:\n            patch_status(\"apiconformanceruns\"\
-    , run[\"metadata\"][\"name\"],\n                         {\"phase\": \"Failed\"\
-    , \"finishedAt\": timestamp(), \"reason\": \"invalid_manual_request\"})\n    \
-    \        continue\n        if len(running) < 2 and target[\"metadata\"][\"name\"\
-    ] not in running_targets:\n            create_run(target, mode, \"manual\", run[\"\
-    metadata\"][\"name\"])\n            return\n    if len(running) >= 2:\n      \
-    \  return\n    active_targets = running_targets\n    for name, target in targets.items():\n\
-    \        if name in active_targets or target[\"spec\"].get(\"suspend\", False):\n\
-    \            continue\n        try:\n            validate_target(target[\"spec\"\
-    ])\n        except ContractError as exc:\n            patch_status(\"apiconformancetargets\"\
+    :\n            continue\n        if run.get('spec', {}).get('mode') == 'probe':\n\
+    \            if len(running) < 2:\n                from release_projection_controller\
+    \ import submit\n                try:\n                    submit(run, kube_request,\
+    \ patch_status)\n                except ValueError:\n                    patch_status('apiconformanceruns',\
+    \ run['metadata']['name'],\n                                 {'phase': 'Failed',\
+    \ 'finishedAt': timestamp(), 'reason': 'invalid_projection_probe'})\n        \
+    \        return\n            continue\n        target = targets.get(run.get(\"\
+    spec\", {}).get(\"targetRef\"))\n        mode = run.get(\"spec\", {}).get(\"mode\"\
+    )\n        valid = (target and not target[\"spec\"].get(\"suspend\", False) and\n\
+    \                 run[\"spec\"].get(\"commit\") == target[\"spec\"].get(\"commit\"\
+    ) and\n                 run[\"spec\"].get(\"imageDigest\") == target[\"spec\"\
+    ].get(\"imageDigest\") and\n                 run[\"spec\"].get(\"publication\"\
+    ) == authority(target) and\n                 (mode == \"read\" or (mode == \"\
+    mutation\" and not target.get(\"status\", {}).get(\"mutationBlocked\") and\n \
+    \                                     bool(target[\"spec\"].get(\"operations\"\
+    , {}).get(\"mutationOperationIds\")))))\n        if not valid:\n            patch_status(\"\
+    apiconformanceruns\", run[\"metadata\"][\"name\"],\n                         {\"\
+    phase\": \"Failed\", \"finishedAt\": timestamp(), \"reason\": \"invalid_manual_request\"\
+    })\n            continue\n        if len(running) < 2 and target[\"metadata\"\
+    ][\"name\"] not in running_targets:\n            create_run(target, mode, \"manual\"\
+    , run[\"metadata\"][\"name\"])\n            return\n    if len(running) >= 2:\n\
+    \        return\n    active_targets = running_targets\n    for name, target in\
+    \ targets.items():\n        if name in active_targets or target[\"spec\"].get(\"\
+    suspend\", False):\n            continue\n        try:\n            validate_target(target[\"\
+    spec\"])\n        except ContractError as exc:\n            patch_status(\"apiconformancetargets\"\
     , name, {\"ready\": False, \"reason\": str(exc)})\n            continue\n    \
     \    status = target.get(\"status\", {})\n        if due(status, \"lastReadAt\"\
     , int(target[\"spec\"].get(\"schedule\", {}).get(\"readSeconds\", 21600))):\n\
@@ -1791,6 +1799,128 @@ data:
     ], \"schemaSha256\": clean[\"schemaSha256\"],\n                       \"passed\"\
     : clean[\"status\"] == \"passed\", \"operations\": clean[\"counts\"][\"operationsTested\"\
     ],\n                       \"summary\": clean}}\n"
+  release_projection_controller.py: "\"\"\"Use the existing conformance execution\
+    \ controller for one fixed reader probe.\"\"\"\nimport datetime as dt\nimport\
+    \ hashlib\nimport json\nfrom pathlib import Path\nimport re\n\nfrom release_projection_probe\
+    \ import IMAGE, NAMESPACE, SERVICE_ACCOUNT, request\n\n\ndef submit(run, kube,\
+    \ patch):\n    expected = request(run)\n    name = run['metadata']['name']\n \
+    \   if not re.fullmatch(r'[a-z0-9]([-a-z0-9]*[a-z0-9])?', name) or len(name) >\
+    \ 63:\n        raise ValueError('invalid probe run name')\n    patch('apiconformanceruns',\
+    \ name, {'phase': 'Starting', 'startedAt': dt.datetime.now(dt.timezone.utc).isoformat()})\n\
+    \    source = Path(__file__).with_name('release_projection_probe.py').read_text()\n\
+    \    # The sealed source is projected by reviewed controller ConfigMap, never\
+    \ caller code.\n    command = \"import pathlib; p=pathlib.Path('/tmp/release_projection_probe.py');\
+    \ p.write_text(\" + repr(source) + \"); exec(compile(p.read_text(),str(p),'exec'),{'__name__':'__main__','__file__':str(p)})\"\
+    \n    labels = {'conformance.re8ch.com/run': name, 'conformance.re8ch.com/profile':\
+    \ 'release-projection'}\n    job = {'apiVersion': 'batch/v1', 'kind': 'Job', 'metadata':\
+    \ {'name': name, 'namespace': NAMESPACE, 'labels': labels},\n           'spec':\
+    \ {'suspend': True, 'backoffLimit': 0, 'activeDeadlineSeconds': 90, 'ttlSecondsAfterFinished':\
+    \ 3600,\n                    'template': {'metadata': {'labels': labels}, 'spec':\
+    \ {\n                        'serviceAccountName': SERVICE_ACCOUNT, 'automountServiceAccountToken':\
+    \ True,\n                        'restartPolicy': 'Never', 'securityContext':\
+    \ {'runAsNonRoot': True, 'runAsUser': 65532,\n                        'runAsGroup':\
+    \ 65532, 'seccompProfile': {'type': 'RuntimeDefault'}},\n                    \
+    \    'containers': [{'name': 'runner', 'image': IMAGE, 'command': ['python', '-c',\
+    \ command],\n                            'env': [{'name': 'PROBE_REQUEST', 'value':\
+    \ json.dumps(expected, sort_keys=True)}],\n                            'resources':\
+    \ {'requests': {'cpu': '10m', 'memory': '32Mi'}, 'limits': {'cpu': '100m', 'memory':\
+    \ '64Mi'}},\n                            'securityContext': {'allowPrivilegeEscalation':\
+    \ False, 'readOnlyRootFilesystem': True,\n                                   \
+    \             'capabilities': {'drop': ['ALL']}},\n                          \
+    \  'volumeMounts': [{'name': 'tmp', 'mountPath': '/tmp'}]}],\n               \
+    \         'volumes': [{'name': 'tmp', 'emptyDir': {'sizeLimit': '1Mi'}}]}}}}\n\
+    \    created = kube('POST', '/apis/batch/v1/namespaces/' + NAMESPACE + '/jobs',\
+    \ job)\n    policy = {'apiVersion': 'cilium.io/v2', 'kind': 'CiliumNetworkPolicy',\n\
+    \              'metadata': {'name': name, 'namespace': NAMESPACE, 'ownerReferences':\
+    \ [{'apiVersion': 'batch/v1',\n                  'kind': 'Job', 'name': name,\
+    \ 'uid': created['metadata']['uid'], 'controller': True, 'blockOwnerDeletion':\
+    \ True}]},\n              'spec': {'endpointSelector': {'matchLabels': {'conformance.re8ch.com/run':\
+    \ name}},\n                       'egress': [{'toEntities': ['kube-apiserver'],\
+    \ 'toPorts': [{'ports': [\n                           {'port': '443', 'protocol':\
+    \ 'TCP'}, {'port': '6443', 'protocol': 'TCP'}]}]}]}}\n    kube('POST', '/apis/cilium.io/v2/namespaces/'\
+    \ + NAMESPACE + '/ciliumnetworkpolicies', policy)\n    kube('PATCH', '/apis/batch/v1/namespaces/'\
+    \ + NAMESPACE + '/jobs/' + name, {'spec': {'suspend': False}}, 'application/merge-patch+json')\n\
+    \    patch('apiconformanceruns', name, {'phase': 'Running', 'jobRef': name, 'jobUid':\
+    \ created['metadata']['uid']})\n\n\ndef collect(run, job, kube, patch):\n    expected\
+    \ = request(run)\n    name = run['metadata']['name']\n    pods = kube('GET', '/api/v1/namespaces/'\
+    \ + NAMESPACE + '/pods?labelSelector=conformance.re8ch.com%2Frun%3D' + name).get('items',\
+    \ [])\n    try:\n        pod, = [p for p in pods if any(r.get('uid') == job['metadata']['uid']\
+    \ and r.get('kind') == 'Job'\n                    for r in p.get('metadata', {}).get('ownerReferences',\
+    \ []))]\n        status, = [c for c in pod['status']['containerStatuses'] if c['name']\
+    \ == 'runner']\n        terminated = status['state']['terminated']\n        proof\
+    \ = json.loads(terminated['message'])\n        if (terminated['exitCode'] != 0\
+    \ or proof.get('status') != 'passed'\n                or any(proof.get(k) != v\
+    \ for k, v in expected.items())\n                or proof.get('schemaHash') !=\
+    \ hashlib.sha256(Path(__file__).with_name('release_projection_probe.py').read_bytes()).hexdigest()\n\
+    \                or any(proof.get(k) is not True for k in ('readbackPassed', 'invocationPassed',\
+    \ 'denialPassed'))\n                or not proof.get('startedAt') or not proof.get('observedAt')):\n\
+    \            raise ValueError('consumer evidence differs')\n        started =\
+    \ dt.datetime.fromisoformat(proof['startedAt'].replace('Z', '+00:00'))\n     \
+    \   observed = dt.datetime.fromisoformat(proof['observedAt'].replace('Z', '+00:00'))\n\
+    \        created = dt.datetime.fromisoformat(expected['runCreatedAt'].replace('Z',\
+    \ '+00:00'))\n        if not created <= started <= observed <= dt.datetime.now(dt.timezone.utc):\n\
+    \            raise ValueError('consumer evidence timestamp differs')\n       \
+    \ proof.update(jobUid=job['metadata']['uid'], sourceCommit=run['spec']['commit'])\n\
+    \        completion = {'phase': 'Succeeded', 'releaseProjectionProof': proof}\n\
+    \    except Exception:\n        completion = {'phase': 'Failed', 'reason': 'bounded_consumer_evidence_invalid'}\n\
+    \    patch('apiconformanceruns', name, {**completion, 'finishedAt': dt.datetime.now(dt.timezone.utc).isoformat()})\n"
+  release_projection_probe.py: "\"\"\"Fixed read-only release-projection consumer;\
+    \ no arbitrary URL, object or command.\"\"\"\nfrom __future__ import annotations\n\
+    import datetime as dt\nimport hashlib\nimport json\nimport os\nfrom pathlib import\
+    \ Path\nimport re\nimport ssl\nimport urllib.error\nimport urllib.request\n\n\
+    NAMESPACE = 'api-conformance-runners'\nRELEASE = 'api-conformance-runner-projection'\n\
+    CONFIGMAP = 'api-conformance-runner-projection-contract'\nSTATE = 're8ch-release-state-api-conformance-runner-projection'\n\
+    SERVICE_ACCOUNT = 'release-projection-consumer'\nIMAGE = 'python:3.13-alpine@sha256:540c7d91f98ff6880174c40e99067bf5941eb54d818a7a5e094d188b196a934d'\n\
+    DIGEST = r'sha256:[0-9a-f]{64}'\nFIELDS = {'transactionDigest', 'attemptId', 'artifactDigest',\
+    \ 'payloadDigest', 'clusterBindingDigest'}\n\n\ndef request(run):\n    spec =\
+    \ run.get('spec', {})\n    expected = spec.get('releaseProjection', {})\n    if\
+    \ (spec.get('mode') != 'probe' or spec.get('targetRef') != 'release-projection'\n\
+    \            or spec.get('trigger') != 'manual' or set(expected) != FIELDS\n \
+    \           or not re.fullmatch(r'[0-9a-f]{40}', spec.get('commit', ''))\n   \
+    \         or spec.get('imageDigest') != IMAGE.rsplit('@', 1)[1]\n            or\
+    \ not re.fullmatch(r'attempt_[0-9a-f]{64}', expected.get('attemptId', ''))\n \
+    \           or any(not re.fullmatch(DIGEST, expected.get(k, '')) for k in FIELDS\
+    \ - {'attemptId'})\n            or not run.get('metadata', {}).get('uid')\n  \
+    \          or not run['metadata'].get('creationTimestamp')):\n        raise ValueError('invalid\
+    \ fixed release projection probe')\n    return {**expected, 'runUid': run['metadata']['uid'],\
+    \ 'runCreatedAt': run['metadata']['creationTimestamp']}\n\n\ndef consume(expected,\
+    \ fetch, now):\n    projection = fetch('configmaps', CONFIGMAP)\n    envelope\
+    \ = fetch('configmaps', STATE)\n    if (projection.get('metadata', {}).get('name')\
+    \ != CONFIGMAP\n            or projection['metadata'].get('namespace') != NAMESPACE\n\
+    \            or projection.get('data', {}).get('authority') != 'flux-system-policy-boundary'\n\
+    \            or envelope.get('metadata', {}).get('name') != STATE\n          \
+    \  or envelope['metadata'].get('namespace') != NAMESPACE):\n        raise ValueError('projection\
+    \ consumer contract differs')\n    accepted = json.loads(envelope.get('data',\
+    \ {}).get('accepted-state.json', '{}'))\n    if (accepted.get('releaseId') !=\
+    \ RELEASE or accepted.get('clusterRef', 're8ch') != 're8ch'\n            or accepted.get('appliedDigest')\
+    \ != expected['artifactDigest']\n            or accepted.get('acceptedDigest',\
+    \ accepted.get('healthyDigest')) != expected['artifactDigest']\n            or\
+    \ accepted.get('payloadDigest') != expected['payloadDigest']\n            or accepted.get('blocked')\
+    \ is not False or accepted.get('suspended', False)):\n        raise ValueError('projection\
+    \ consumer accepted artifact differs')\n    try:\n        fetch('secrets', 'release-projection-negative-probe')\n\
+    \    except urllib.error.HTTPError as error:\n        if error.code != 403:\n\
+    \            raise ValueError('negative authorization response is not forbidden')\
+    \ from None\n    else:\n        raise ValueError('consumer unexpectedly authorized\
+    \ for Secret access')\n    return {'kind': 'release-projection', **expected, 'observedAt':\
+    \ now(),\n            'schemaHash': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),\n\
+    \            'readbackPassed': True, 'invocationPassed': True, 'denialPassed':\
+    \ True}\n\n\ndef main():\n    expected = json.loads(os.environ['PROBE_REQUEST'])\n\
+    \    started = dt.datetime.now(dt.timezone.utc).isoformat()\n    token = Path('/var/run/secrets/kubernetes.io/serviceaccount/token').read_text().strip()\n\
+    \    context = ssl.create_default_context(cafile='/var/run/secrets/kubernetes.io/serviceaccount/ca.crt')\n\
+    \    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))\n\
+    \    origin = 'https://' + os.environ['KUBERNETES_SERVICE_HOST'] + ':' + os.environ['KUBERNETES_SERVICE_PORT_HTTPS']\n\
+    \    def fetch(resource, name):\n        req = urllib.request.Request(origin +\
+    \ '/api/v1/namespaces/' + NAMESPACE + '/' + resource + '/' + name,\n         \
+    \                            headers={'Authorization': 'Bearer ' + token, 'Accept':\
+    \ 'application/json'})\n        with opener.open(req, timeout=10) as response:\n\
+    \            return json.loads(response.read(256 * 1024))\n    result = {'kind':\
+    \ 'release-projection', **expected, 'startedAt': started, 'status': 'failed'}\n\
+    \    code = 1\n    try:\n        result.update(consume(expected, fetch, lambda:\
+    \ dt.datetime.now(dt.timezone.utc).isoformat()), status='passed')\n        code\
+    \ = 0\n    except Exception:\n        result['reason'] = 'bounded_consumer_probe_failed'\n\
+    \    payload = json.dumps(result, sort_keys=True)\n    Path('/dev/termination-log').write_text(payload)\n\
+    \    print(payload, flush=True)\n    return code\n\n\nif __name__ == '__main__':\n\
+    \    raise SystemExit(main())\n"
   request_budget.py: "\"\"\"Cross-process attempt budget. State contains counters\
     \ only, never HTTP data.\"\"\"\nimport fcntl\nimport json\nimport time\nfrom pathlib\
     \ import Path\n\n\nclass BudgetExceeded(RuntimeError):\n    pass\n\n\ndef initialize(path,\
@@ -1970,7 +2100,7 @@ data:
     ,\", \":\")))\n        raise SystemExit(1)\n"
 kind: ConfigMap
 metadata:
-  name: api-conformance-code-b85hdm9t6c
+  name: api-conformance-code-c7m4gf45g6
   namespace: api-conformance-system
 ---
 apiVersion: v1
@@ -3984,7 +4114,7 @@ spec:
         - /app/controller.py
         env:
         - name: CODE_CONFIG_MAP
-          value: api-conformance-code-b85hdm9t6c
+          value: api-conformance-code-c7m4gf45g6
         - name: GITHUB_REPOSITORY_INSTALLATIONS
           value: '{"re8ch/cloud-functions":"171153917"}'
         - name: DISCOVERY_ENABLED
@@ -4047,7 +4177,7 @@ spec:
       serviceAccountName: api-conformance-controller
       volumes:
       - configMap:
-          name: api-conformance-code-b85hdm9t6c
+          name: api-conformance-code-c7m4gf45g6
         name: code
       - name: github-app
         secret:

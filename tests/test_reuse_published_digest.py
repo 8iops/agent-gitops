@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import shutil
+import shlex
 import pytest
 import yaml
 from test_ssa_release_executor import prepare, rendered, executor, NOW, canonical, digest, compile_bundle
@@ -23,7 +24,8 @@ def test_reuse_shell_uses_fixed_reference_and_never_builds_or_signs(tmp_path,sel
     script='if ! type readarray >/dev/null 2>&1; then readarray() { fields=(); while IFS= read -r line; do fields+=("$line"); done; }; fi\n'+step['run']
     for key,value in {'environment':spec['provenance']['environment'],'domain':spec['authorityDomain'],'signer':spec['provenance']['signer']}.items():
         script=script.replace('${{ needs.validate.outputs.'+key+' }}',value)
-    bins=tmp_path/'bin';bins.mkdir();(bins/'python').symlink_to(sys.executable)
+    bins=tmp_path/'bin';bins.mkdir()
+    (bins/'python').write_text('#!/bin/sh\nexec '+shlex.quote(sys.executable)+' "$@"\n');(bins/'python').chmod(0o755)
     for name in ['kubectl','gitops','cosign','git']:
         p=bins/name;p.write_text('#!/bin/sh\nprintf "%s\\n" "'+name+' $*" >> "$CALLS"\n'+('exit 0\n' if name in {'cosign','git'} else 'exit 73\n'));p.chmod(0o755)
     calls=tmp_path/'calls'; output=tmp_path/'output'
