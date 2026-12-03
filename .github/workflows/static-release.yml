@@ -247,7 +247,7 @@ jobs:
       - name: Verify signed artifact and perform bounded server-side preflight
         env:
           CONTRACT: '${{ inputs.contract }}'
-          SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY }}'
+          SOPS_AGE_KEY: "${{ inputs.contract == 'contracts/agent-runtime-exact-doubao-auth.yaml' && secrets.SOPS_AGE_KEY_NEXT || secrets.SOPS_AGE_KEY }}"
           OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference }}'
           OCI_DIGEST: '${{ needs.compile-sign.outputs.digest }}'
           RELEASE_ID: '${{ needs.validate.outputs.release-id }}'
@@ -355,7 +355,7 @@ jobs:
         id: reconcile
         env:
           CONTRACT: '${{ inputs.contract }}'
-          SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY }}'
+          SOPS_AGE_KEY: "${{ inputs.contract == 'contracts/agent-runtime-exact-doubao-auth.yaml' && secrets.SOPS_AGE_KEY_NEXT || secrets.SOPS_AGE_KEY }}"
           OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference }}'
           OCI_DIGEST: '${{ needs.compile-sign.outputs.digest }}'
           RELEASE_ID: '${{ needs.validate.outputs.release-id }}'
