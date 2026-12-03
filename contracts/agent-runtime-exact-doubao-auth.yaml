@@ -27,11 +27,13 @@ spec:
     objectNames:
     - tenant-doubao-auth
     allowClusterScoped: false
-    requireExisting: false
+    requireExisting: true
+    forceConflictObjects:
+    - core/Secret/tenant-infrastructure/tenant-doubao-auth
   inventory:
     digest: sha256:f2398c31720ffcbcb42848b290e073652451e2eb54e883ebb9289a7bd66b008c
   lifecycle:
-    prune: true
+    prune: false
     healthTimeoutSeconds: 60
     protectedKinds:
     - Secret

@@ -96,6 +96,7 @@ def test_doubao_release_is_exact_and_contains_no_plaintext():
         "resources": ["core/Secret"],
         "objectNames": ["tenant-doubao-auth"],
         "allowClusterScoped": False,
-        "requireExisting": False,
+        "requireExisting": True,
+        "forceConflictObjects": ["core/Secret/tenant-infrastructure/tenant-doubao-auth"],
     }
-    assert release["spec"]["lifecycle"]["prune"] is True
+    assert release["spec"]["lifecycle"]["prune"] is False
