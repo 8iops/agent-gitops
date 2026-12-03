@@ -1306,7 +1306,6 @@ rules:
   - tenant-billing-auth-center
   - tenant-billing-read
   - tenant-credential-redemption
-  - tenant-native-mcp
   - tenant-self-service-capabilities
   verbs:
   - get

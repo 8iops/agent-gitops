@@ -64,10 +64,10 @@ def test_issuer_reads_only_managed_secret_refs_and_binding_authority():
     assert volume["secret"] == {"secretName": "tenant-invocation-signing", "optional": True}
 
 
-def test_native_mcp_is_the_only_tenant_tool_publication_route():
+def test_native_mcp_handoff_retains_metadata_without_legacy_plugin_routes():
     route = next(item for item in objects() if item["kind"] == "HTTPRoute" and item["metadata"]["name"] == "tenant-native-mcp")
     paths = {match["path"]["value"] for rule in route["spec"]["rules"] for match in rule["matches"]}
-    assert "/tenant-native/mcp" in paths
+    assert "/tenant-native/mcp" not in paths
     assert "/.well-known/oauth-protected-resource/tenant-native/mcp" in paths
     assert "/tenant-plugin/mcp" not in paths
     assert "/.well-known/oauth-protected-resource/tenant-plugin/mcp" not in paths

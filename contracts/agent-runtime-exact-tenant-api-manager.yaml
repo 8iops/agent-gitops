@@ -28,15 +28,17 @@ spec:
     resources:
     - apps/Deployment
     - core/PersistentVolumeClaim
+    - gateway.networking.k8s.io/HTTPRoute
     objectNames:
     - tenant-api
     - tenant-platform-state
+    - tenant-native-mcp
     allowClusterScoped: false
     requireExisting: true
     forceConflictObjects:
     - apps/Deployment/tenant-infrastructure/tenant-api
   inventory:
-    digest: sha256:b08e1f4dd3c36bda4c1aff58d21a91e002f28bc0d7f0b93db211b745cf59275e
+    digest: sha256:95a6d8ee9a5cbbfad270efcbbb1fb53f0943a72a271a73936cf37da568a1df6b
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
