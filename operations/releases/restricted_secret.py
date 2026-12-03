@@ -1,4 +1,5 @@
 """Decrypt authenticated Secret envelopes in memory after artifact verification."""
+import base64
 import json
 
 from restricted_configmap import bind_source, SOURCE_FIELD, RestrictedConfigError
@@ -44,6 +45,11 @@ def decrypt_secret(item, command):
             raise ValueError()
         if not all(isinstance(value, str) and value for value in plain[field].values()):
             raise ValueError()
+        if field == "stringData":
+            plain["data"] = {
+                key: base64.b64encode(value.encode()).decode()
+                for key, value in plain.pop("stringData").items()
+            }
         return plain
     except (ValueError, KeyError, TypeError, AttributeError):
         raise RestrictedConfigError("decrypted Secret identity or key parity mismatch") from None
