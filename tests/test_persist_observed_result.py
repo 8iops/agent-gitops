@@ -30,12 +30,12 @@ class Cluster:
         self.calls = []
         self.conflict = conflict
 
-    def command(self, argv, **kwargs):
+    def command(self, argv, stdin=None, timeout=60, redact=False):
         self.calls.append(argv)
         if argv[:2] == ['kubectl', 'get']:
             return subprocess.CompletedProcess(argv, 0, json.dumps(self.cm), '')
         assert argv[:2] == ['kubectl', 'patch']
-        patch = json.loads(kwargs['input'])
+        patch = json.loads(stdin)
         assert set(patch['data']) == {'last-result.json'}
         assert patch['metadata'] == {k: self.cm['metadata'][k] for k in ('uid', 'resourceVersion')}
         if self.conflict:
@@ -117,3 +117,80 @@ def test_workflow_observes_before_final_cas_and_does_not_finalize_dryrun():
     assert 'refresh_kubeconfig.py' in steps[finalize]['run']
     for job in ('dry-run', 'observe'):
         assert 'persist_observed_result.py' not in str(workflow['jobs'].get(job, {}))
+
+
+def test_real_executor_subprocess_delivers_patch_on_stdin(tmp_path, monkeypatch):
+    """Exercise the production command signature and actual OS stdin boundary."""
+    import os
+    from ssa_executor import Executor
+    contract, cm, result = fixture(tmp_path, 'unhealthy')
+    cluster_path = tmp_path/'cluster.json'; cluster_path.write_text(json.dumps(cm))
+    executable = tmp_path/'bin/kubectl'; executable.parent.mkdir()
+    executable.write_text('''#!/usr/bin/env python3
+import json,os,pathlib,sys
+p=pathlib.Path(os.environ['FAKE_CLUSTER'])
+cm=json.loads(p.read_text())
+if sys.argv[1] == 'get':
+ print(json.dumps(cm))
+elif sys.argv[1] == 'patch':
+ patch=json.load(sys.stdin)
+ assert set(patch['data']) == {'last-result.json'}
+ assert patch['metadata'] == {k:cm['metadata'][k] for k in ('uid','resourceVersion')}
+ cm['data'].update(patch['data']);cm['metadata']['resourceVersion']='8'
+ p.write_text(json.dumps(cm));print(json.dumps(cm))
+else:
+ sys.exit(9)
+''')
+    executable.chmod(0o755)
+    monkeypatch.setenv('PATH', str(executable.parent)+os.pathsep+os.environ['PATH'])
+    monkeypatch.setenv('FAKE_CLUSTER', str(cluster_path))
+    monkeypatch.delenv('ACTIONS_ID_TOKEN_REQUEST_URL', raising=False)
+    assert subject.persist(tmp_path, contract, Executor())
+    saved = json.loads(cluster_path.read_text())
+    assert json.loads(saved['data']['last-result.json']) == result
+    assert saved['data']['unrelated'] == cm['data']['unrelated']
+    assert saved['data']['accepted-state.json'] == cm['data']['accepted-state.json']
+    assert saved['metadata']['resourceVersion'] == '8'
+
+
+@pytest.mark.parametrize('race', [False, True])
+def test_local_kind_real_executor_configmap_cas(tmp_path, monkeypatch, race):
+    import os
+    import uuid
+    from ssa_executor import Executor, Rejected
+    if os.environ.get('LOCAL_KIND_660') != 'true':
+        pytest.skip('explicit local-kind API fixture; not CI runtime evidence')
+    cluster = 'codex-4140-handoff-control-plane'
+    namespace = 'receipt-660-' + uuid.uuid4().hex[:10]
+    prefix = ['docker', 'exec', '-i', cluster, 'kubectl']
+    def call(args, **kwargs):
+        return subprocess.run(prefix+args, text=True, capture_output=True, check=True, **kwargs)
+    call(['create', 'namespace', namespace])
+    try:
+        contract, cm, result = fixture(tmp_path, 'unknown')
+        contract['spec']['target']['namespace'] = namespace
+        cm['metadata'] = {'name': cm['metadata']['name'], 'namespace': namespace}
+        cm.update(apiVersion='v1', kind='ConfigMap')
+        cm = json.loads(call(['create', '-f', '-', '-o', 'json'], input=json.dumps(cm)).stdout)
+        (tmp_path/'state-cm.json').write_text(json.dumps(cm))
+        monkeypatch.delenv('ACTIONS_ID_TOKEN_REQUEST_URL', raising=False)
+        commands = []
+        def runner(argv, **kwargs):
+            assert argv[:1] == ['kubectl']
+            commands.append(argv)
+            if race and argv[1] == 'patch':
+                # A concurrent writer advances RV after the helper's GET.
+                call(['annotate', 'cm', cm['metadata']['name'], '-n', namespace, 'fixture-race=true'])
+            return subprocess.run(prefix+argv[1:], **kwargs)
+        executor = Executor(runner=runner)
+        if race:
+            with pytest.raises(Rejected): subject.persist(tmp_path, contract, executor)
+        else:
+            assert subject.persist(tmp_path, contract, executor)
+        saved = json.loads(call(['get', 'cm', cm['metadata']['name'], '-n', namespace, '-o', 'json']).stdout)
+        assert saved['data']['unrelated'] == cm['data']['unrelated']
+        assert saved['data']['accepted-state.json'] == cm['data']['accepted-state.json']
+        assert json.loads(saved['data']['last-result.json']) == (json.loads(cm['data']['last-result.json']) if race else result)
+        assert len([c for c in commands if c[1] == 'patch']) == 1
+    finally:
+        call(['delete', 'namespace', namespace, '--wait=true', '--timeout=60s'])

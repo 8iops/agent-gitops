@@ -56,7 +56,7 @@ def persist(root, contract, executor=None):
     # Merge patch changes one data key; UID/RV are API preconditions, no retry.
     patch = {'metadata': {'uid': m['uid'], 'resourceVersion': m['resourceVersion']},
              'data': {'last-result.json': canonical(result).decode()}}
-    executor.command(['kubectl', 'patch', 'configmap', name, '-n', namespace, '--type', 'merge', '--patch-file', '/dev/stdin'], input=json.dumps(patch))
+    executor.command(['kubectl', 'patch', 'configmap', name, '-n', namespace, '--type', 'merge', '--patch-file', '/dev/stdin'], stdin=json.dumps(patch))
     return True
 
 
