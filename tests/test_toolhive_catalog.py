@@ -39,7 +39,8 @@ def test_native_toolhive_instance_matches_pg_identity_oauth_chain():
     }
     oidc = native["spec"]["incomingAuth"]["oidcConfigRef"]
     assert oidc["name"] == "re8ch-native-issuer"
-    assert oidc["audience"] == issuer["spec"]["inline"]["clientId"]
+    assert oidc["audience"] == "authenticated"
+    assert native["spec"]["incomingAuth"]["type"] == "oidc"
     assert oidc["resourceUrl"] == "https://tools.service.re8ch.com/tenant-native/mcp"
     assert native["spec"]["config"]["aggregation"]["tools"] == [{"workload": "re8ch-catalog-runtime-backend"}]
     assert native["spec"]["config"]["operational"]["listChanged"]["disabledWorkloads"] == []

@@ -2194,7 +2194,7 @@ spec:
         - permit(principal, action, resource);
       type: inline
     oidcConfigRef:
-      audience: 2981225a-da08-5aaa-9e84-8fd151696113
+      audience: authenticated
       name: re8ch-native-issuer
       resourceUrl: https://tools.service.re8ch.com/tenant-native/mcp
       scopes:
