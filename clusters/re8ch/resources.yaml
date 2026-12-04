@@ -7866,7 +7866,7 @@ spec:
     type: oidc
     oidcConfigRef:
       name: re8ch-native-issuer
-      audience: 2981225a-da08-5aaa-9e84-8fd151696113
+      audience: authenticated
       resourceUrl: https://tools.service.re8ch.com/tenant-native/mcp
       scopes: [openid, profile, email, offline_access]
     authzConfig:
