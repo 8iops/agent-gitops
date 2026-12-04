@@ -64,3 +64,34 @@ def test_litellm_routes_openai_across_two_write_only_secret_slots():
         "os.environ/OPENAI_API_KEY_SECONDARY",
     ]
     assert "kind: Secret" not in RELEASE.read_text()
+
+
+def test_litellm_owns_the_provider_neutral_agent_routing_policy():
+    objects = [item for item in yaml.safe_load_all(RELEASE.read_text()) if item]
+    config = next(
+        item
+        for item in objects
+        if item.get("kind") == "ConfigMap" and item["metadata"]["name"] == "litellm-config"
+    )
+    model_config = yaml.safe_load(config["data"]["config.yaml"])
+    models = {
+        item["model_name"]: item["litellm_params"]
+        for item in model_config["model_list"]
+    }
+
+    assert models["agent-federation-primary"]["model"] == "deepseek/deepseek-v4-flash"
+    assert models["agent-federation-fallback"]["model"] == "openai/kimi-k2.6"
+    assert models["agent-federation-primary"]["api_key"] == "os.environ/DEEPSEEK_API_KEY"
+    assert models["agent-federation-fallback"]["api_key"] == "os.environ/KIMI_API_KEY"
+
+    router = model_config["router_settings"]
+    assert router["model_group_alias"] == {
+        "agent-federation-default": "agent-federation-primary",
+    }
+    assert router["fallbacks"] == [
+        {"agent-federation-primary": ["agent-federation-fallback"]},
+    ]
+    assert router["num_retries"] == 1
+    assert router["max_fallbacks"] == 1
+    assert router["allowed_fails"] == 1
+    assert router["cooldown_time"] == 300
