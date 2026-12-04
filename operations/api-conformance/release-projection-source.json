@@ -12,7 +12,9 @@
     "release_projection_probe.py": "sha256:fa9e49e1b6e12220992dd390564b96933c27518c478d1e62eb6906b6ae8ac54e",
     "request_budget.py": "sha256:6ae837b02d4053471ea02ca4e30c7ae41c78df7d897ad7e0589ba6c8c1f509e0",
     "runner.py": "sha256:910f9beca76cc4e41c1f2cac37fa5fe825dc65cf5855d7d5b7228ba23d35c59e",
-    "controller-5f8a3ca0edcdec47384ec2e2c0232208121b9ace3133b23d28f77a715c6235cb.py": "sha256:5f8a3ca0edcdec47384ec2e2c0232208121b9ace3133b23d28f77a715c6235cb"
+    "controller-5f8a3ca0edcdec47384ec2e2c0232208121b9ace3133b23d28f77a715c6235cb.py": "sha256:5f8a3ca0edcdec47384ec2e2c0232208121b9ace3133b23d28f77a715c6235cb",
+    "controller-01d93db5050cd056ba4dcb7a3ab3227796a7423e6d236063654b24bfdc9e91c8.py": "sha256:01d93db5050cd056ba4dcb7a3ab3227796a7423e6d236063654b24bfdc9e91c8",
+    "contract-75c601f2d45c858585559f06d7e3222461381d5e09cd0a7dce4c8a24acde5538.py": "sha256:75c601f2d45c858585559f06d7e3222461381d5e09cd0a7dce4c8a24acde5538"
   },
   "runCRDSpecDigest": "sha256:26e81998ab9448bc416d6902411e8b129eaaeaee2a4f29f542148210ebe5d129",
   "fileSourceOverrides": {
@@ -22,10 +24,24 @@
       "digest": "sha256:5f8a3ca0edcdec47384ec2e2c0232208121b9ace3133b23d28f77a715c6235cb",
       "replacesDigest": "sha256:2c072d5344ef4ca08006397b9faaa9dbda75b3a329204c6f4658dcda46624dae",
       "sourcePath": "operations/api-conformance/controller.py"
+    },
+    "controller-01d93db5050cd056ba4dcb7a3ab3227796a7423e6d236063654b24bfdc9e91c8.py": {
+      "revision": "ec3f45ae4dd3d00f98dd795edb16ccacaf945f7a",
+      "pullRequest": 4326,
+      "digest": "sha256:01d93db5050cd056ba4dcb7a3ab3227796a7423e6d236063654b24bfdc9e91c8",
+      "replacesDigest": "sha256:5f8a3ca0edcdec47384ec2e2c0232208121b9ace3133b23d28f77a715c6235cb",
+      "sourcePath": "operations/api-conformance/controller.py"
+    },
+    "contract-75c601f2d45c858585559f06d7e3222461381d5e09cd0a7dce4c8a24acde5538.py": {
+      "revision": "ec3f45ae4dd3d00f98dd795edb16ccacaf945f7a",
+      "pullRequest": 4326,
+      "digest": "sha256:75c601f2d45c858585559f06d7e3222461381d5e09cd0a7dce4c8a24acde5538",
+      "replacesDigest": "sha256:494e318c3a22324081885b09454b31b41d583c068fb428c995b1043ba66b1627",
+      "sourcePath": "operations/api-conformance/contract.py"
     }
   },
   "controllerEntrypoint": {
-    "key": "controller-5f8a3ca0edcdec47384ec2e2c0232208121b9ace3133b23d28f77a715c6235cb.py",
+    "key": "controller-01d93db5050cd056ba4dcb7a3ab3227796a7423e6d236063654b24bfdc9e91c8.py",
     "path": "controller.py"
   },
   "legacySource": {
@@ -42,5 +58,9 @@
       "request_budget.py",
       "runner.py"
     ]
+  },
+  "contractEntrypoint": {
+    "key": "contract-75c601f2d45c858585559f06d7e3222461381d5e09cd0a7dce4c8a24acde5538.py",
+    "path": "contract.py"
   }
 }

@@ -14,7 +14,8 @@ spec:
   template:
     metadata:
       annotations:
-        conformance.re8ch.com/controller-source-sha256: 5f8a3ca0edcdec47384ec2e2c0232208121b9ace3133b23d28f77a715c6235cb
+        conformance.re8ch.com/contract-source-sha256: 75c601f2d45c858585559f06d7e3222461381d5e09cd0a7dce4c8a24acde5538
+        conformance.re8ch.com/controller-source-sha256: 01d93db5050cd056ba4dcb7a3ab3227796a7423e6d236063654b24bfdc9e91c8
       labels:
         app.kubernetes.io/name: api-conformance-controller
     spec:
@@ -90,9 +91,9 @@ spec:
           items:
           - key: budget_hooks.py
             path: budget_hooks.py
-          - key: contract.py
+          - key: contract-75c601f2d45c858585559f06d7e3222461381d5e09cd0a7dce4c8a24acde5538.py
             path: contract.py
-          - key: controller-5f8a3ca0edcdec47384ec2e2c0232208121b9ace3133b23d28f77a715c6235cb.py
+          - key: controller-01d93db5050cd056ba4dcb7a3ab3227796a7423e6d236063654b24bfdc9e91c8.py
             path: controller.py
           - key: delivery.py
             path: delivery.py
@@ -143,8 +144,10 @@ spec:
     - ports:
       - port: '443'
         protocol: TCP
-  - toEntities:
-    - host
+  - toEndpoints:
+    - matchLabels:
+        k8s:app.kubernetes.io/name: identity-egress
+        k8s:io.kubernetes.pod.namespace: egress-fabric
     toPorts:
     - ports:
       - port: '17893'
@@ -362,10 +365,10 @@ spec:
     - unsupported_method
     rationale: Envoy returns 400 for HTTP/1.1 QUERY before app routing; HTTP/2 returns
       405, so this single transport probe cannot be enforced at the application API.
-  commit: 81a757cdb10784d69957c7a4e7aee8568d36a295
+  commit: 7036d6c546ee28281ed956dd9c649f3972e7ea1c
   github:
     installationId: '171153917'
-  imageDigest: sha256:d83d0a9278d686c74022b203f26420433deeebf0ab83efc23b0312565e82205e
+  imageDigest: sha256:459e5c72a9163514ad85c226cd84f61614a155712b1c5c94bf3ed8a1a97f8138
   limits:
     maxExamples: 3
     maxRequests: 200
@@ -387,7 +390,7 @@ spec:
   schedule:
     readSeconds: 21600
   schema:
-    sha256: 61426b8acbde14744fda187c805b79b298f25ec2823c7c9735d35548c71e2742
+    sha256: 1b56678cc792a5df52cab791bca88670b1fb5b9e13ea2bd4fbfc866680982878
     url: https://api.re8ch.com/auth/v2/openapi.yaml
   serviceRef: identity.re8ch.v2
   suspend: false
@@ -447,6 +450,168 @@ data:
     \ = bounded_send\n    # 4.29.1 retries dropped connections once even with --request-retries=0.\n\
     \    # An unknown write outcome must not silently be replayed.\n    transport._request_resending_on_dropped_connection\
     \ = lambda session, data: session.request(**data)\n\n\ninstall()\n"
+  contract-75c601f2d45c858585559f06d7e3222461381d5e09cd0a7dce4c8a24acde5538.py: "#!/usr/bin/env\
+    \ python3\n\"\"\"Pure validation and redaction helpers for API conformance runs.\"\
+    \"\"\n\nfrom __future__ import annotations\n\nimport hashlib\nimport ipaddress\n\
+    import json\nimport re\nfrom urllib.parse import urlparse\n\nSAFE_METHODS = frozenset({\"\
+    get\", \"head\", \"options\"})\nMUTATION_METHODS = frozenset({\"post\", \"put\"\
+    , \"patch\", \"delete\"})\nSECRET_KEYS = (\"authorization\", \"cookie\", \"token\"\
+    , \"secret\", \"password\", \"private\", \"credential\")\nMAX_REPORT_BYTES = 60\
+    \ * 1024\nFAILURE_STAGES = frozenset({\"initialization\", \"target_validation\"\
+    , \"schema_fetch\", \"schema_digest\",\n    \"schema_validation\", \"operation_selection\"\
+    , \"budget\", \"setup\", \"engine\", \"engine_report\",\n    \"reversal\", \"\
+    cleanup\", \"summary\"})\nFAILURE_CLASSES = frozenset({\"ContractError\", \"UncertainMutation\"\
+    , \"HTTPError\", \"URLError\", \"TimeoutError\",\n    \"TimeoutExpired\", \"SSLError\"\
+    , \"SSLCertVerificationError\", \"ConnectionError\", \"ConnectionResetError\"\
+    ,\n    \"ConnectionRefusedError\", \"JSONDecodeError\", \"UnicodeDecodeError\"\
+    , \"ValueError\", \"KeyError\",\n    \"TypeError\", \"OSError\", \"FileNotFoundError\"\
+    , \"PermissionError\", \"EngineExit\", \"IncompleteReport\", \"OtherError\"})\n\
+    \n\ndef failure_class(exc: Exception) -> str:\n    name = type(exc).__name__\n\
+    \    return name if name in FAILURE_CLASSES else \"OtherError\"\n\n\ndef project_failure_receipt(value:\
+    \ dict, expected_schema: str) -> dict:\n    \"\"\"Only finite diagnostics; never\
+    \ exception text or evidence of case coverage.\"\"\"\n    keys = {\"version\"\
+    , \"stage\", \"errorClass\", \"engineStarted\", \"reportAvailable\",\n       \
+    \     \"expectedSchemaSha256\", \"observedSchemaSha256\"}\n    _require(isinstance(value,\
+    \ dict) and set(value) == keys and type(value.get(\"version\")) is int and value[\"\
+    version\"] == 1,\n             \"invalid failure receipt\")\n    _require(value[\"\
+    stage\"] in FAILURE_STAGES and value[\"errorClass\"] in FAILURE_CLASSES,\n   \
+    \          \"invalid failure classification\")\n    _require(type(value[\"engineStarted\"\
+    ]) is bool and type(value[\"reportAvailable\"]) is bool and\n             (not\
+    \ value[\"reportAvailable\"] or value[\"engineStarted\"]), \"invalid engine observation\"\
+    )\n    _require(not value[\"engineStarted\"] or value[\"stage\"] not in {\"initialization\"\
+    , \"target_validation\",\n             \"schema_fetch\", \"schema_digest\", \"\
+    schema_validation\", \"operation_selection\", \"budget\", \"setup\"},\n      \
+    \       \"pre-engine failure cannot claim engine execution\")\n    _require(value[\"\
+    expectedSchemaSha256\"] == expected_schema and\n             re.fullmatch(r\"\
+    [a-f0-9]{64}\", expected_schema) and\n             (value[\"observedSchemaSha256\"\
+    ] is None or\n              isinstance(value[\"observedSchemaSha256\"], str) and\n\
+    \              re.fullmatch(r\"[a-f0-9]{64}\", value[\"observedSchemaSha256\"\
+    ])), \"invalid failure schema binding\")\n    return {key: value[key] for key\
+    \ in sorted(keys)}\n\n\nclass ContractError(ValueError):\n    pass\n\n\ndef _require(value:\
+    \ bool, message: str) -> None:\n    if not value:\n        raise ContractError(message)\n\
+    \n\ndef validate_target(spec: dict) -> dict:\n    \"\"\"Validate a target without\
+    \ resolving credentials or making requests.\"\"\"\n    repository = spec.get(\"\
+    repository\", \"\")\n    _require(bool(re.fullmatch(r\"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\"\
+    , repository)), \"invalid repository\")\n    base = urlparse(spec.get(\"baseUrl\"\
+    , \"\"))\n    schema = urlparse(spec.get(\"schema\", {}).get(\"url\", \"\"))\n\
+    \    _require(base.scheme == \"https\" and bool(base.hostname), \"baseUrl must\
+    \ be HTTPS\")\n    _require(schema.scheme == \"https\" and bool(schema.hostname),\
+    \ \"schema URL must be HTTPS\")\n    allowed = set(spec.get(\"network\", {}).get(\"\
+    allowedHosts\", []))\n    _require(bool(allowed) and base.hostname in allowed\
+    \ and schema.hostname in allowed, \"host is not allowlisted\")\n    for host,\
+    \ address in spec.get(\"network\", {}).get(\"pinnedEgressIPs\", {}).items():\n\
+    \        _require(host in allowed, \"pinned egress host is not allowlisted\")\n\
+    \        try:\n            ip = ipaddress.ip_address(address)\n        except\
+    \ ValueError as exc:\n            raise ContractError(\"invalid pinned egress\
+    \ IP\") from exc\n        _require(ip.version == 4 and ip.is_global, \"pinned\
+    \ egress IP must be public IPv4\")\n    entity = spec.get(\"network\", {}).get(\"\
+    pinnedEgressEntity\")\n    _require(entity in (None, \"host\"), \"invalid pinned\
+    \ egress entity\")\n    if entity == \"host\":\n        _require(set(spec[\"network\"\
+    ].get(\"pinnedEgressIPs\", {})) == allowed,\n                 \"host identity\
+    \ egress requires every allowed host to be pinned\")\n    digest = spec.get(\"\
+    schema\", {}).get(\"sha256\", \"\")\n    _require(bool(re.fullmatch(r\"[a-f0-9]{64}\"\
+    , digest)), \"schema digest must be sha256\")\n    limits = spec.get(\"limits\"\
+    , {})\n    _require(1 <= int(limits.get(\"maxExamples\", 25)) <= 100, \"maxExamples\
+    \ out of range\")\n    _require(1 <= int(limits.get(\"maxRequests\", 500)) <=\
+    \ 2000, \"maxRequests out of range\")\n    _require(1 <= int(limits.get(\"ratePerSecond\"\
+    , 1)) <= 5, \"ratePerSecond out of range\")\n    _require(60 <= int(limits.get(\"\
+    timeoutSeconds\", 600)) <= 900, \"timeoutSeconds out of range\")\n    checks =\
+    \ spec.get(\"checks\", {})\n    excluded = checks.get(\"exclude\", [])\n    _require(isinstance(excluded,\
+    \ list) and excluded in ([], [\"unsupported_method\"]),\n             \"only the\
+    \ reviewed unsupported_method exception is allowed\")\n    if excluded:\n    \
+    \    _require(isinstance(checks.get(\"rationale\"), str) and len(checks[\"rationale\"\
+    ].strip()) >= 40,\n                 \"excluded check requires a documented rationale\"\
+    )\n    mutations = spec.get(\"operations\", {}).get(\"mutationOperationIds\",\
+    \ [])\n    if mutations:\n        _require(spec.get(\"canary\", {}).get(\"tenantRef\"\
+    , \"\").startswith(\"schemathesis-canary\"),\n                 \"mutations require\
+    \ a dedicated canary tenant\")\n        _require(bool(spec.get(\"lifecycle\",\
+    \ {}).get(\"cleanup\")), \"mutations require cleanup steps\")\n        _require(bool(spec.get(\"\
+    operations\", {}).get(\"allowGeneratedMutations\") is True),\n               \
+    \  \"generated mutations require an explicit opt-in\")\n    return spec\n\n\n\
+    def validate_document(document: dict, target: dict) -> dict[str, tuple[str, str]]:\n\
+    \    \"\"\"Reject remote references and return operationId -> (method, path).\"\
+    \"\"\n    _require(isinstance(document, dict) and isinstance(document.get(\"paths\"\
+    ), dict), \"invalid OpenAPI document\")\n    encoded = json.dumps(document, separators=(\"\
+    ,\", \":\"), sort_keys=True)\n    for match in re.finditer(r'\"\\$ref\":\"([^\"\
+    ]+)\"', encoded):\n        _require(match.group(1).startswith(\"#/\"), \"only\
+    \ document-local OpenAPI references are allowed\")\n    operations: dict[str,\
+    \ tuple[str, str]] = {}\n    for path, item in document[\"paths\"].items():\n\
+    \        if not isinstance(item, dict):\n            continue\n        for method,\
+    \ operation in item.items():\n            if method.lower() not in SAFE_METHODS\
+    \ | MUTATION_METHODS or not isinstance(operation, dict):\n                continue\n\
+    \            operation_id = operation.get(\"operationId\")\n            _require(isinstance(operation_id,\
+    \ str) and operation_id, f\"missing operationId: {method} {path}\")\n        \
+    \    _require(operation_id not in operations, f\"duplicate operationId: {operation_id}\"\
+    )\n            operations[operation_id] = (method.lower(), path)\n    configured\
+    \ = target.get(\"operations\", {})\n    for operation_id in configured.get(\"\
+    readOperationIds\", []) + configured.get(\"mutationOperationIds\", []):\n    \
+    \    _require(operation_id in operations, f\"unknown operationId: {operation_id}\"\
+    )\n    for operation_id in configured.get(\"readOperationIds\", []):\n       \
+    \ _require(operations[operation_id][0] in SAFE_METHODS, f\"read operation is mutating:\
+    \ {operation_id}\")\n    for operation_id in configured.get(\"mutationOperationIds\"\
+    , []):\n        _require(operations[operation_id][0] in MUTATION_METHODS, f\"\
+    mutation operation is not mutating: {operation_id}\")\n    for steps in target.get(\"\
+    lifecycle\", {}).values():\n        for step in steps:\n            operation_id\
+    \ = step.get(\"operationId\")\n            _require(operation_id in operations,\
+    \ \"lifecycle requires a schema operationId\")\n            method, path = operations[operation_id]\n\
+    \            allowlist = configured.get(\"readOperationIds\", []) if method in\
+    \ SAFE_METHODS else configured.get(\"mutationOperationIds\", [])\n           \
+    \ _require(operation_id in allowlist, \"lifecycle operation is not allowlisted\"\
+    )\n            _require(step.get(\"method\", \"\").lower() == method, \"lifecycle\
+    \ method differs from schema\")\n            pattern = re.escape(path)\n     \
+    \       pattern = re.sub(r\"\\\\\\{[^{}]+\\\\\\}\", r\"[^/]+\", pattern)\n   \
+    \         _require(re.fullmatch(pattern, step.get(\"path\", \"\").split(\"?\"\
+    , 1)[0]) is not None,\n                     \"lifecycle path differs from schema\"\
+    )\n    return operations\n\n\ndef schema_digest(raw: bytes) -> str:\n    return\
+    \ hashlib.sha256(raw).hexdigest()\n\n\ndef failure_fingerprint(value: object)\
+    \ -> str:\n    raw = json.dumps(value, sort_keys=True, separators=(\",\", \":\"\
+    ), default=str).encode()\n    return hashlib.sha256(raw).hexdigest()[:20]\n\n\n\
+    def sanitized_summary(*, target: str, run_id: str, mode: str, seed: int, schema_sha256:\
+    \ str,\n                      exit_code: int, report: dict | None, lifecycle:\
+    \ dict, audit_refs: list[str]) -> dict:\n    \"\"\"Project a potentially sensitive\
+    \ Schemathesis report into a bounded result.\"\"\"\n    report = report if isinstance(report,\
+    \ dict) else {}\n    cases = report.get(\"test_cases\", {}) if isinstance(report.get(\"\
+    test_cases\"), dict) else {}\n    operations = report.get(\"operations\", {})\
+    \ if isinstance(report.get(\"operations\"), dict) else {}\n    failures = report.get(\"\
+    failures\", []) if isinstance(report.get(\"failures\"), list) else []\n    errors\
+    \ = report.get(\"errors\", []) if isinstance(report.get(\"errors\"), list) else\
+    \ []\n    # These are the actual 4.29.1 JSON report fields, not the legacy statistics\n\
+    \    # structure. A successful process alone cannot prove that tests ran.\n  \
+    \  counts = {\n        \"generated\": int(cases.get(\"generated\", 0) or 0),\n\
+    \        \"withFailures\": int(cases.get(\"with_failures\", 0) or 0),\n      \
+    \  \"withoutChecks\": int(cases.get(\"without_checks\", 0) or 0),\n        \"\
+    uniqueFailures\": int(cases.get(\"unique_failures\", 0) or 0),\n        **{\"\
+    operations\" + key.title(): int(operations.get(key, 0) or 0)\n           for key\
+    \ in (\"total\", \"selected\", \"tested\", \"errored\", \"skipped\")},\n    }\n\
+    \    _require(all(0 <= value <= 1000000 for value in counts.values()), \"invalid\
+    \ report counts\")\n    passed = (exit_code == 0 and report.get(\"exit_code\"\
+    ) == 0\n              and report.get(\"complete\") is True and report.get(\"stop_reason\"\
+    ) == \"completed\"\n              and report.get(\"schemathesis_version\") ==\
+    \ \"4.29.1\"\n              and counts[\"generated\"] > counts[\"withoutChecks\"\
+    ]\n              and counts[\"operationsTested\"] == counts[\"operationsSelected\"\
+    ] > 0\n              and counts[\"operationsSkipped\"] == 0 and counts[\"withFailures\"\
+    ] == 0\n              and counts[\"operationsErrored\"] == 0 and not failures\
+    \ and not errors\n              and lifecycle.get(\"cleanup\") != \"failed\" and\
+    \ lifecycle.get(\"reversal\") != \"failed\")\n    # Counts, titles, bodies, random\
+    \ examples and exception text are not stable\n    # regression identities. Hash\
+    \ only the check type and operation templates.\n    fingerprints = {failure_fingerprint({\"\
+    type\": item.get(\"type\"), \"operations\": item.get(\"operations\", [])})\n \
+    \                   for item in failures if isinstance(item, dict)}\n    result\
+    \ = {\n        \"version\": 1,\n        \"target\": target,\n        \"runId\"\
+    : run_id,\n        \"mode\": mode,\n        \"engine\": \"schemathesis\",\n  \
+    \      \"engineVersion\": \"4.29.1\",\n        \"seed\": seed,\n        \"schemaSha256\"\
+    : schema_sha256,\n        \"status\": \"passed\" if passed else \"failed\",\n\
+    \        \"exitCode\": exit_code,\n        \"counts\": counts,\n        \"failureFingerprints\"\
+    : sorted(fingerprints)[:50],\n        \"lifecycle\": {\n            \"setup\"\
+    : lifecycle.get(\"setup\", \"not_run\"),\n            \"test\": lifecycle.get(\"\
+    test\", \"not_run\"),\n            \"cleanup\": lifecycle.get(\"cleanup\", \"\
+    not_run\"),\n            \"reversal\": lifecycle.get(\"reversal\", \"not_run\"\
+    ),\n        },\n        \"auditRefs\": [ref for ref in audit_refs if re.fullmatch(r\"\
+    audit://[A-Za-z0-9_./-]+\", ref)][:20],\n    }\n    raw = json.dumps(result, separators=(\"\
+    ,\", \":\"), sort_keys=True).encode()\n    _require(len(raw) <= MAX_REPORT_BYTES,\
+    \ \"sanitized report exceeds GitHub dispatch limit\")\n    _require(not any(secret\
+    \ in raw.decode().lower() for secret in SECRET_KEYS), \"sensitive key leaked into\
+    \ report\")\n    return result\n"
   contract.py: "#!/usr/bin/env python3\n\"\"\"Pure validation and redaction helpers\
     \ for API conformance runs.\"\"\"\n\nfrom __future__ import annotations\n\nimport\
     \ hashlib\nimport ipaddress\nimport json\nimport re\nfrom urllib.parse import\
@@ -578,6 +743,603 @@ data:
     \ \"sanitized report exceeds GitHub dispatch limit\")\n    _require(not any(secret\
     \ in raw.decode().lower() for secret in SECRET_KEYS), \"sensitive key leaked into\
     \ report\")\n    return result\n"
+  controller-01d93db5050cd056ba4dcb7a3ab3227796a7423e6d236063654b24bfdc9e91c8.py: "#!/usr/bin/env\
+    \ python3\n\"\"\"GitOps target scheduler, discovery notifier, and repository result\
+    \ publisher.\"\"\"\n\nfrom __future__ import annotations\n\nimport base64\nimport\
+    \ hashlib\nimport json\nimport os\nimport re\nimport ssl\nimport socket\nimport\
+    \ time\nimport urllib.error\nimport urllib.parse\nimport urllib.request\nfrom\
+    \ datetime import datetime, timezone, timedelta\nfrom pathlib import Path\n\n\
+    from contract import ContractError, validate_target, FAILURE_CLASSES, failure_class,\
+    \ project_failure_receipt\nfrom delivery import authority, publication_target,\
+    \ project_report, failed_report, delivery_record\n\nGROUP = \"conformance.re8ch.com\"\
+    \nVERSION = \"v1alpha1\"\nNAMESPACE = os.getenv(\"POD_NAMESPACE\", \"api-conformance-system\"\
+    )\nRUNNER_NAMESPACE = os.getenv(\"RUNNER_NAMESPACE\", NAMESPACE)\nCODE_CONFIG_MAP\
+    \ = os.getenv(\"CODE_CONFIG_MAP\", \"api-conformance-code\")\nRUNNER_IMAGE = os.getenv(\"\
+    RUNNER_IMAGE\", \"schemathesis/schemathesis:4.29.1@sha256:e276982651536cb60c316f805a822b469bbf0d27544794fbeed42eeb957278e0\"\
+    )\nAPP_ID = os.getenv(\"GITHUB_APP_ID\", \"\")\nPRIVATE_KEY = Path(os.getenv(\"\
+    GITHUB_PRIVATE_KEY_PATH\", \"/github-app/private-key.pem\"))\nREPOSITORY_INSTALLATIONS\
+    \ = json.loads(os.getenv(\"GITHUB_REPOSITORY_INSTALLATIONS\", \"{}\"))\nRESULT_BINDINGS\
+    \ = json.loads(os.getenv(\"RESULT_REPOSITORY_BINDINGS\", \"{}\"))\nHOST_IDENTITY_EGRESS_IPS\
+    \ = set(json.loads(os.getenv(\"HOST_IDENTITY_EGRESS_IPS\", \"[]\")))\nAPP_PERMISSIONS\
+    \ = {\"actions\": \"write\", \"checks\": \"write\", \"contents\": \"read\", \"\
+    issues\": \"write\", \"metadata\": \"read\"}\nDISCOVERY_PATHS = (\"/openapi.json\"\
+    , \"/swagger.json\", \"/openapi.yaml\")\nMAX_JOB_DEADLINE_SECONDS = 930\nORPHAN_GRACE_SECONDS\
+    \ = 600\n_last_discovery = 0.0\n\n\ndef now() -> datetime:\n    return datetime.now(timezone.utc)\n\
+    \n\ndef timestamp(value: datetime | None = None) -> str:\n    return (value or\
+    \ now()).isoformat().replace(\"+00:00\", \"Z\")\n\n\ndef b64url(raw: bytes) ->\
+    \ str:\n    return base64.urlsafe_b64encode(raw).decode().rstrip(\"=\")\n\n\n\
+    def _tlv(data: bytes, offset: int = 0):\n    tag, length, used = data[offset],\
+    \ data[offset + 1], 2\n    if length & 0x80:\n        count = length & 0x7F\n\
+    \        length = int.from_bytes(data[offset + 2:offset + 2 + count], \"big\"\
+    )\n        used += count\n    start = offset + used\n    return tag, data[start:start\
+    \ + length], start + length\n\n\ndef _children(sequence: bytes):\n    result,\
+    \ offset = [], 0\n    while offset < len(sequence):\n        tag, value, offset\
+    \ = _tlv(sequence, offset)\n        result.append((tag, value))\n    return result\n\
+    \n\ndef rsa_private_numbers(pem: bytes):\n    body = b\"\".join(line.strip() for\
+    \ line in pem.splitlines() if not line.startswith(b\"---\"))\n    tag, sequence,\
+    \ _ = _tlv(base64.b64decode(body))\n    if tag != 0x30:\n        raise ValueError(\"\
+    invalid RSA key\")\n    items = _children(sequence)\n    if len(items) >= 3 and\
+    \ items[1][0] == 0x30 and items[2][0] == 0x04:\n        tag, sequence, _ = _tlv(items[2][1])\n\
+    \        items = _children(sequence)\n    return int.from_bytes(items[1][1], \"\
+    big\"), int.from_bytes(items[3][1], \"big\")\n\n\ndef github_jwt():\n    issued\
+    \ = int(time.time())\n    header = b64url(b'{\"alg\":\"RS256\",\"typ\":\"JWT\"\
+    }')\n    payload = b64url(json.dumps({\"iat\": issued - 30, \"exp\": issued +\
+    \ 540, \"iss\": APP_ID}, separators=(\",\", \":\")).encode())\n    signing = f\"\
+    {header}.{payload}\".encode()\n    digest = bytes.fromhex(\"3031300d060960864801650304020105000420\"\
+    ) + hashlib.sha256(signing).digest()\n    modulus, private_exponent = rsa_private_numbers(PRIVATE_KEY.read_bytes())\n\
+    \    size = (modulus.bit_length() + 7) // 8\n    encoded = b\"\\x00\\x01\" + b\"\
+    \\xff\" * (size - len(digest) - 3) + b\"\\x00\" + digest\n    signature = pow(int.from_bytes(encoded,\
+    \ \"big\"), private_exponent, modulus).to_bytes(size, \"big\")\n    return f\"\
+    {header}.{payload}.{b64url(signature)}\"\n\n\nclass NoGitHubRedirect(urllib.request.HTTPRedirectHandler):\n\
+    \    def redirect_request(self, *args, **kwargs):\n        raise ContractError(\"\
+    GitHub redirects are forbidden\")\n\n\ndef http_json(url: str, token: str, method:\
+    \ str = \"GET\", body: dict | None = None):\n    parsed = urllib.parse.urlsplit(url)\n\
+    \    if parsed.scheme != \"https\" or parsed.netloc != \"api.github.com\" or parsed.fragment:\n\
+    \        raise ContractError(\"unexpected GitHub API origin\")\n    raw = json.dumps(body).encode()\
+    \ if body is not None else None\n    request = urllib.request.Request(url, data=raw,\
+    \ method=method, headers={\n        \"Accept\": \"application/vnd.github+json\"\
+    , \"Authorization\": f\"Bearer {token}\",\n        \"Content-Type\": \"application/json\"\
+    , \"User-Agent\": \"re8ch-api-conformance\",\n        \"X-GitHub-Api-Version\"\
+    : \"2026-03-10\",\n    })\n    with urllib.request.build_opener(NoGitHubRedirect()).open(request,\
+    \ timeout=20) as response:\n        return json.load(response) if response.length\
+    \ != 0 else {}\n\n\nclass PublicationError(Exception):\n    def __init__(self,\
+    \ stage: str, error: Exception):\n        self.stage = stage if stage in {\"app_installation\"\
+    , \"app_token\", \"commit_lookup\",\n                                        \"\
+    check_projection\", \"dispatch\", \"issue_projection\"} else \"receipt\"\n   \
+    \     reason = getattr(error, \"reason\", error)\n        if isinstance(error,\
+    \ urllib.error.HTTPError):\n            self.category = \"http_rejected\"\n  \
+    \      elif isinstance(reason, ssl.SSLCertVerificationError):\n            self.category\
+    \ = \"tls_verification\"\n        elif isinstance(reason, (TimeoutError, socket.timeout)):\n\
+    \            self.category = \"timeout\"\n        elif isinstance(reason, socket.gaierror):\n\
+    \            self.category = \"dns\"\n        elif isinstance(error, urllib.error.URLError):\n\
+    \            self.category = \"transport\"\n        else:\n            self.category\
+    \ = \"contract\"\n        super().__init__(\"publication failed\")\n\n\ndef publication_request(stage:\
+    \ str, *args):\n    try:\n        return http_json(*args)\n    except Exception\
+    \ as error:\n        raise PublicationError(stage, error) from None\n\n\ndef publication_failure(error:\
+    \ Exception) -> dict:\n    # Never persist exception text, headers, request URLs\
+    \ or response bodies.\n    if isinstance(error, PublicationError):\n        return\
+    \ {\"publication\": \"blocked\", \"publicationReason\": \"PublicationError\",\n\
+    \                \"publicationStage\": error.stage, \"publicationErrorClass\"\
+    : error.category}\n    return {\"publication\": \"blocked\", \"publicationReason\"\
+    : \"ContractError\",\n            \"publicationStage\": \"receipt\", \"publicationErrorClass\"\
+    : \"contract\"}\n\n\ndef installation_token(installation_id: str, repository:\
+    \ str) -> str:\n    if not re.fullmatch(r\"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\",\
+    \ repository):\n        raise ContractError(\"invalid repository\")\n    if not\
+    \ installation_id.isdecimal() or REPOSITORY_INSTALLATIONS.get(repository) != installation_id:\n\
+    \        raise ContractError(\"unreviewed repository installation\")\n    if not\
+    \ APP_ID or not installation_id or not PRIVATE_KEY.is_file():\n        raise ContractError(\"\
+    GitHub App is not configured\")\n    jwt = github_jwt()\n    installation = publication_request(\"\
+    app_installation\", f\"https://api.github.com/repos/{repository}/installation\"\
+    , jwt)\n    if str(installation.get(\"id\")) != installation_id or str(installation.get(\"\
+    app_id\")) != APP_ID:\n        raise ContractError(\"repository installation mismatch\"\
+    )\n    result = publication_request(\"app_token\", f\"https://api.github.com/app/installations/{installation_id}/access_tokens\"\
+    , jwt, \"POST\",\n                       {\"repositories\": [repository.split(\"\
+    /\")[1]], \"permissions\": APP_PERMISSIONS})\n    return result[\"token\"]\n\n\
+    \ndef kube_request(method: str, path: str, body: dict | None = None, content_type:\
+    \ str = \"application/json\"):\n    host, port = os.environ[\"KUBERNETES_SERVICE_HOST\"\
+    ], os.environ[\"KUBERNETES_SERVICE_PORT_HTTPS\"]\n    token = Path(\"/var/run/secrets/kubernetes.io/serviceaccount/token\"\
+    ).read_text().strip()\n    raw = json.dumps(body).encode() if body is not None\
+    \ else None\n    request = urllib.request.Request(f\"https://{host}:{port}{path}\"\
+    , data=raw, method=method,\n                                     headers={\"Authorization\"\
+    : f\"Bearer {token}\", \"Content-Type\": content_type})\n    context = ssl.create_default_context(cafile=\"\
+    /var/run/secrets/kubernetes.io/serviceaccount/ca.crt\")\n    # Kubernetes traffic\
+    \ must stay on the cluster path even when GitHub API\n    # traffic uses HTTPS_PROXY.\
+    \ urllib does not interpret NO_PROXY CIDRs.\n    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),\
+    \ urllib.request.HTTPSHandler(context=context))\n    with opener.open(request,\
+    \ timeout=15) as response:\n        return json.load(response) if response.length\
+    \ != 0 else {}\n\n\ndef list_resource(plural: str):\n    return kube_request(\"\
+    GET\", f\"/apis/{GROUP}/{VERSION}/namespaces/{NAMESPACE}/{plural}\").get(\"items\"\
+    , [])\n\n\ndef patch_status(plural: str, name: str, status: dict, *, resource_version:\
+    \ str | None = None):\n    body = {\"status\": status}\n    if resource_version\
+    \ is not None:\n        body[\"metadata\"] = {\"resourceVersion\": resource_version}\n\
+    \    return kube_request(\"PATCH\", f\"/apis/{GROUP}/{VERSION}/namespaces/{NAMESPACE}/{plural}/{name}/status\"\
+    ,\n                        body, \"application/merge-patch+json\")\n\n\ndef due(status:\
+    \ dict, key: str, seconds: int) -> bool:\n    value = status.get(key)\n    if\
+    \ not value:\n        return True\n    try:\n        return (now() - datetime.fromisoformat(value.replace(\"\
+    Z\", \"+00:00\"))).total_seconds() >= seconds\n    except ValueError:\n      \
+    \  return True\n\n\ndef active_runs():\n    return [item for item in list_resource(\"\
+    apiconformanceruns\")\n            if item.get(\"status\", {}).get(\"phase\",\
+    \ \"Pending\") in {\"Pending\", \"Starting\", \"Running\"}]\n\n\ndef create_run(target:\
+    \ dict, mode: str, trigger: str, run_name: str | None = None) -> None:\n    validate_target(target[\"\
+    spec\"])\n    network = target[\"spec\"].get(\"network\", {})\n    if network.get(\"\
+    pinnedEgressEntity\") == \"host\":\n        if not set(network[\"pinnedEgressIPs\"\
+    ].values()).issubset(HOST_IDENTITY_EGRESS_IPS):\n            raise ContractError(\"\
+    host identity egress IP is not approved by the cluster\")\n    if RUNNER_NAMESPACE\
+    \ != NAMESPACE and target[\"spec\"].get(\"authSecretRef\"):\n        raise ContractError(\"\
+    isolated runners require the credential broker, not static auth Secrets\")\n \
+    \   if mode not in {\"read\", \"mutation\"}:\n        raise ContractError(\"invalid\
+    \ run mode\")\n    target_name = target[\"metadata\"][\"name\"]\n    if run_name\
+    \ is None:\n        run_name = f\"{target_name}-{mode}-{int(time.time())}\"\n\
+    \        run = {\n            \"apiVersion\": f\"{GROUP}/{VERSION}\", \"kind\"\
+    : \"APIConformanceRun\",\n            \"metadata\": {\"name\": run_name, \"namespace\"\
+    : NAMESPACE, \"labels\": {\"conformance.re8ch.com/target\": target_name}},\n \
+    \           \"spec\": {\"targetRef\": target_name, \"mode\": mode, \"trigger\"\
+    : trigger,\n                     \"commit\": target[\"spec\"].get(\"commit\",\
+    \ \"\"), \"imageDigest\": target[\"spec\"].get(\"imageDigest\", \"\"),\n     \
+    \                \"publication\": authority(target)},\n        }\n        kube_request(\"\
+    POST\", f\"/apis/{GROUP}/{VERSION}/namespaces/{NAMESPACE}/apiconformanceruns\"\
+    , run)\n    # Persist the lock before submitting a Job. Lost responses and restarts\
+    \ must\n    # never schedule a second mutation for an already-created Run.\n \
+    \   patch_status(\"apiconformanceruns\", run_name, {\"phase\": \"Starting\", \"\
+    startedAt\": timestamp()})\n    target_json = json.dumps(target[\"spec\"], separators=(\"\
+    ,\", \":\"), sort_keys=True)\n    env = [\n        {\"name\": \"TARGET_NAME\"\
+    , \"value\": target_name}, {\"name\": \"RUN_ID\", \"value\": run_name},\n    \
+    \    {\"name\": \"RUN_MODE\", \"value\": mode}, {\"name\": \"TARGET_JSON\", \"\
+    value\": target_json},\n    ]\n    auth = target[\"spec\"].get(\"authSecretRef\"\
+    )\n    if auth:\n        env.append({\"name\": \"AUTHORIZATION\", \"valueFrom\"\
+    : {\"secretKeyRef\": {\"name\": auth[\"name\"], \"key\": auth.get(\"key\", \"\
+    authorization\")}}})\n    allowed_hosts = target[\"spec\"].get(\"network\", {}).get(\"\
+    allowedHosts\", [])\n    pinned_ips = target[\"spec\"].get(\"network\", {}).get(\"\
+    pinnedEgressIPs\", {})\n    job = {\n        \"apiVersion\": \"batch/v1\", \"\
+    kind\": \"Job\",\n        \"metadata\": {\"name\": run_name, \"namespace\": RUNNER_NAMESPACE,\n\
+    \                     \"labels\": {\"app.kubernetes.io/name\": \"api-conformance-runner\"\
+    , \"conformance.re8ch.com/run\": run_name}},\n        \"spec\": {\"suspend\":\
+    \ True, \"backoffLimit\": 0, \"activeDeadlineSeconds\": min(MAX_JOB_DEADLINE_SECONDS,\
+    \ int(target[\"spec\"].get(\"limits\", {}).get(\"timeoutSeconds\", 600)) + 60),\n\
+    \                 \"ttlSecondsAfterFinished\": 604800,\n                 \"template\"\
+    : {\"metadata\": {\"labels\": {\"app.kubernetes.io/name\": \"api-conformance-runner\"\
+    , \"conformance.re8ch.com/run\": run_name}},\n                              \"\
+    spec\": {\"automountServiceAccountToken\": False, \"restartPolicy\": \"Never\"\
+    ,\n                                       \"securityContext\": {\"runAsNonRoot\"\
+    : True, \"runAsUser\": 65532, \"runAsGroup\": 65532, \"seccompProfile\": {\"type\"\
+    : \"RuntimeDefault\"}},\n                                       \"containers\"\
+    : [{\"name\": \"runner\", \"image\": RUNNER_IMAGE, \"command\": [\"python\", \"\
+    /app/runner.py\"],\n                                                       \"\
+    env\": env, \"resources\": {\"requests\": {\"cpu\": \"50m\", \"memory\": \"128Mi\"\
+    }, \"limits\": {\"cpu\": \"500m\", \"memory\": \"512Mi\"}},\n                \
+    \                                       \"securityContext\": {\"allowPrivilegeEscalation\"\
+    : False, \"readOnlyRootFilesystem\": True, \"capabilities\": {\"drop\": [\"ALL\"\
+    ]}},\n                                                       \"volumeMounts\"\
+    : [{\"name\": \"code\", \"mountPath\": \"/app\", \"readOnly\": True}, {\"name\"\
+    : \"tmp\", \"mountPath\": \"/tmp\"}]}],\n                                    \
+    \   \"volumes\": [{\"name\": \"code\", \"configMap\": {\"name\": CODE_CONFIG_MAP}},\
+    \ {\"name\": \"tmp\", \"emptyDir\": {\"sizeLimit\": \"64Mi\"}}]}}},\n    }\n \
+    \   if pull_secret := os.getenv(\"RUNNER_PULL_SECRET\"):\n        job[\"spec\"\
+    ][\"template\"][\"spec\"][\"imagePullSecrets\"] = [{\"name\": pull_secret}]\n\
+    \    if pinned_ips:\n        # /etc/hosts resolves the reviewed address before\
+    \ DNS. A pinned run\n        # cannot silently follow an unrelated public DNS\
+    \ answer.\n        by_address: dict[str, list[str]] = {}\n        for host, address\
+    \ in pinned_ips.items():\n            by_address.setdefault(address, []).append(host)\n\
+    \        job[\"spec\"][\"template\"][\"spec\"][\"hostAliases\"] = [\n        \
+    \    {\"ip\": address, \"hostnames\": sorted(hosts)} for address, hosts in sorted(by_address.items())\n\
+    \        ]\n    # Isolated runners execute the code baked into the signed image,\
+    \ not a\n    # cross-namespace ConfigMap or a volume from the App key namespace.\n\
+    \    if RUNNER_NAMESPACE != NAMESPACE:\n        job_spec = job[\"spec\"][\"template\"\
+    ][\"spec\"]\n        job_spec[\"volumes\"] = [v for v in job_spec[\"volumes\"\
+    ] if v[\"name\"] != \"code\"]\n        job_spec[\"containers\"][0][\"volumeMounts\"\
+    ] = [v for v in job_spec[\"containers\"][0][\"volumeMounts\"] if v[\"name\"] !=\
+    \ \"code\"]\n    created = kube_request(\"POST\", f\"/apis/batch/v1/namespaces/{RUNNER_NAMESPACE}/jobs\"\
+    , job)\n    unpinned_hosts = [host for host in allowed_hosts if host not in pinned_ips]\n\
+    \    egress = []\n    if unpinned_hosts:\n        egress.extend([\n          \
+    \  {\"toEndpoints\": [{\"matchLabels\": {\"k8s:io.kubernetes.pod.namespace\":\
+    \ \"kube-system\", \"k8s:app.kubernetes.io/name\": \"advanced-fabric-doh\"}}],\n\
+    \             \"toPorts\": [{\"ports\": [{\"port\": \"53\", \"protocol\": \"UDP\"\
+    }, {\"port\": \"53\", \"protocol\": \"TCP\"}],\n                          \"rules\"\
+    : {\"dns\": [{\"matchPattern\": \"*\"}]}}]},\n            {\"toFQDNs\": [{\"matchName\"\
+    : host} for host in unpinned_hosts],\n             \"toPorts\": [{\"ports\": [{\"\
+    port\": \"443\", \"protocol\": \"TCP\"}]}]},\n        ])\n    if pinned_ips:\n\
+    \        peer = ({\"toEntities\": [\"host\"]} if target[\"spec\"][\"network\"\
+    ].get(\"pinnedEgressEntity\") == \"host\"\n                else {\"toCIDR\": [f\"\
+    {address}/32\" for address in sorted(set(pinned_ips.values()))]})\n        egress.append({**peer,\
+    \ \"toPorts\": [{\"ports\": [{\"port\": \"443\", \"protocol\": \"TCP\"}]}]})\n\
+    \    policy = {\n        \"apiVersion\": \"cilium.io/v2\", \"kind\": \"CiliumNetworkPolicy\"\
+    ,\n        \"metadata\": {\"name\": run_name, \"namespace\": RUNNER_NAMESPACE,\n\
+    \                     \"ownerReferences\": [{\"apiVersion\": \"batch/v1\", \"\
+    kind\": \"Job\", \"name\": run_name,\n                                       \
+    \    \"uid\": created[\"metadata\"][\"uid\"], \"controller\": True, \"blockOwnerDeletion\"\
+    : True}]},\n        \"spec\": {\"endpointSelector\": {\"matchLabels\": {\"conformance.re8ch.com/run\"\
+    : run_name}},\n                 \"egress\": egress},\n    }\n    kube_request(\"\
+    POST\", f\"/apis/cilium.io/v2/namespaces/{RUNNER_NAMESPACE}/ciliumnetworkpolicies\"\
+    , policy)\n    # The Job must not start before its per-run deny-by-default policy\
+    \ exists.\n    # If either write fails, it stays suspended and the persisted Run\
+    \ lock\n    # prevents a duplicate or an unconfined retry.\n    kube_request(\"\
+    PATCH\", f\"/apis/batch/v1/namespaces/{RUNNER_NAMESPACE}/jobs/{run_name}\",\n\
+    \                 {\"spec\": {\"suspend\": False}}, \"application/merge-patch+json\"\
+    )\n    patch_status(\"apiconformanceruns\", run_name, {\"phase\": \"Running\"\
+    , \"startedAt\": timestamp(), \"jobRef\": run_name})\n\n\nclass PodLog(str):\n\
+    \    def __new__(cls, text, evidence, termination=\"\"):\n        value = str.__new__(cls,\
+    \ text)\n        value.evidence, value.termination = evidence, termination\n \
+    \       return value\n\n\ndef pod_log(run_name: str, job: dict) -> str:\n    evidence\
+    \ = {\"version\": 1, \"reportSource\": \"missing_pod\"}\n    uid = job.get(\"\
+    metadata\", {}).get(\"uid\")\n    if not isinstance(uid, str) or not re.fullmatch(r\"\
+    [A-Za-z0-9_.:-]{1,128}\", uid):\n        return PodLog(\"\", {**evidence, \"reportSource\"\
+    : \"invalid_job_identity\"})\n    evidence[\"jobUID\"] = uid\n    query = urllib.parse.urlencode({\"\
+    labelSelector\": f\"conformance.re8ch.com/run={run_name}\"})\n    pods = kube_request(\"\
+    GET\", f\"/api/v1/namespaces/{RUNNER_NAMESPACE}/pods?{query}\").get(\"items\"\
+    , [])\n    if not pods:\n        return PodLog(\"\", evidence)\n    owned = [pod\
+    \ for pod in pods if any(owner.get(\"kind\") == \"Job\" and owner.get(\"uid\"\
+    ) == uid and\n             owner.get(\"name\") == job[\"metadata\"][\"name\"]\
+    \ and owner.get(\"controller\") is True\n             for owner in pod.get(\"\
+    metadata\", {}).get(\"ownerReferences\", []))]\n    if len(owned) != 1 or len(pods)\
+    \ != 1:\n        return PodLog(\"\", {**evidence, \"reportSource\": \"ambiguous_pod_ownership\"\
+    })\n    pod = owned[0]\n    pod_uid = pod.get(\"metadata\", {}).get(\"uid\")\n\
+    \    if not isinstance(pod_uid, str) or not re.fullmatch(r\"[A-Za-z0-9_.:-]{1,128}\"\
+    , pod_uid):\n        return PodLog(\"\", {**evidence, \"reportSource\": \"invalid_pod_identity\"\
+    })\n    evidence[\"podUID\"] = pod_uid\n    terminated = [status.get(\"state\"\
+    , {}).get(\"terminated\") for status in pod.get(\"status\", {}).get(\"containerStatuses\"\
+    , [])\n                  if status.get(\"name\") == \"runner\"]\n    if len(terminated)\
+    \ != 1 or not isinstance(terminated[0], dict):\n        return PodLog(\"\", {**evidence,\
+    \ \"reportSource\": \"missing_termination\"})\n    termination = terminated[0]\n\
+    \    code = termination.get(\"exitCode\")\n    if type(code) is not int or not\
+    \ -255 <= code <= 255:\n        return PodLog(\"\", {**evidence, \"reportSource\"\
+    : \"invalid_termination\"})\n    evidence[\"containerExitCode\"] = code\n    reason\
+    \ = termination.get(\"reason\")\n    evidence[\"containerReason\"] = reason if\
+    \ reason in {\"Completed\", \"Error\", \"OOMKilled\", \"ContainerCannotRun\",\
+    \ \"DeadlineExceeded\"} else \"Other\"\n    name = pod[\"metadata\"][\"name\"\
+    ]\n    host, port = os.environ[\"KUBERNETES_SERVICE_HOST\"], os.environ[\"KUBERNETES_SERVICE_PORT_HTTPS\"\
+    ]\n    token = Path(\"/var/run/secrets/kubernetes.io/serviceaccount/token\").read_text().strip()\n\
+    \    request = urllib.request.Request(f\"https://{host}:{port}/api/v1/namespaces/{RUNNER_NAMESPACE}/pods/{name}/log?container=runner&tailLines=2\"\
+    ,\n                                     headers={\"Authorization\": f\"Bearer\
+    \ {token}\"})\n    context = ssl.create_default_context(cafile=\"/var/run/secrets/kubernetes.io/serviceaccount/ca.crt\"\
+    )\n    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))\n\
+    \    try:\n        with opener.open(request, timeout=15) as response:\n      \
+    \      text = response.read(65536).decode(\"utf-8\", \"replace\")\n    except\
+    \ Exception as exc:\n        evidence.update(reportSource=\"log_unavailable\"\
+    , collectionErrorClass=failure_class(exc))\n        text = \"\"\n    return PodLog(text,\
+    \ evidence, termination.get(\"message\", \"\")[:4096])\n\n\ndef collected_report(run,\
+    \ text):\n    evidence = dict(getattr(text, \"evidence\", {\"version\": 1, \"\
+    reportSource\": \"unverified_log\"}))\n    raw = None\n    for candidate in [str(text),\
+    \ getattr(text, \"termination\", \"\")]:\n        try:\n            raw = json.loads(next(line\
+    \ for line in reversed(candidate.splitlines()) if line.startswith(\"{\")))\n \
+    \           if not isinstance(raw, dict):\n                continue\n        \
+    \    report = project_report(raw, run)\n            if report[\"status\"] == \"\
+    passed\" and evidence.get(\"containerExitCode\", 0) != 0:\n                evidence[\"\
+    reportSource\"] = \"process_report_mismatch\"\n                raise ContractError(\"\
+    passing report disagrees with process exit\")\n            evidence[\"reportSource\"\
+    ] = \"validated_summary\"\n            if report[\"status\"] == \"failed\" and\
+    \ \"failureEvidence\" in raw:\n                try:\n                    evidence[\"\
+    runner\"] = project_failure_receipt(raw[\"failureEvidence\"], report[\"schemaSha256\"\
+    ])\n                    if (not evidence[\"runner\"][\"reportAvailable\"] and\
+    \ any(report[\"counts\"].values())):\n                        raise ContractError(\"\
+    missing engine report cannot establish counters\")\n                    evidence[\"\
+    reportSource\"] = \"runner_failure_receipt\"\n                except (ContractError,\
+    \ TypeError, KeyError):\n                    evidence.pop(\"runner\", None)\n\
+    \                    evidence[\"reportSource\"] = \"invalid_runner_evidence\"\n\
+    \                    return failed_report(run), evidence\n            return report,\
+    \ evidence\n        except (ValueError, TypeError, StopIteration, KeyError):\n\
+    \            # f91's early failure has no identity or engine evidence. The exact\n\
+    \            # Job-owned Pod binds its error class only; never admit it as pass.\n\
+    \            if (isinstance(raw, dict) and set(raw) == {\"version\", \"status\"\
+    , \"reason\"} and\n                    raw.get(\"version\") == 1 and raw.get(\"\
+    status\") == \"failed\" and\n                    raw.get(\"reason\") in FAILURE_CLASSES):\n\
+    \                evidence.update(reportSource=\"legacy_early_failure\", errorClass=raw[\"\
+    reason\"], stage=\"unknown\")\n                return failed_report(run), evidence\n\
+    \    if evidence[\"reportSource\"] in {\"unverified_log\", \"missing_pod\"} and\
+    \ str(text):\n        evidence[\"reportSource\"] = \"invalid_report\"\n    return\
+    \ failed_report(run), evidence\n\n\ndef publish(target: dict, report: dict, streak:\
+    \ int) -> None:\n    github = target[\"spec\"].get(\"github\", {})\n    repository,\
+    \ sha, name = target[\"spec\"][\"repository\"], target[\"spec\"][\"commit\"],\
+    \ target[\"metadata\"][\"name\"]\n    if not re.fullmatch(r\"[0-9a-f]{40}\", sha):\n\
+    \        raise ContractError(\"full commit SHA required\")\n    token = installation_token(str(github.get(\"\
+    installationId\", \"\")), repository)\n    commit = publication_request(\"commit_lookup\"\
+    , f\"https://api.github.com/repos/{repository}/commits/{sha}\", token)\n    if\
+    \ commit.get(\"sha\") != sha:\n        raise ContractError(\"repository commit\
+    \ mismatch\")\n    conclusion = \"neutral\"\n    receipt = hashlib.sha256(report[\"\
+    runId\"].encode()).hexdigest()[:24]\n    if os.getenv(\"RESULT_DELIVERY_MODE\"\
+    , \"dispatch\") != \"oidc\":\n        publication_request(\"check_projection\"\
+    , f\"https://api.github.com/repos/{repository}/check-runs\", token, \"POST\",\
+    \ {\n            \"name\": f\"re8ch/schemathesis/{name[:32]}/history/{receipt}\"\
+    , \"external_id\": report[\"runId\"],\n            \"head_sha\": sha, \"status\"\
+    : \"completed\", \"conclusion\": conclusion,\n            \"output\": {\"title\"\
+    : f\"Schemathesis {conclusion}\", \"summary\": json.dumps(report, indent=2)[:60000]},\n\
+    \        })\n    if os.getenv(\"RESULT_DELIVERY_MODE\", \"dispatch\") == \"oidc\"\
+    :\n        inputs = {\"run_id\": report[\"runId\"]}\n    else:\n        encoded\
+    \ = base64.b64encode(json.dumps(report, separators=(\",\", \":\"), sort_keys=True).encode()).decode()\n\
+    \        inputs = {\"report\": encoded, \"run_id\": report[\"runId\"]}\n    publication_request(\"\
+    dispatch\", f\"https://api.github.com/repos/{repository}/actions/workflows/re8ch-schemathesis-result.yml/dispatches\"\
+    , token, \"POST\",\n              {\"ref\": target[\"spec\"].get(\"branch\", \"\
+    main\"), \"inputs\": inputs})\n    if report.get(\"status\") == \"passed\":\n\
+    \        # A historical v1 result lacks a complete execution-policy identity.\n\
+    \        # It must not recover the current target's shared regression issue.\n\
+    \        return\n    marker = f\"[Schemathesis] regression: {name}\"\n    issues\
+    \ = publication_request(\"issue_projection\", f\"https://api.github.com/repos/{repository}/issues?state=all&per_page=100\"\
+    , token)\n    issue = next((item for item in issues if item.get(\"title\") ==\
+    \ marker and \"pull_request\" not in item), None)\n    if report.get(\"status\"\
+    ) == \"failed\":\n        uncertain = (report.get(\"mode\") == \"mutation\" or\
+    \ report.get(\"lifecycle\", {}).get(\"cleanup\") == \"failed\"\n             \
+    \        or report.get(\"lifecycle\", {}).get(\"reversal\") == \"failed\")\n \
+    \       priority = \"**Priority: high \u2014 mutation testing is blocked until\
+    \ cleanup/reversal is reviewed.**\\n\\n\" if uncertain else \"\"\n        body\
+    \ = \"Automated production-canary API conformance regression.\\n\\n\" + priority\
+    \ + \"```json\\n\" + json.dumps(report, indent=2) + \"\\n```\\n\"\n        if\
+    \ issue:\n            publication_request(\"issue_projection\", f\"https://api.github.com/repos/{repository}/issues/{issue['number']}\"\
+    , token, \"PATCH\", {\"state\": \"open\", \"body\": body})\n        else:\n  \
+    \          publication_request(\"issue_projection\", f\"https://api.github.com/repos/{repository}/issues\"\
+    , token, \"POST\", {\"title\": marker, \"body\": body})\n\n\ndef complete_job_lists()\
+    \ -> dict[str, dict[str, dict]]:\n    \"\"\"An incomplete or failed read is never\
+    \ evidence that an old Job vanished.\"\"\"\n    result = {}\n    for namespace\
+    \ in dict.fromkeys((RUNNER_NAMESPACE, NAMESPACE)):\n        jobs, continuation,\
+    \ seen = {}, \"\", set()\n        while True:\n            path = f\"/apis/batch/v1/namespaces/{namespace}/jobs\"\
+    \n            if continuation:\n                path += \"?\" + urllib.parse.urlencode({\"\
+    continue\": continuation})\n            page = kube_request(\"GET\", path)\n \
+    \           if not isinstance(page, dict) or not isinstance(page.get(\"items\"\
+    ), list):\n                raise ContractError(\"incomplete Job list\")\n    \
+    \        metadata = page.get(\"metadata\", {})\n            if not isinstance(metadata,\
+    \ dict):\n                raise ContractError(\"invalid Job list metadata\")\n\
+    \            for job in page[\"items\"]:\n                meta = job.get(\"metadata\"\
+    , {}) if isinstance(job, dict) else {}\n                name = meta.get(\"name\"\
+    )\n                if not isinstance(name, str) or not name or meta.get(\"namespace\"\
+    , namespace) != namespace:\n                    raise ContractError(\"invalid\
+    \ namespaced Job list\")\n                jobs[name] = job\n            continuation\
+    \ = metadata.get(\"continue\", \"\")\n            if not isinstance(continuation,\
+    \ str):\n                raise ContractError(\"invalid Job list cursor\")\n  \
+    \          if not continuation:\n                if metadata.get(\"remainingItemCount\"\
+    , 0):\n                    raise ContractError(\"incomplete Job list pagination\"\
+    )\n                break\n            if continuation in seen or len(seen) >=\
+    \ 100:\n                raise ContractError(\"incomplete Job list pagination\"\
+    )\n            seen.add(continuation)\n        result[namespace] = jobs\n    return\
+    \ result\n\n\ndef orphan_deadline_elapsed(run: dict) -> bool:\n    values = [run.get(\"\
+    metadata\", {}).get(\"creationTimestamp\")]\n    status = run.get(\"status\",\
+    \ {})\n    if \"startedAt\" in status:\n        values.append(status[\"startedAt\"\
+    ])\n    dates = []\n    for value in values:\n        try:\n            parsed\
+    \ = datetime.fromisoformat(value.replace(\"Z\", \"+00:00\"))\n            if parsed.tzinfo\
+    \ is None:\n                return False\n            dates.append(parsed)\n \
+    \       except (AttributeError, TypeError, ValueError):\n            return False\n\
+    \    return (now() - max(dates)).total_seconds() > MAX_JOB_DEADLINE_SECONDS +\
+    \ ORPHAN_GRACE_SECONDS\n\n\ndef current_publication(run: dict, target: dict |\
+    \ None) -> bool:\n    if not target:\n        return False\n    try:\n       \
+    \ publication_target(run)\n        return run[\"spec\"][\"publication\"] == authority(target)\n\
+    \    except (ContractError, KeyError, TypeError):\n        return False\n\n\n\
+    def persist_mutation_block(run: dict, target: dict | None, reason: str) -> None:\n\
+    \    if run.get(\"status\", {}).get(\"mutationBlockedReason\") == \"unknown_requires_review\"\
+    :\n        reason = \"unknown_requires_review\"\n    status = {\"mutationBlockedReason\"\
+    : reason}\n    status[\"mutationBlocked\"] = True\n    # Persist on the Run first,\
+    \ without releasing its slot. If a later target\n    # patch fails, the next reconciliation\
+    \ restores the block before scheduling.\n    if any(run.get(\"status\", {}).get(key)\
+    \ != value for key, value in status.items()):\n        patch_status(\"apiconformanceruns\"\
+    , run[\"metadata\"][\"name\"], status)\n        run.setdefault(\"status\", {}).update(status)\n\
+    \    target_status = dict(status)\n    if target and target.get(\"status\", {}).get(\"\
+    mutationBlockedReason\") == \"unknown_requires_review\":\n        target_status[\"\
+    mutationBlockedReason\"] = \"unknown_requires_review\"\n    if target and any(target.get(\"\
+    status\", {}).get(key) != value for key, value in target_status.items()):\n  \
+    \      updated = patch_status(\"apiconformancetargets\", target[\"metadata\"][\"\
+    name\"], target_status)\n        target.setdefault(\"status\", {}).update(target_status)\n\
+    \        observed = dict(updated) if isinstance(updated, dict) else {}\n     \
+    \   metadata = observed.get(\"metadata\", {})\n        if (isinstance(metadata,\
+    \ dict) and metadata.get(\"name\") == target[\"metadata\"][\"name\"] and\n   \
+    \             isinstance(metadata.get(\"resourceVersion\"), str) and metadata[\"\
+    resourceVersion\"] and\n                isinstance(observed.get(\"spec\"), dict)\
+    \ and isinstance(observed.get(\"status\"), dict) and\n                all(observed[\"\
+    status\"].get(key) == value for key, value in target_status.items())):\n     \
+    \       # This non-CAS write may have observed a concurrent spec change.\n   \
+    \         # Never pair its fresh resourceVersion with our stale authority.\n \
+    \           target.clear()\n            target.update(observed)\n        else:\n\
+    \            # A partial acknowledgement cannot authorize a later acceptance CAS.\n\
+    \            target[\"metadata\"].pop(\"resourceVersion\", None)\n\n\ndef finish_run(run:\
+    \ dict, report: dict, target: dict | None, *, orphan: bool = False, failure_evidence:\
+    \ dict | None = None) -> None:\n    mode = run[\"spec\"][\"mode\"]\n    unknown_mutation\
+    \ = mode == \"mutation\" and run.get(\"status\", {}).get(\"mutationBlockedReason\"\
+    ) == \"unknown_requires_review\"\n    if unknown_mutation:\n        # A late Job/report\
+    \ cannot silently discharge a durable unknown-write\n        # review block, even\
+    \ if its cleanup field claims success.\n        report = failed_report(run)\n\
+    \    if mode == \"mutation\" and report.get(\"status\") != \"passed\":\n     \
+    \   persist_mutation_block(run, target, \"unknown_requires_review\" if orphan\
+    \ else \"mutation_run_failed_requires_review\")\n    target_version = target.get(\"\
+    metadata\", {}).get(\"resourceVersion\") if target else None\n    matches = current_publication(run,\
+    \ target) and isinstance(target_version, str) and bool(target_version)\n    previous\
+    \ = int(target.get(\"status\", {}).get(\"consecutivePasses\", 0)) if matches and\
+    \ report.get(\"status\") == \"passed\" else 0\n    streak = previous + 1 if matches\
+    \ and report.get(\"status\") == \"passed\" else 0\n    if target and target.get(\"\
+    status\", {}).get(\"mutationBlocked\"):\n        # A passing read cannot close\
+    \ the rolling unknown-mutation regression.\n        streak = 0\n    completion\
+    \ = {\"phase\": \"Succeeded\" if report.get(\"status\") == \"passed\" else \"\
+    Failed\",\n                  \"finishedAt\": timestamp(), \"result\": report}\n\
+    \    if report.get(\"status\") != \"passed\" and failure_evidence is not None:\n\
+    \        completion[\"failureEvidence\"] = failure_evidence\n    if unknown_mutation:\n\
+    \        completion.update(reason=\"mutation_unknown_requires_review\", executionState=\"\
+    unknown\")\n    if orphan:\n        completion.update(reason=\"orphan_job_missing\"\
+    , executionState=\"unknown\")\n    if os.getenv(\"RESULT_DELIVERY_MODE\", \"dispatch\"\
+    ) == \"oidc\":\n        try:\n            repository = publication_target(run)[\"\
+    spec\"][\"repository\"]\n            completion[\"delivery\"] = delivery_record(run,\
+    \ report, RESULT_BINDINGS.get(repository), timestamp(now() + timedelta(hours=1)))\n\
+    \        except Exception:\n            completion[\"publication\"] = \"blocked\"\
+    \n    patch_status(\"apiconformanceruns\", run[\"metadata\"][\"name\"], completion)\n\
+    \    publication = {\"publicationAttempts\": 1, \"publicationLastAttemptAt\":\
+    \ timestamp()}\n    patch_status(\"apiconformanceruns\", run[\"metadata\"][\"\
+    name\"],\n                 {**publication, \"publication\": \"in_flight\"})\n\
+    \    try:\n        if completion.get(\"publication\") == \"blocked\":\n      \
+    \      raise ContractError(\"delivery initialization blocked\")\n        # Historical\
+    \ results always retain their own immutable v1 authority.\n        publish(publication_target(run),\
+    \ report, streak)\n        publication[\"publication\"] = \"published\"\n    except\
+    \ Exception as exc:\n        publication.update(publication_failure(exc))\n  \
+    \  patch_status(\"apiconformanceruns\", run[\"metadata\"][\"name\"], publication)\n\
+    \    if matches:\n        status = {\"consecutivePasses\": streak, \"lastResult\"\
+    : report.get(\"status\"),\n                  \"lastRunRef\": run[\"metadata\"\
+    ][\"name\"], **publication}\n        # An orphan is an unknown execution, not\
+    \ a newly executed conformance\n        # check. Do not postpone a reviewed replacement\
+    \ read by its schedule.\n        if not orphan:\n            status[\"lastReadAt\"\
+    \ if mode == \"read\" else \"lastMutationAt\"] = timestamp()\n        # A target\
+    \ may change while its historical result is being published.\n        # Kubernetes\
+    \ must reject this update if that observation is stale.\n        updated = patch_status(\"\
+    apiconformancetargets\", target[\"metadata\"][\"name\"], status, resource_version=target_version)\n\
+    \        target.setdefault(\"status\", {}).update(status)\n        if isinstance(updated,\
+    \ dict) and updated.get(\"metadata\", {}).get(\"resourceVersion\"):\n        \
+    \    target[\"metadata\"][\"resourceVersion\"] = updated[\"metadata\"][\"resourceVersion\"\
+    ]\n\n\n\ndef retry_publication(run: dict) -> None:\n    status = run.get(\"status\"\
+    , {})\n    if (os.getenv(\"RESULT_DELIVERY_MODE\", \"dispatch\") != \"oidc\" or\n\
+    \            status.get(\"phase\") not in {\"Succeeded\", \"Failed\"} or\n   \
+    \         status.get(\"publication\") != \"blocked\" or\n            status.get(\"\
+    publicationStage\") not in {\"app_installation\", \"app_token\", \"commit_lookup\"\
+    } or\n            status.get(\"publicationErrorClass\") not in {\"timeout\", \"\
+    dns\", \"transport\"}):\n        return\n    attempts = status.get(\"publicationAttempts\"\
+    )\n    if type(attempts) is not int or not 1 <= attempts < 3:\n        return\n\
+    \    try:\n        last = datetime.fromisoformat(status[\"publicationLastAttemptAt\"\
+    ].replace(\"Z\", \"+00:00\"))\n        delivery = status[\"delivery\"]\n     \
+    \   expires = datetime.fromisoformat(delivery[\"expiresAt\"].replace(\"Z\", \"\
+    +00:00\"))\n        if now() - last < timedelta(seconds=60) or now() >= expires\
+    \ or delivery.get(\"claimed\") is not False:\n            return\n        report\
+    \ = project_report(status[\"result\"], run)\n        repository = publication_target(run)[\"\
+    spec\"][\"repository\"]\n        expected = delivery_record(run, report, RESULT_BINDINGS.get(repository),\
+    \ delivery[\"expiresAt\"])\n        if delivery != expected:\n            return\n\
+    \    except (KeyError, TypeError, ValueError, ContractError):\n        return\n\
+    \    # CAS is mandatory. A concurrent delivery claim, retry or Run edit aborts.\n\
+    \    version = run.get(\"metadata\", {}).get(\"resourceVersion\")\n    if not\
+    \ version:\n        return\n    attempt = {\"publicationAttempts\": attempts +\
+    \ 1, \"publicationLastAttemptAt\": timestamp(),\n               \"publication\"\
+    : \"in_flight\"}\n    patch_status(\"apiconformanceruns\", run[\"metadata\"][\"\
+    name\"], attempt, resource_version=version)\n    try:\n        publish(publication_target(run),\
+    \ report, 0)\n        outcome = {\"publication\": \"published\"}\n    except Exception\
+    \ as error:\n        outcome = publication_failure(error)\n    patch_status(\"\
+    apiconformanceruns\", run[\"metadata\"][\"name\"], {**attempt, **outcome})\n\n\
+    \ndef collect_runs(targets: dict[str, dict]) -> None:\n    jobs = complete_job_lists()\n\
+    \    runs = list_resource(\"apiconformanceruns\")\n    for run in runs:\n    \
+    \    if run.get(\"spec\", {}).get(\"mode\") == \"mutation\" and run.get(\"status\"\
+    , {}).get(\"mutationBlocked\"):\n            persist_mutation_block(run, targets.get(run[\"\
+    spec\"][\"targetRef\"]),\n                                   run[\"status\"].get(\"\
+    mutationBlockedReason\", \"unknown_requires_review\"))\n    for run in runs:\n\
+    \        phase = run.get(\"status\", {}).get(\"phase\", \"Pending\")\n       \
+    \ if phase in {\"Succeeded\", \"Failed\"}:\n            retry_publication(run)\n\
+    \        if phase not in {\"Starting\", \"Running\", \"Pending\"} or (phase ==\
+    \ \"Pending\" and run[\"spec\"].get(\"trigger\") == \"manual\"):\n           \
+    \ continue\n        name = run[\"metadata\"][\"name\"]\n        job_ref = run.get(\"\
+    status\", {}).get(\"jobRef\", name)\n        if not isinstance(job_ref, str) or\
+    \ not re.fullmatch(r\"[a-z0-9]([-a-z0-9.]*[a-z0-9])?\", job_ref):\n          \
+    \  continue\n        job = jobs[RUNNER_NAMESPACE].get(job_ref)\n        if not\
+    \ job:\n            # Older Jobs may have lived in the controller namespace. A\
+    \ known\n            # Job there, including an active one, is not an orphan observation.\n\
+    \            if any(job_ref in items or name in items for items in jobs.values())\
+    \ or not orphan_deadline_elapsed(run):\n                continue\n           \
+    \ if run[\"spec\"].get(\"mode\") == \"probe\":\n                patch_status(\"\
+    apiconformanceruns\", name, {\"phase\": \"Failed\", \"finishedAt\": timestamp(),\n\
+    \                             \"reason\": \"orphan_job_missing\", \"executionState\"\
+    : \"unknown\"})\n            else:\n                finish_run(run, failed_report(run),\
+    \ targets.get(run[\"spec\"][\"targetRef\"]), orphan=True)\n            continue\n\
+    \        if not (job.get(\"status\", {}).get(\"succeeded\") or job.get(\"status\"\
+    , {}).get(\"failed\")):\n            continue\n        if run[\"spec\"].get(\"\
+    mode\") == \"probe\":\n            from release_projection_controller import collect\n\
+    \            collect(run, job, kube_request, patch_status)\n            continue\n\
+    \        try:\n            text = pod_log(name, job)\n            report, evidence\
+    \ = collected_report(run, text)\n            if report.get(\"status\") == \"passed\"\
+    \ and (job.get(\"status\", {}).get(\"failed\") or\n                          \
+    \                             not job.get(\"status\", {}).get(\"succeeded\")):\n\
+    \                report = failed_report(run)\n                evidence[\"reportSource\"\
+    ] = \"job_report_mismatch\"\n        except Exception as exc:\n            report\
+    \ = failed_report(run)\n            evidence = {\"version\": 1, \"reportSource\"\
+    : \"collection_error\", \"collectionErrorClass\": failure_class(exc)}\n      \
+    \  finish_run(run, report, targets.get(run[\"spec\"][\"targetRef\"]), failure_evidence=evidence)\n\
+    \n\ndef discovery_sources() -> list[dict]:\n    sources = []\n    paths = (\n\
+    \        \"/apis/gateway.networking.k8s.io/v1/httproutes\",\n        \"/apis/networking.k8s.io/v1/ingresses\"\
+    ,\n        \"/api/v1/services\",\n    )\n    for path in paths:\n        try:\n\
+    \            sources.extend(kube_request(\"GET\", path).get(\"items\", []))\n\
+    \        except urllib.error.HTTPError as exc:\n            if exc.code not in\
+    \ (403, 404):\n                raise\n    return sources\n\n\ndef source_candidate(item:\
+    \ dict) -> tuple[str, str, str] | None:\n    metadata = item.get(\"metadata\"\
+    , {})\n    annotations = metadata.get(\"annotations\", {}) or {}\n    repository\
+    \ = annotations.get(\"conformance.re8ch.com/repository\", \"\")\n    installation_id\
+    \ = annotations.get(\"conformance.re8ch.com/github-installation-id\", \"\")\n\
+    \    if not repository or not installation_id:\n        return None\n    if base\
+    \ := annotations.get(\"conformance.re8ch.com/base-url\"):\n        return base.rstrip(\"\
+    /\"), repository, installation_id\n    kind = item.get(\"kind\")\n    if kind\
+    \ == \"HTTPRoute\":\n        hosts = item.get(\"spec\", {}).get(\"hostnames\"\
+    , [])\n    elif kind == \"Ingress\":\n        hosts = [rule.get(\"host\") for\
+    \ rule in item.get(\"spec\", {}).get(\"rules\", [])]\n    else:\n        hosts\
+    \ = []\n    host = next((value for value in hosts if value and \"*\" not in value),\
+    \ None)\n    return (f\"https://{host}\", repository, installation_id) if host\
+    \ else None\n\n\ndef discover_schema(base_url: str) -> tuple[str, str] | None:\n\
+    \    for path in DISCOVERY_PATHS:\n        try:\n            request = urllib.request.Request(base_url\
+    \ + path, headers={\"Accept\": \"application/json, application/yaml\"})\n    \
+    \        with urllib.request.urlopen(request, timeout=8) as response:\n      \
+    \          if response.status != 200:\n                    continue\n        \
+    \        raw = response.read(4 * 1024 * 1024 + 1)\n                if len(raw)\
+    \ > 4 * 1024 * 1024:\n                    continue\n                return base_url\
+    \ + path, hashlib.sha256(raw).hexdigest()\n        except Exception:\n       \
+    \     continue\n    return None\n\n\ndef onboarding_issue(repository: str, installation_id:\
+    \ str, base_url: str, schema_url: str, digest: str) -> None:\n    token = installation_token(installation_id,\
+    \ repository)\n    host = urllib.parse.urlparse(base_url).hostname\n    title\
+    \ = f\"[Schemathesis] onboarding: {host}\"\n    issues = http_json(f\"https://api.github.com/repos/{repository}/issues?state=all&per_page=100\"\
+    , token)\n    if any(item.get(\"title\") == title for item in issues if \"pull_request\"\
+    \ not in item):\n        return\n    suggested = {\n        \"version\": 1, \"\
+    baseUrl\": base_url, \"schema\": {\"url\": schema_url, \"sha256\": digest},\n\
+    \        \"network\": {\"allowedHosts\": sorted({host})}, \"operations\": {\"\
+    readOperationIds\": [], \"mutationOperationIds\": []},\n        \"limits\": {\"\
+    maxExamples\": 25, \"maxRequests\": 500, \"ratePerSecond\": 1, \"timeoutSeconds\"\
+    : 600},\n    }\n    body = (\"A managed route exposes an OpenAPI document but\
+    \ has no reviewed APIConformanceTarget. \"\n            \"Discovery did not execute\
+    \ any API operation. Review operation ownership, authentication, and cleanup before\
+    \ enabling it.\\n\\n\"\n            \"Suggested `.re8ch/api-conformance.yaml`:\\\
+    n```json\\n\" + json.dumps(suggested, indent=2) + \"\\n```\\n\")\n    http_json(f\"\
+    https://api.github.com/repos/{repository}/issues\", token, \"POST\", {\"title\"\
+    : title, \"body\": body})\n\n\ndef discover(targets: dict[str, dict]) -> None:\n\
+    \    global _last_discovery\n    if os.getenv(\"DISCOVERY_ENABLED\", \"false\"\
+    ) != \"true\":\n        return\n    if time.monotonic() - _last_discovery < 86400:\n\
+    \        return\n    _last_discovery = time.monotonic()\n    configured = {urllib.parse.urlparse(item[\"\
+    spec\"][\"baseUrl\"]).hostname for item in targets.values()}\n    seen = set()\n\
+    \    for item in discovery_sources():\n        candidate = source_candidate(item)\n\
+    \        if not candidate:\n            continue\n        base_url, repository,\
+    \ installation_id = candidate\n        host = urllib.parse.urlparse(base_url).hostname\n\
+    \        if not host or host in configured or (repository, host) in seen:\n  \
+    \          continue\n        seen.add((repository, host))\n        if found :=\
+    \ discover_schema(base_url):\n            try:\n                onboarding_issue(repository,\
+    \ installation_id, base_url, found[0], found[1])\n            except Exception\
+    \ as exc:\n                print(json.dumps({\"level\": \"warning\", \"event\"\
+    : \"discovery-publication-blocked\", \"error\": type(exc).__name__}), flush=True)\n\
+    \n\ndef reconcile() -> None:\n    targets = {item[\"metadata\"][\"name\"]: item\
+    \ for item in list_resource(\"apiconformancetargets\")}\n    collect_runs(targets)\n\
+    \    discover(targets)\n    active = active_runs()\n    running = [item for item\
+    \ in active if item.get(\"status\", {}).get(\"phase\") in {\"Starting\", \"Running\"\
+    }\n               or (item.get(\"status\", {}).get(\"phase\", \"Pending\") ==\
+    \ \"Pending\" and item[\"spec\"].get(\"trigger\") != \"manual\")]\n    running_targets\
+    \ = {item[\"spec\"][\"targetRef\"] for item in running}\n    for run in active:\n\
+    \        phase = run.get(\"status\", {}).get(\"phase\", \"Pending\")\n       \
+    \ if phase != \"Pending\" or run.get(\"spec\", {}).get(\"trigger\") != \"manual\"\
+    :\n            continue\n        if run.get('spec', {}).get('mode') == 'probe':\n\
+    \            if len(running) < 2:\n                from release_projection_controller\
+    \ import submit\n                try:\n                    submit(run, kube_request,\
+    \ patch_status)\n                except ValueError:\n                    patch_status('apiconformanceruns',\
+    \ run['metadata']['name'],\n                                 {'phase': 'Failed',\
+    \ 'finishedAt': timestamp(), 'reason': 'invalid_projection_probe'})\n        \
+    \        return\n            continue\n        target = targets.get(run.get(\"\
+    spec\", {}).get(\"targetRef\"))\n        mode = run.get(\"spec\", {}).get(\"mode\"\
+    )\n        valid = (target and not target[\"spec\"].get(\"suspend\", False) and\n\
+    \                 run[\"spec\"].get(\"commit\") == target[\"spec\"].get(\"commit\"\
+    ) and\n                 run[\"spec\"].get(\"imageDigest\") == target[\"spec\"\
+    ].get(\"imageDigest\") and\n                 run[\"spec\"].get(\"publication\"\
+    ) == authority(target) and\n                 (mode == \"read\" or (mode == \"\
+    mutation\" and not target.get(\"status\", {}).get(\"mutationBlocked\") and\n \
+    \                                     bool(target[\"spec\"].get(\"operations\"\
+    , {}).get(\"mutationOperationIds\")))))\n        if not valid:\n            patch_status(\"\
+    apiconformanceruns\", run[\"metadata\"][\"name\"],\n                         {\"\
+    phase\": \"Failed\", \"finishedAt\": timestamp(), \"reason\": \"invalid_manual_request\"\
+    })\n            continue\n        if len(running) < 2 and target[\"metadata\"\
+    ][\"name\"] not in running_targets:\n            create_run(target, mode, \"manual\"\
+    , run[\"metadata\"][\"name\"])\n            return\n    if len(running) >= 2:\n\
+    \        return\n    active_targets = running_targets\n    for name, target in\
+    \ targets.items():\n        if name in active_targets or target[\"spec\"].get(\"\
+    suspend\", False):\n            continue\n        try:\n            validate_target(target[\"\
+    spec\"])\n        except ContractError as exc:\n            patch_status(\"apiconformancetargets\"\
+    , name, {\"ready\": False, \"reason\": str(exc)})\n            continue\n    \
+    \    status = target.get(\"status\", {})\n        if due(status, \"lastReadAt\"\
+    , int(target[\"spec\"].get(\"schedule\", {}).get(\"readSeconds\", 21600))):\n\
+    \            create_run(target, \"read\", \"schedule\")\n            return\n\
+    \        if (not status.get(\"mutationBlocked\") and target[\"spec\"].get(\"operations\"\
+    , {}).get(\"mutationOperationIds\") and\n                due(status, \"lastMutationAt\"\
+    , int(target[\"spec\"].get(\"schedule\", {}).get(\"mutationSeconds\", 86400)))):\n\
+    \            create_run(target, \"mutation\", \"schedule\")\n            return\n\
+    \n\nif __name__ == \"__main__\":\n    while True:\n        started = time.monotonic()\n\
+    \        try:\n            reconcile()\n        except Exception as exc:\n   \
+    \         print(json.dumps({\"level\": \"error\", \"event\": \"reconcile-failed\"\
+    , \"error\": type(exc).__name__}), flush=True)\n        time.sleep(max(5, 60 -\
+    \ (time.monotonic() - started)))\n"
   controller-5f8a3ca0edcdec47384ec2e2c0232208121b9ace3133b23d28f77a715c6235cb.py: "#!/usr/bin/env\
     \ python3\n\"\"\"GitOps target scheduler, discovery notifier, and repository result\
     \ publisher.\"\"\"\n\nfrom __future__ import annotations\n\nimport base64\nimport\
