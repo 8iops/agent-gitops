@@ -41,6 +41,20 @@ spec:
       automountServiceAccountToken: true
       containers:
       - env:
+        - name: DOUBAO_TOKEN_ENCRYPTION_KEY
+          valueFrom:
+            secretKeyRef:
+              key: token-encryption-key
+              name: tenant-doubao-auth
+              optional: false
+        - name: DOUBAO_APP_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: app-secret
+              name: tenant-doubao-auth
+              optional: false
+        - name: DOUBAO_APP_ID
+          value: db_app_9kIh7uE
         - name: NATIVE_SERVICE_MCP_ENABLED
           value: 'true'
         - name: KUBERNETES_SERVICE_HOST
@@ -90,8 +104,6 @@ spec:
           value: '19448'
         - name: PUBLIC_MCP_URL
           value: https://tools.service.re8ch.com/tenant-native/mcp
-        - name: CATALOG_SESSION_ACCEPTANCE
-          value: 'true'
         - name: OPENAI_APPS_CHALLENGE_TOKEN
           value: 6n3O48vy3O89euYVrri4aHJMeUJ_vkofxLpzxv-6TTE
         - name: PUBLIC_ORIGIN
@@ -101,11 +113,11 @@ spec:
         - name: TENANT_CONTROL_URL
           value: http://tenant-control-controller.tenant-infrastructure.svc
         - name: AUTH_DISCOVERY_URL
-          value: https://db-rw.re8ch.com/auth/v1/.well-known/oauth-authorization-server
+          value: http://supabase-identity-auth.supabase-identity.svc:9999/.well-known/oauth-authorization-server
         - name: DEX_USERINFO_URL
-          value: https://db-rw.re8ch.com/auth/v1/oauth/userinfo
+          value: https://api.re8ch.com/auth/userinfo
         - name: SUPABASE_USER_URL
-          value: https://db-rw.re8ch.com/auth/v1/user
+          value: http://supabase-identity-auth.supabase-identity.svc:9999/user
         - name: HARBOR_SUPPLY_CHAIN_URL
           value: http://harbor-supply-chain.tenant-infrastructure.svc
         - name: HARBOR_SUPPLY_CHAIN_REQUIRED
@@ -173,13 +185,13 @@ spec:
         - name: STALWART_CONNECT_URL
           value: http://stalwart.mail-system.svc.cluster.local:8080
         - name: STALWART_CLIENT_ID
-          value: 705c1168-43d8-4ec3-980a-0327a59c7fc6
+          value: stalwart-webui
         - name: COLLABORATION_AUTH_MODE
           value: auth-hub-pkce
         - name: STALWART_AUTHORIZATION_URL
-          value: https://db-rw.re8ch.com/auth/v1/oauth/authorize
+          value: https://auth.re8ch.com/authorize
         - name: STALWART_TOKEN_URL
-          value: https://db-rw.re8ch.com/auth/v1/oauth/token
+          value: https://auth.re8ch.com/token
         - name: STALWART_REDIRECT_URI
           value: https://tools.service.re8ch.com/collaboration/oauth/callback
         - name: PLATFORM_MODULE_REGISTRY
