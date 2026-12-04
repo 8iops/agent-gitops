@@ -15,7 +15,7 @@ def test_catalog_runtime_has_independent_identity_and_database_contract():
     deployment = by_identity[("Deployment", "re8ch-catalog-runtime")]
     assert deployment["spec"]["strategy"] == {"type": "Recreate"}
     assert deployment["spec"]["template"]["spec"]["serviceAccountName"] == "re8ch-catalog-runtime"
-    assert deployment["spec"]["template"]["spec"]["imagePullSecrets"] == []
+    assert deployment["spec"]["template"]["spec"]["imagePullSecrets"] == [{"name": "harbor-registry-pull"}]
     pod_spec = deployment["spec"]["template"]["spec"]
     expressions = pod_spec["affinity"]["nodeAffinity"][
         "requiredDuringSchedulingIgnoredDuringExecution"
