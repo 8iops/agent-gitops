@@ -4210,7 +4210,7 @@ spec:
         - name: POD_NAMESPACE
           value: api-conformance-system
         - name: RESULT_OIDC_POLICY
-          value: '{"Audience":"re8ch-api-conformance-results","Repository":"re8ch/cloud-functions","RepositoryID":"1248776882","OwnerID":"283958313","Ref":"refs/heads/master","WorkflowRef":"re8ch/cloud-functions/.github/workflows/re8ch-schemathesis-result.yml@refs/heads/master","WorkflowSHA":"91cfaedabf4978019c6b8a292454653390ef9acc"}'
+          value: '{"Audience":"re8ch-api-conformance-results","Repository":"re8ch/cloud-functions","RepositoryID":"1248776882","OwnerID":"283958313","Ref":"refs/heads/master","WorkflowRef":"re8ch/cloud-functions/.github/workflows/re8ch-schemathesis-result.yml@refs/heads/master","WorkflowSHA":"4a03121c52ffbec1abf2f7160cb106a2b5d56630"}'
         image: registry.re8ch.com/auth/api-conformance-result-proxy@sha256:65179d6e43f79e380a1ce0c65eb009a06f7f8fbb8915b2a1cb88ab84af67a0d1
         livenessProbe:
           periodSeconds: 15
