@@ -17,8 +17,13 @@ def test_autonomous_controller_uses_exact_tested_source_commit_and_code_hashes()
     source=docs('clusters/re8ch/resources.yaml')
     cm=next(d for d in source if d['kind']=='ConfigMap' and d['metadata']['name']==lock['configMapName'])
     assert {name:'sha256:'+hashlib.sha256(code.encode()).hexdigest() for name,code in cm['data'].items()}==lock['files']
+    assert lock['fileSourceOverrides']=={'controller.py': {
+        'revision': '4539cd9166b3da36c997c16765d797ad3a8e3670', 'pullRequest': 4307,
+        'digest': lock['files']['controller.py'],
+        'replacesDigest': 'sha256:2c072d5344ef4ca08006397b9faaa9dbda75b3a329204c6f4658dcda46624dae'}}
     for name in ['controller.py','release_projection_controller.py','release_projection_probe.py']:ast.parse(cm['data'][name])
     deploy=next(d for d in source if d['kind']=='Deployment' and d['metadata']['name']=='api-conformance-controller')
+    assert deploy['spec']['template']['metadata']['annotations']['conformance.re8ch.com/controller-source-sha256']=='5f8a3ca0edcdec47384ec2e2c0232208121b9ace3133b23d28f77a715c6235cb'
     pod=deploy['spec']['template']['spec']
     assert next(v for v in pod['volumes'] if v['name']=='code')['configMap']['name']==cm['metadata']['name']
     container=next(c for c in pod['containers'] if c['name']=='controller')
@@ -32,6 +37,9 @@ def test_platform_prerequisite_is_exact_crd_code_and_generated_update_only_role(
     assert {(d['kind'],d['metadata'].get('namespace'),d['metadata']['name']) for d in seed}=={
         ('CustomResourceDefinition',None,'apiconformanceruns.conformance.re8ch.com'),
         ('ConfigMap','api-conformance-system',lock['configMapName']),('Role','api-conformance-system',RELEASE)}
+    cm=next(d for d in seed if d['kind']=='ConfigMap')
+    historical_files={**lock['files'], 'controller.py': lock['fileSourceOverrides']['controller.py']['replacesDigest']}
+    assert {name:'sha256:'+hashlib.sha256(code.encode()).hexdigest() for name,code in cm['data'].items()}==historical_files
     crd=next(d for d in seed if d['kind']=='CustomResourceDefinition')
     body=(json.dumps(crd['spec'],sort_keys=True,separators=(',',':'))+'\n').encode()
     assert 'sha256:'+hashlib.sha256(body).hexdigest()==lock['runCRDSpecDigest']

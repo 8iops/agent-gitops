@@ -22,3 +22,16 @@ A real post-apply consumer verification needs a fresh APIConformanceRun in the
 fixed probe mode. Completion requires the controller to validate exact Job-owned
 termination evidence; Deployment Ready and stored code alone do not prove the
 consumer passed.
+
+The bootstrap payload remains the reviewed initial handoff snapshot. Subsequent
+controller-only releases use `fileSourceOverrides` to pin their source and byte
+hash, and update the existing ConfigMap through the bounded domain release.
+The controller source hash on the Deployment triggers rollout; the historical
+bootstrap must not be replayed as an upgrade. Other source files and the pinned
+v1 runner remain at their existing reviewed versions.
+
+The v1 controller upgrade preserves the sealed runner protocol. Passing receipt
+publication is run-qualified historical/advisory evidence and cannot recover a
+shared current-target regression. Its first fresh end-to-end read requires the
+separate auth-owned OIDC consumer policy to match the merged receiver workflow
+revision; controller Ready alone does not establish result delivery.
