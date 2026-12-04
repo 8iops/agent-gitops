@@ -437,6 +437,7 @@ jobs:
             python operations/releases/refresh_kubeconfig.py
             kubectl patch configmap "$state_name" -n "$TARGET_NAMESPACE" --type merge --patch-file "$RUNNER_TEMP/state-patch.json"
           fi
+          cp "$RUNNER_TEMP/result.json" "$RUNNER_TEMP/apply-result.json"
           cp "$RUNNER_TEMP/result.json" static-release-result.json
           exit "$executor_status"
           RE8CH_WRITER_BODY
@@ -451,6 +452,17 @@ jobs:
             args+=(--require-healthy)
           fi
           python operations/releases/observe_runtime.py "${args[@]}"
+      - name: Persist final observed receipt through bounded writer
+        if: always() && steps.reconcile.outcome == 'success'
+        env:
+          CONTRACT: '${{ inputs.contract }}'
+        run: |
+          cat > "$RUNNER_TEMP/persist-observed.sh" <<'RE8CH_OBSERVED_BODY'
+          set -euo pipefail
+          python operations/releases/refresh_kubeconfig.py
+          python operations/releases/persist_observed_result.py --root "$RUNNER_TEMP" --contract "$CONTRACT"
+          RE8CH_OBSERVED_BODY
+          python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/persist-observed.sh"
       - name: Preserve independent observation
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

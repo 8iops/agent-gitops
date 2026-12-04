@@ -190,7 +190,9 @@ def observe(root, contract=None, require_healthy=False):
             result = json.loads(path.read_text())
             if (result.get('releaseId', result.get('release')) == operation['releaseId']
                     and result.get('outcome') in {'applied', 'healthy', 'degraded', 'aligned', 'recovered'}):
-                result['health'] = observation['health']
+                result['health'] = dict(observation['health'])
+                if result['health']['status'] == 'degraded':
+                    result['health']['status'] = 'unhealthy'
                 path.write_text(json.dumps(result, sort_keys=True) + '\n')
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
