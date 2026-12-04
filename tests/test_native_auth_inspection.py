@@ -31,16 +31,18 @@ def test_inspection_is_fixed_scope_read_only_and_preserves_permission_failure(mo
         class Result:
             returncode = 1
             stdout = ''
+            stderr = 'Forbidden'
         return Result()
     monkeypatch.setattr(MODULE.subprocess, 'run', run)
     result = MODULE.inspect()
     assert result['logReadAllowed'] is False
     assert result['issuerReadAllowed'] is False
+    assert result['logReadStatus'] == 'forbidden'
     assert 'inconclusive' in result['diagnosis']
     assert len(calls) == 2
     assert all(argv[-2:] == ['-n', 'toolhive-system'] for argv in calls)
     assert calls[0][2:5] == ['get', 'mcpoidcconfig', 're8ch-native-issuer']
-    assert calls[1][2:4] == ['logs', 'deployment/vmcp-re8ch-native']
+    assert calls[1][2:4] == ['logs', 'deployment/re8ch-native']
 
 
 def test_inspection_guard_rejects_write_flags_and_other_targets():
@@ -55,3 +57,10 @@ def test_inspection_guard_rejects_write_flags_and_other_targets():
     assert subprocess.run([sys.executable, '-'], input=code, text=True, env=base, capture_output=True).returncode == 0
     for override in [{'EXECUTE': 'true'}, {'DRY_RUN': 'true'}, {'FORCE': 'true'}, {'CONTRACT': 'contracts/agent-runtime-exact-tenant-api-manager.yaml'}]:
         assert subprocess.run([sys.executable, '-'], input=code, text=True, env=dict(base, **override), capture_output=True).returncode != 0
+
+
+def test_denied_audits_are_reported_without_inventing_a_token_failure():
+    result = MODULE.classify_auth_failures('{"level":"AUDIT","outcome":"denied","type":"http_request","subjects":{"user":"private-user"}}')
+    assert result['deniedAuditEvents']['http_request'] == 1
+    assert not any(result['categories'].values())
+    assert 'private-user' not in json.dumps(result)

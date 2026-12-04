@@ -20,7 +20,15 @@ CATEGORIES = {
 def classify_auth_failures(raw):
     counts = {key: 0 for key in CATEGORIES}
     other = 0
+    denied = {'http_request': 0, 'sse_connection': 0, 'other': 0}
     for line in raw.splitlines():
+        try:
+            event = json.loads(line)
+            if event.get('level') == 'AUDIT' and event.get('outcome') == 'denied':
+                kind = event.get('type')
+                denied[kind if kind in denied else 'other'] += 1
+        except (ValueError, AttributeError):
+            pass
         lowered = line.lower()
         if not re.search(r'error|failed|invalid|unauthoriz|reject|mismatch|denied', lowered):
             continue
@@ -29,28 +37,34 @@ def classify_auth_failures(raw):
             counts[key] += 1
         if not found and re.search(r'auth|token|oidc|jwt', lowered):
             other += 1
-    return {'categories': counts, 'otherAuthFailures': other}
+    return {'categories': counts, 'otherAuthFailures': other, 'deniedAuditEvents': denied}
 
 
 def read(args):
     result = subprocess.run(['kubectl', '--request-timeout=20s', *args, '-n', NAMESPACE], capture_output=True, text=True, timeout=30)
-    return result.returncode == 0, result.stdout if result.returncode == 0 else ''
+    if result.returncode == 0:
+        return True, result.stdout, 'read'
+    error = result.stderr.lower()
+    status = 'forbidden' if 'forbidden' in error else ('not_found' if 'notfound' in error or 'not found' in error else 'read_failed')
+    return False, '', status
 
 
 def inspect():
     summary = {'credentialMaterialReturned': False, 'rawLogsReturned': False}
-    allowed, raw = read(['get', 'mcpoidcconfig', 're8ch-native-issuer', '-o', 'json'])
+    allowed, raw, status = read(['get', 'mcpoidcconfig', 're8ch-native-issuer', '-o', 'json'])
     summary['issuerReadAllowed'] = allowed
+    summary['issuerReadStatus'] = status
     if allowed:
         inline = json.loads(raw).get('spec', {}).get('inline', {})
         summary['configuredIssuer'] = inline.get('issuer')
         summary['configuredAudience'] = inline.get('clientId')
-    allowed, raw = read(['logs', 'deployment/vmcp-re8ch-native', '--tail=300', '--limit-bytes=262144', '--since=1h', '--all-containers=true'])
+    allowed, raw, status = read(['logs', 'deployment/re8ch-native', '--tail=300', '--limit-bytes=262144', '--since=1h', '--all-containers=true'])
     summary['logReadAllowed'] = allowed
+    summary['logReadStatus'] = status
     if allowed:
         summary.update(classify_auth_failures(raw))
     else:
-        summary['diagnosis'] = 'inconclusive: existing executor cannot read native auth logs'
+        summary['diagnosis'] = 'inconclusive: native auth log read ' + status
     return summary
 
 
