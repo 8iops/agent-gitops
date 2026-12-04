@@ -44,6 +44,16 @@ data:
           model: openai/*
           api_key: os.environ/OPENAI_API_KEY
           timeout: 600
+      - model_name: openai/*
+        litellm_params:
+          model: openai/*
+          api_key: os.environ/OPENAI_API_KEY_PRIMARY
+          timeout: 600
+      - model_name: openai/*
+        litellm_params:
+          model: openai/*
+          api_key: os.environ/OPENAI_API_KEY_SECONDARY
+          timeout: 600
       - model_name: xai/*
         litellm_params:
           model: xai/*
@@ -254,6 +264,18 @@ spec:
             secretKeyRef:
               name: litellm-provider-credentials
               key: OPENAI_API_KEY
+              optional: true
+        - name: OPENAI_API_KEY_PRIMARY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-openai-provider-credentials
+              key: OPENAI_API_KEY_PRIMARY
+              optional: true
+        - name: OPENAI_API_KEY_SECONDARY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-openai-provider-credentials
+              key: OPENAI_API_KEY_SECONDARY
               optional: true
         - name: XAI_API_KEY
           valueFrom:

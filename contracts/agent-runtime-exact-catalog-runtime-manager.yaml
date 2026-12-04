@@ -27,18 +27,25 @@ spec:
     - core/PersistentVolumeClaim
     - core/Service
     - core/ServiceAccount
+    - gateway.networking.k8s.io/HTTPRoute
+    - networking.k8s.io/Ingress
     - networking.k8s.io/NetworkPolicy
     - policy/PodDisruptionBudget
+    - cilium.io/CiliumNetworkPolicy
     objectNames:
+    - catalog-runtime-dns-authority
+    - catalog-runtime-mcp
     - postgresql-provider-catalog-runtime
     - re8ch-catalog-runtime
     - re8ch-catalog-runtime-state
     - re8ch-catalog-runtime-state-rbd
+    - catalog-runtime-gateway-ingress
     allowClusterScoped: false
     requireExisting: false
-    forceConflictObjects: []
+    forceConflictObjects:
+    - apps/Deployment/tenant-infrastructure/re8ch-catalog-runtime
   inventory:
-    digest: sha256:3ecd97a1e5b28dd0d58d692d26cb9b200cd1ff98a87d4aad455091568893f05d
+    digest: sha256:450e09a5315a50d4adcede3bcc43746f1e2dcf66a3e03c0e9bcfcad1ee76e258
   lifecycle:
     prune: true
     healthTimeoutSeconds: 300

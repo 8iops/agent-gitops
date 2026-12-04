@@ -41,6 +41,20 @@ spec:
       automountServiceAccountToken: true
       containers:
       - env:
+        - name: DOUBAO_TOKEN_ENCRYPTION_KEY
+          valueFrom:
+            secretKeyRef:
+              key: token-encryption-key
+              name: tenant-doubao-auth
+              optional: false
+        - name: DOUBAO_APP_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: app-secret
+              name: tenant-doubao-auth
+              optional: false
+        - name: DOUBAO_APP_ID
+          value: db_app_9kIh7uE
         - name: NATIVE_SERVICE_MCP_ENABLED
           value: 'true'
         - name: KUBERNETES_SERVICE_HOST
@@ -207,7 +221,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:53ab051779d27c42a30a8276d8f987099f0e83bf2e8c373525d553a455c44bf6
+        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:6db2690e02df2837621205d3cad46c9cf86981f55b40a51b6f4491fb834dffa9
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3

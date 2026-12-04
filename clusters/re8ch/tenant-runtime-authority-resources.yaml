@@ -250,7 +250,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: runtime
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:b6d5e3f4d568801e448f0269171895d2a33a2345f3bba8a0e38959174a59d589
+        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:6db2690e02df2837621205d3cad46c9cf86981f55b40a51b6f4491fb834dffa9
         imagePullPolicy: IfNotPresent
         envFrom:
         - secretRef:
@@ -263,6 +263,20 @@ spec:
             name: tenant-grafana-credentials
             optional: true
         env:
+        - name: DOUBAO_TOKEN_ENCRYPTION_KEY
+          valueFrom:
+            secretKeyRef:
+              key: token-encryption-key
+              name: tenant-doubao-auth
+              optional: false
+        - name: DOUBAO_APP_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: app-secret
+              name: tenant-doubao-auth
+              optional: false
+        - name: DOUBAO_APP_ID
+          value: db_app_9kIh7uE
         - name: RE8CH_TOOL_PROFILE
           value: tenant
         - name: RE8CH_TOOL_AUDIENCE
@@ -338,13 +352,13 @@ spec:
         - name: STALWART_URL
           value: https://id.re8ch.com
         - name: STALWART_CLIENT_ID
-          value: 705c1168-43d8-4ec3-980a-0327a59c7fc6
+          value: stalwart-webui
         - name: COLLABORATION_AUTH_MODE
           value: auth-hub-pkce
         - name: STALWART_AUTHORIZATION_URL
-          value: https://db-rw.re8ch.com/auth/v1/oauth/authorize
+          value: https://auth.re8ch.com/authorize
         - name: STALWART_TOKEN_URL
-          value: https://db-rw.re8ch.com/auth/v1/oauth/token
+          value: https://auth.re8ch.com/token
         - name: STALWART_REDIRECT_URI
           value: https://tools.service.re8ch.com/collaboration/oauth/callback
         - name: PLATFORM_MODULE_REGISTRY
@@ -1725,11 +1739,11 @@ spec:
         - name: TENANT_CONTROL_URL
           value: http://tenant-control-controller.tenant-infrastructure.svc
         - name: AUTH_DISCOVERY_URL
-          value: http://supabase-identity-auth.supabase-identity.svc:9999/.well-known/oauth-authorization-server
+          value: https://db-rw.re8ch.com/auth/v1/.well-known/oauth-authorization-server
         - name: DEX_USERINFO_URL
-          value: https://api.re8ch.com/auth/userinfo
+          value: https://db-rw.re8ch.com/auth/v1/oauth/userinfo
         - name: SUPABASE_USER_URL
-          value: http://supabase-identity-auth.supabase-identity.svc:9999/user
+          value: https://db-rw.re8ch.com/auth/v1/user
         - name: HARBOR_SUPPLY_CHAIN_URL
           value: http://harbor-supply-chain.tenant-infrastructure.svc
         - name: HARBOR_SUPPLY_CHAIN_REQUIRED
@@ -1875,7 +1889,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:8a85eb61f4a6922a6f56d8a2e90c8b826a023861e379b0345f95dc9673047f82
+        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:6db2690e02df2837621205d3cad46c9cf86981f55b40a51b6f4491fb834dffa9
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
@@ -1935,7 +1949,8 @@ spec:
         - svc.cluster.local
         - cluster.local
       dnsPolicy: None
-      imagePullSecrets: []
+      imagePullSecrets:
+      - name: harbor-registry-pull
       securityContext:
         fsGroup: 101
         fsGroupChangePolicy: OnRootMismatch

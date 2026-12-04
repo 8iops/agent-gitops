@@ -36,11 +36,16 @@ on:
         description: Optional exact contract-authorized object for reviewed force takeover
         type: string
         default: ''
+      inspect_native_auth:
+        description: Read-only fixed native ToolHive auth diagnosis with redacted output
+        type: boolean
+        default: false
       reset_blocked:
         description: Clear a blocked accepted release without applying runtime objects
         type: boolean
         default: false
 env:
+  CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
   REVIEWED_FORCE_OBJECT: ${{ inputs.force_object }}
 concurrency:
   group: agent-runtime-static-release-${{ inputs.contract }}
@@ -72,6 +77,20 @@ jobs:
           if selected and (os.environ.get("FORCE_TAKEOVER") != "true" or selected not in allowed):
               raise SystemExit("exact force object requires reviewed takeover and contract authorization")
           PYVALIDATE
+      - name: Validate read-only native inspection
+        env:
+          INSPECT: '${{ inputs.inspect_native_auth }}'
+          CONTRACT: '${{ inputs.contract }}'
+          EXECUTE: '${{ inputs.execute }}'
+          DRY_RUN: '${{ inputs.dry_run }}'
+          FORCE: '${{ inputs.force_takeover }}'
+        run: |
+          python - <<'PYINSPECT'
+          import os
+          if os.environ["INSPECT"] == "true":
+              if os.environ["CONTRACT"] != "contracts/agent-runtime-domain-toolhive-system.yaml" or any(os.environ[k] == "true" for k in ["EXECUTE", "DRY_RUN", "FORCE"]):
+                  raise SystemExit("native inspection is fixed-scope and read-only")
+          PYINSPECT
       - id: profile
         env: {CONTRACT: '${{ inputs.contract }}'}
         run: python operations/releases/profile.py --contract "$CONTRACT" --github-output "$GITHUB_OUTPUT"
@@ -87,7 +106,7 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   compile-sign:
-    if: github.ref == 'refs/heads/main' && inputs.mode != 'reconcile'
+    if: github.ref == 'refs/heads/main' && inputs.mode != 'reconcile' && !inputs.inspect_native_auth
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -217,6 +236,18 @@ jobs:
           echo "620a9d7e3352ababeca6908cea24a6e8b14ce89a448ddbd3f94f1ef3398f470a  $RUNNER_TEMP/sops" | sha256sum --check
           chmod +x "$RUNNER_TEMP/sops"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Select next SOPS key for the exact Doubao contract
+        if: inputs.contract == 'contracts/agent-runtime-exact-doubao-auth.yaml'
+        env: {SELECTED_SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY_NEXT }}'}
+        run: |
+          test -n "$SELECTED_SOPS_AGE_KEY"
+          printf 'SOPS_AGE_KEY<<SOPS_KEY_EOF\n%s\nSOPS_KEY_EOF\n' "$SELECTED_SOPS_AGE_KEY" >> "$GITHUB_ENV"
+      - name: Select current SOPS key for other contracts
+        if: inputs.contract != 'contracts/agent-runtime-exact-doubao-auth.yaml'
+        env: {SELECTED_SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY }}'}
+        run: |
+          test -n "$SELECTED_SOPS_AGE_KEY"
+          printf 'SOPS_AGE_KEY<<SOPS_KEY_EOF\n%s\nSOPS_KEY_EOF\n' "$SELECTED_SOPS_AGE_KEY" >> "$GITHUB_ENV"
       - name: Acquire exact OIDC identity
         env:
           EXECUTOR_AUDIENCE: '${{ needs.validate.outputs.audience }}'
@@ -247,7 +278,6 @@ jobs:
       - name: Verify signed artifact and perform bounded server-side preflight
         env:
           CONTRACT: '${{ inputs.contract }}'
-          SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY }}'
           OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference }}'
           OCI_DIGEST: '${{ needs.compile-sign.outputs.digest }}'
           RELEASE_ID: '${{ needs.validate.outputs.release-id }}'
@@ -335,6 +365,18 @@ jobs:
           echo "620a9d7e3352ababeca6908cea24a6e8b14ce89a448ddbd3f94f1ef3398f470a  $RUNNER_TEMP/sops" | sha256sum --check
           chmod +x "$RUNNER_TEMP/sops"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Select next SOPS key for the exact Doubao contract
+        if: inputs.contract == 'contracts/agent-runtime-exact-doubao-auth.yaml'
+        env: {SELECTED_SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY_NEXT }}'}
+        run: |
+          test -n "$SELECTED_SOPS_AGE_KEY"
+          printf 'SOPS_AGE_KEY<<SOPS_KEY_EOF\n%s\nSOPS_KEY_EOF\n' "$SELECTED_SOPS_AGE_KEY" >> "$GITHUB_ENV"
+      - name: Select current SOPS key for other contracts
+        if: inputs.contract != 'contracts/agent-runtime-exact-doubao-auth.yaml'
+        env: {SELECTED_SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY }}'}
+        run: |
+          test -n "$SELECTED_SOPS_AGE_KEY"
+          printf 'SOPS_AGE_KEY<<SOPS_KEY_EOF\n%s\nSOPS_KEY_EOF\n' "$SELECTED_SOPS_AGE_KEY" >> "$GITHUB_ENV"
       - name: Acquire exact OIDC identity
         env:
           EXECUTOR_AUDIENCE: '${{ needs.validate.outputs.audience }}'
@@ -355,12 +397,12 @@ jobs:
         id: reconcile
         env:
           CONTRACT: '${{ inputs.contract }}'
-          SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY }}'
           OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference }}'
           OCI_DIGEST: '${{ needs.compile-sign.outputs.digest }}'
           RELEASE_ID: '${{ needs.validate.outputs.release-id }}'
           TARGET_NAMESPACE: '${{ needs.validate.outputs.namespace }}'
         run: |
+          cat > "$RUNNER_TEMP/shared-writer-body.sh" <<'RE8CH_WRITER_BODY'
           set -euo pipefail
           root="$RUNNER_TEMP/executor-state"
           install -d "$RUNNER_TEMP/pulled" "$root/state" "$root/results/$RELEASE_ID"
@@ -412,6 +454,8 @@ jobs:
           fi
           cp "$RUNNER_TEMP/result.json" static-release-result.json
           exit "$executor_status"
+          RE8CH_WRITER_BODY
+          python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
       - name: Observe runtime health (read-only)
         if: always()
         env:
@@ -444,3 +488,50 @@ jobs:
           path: '${{ runner.temp }}/workflow-failure.json'
           retention-days: 30
           if-no-files-found: error
+  inspect-native-auth:
+    if: github.ref == 'refs/heads/main' && inputs.inspect_native_auth && needs.validate.result == 'success'
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: ${{ needs.validate.outputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+    - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
+      with:
+        version: v1.33.1
+    - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+    - name: Acquire exact OIDC identity
+      env:
+        EXECUTOR_AUDIENCE: ${{ needs.validate.outputs.audience }}
+        TARGET_CLUSTER: ${{ needs.validate.outputs.cluster }}
+        KUBE_API_CA_PEM: ${{ secrets.KUBE_API_CA_PEM }}
+      run: "set -euo pipefail\ncurl -fsS --get -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" --data-urlencode\
+        \ \"audience=$EXECUTOR_AUDIENCE\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL\" > \"$RUNNER_TEMP/oidc.json\"\ntoken=\"$(python\
+        \ -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"value\"])' \"$RUNNER_TEMP/oidc.json\")\"\necho \"::add-mask::$token\"\
+        \nkubeconfig=\"$RUNNER_TEMP/executor.kubeconfig\"\nexport KUBECONFIG=\"$kubeconfig\"\nEXECUTOR_TOKEN=\"$token\" python\
+        \ operations/releases/kube_endpoint.py\necho \"KUBECONFIG=$kubeconfig\" >> \"$GITHUB_ENV\"\necho \"EXECUTOR_AUDIENCE=$EXECUTOR_AUDIENCE\"\
+        \ >> \"$GITHUB_ENV\"\n"
+    - name: Read fixed native auth evidence without raw logs
+      run: python operations/releases/inspect_native_auth.py --output "$RUNNER_TEMP/native-auth-summary.json"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: native-auth-summary-${{ github.run_id }}
+        path: ${{ runner.temp }}/native-auth-summary.json
+        retention-days: 7
+        if-no-files-found: error
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow
+        step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error

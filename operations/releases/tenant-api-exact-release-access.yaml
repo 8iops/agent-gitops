@@ -21,6 +21,10 @@ rules:
   resources: [deployments]
   resourceNames: [tenant-api]
   verbs: [get, patch, update]
+- apiGroups: [gateway.networking.k8s.io]
+  resources: [httproutes]
+  resourceNames: [tenant-native-mcp]
+  verbs: [get, patch, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

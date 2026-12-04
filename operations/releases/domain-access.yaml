@@ -167,7 +167,7 @@ rules:
   resources:
   - configmaps
   resourceNames:
-  - api-conformance-code-b85hdm9t6c
+  - api-conformance-code-c7m4gf45g6
   - ssa-state-agent-runtime-domain-api-conformance-system
   verbs:
   - get
@@ -1309,7 +1309,6 @@ rules:
   - tenant-billing-auth-center
   - tenant-billing-read
   - tenant-credential-redemption
-  - tenant-native-mcp
   - tenant-self-service-capabilities
   verbs:
   - get
@@ -1423,6 +1422,7 @@ rules:
   resources:
   - serviceaccounts
   resourceNames:
+  - mobile-control-gateway-backend
   - ops-mcp-public
   - plugin-advanced-fabrics
   - plugin-cilium
@@ -1534,6 +1534,7 @@ rules:
   resources:
   - mcpservers
   resourceNames:
+  - mobile-control-gateway-backend
   - re8ch-catalog-runtime-backend
   verbs:
   - get

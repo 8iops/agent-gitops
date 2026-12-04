@@ -46,7 +46,6 @@ spec:
     - tenant-control-controller
     - tenant-credential-redemption
     - tenant-infrastructure
-    - tenant-native-mcp
     - tenant-platform-modules
     - tenant-provider-reconciler
     - tenant-runtime-image-cache
@@ -86,7 +85,7 @@ spec:
     - policy/PodDisruptionBudget/tenant-infrastructure/tenant-control-controller
     - tenancy.re8ch.com/TenantServiceInstance/tenant-infrastructure/mcp-catalog-runtime
   inventory:
-    digest: sha256:97a95d38b9f15b55134f031cc2cb255521174e0967bcb6dd708250741295c914
+    digest: sha256:13a582fb4d3291352aa1e3467d5ca3a65f705a5e2909e49d58c498ae02584b95
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

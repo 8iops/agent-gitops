@@ -22,13 +22,7 @@ def tenant_runtime_environment(path):
 def test_tenant_stalwart_uses_reviewed_live_adoption():
     for path in (SOURCE, EXACT):
         runtime, env = tenant_runtime_environment(path)
-        expected_image = (
-            "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:"
-            "53ab051779d27c42a30a8276d8f987099f0e83bf2e8c373525d553a455c44bf6"
-            if path == EXACT
-            else "ghcr.io/re8ch/service-backend-tenant-mcp@sha256:"
-            "b6d5e3f4d568801e448f0269171895d2a33a2345f3bba8a0e38959174a59d589"
-        )
+        expected_image = "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:6db2690e02df2837621205d3cad46c9cf86981f55b40a51b6f4491fb834dffa9"
         assert runtime["image"] == expected_image
         assert env["LITELLM_GATEWAY_URL"] == "https://litellm.service.re8ch.com/v1"
         assert env["STALWART_URL"] == "https://id.re8ch.com"
@@ -39,9 +33,9 @@ def test_tenant_stalwart_uses_reviewed_live_adoption():
             assert env["STALWART_TOKEN_URL"] == "https://auth.re8ch.com/token"
         else:
             assert "STALWART_CONNECT_URL" not in env
-            assert env["STALWART_CLIENT_ID"] == "705c1168-43d8-4ec3-980a-0327a59c7fc6"
-            assert env["STALWART_AUTHORIZATION_URL"] == "https://db-rw.re8ch.com/auth/v1/oauth/authorize"
-            assert env["STALWART_TOKEN_URL"] == "https://db-rw.re8ch.com/auth/v1/oauth/token"
+            assert env["STALWART_CLIENT_ID"] == "stalwart-webui"
+            assert env["STALWART_AUTHORIZATION_URL"] == "https://auth.re8ch.com/authorize"
+            assert env["STALWART_TOKEN_URL"] == "https://auth.re8ch.com/token"
         for name in ("STALWART_URL", "STALWART_AUTHORIZATION_URL", "STALWART_TOKEN_URL"):
             assert ".svc" not in env[name] and ".cluster.local" not in env[name]
 

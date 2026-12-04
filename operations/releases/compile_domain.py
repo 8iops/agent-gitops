@@ -26,6 +26,10 @@ TENANT_RUNTIME_OBSERVATION_RULES = [
     {'apiGroups':[''],'resources':['pods','events'],'verbs':['get','list']},
     {'apiGroups':['apps'],'resources':['replicasets'],'verbs':['get','list']},
 ]
+TOOLHIVE_DELEGATED_CHILD_NAMES = {
+    ('core', 'serviceaccounts'): {'mobile-control-gateway-backend'},
+    ('toolhive.stacklok.dev', 'mcpservers'): {'mobile-control-gateway-backend'},
+}
 PUBLISHABLE_EMPTY_SECRETS = {
     'core/Secret/tenant-infrastructure/mcp-catalog-database',
 }
@@ -112,6 +116,9 @@ def compile_outputs():
         state=state_configmap_name(name);rules=defaultdict(set)
         for d in objects:rules[(group(d),PLURALS.get(d['kind']) or CUSTOM_TYPES[group(d)+'/'+d['kind']])].add(d['metadata']['name'])
         rules[('core','configmaps')].add(state)
+        if name == 'agent-runtime-domain-toolhive-system':
+            for key, delegated_names in TOOLHIVE_DELEGATED_CHILD_NAMES.items():
+                rules[key].update(delegated_names)
         role_rules=[]
         for (api,resource),names in sorted(rules.items()):
             verbs=['get','patch','update']

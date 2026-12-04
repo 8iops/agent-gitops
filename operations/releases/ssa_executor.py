@@ -31,6 +31,7 @@ import yaml
 
 from unified_bundle import canonical, digest, object_identity, validate_schema
 from restricted_configmap import decrypt_configmap, RestrictedConfigError
+from restricted_secret import decrypt_secret
 from existing_objects import bind_existing, ExistingObjectError, resource_version_conflict
 
 PROTECTED_KINDS = {"Namespace", "CustomResourceDefinition", "PersistentVolume", "PersistentVolumeClaim", "StorageClass",
@@ -312,7 +313,7 @@ class Executor:
         for index, item in enumerate(annotated):
             if "sops" in item:
                 try:
-                    item = decrypt_configmap(item, self.command)
+                    item = decrypt_secret(item, self.command) if item.get("kind") == "Secret" else decrypt_configmap(item, self.command)
                 except RestrictedConfigError as error:
                     raise Rejected(str(error)) from None
                 self._restricted_identities.add(object_identity(item))

@@ -39,13 +39,15 @@ def test_native_toolhive_instance_matches_pg_identity_oauth_chain():
     }
     oidc = native["spec"]["incomingAuth"]["oidcConfigRef"]
     assert oidc["name"] == "re8ch-native-issuer"
-    assert oidc["audience"] == issuer["spec"]["inline"]["clientId"]
+    assert oidc["audience"] == "authenticated"
+    assert native["spec"]["incomingAuth"]["type"] == "oidc"
     assert oidc["resourceUrl"] == "https://tools.service.re8ch.com/tenant-native/mcp"
-    assert native["spec"]["config"]["aggregation"]["tools"] == [{"workload": "tenant-api-backend"}]
+    assert native["spec"]["config"]["aggregation"]["tools"] == [{"workload": "re8ch-catalog-runtime-backend"}]
+    assert native["spec"]["config"]["operational"]["listChanged"]["disabledWorkloads"] == []
     assert native["spec"]["outgoingAuth"]["default"]["externalAuthConfigRef"]["name"] == "tenant-vmcp-backend-auth"
 
     backend = by_identity[("MCPServer", "re8ch-catalog-runtime-backend")]
-    assert backend["metadata"]["labels"]["re8ch.com/publication-stage"] == "shadow"
+    assert backend["metadata"]["labels"]["re8ch.com/publication-stage"] == "active"
     assert backend["spec"]["groupRef"]["name"] == "tenant-public"
     assert backend["spec"]["serviceAccount"] == "re8ch-catalog-runtime-backend"
     assert {item["name"]: item["value"] for item in backend["spec"]["env"]} == {
@@ -66,3 +68,9 @@ def test_toolhive_release_can_create_only_reviewed_native_crs():
     assert {rule["resources"][0] for rule in create_rules} == {
         "mcpgroups", "mcpoidcconfigs", "mcpservers", "serviceaccounts", "virtualmcpservers",
     }
+    by_resource = {rule["resources"][0]: rule for rule in create_rules}
+    assert "mobile-control-gateway-backend" in by_resource["serviceaccounts"]["resourceNames"]
+    assert "mobile-control-gateway-backend" in by_resource["mcpservers"]["resourceNames"]
+    assert all("mobile-control-gateway-backend" not in rule["resourceNames"]
+               for rule in role["rules"]
+               if rule["resources"][0] not in {"serviceaccounts", "mcpservers"})
