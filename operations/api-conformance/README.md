@@ -35,3 +35,13 @@ publication is run-qualified historical/advisory evidence and cannot recover a
 shared current-target regression. Its first fresh end-to-end read requires the
 separate auth-owned OIDC consumer policy to match the merged receiver workflow
 revision; controller Ready alone does not establish result delivery.
+
+The controller entrypoint uses a required content-addressed key in the existing
+ConfigMap, explicitly mapped to `/app/controller.py`. The seven other source paths
+remain unchanged. The original `controller.py` key is retained at its prior bytes;
+only the versioned alias supplies the new Pod entrypoint. If Deployment reconciliation
+precedes ConfigMap reconciliation, a Pod observing the previous ConfigMap cannot
+mount its required alias and cannot start with the legacy entrypoint. This prevents
+Ready from falsely identifying an old process as the new code; result delivery still
+requires a fresh end-to-end run. The source lock records the legacy key independently
+from the alias's original upstream source path. Historical bootstrap remains unchanged.

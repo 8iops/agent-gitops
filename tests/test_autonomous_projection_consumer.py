@@ -17,9 +17,13 @@ def test_autonomous_controller_uses_exact_tested_source_commit_and_code_hashes()
     source=docs('clusters/re8ch/resources.yaml')
     cm=next(d for d in source if d['kind']=='ConfigMap' and d['metadata']['name']==lock['configMapName'])
     assert {name:'sha256:'+hashlib.sha256(code.encode()).hexdigest() for name,code in cm['data'].items()}==lock['files']
-    assert lock['fileSourceOverrides']=={'controller.py': {
+    alias=lock['controllerEntrypoint']['key']
+    assert lock['files']['controller.py']=='sha256:2c072d5344ef4ca08006397b9faaa9dbda75b3a329204c6f4658dcda46624dae'
+    assert lock['legacySource']=={'repository':'8iops/agent-gitops','revision':'9ef0b10a081b81dc62567e10f2788219352a393e','configMapName':lock['configMapName'],'keys':sorted(k for k in lock['files'] if k!=alias)}
+    assert lock['controllerEntrypoint']=={'key':'controller-5f8a3ca0edcdec47384ec2e2c0232208121b9ace3133b23d28f77a715c6235cb.py','path':'controller.py'}
+    assert lock['fileSourceOverrides']=={alias: {
         'revision': '4539cd9166b3da36c997c16765d797ad3a8e3670', 'pullRequest': 4307,
-        'digest': lock['files']['controller.py'],
+        'digest': lock['files'][alias], 'sourcePath':'operations/api-conformance/controller.py',
         'replacesDigest': 'sha256:2c072d5344ef4ca08006397b9faaa9dbda75b3a329204c6f4658dcda46624dae'}}
     for name in ['controller.py','release_projection_controller.py','release_projection_probe.py']:ast.parse(cm['data'][name])
     deploy=next(d for d in source if d['kind']=='Deployment' and d['metadata']['name']=='api-conformance-controller')
@@ -38,7 +42,7 @@ def test_platform_prerequisite_is_exact_crd_code_and_generated_update_only_role(
         ('CustomResourceDefinition',None,'apiconformanceruns.conformance.re8ch.com'),
         ('ConfigMap','api-conformance-system',lock['configMapName']),('Role','api-conformance-system',RELEASE)}
     cm=next(d for d in seed if d['kind']=='ConfigMap')
-    historical_files={**lock['files'], 'controller.py': lock['fileSourceOverrides']['controller.py']['replacesDigest']}
+    historical_files={k:v for k,v in lock['files'].items() if k != lock['controllerEntrypoint']['key']}
     assert {name:'sha256:'+hashlib.sha256(code.encode()).hexdigest() for name,code in cm['data'].items()}==historical_files
     crd=next(d for d in seed if d['kind']=='CustomResourceDefinition')
     body=(json.dumps(crd['spec'],sort_keys=True,separators=(',',':'))+'\n').encode()
@@ -62,3 +66,34 @@ def test_native_bundle_references_new_code_and_preserves_original_writer():
     assert provenance['repository']=='8iops/agent-gitops' and provenance['workflow']=='.github/workflows/static-release.yml'
     cm=next(d for d in docs(f'releases/{RELEASE}/resources.yaml') if d['kind']=='ConfigMap' and d['metadata']['name']==lock['configMapName'])
     assert 'release_projection_probe.py' in cm['data']
+
+
+def project_required_code(data, volume):
+    # An explicit required ConfigMap items list is all-or-nothing, including
+    # when kubelet initially observes an older cached ConfigMap resourceVersion.
+    assert volume.get('optional', False) is False
+    return {item['path']:data[item['key']] for item in volume['items']}
+
+
+def test_required_versioned_entrypoint_fails_closed_before_new_configmap_arrives(tmp_path):
+    lock=json.loads((ROOT/'operations/api-conformance/release-projection-source.json').read_text())
+    for path in ['clusters/re8ch/resources.yaml',f'releases/{RELEASE}/resources.yaml']:
+        source=docs(path)
+        cm=next(d for d in source if d['kind']=='ConfigMap' and d['metadata']['name']==lock['configMapName'])
+        deploy=next(d for d in source if d['kind']=='Deployment' and d['metadata']['name']=='api-conformance-controller')
+        pod=deploy['spec']['template']['spec']
+        volume=next(v for v in pod['volumes'] if v['name']=='code')['configMap']
+        alias=lock['controllerEntrypoint']['key']
+        assert len(volume['items'])==8 and len({v['path'] for v in volume['items']})==8
+        assert next(v for v in volume['items'] if v['path']=='controller.py')['key']==alias
+        old={k:v for k,v in cm['data'].items() if k!=alias}
+        import pytest
+        with pytest.raises(KeyError,match=alias):project_required_code(old,volume)
+        mounted=project_required_code(cm['data'],volume)
+        assert mounted['controller.py']==cm['data'][alias]
+        assert 'sha256:'+hashlib.sha256(mounted['controller.py'].encode()).hexdigest()==lock['files'][alias]
+        assert {k:v for k,v in mounted.items() if k!='controller.py'}=={k:v for k,v in old.items() if k!='controller.py'}
+        assert next(c for c in pod['containers'] if c['name']=='controller')['command']==['python','/app/controller.py']
+        for name,code in mounted.items():
+            (tmp_path/name).write_text(code)
+            compile((tmp_path/name).read_text(),str(tmp_path/name),'exec')
