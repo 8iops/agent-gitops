@@ -43,3 +43,21 @@ surfaces as a red daily Agent badge. That drift must be reported by validation o
 an explicit observation workflow. Revisit the allowlist only when a release is
 stable enough to be a control-plane dependency rather than an application
 snapshot.
+
+## Explicit force subsets
+
+The bounded static release accepts either the legacy `force_object` string or a
+`force_objects` JSON array, together with `force_takeover=true`. The inputs are
+mutually exclusive. An array must be nonempty and contain distinct exact identities
+already in the selected contract's force allowlist. Global and contract-protected
+kinds remain forbidden. Validation, server dry-run and execution use the same
+selector; a selector failure stops before operation materialization.
+
+For compatibility, leaving both selectors blank retains the existing behavior:
+a force takeover selects the entire contract force allowlist. Use an explicit
+single object or array whenever the review authorizes only a subset. A supplied
+`[]` is rejected and never interpreted as the legacy blank default.
+
+This selection changes the bounded operation, not the signed objects or their
+certified build source. Existing exact `reuse_digest` / `reuse_source_commit`
+checks still require the current flat source and contract to match that build.
