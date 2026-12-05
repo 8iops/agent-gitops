@@ -12,7 +12,6 @@
       "apps/DaemonSet/tenant-infrastructure/tenant-runtime-image-cache",
       "apps/Deployment/tenant-infrastructure/admin-api",
       "apps/Deployment/tenant-infrastructure/tenant-api",
-      "apps/Deployment/tenant-infrastructure/tenant-control-controller",
       "apps/Deployment/tenant-infrastructure/postgresql-provider",
       "apps/Deployment/tenant-infrastructure/tenant-provider-reconciler",
       "cilium.io/CiliumNetworkPolicy/tenant-infrastructure/tenant-api-gateway",
