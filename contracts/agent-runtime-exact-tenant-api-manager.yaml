@@ -29,6 +29,7 @@ spec:
     - apps/Deployment
     - core/PersistentVolumeClaim
     - gateway.networking.k8s.io/HTTPRoute
+    - networking.k8s.io/NetworkPolicy
     objectNames:
     - tenant-api
     - tenant-platform-state
@@ -39,7 +40,7 @@ spec:
     - apps/Deployment/tenant-infrastructure/tenant-api
     - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-native-mcp
   inventory:
-    digest: sha256:95a6d8ee9a5cbbfad270efcbbb1fb53f0943a72a271a73936cf37da568a1df6b
+    digest: sha256:508ebd00e688a20abd7b9c6e43bc4ab49e8bacf97e8263cc7d98265aead5a947
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

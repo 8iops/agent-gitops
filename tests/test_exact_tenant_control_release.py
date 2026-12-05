@@ -59,6 +59,11 @@ def test_generated_domain_excludes_only_controller_and_keeps_other_objects():
     # dependency in shallow CI. Other runtime bytes must remain exactly equal.
     remaining = docs(path)
     assert not any(x["kind"] == "Deployment" and x["metadata"]["name"] == "tenant-control-controller" for x in remaining)
+    # Reconstruct the prior policy projection after its exact-release transfer.
+    policy, = docs("releases/agent-runtime-exact-tenant-api-manager/tenant-api-network-policy.yaml")
+    policy["spec"]["ingress"].pop()  # Only the dedicated worker allowance is new.
+    remaining.append(policy)
+    remaining.sort(key=lambda item: (item["apiVersion"].split("/")[0] if "/" in item["apiVersion"] else "core") + "/" + item["kind"] + "/" + item["metadata"]["namespace"] + "/" + item["metadata"]["name"])
     raw = json.dumps(remaining, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(raw).hexdigest() == "954fad3e7187a129e1d391c6e82d5b19e639c62a62bc9f4786939d3e58e517a2"
     domain, = docs("contracts/agent-runtime-domain-tenant-infrastructure.yaml")
@@ -86,7 +91,7 @@ def test_bootstrap_access_adds_only_named_state_and_existing_deployment():
 
 def test_old_exact_release_cannot_render_or_schedule_another_controller_writer():
     old, = docs("releases/agent-runtime-exact-tenant-api-manager/kustomization.yaml")
-    assert old["resources"] == ["tenant-api.yaml", "tenant-platform-state.yaml", "tenant-native-mcp.yaml"]
+    assert old["resources"] == ["tenant-api.yaml", "tenant-platform-state.yaml", "tenant-native-mcp.yaml", "tenant-api-network-policy.yaml"]
     for path in old["resources"]:
         assert not any(x.get("kind") == "Deployment" and x["metadata"]["name"] == "tenant-control-controller"
                        for x in docs("releases/agent-runtime-exact-tenant-api-manager/" + path))

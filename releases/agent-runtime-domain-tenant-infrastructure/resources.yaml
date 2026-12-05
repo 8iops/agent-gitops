@@ -660,67 +660,6 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: tenant-api
-  namespace: tenant-infrastructure
-spec:
-  ingress:
-  - from:
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: toolhive-system
-    ports:
-    - port: 19448
-      protocol: TCP
-  - from:
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: kube-system
-    ports:
-    - port: 19448
-      protocol: TCP
-  - from:
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: observability-system
-    ports:
-    - port: 19448
-      protocol: TCP
-    - port: 19449
-      protocol: TCP
-  - from:
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: observability-ai
-      podSelector:
-        matchLabels:
-          app.kubernetes.io/instance: birfucate-metering
-          app.kubernetes.io/name: birfucate-metering
-    ports:
-    - port: 19448
-      protocol: TCP
-  - from:
-    - podSelector:
-        matchLabels:
-          app: postgresql-provider
-    ports:
-    - port: 19450
-      protocol: TCP
-  - from:
-    - podSelector:
-        matchLabels:
-          app: admin-api
-    ports:
-    - port: 19450
-      protocol: TCP
-  podSelector:
-    matchLabels:
-      app: tenant-api
-  policyTypes:
-  - Ingress
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
   name: tenant-control-controller
   namespace: tenant-infrastructure
 spec:

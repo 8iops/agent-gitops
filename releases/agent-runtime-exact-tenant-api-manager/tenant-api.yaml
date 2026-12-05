@@ -76,6 +76,8 @@ spec:
           value: re8ch/mobile-device-remote-operations
         - name: GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY
           value: re8ch/mobile-device-remote-operations
+        - name: SOURCE_CREDENTIAL_REVOKE_CLIENT
+          value: system:serviceaccount:tenant-infrastructure:harbor-supply-chain
         - name: RE8CH_TOOL_PROFILE
           value: tenant
         - name: RE8CH_TOOL_AUDIENCE

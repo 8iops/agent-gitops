@@ -32,6 +32,7 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
     env = {item["name"]: item for item in container["env"]}
     for name in ("GITHUB_SOURCE_REPOSITORIES", "GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY"):
         assert env[name] == {"name": name, "value": "re8ch/mobile-device-remote-operations"}
+    assert env["SOURCE_CREDENTIAL_REVOKE_CLIENT"]["value"] == "system:serviceaccount:tenant-infrastructure:harbor-supply-chain"
     assert env["NATIVE_SERVICE_MCP_ENABLED"]["value"] == "true"
     assert env["KUBERNETES_SERVICE_HOST"]["valueFrom"]["fieldRef"] == {
         "apiVersion": "v1", "fieldPath": "status.hostIP",
@@ -74,3 +75,26 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
     }
     assert all("allowed" not in backend for backend in registry["backends"].values())
     assert not {"cloud", "infra", "admin"} & set(registry["backends"])
+
+
+def test_source_cleanup_network_allowance_is_same_namespace_and_exact_port():
+    policy = yaml.safe_load((EXACT.parent / "tenant-api-network-policy.yaml").read_text())
+    assert policy["metadata"] == {"name": "tenant-api", "namespace": "tenant-infrastructure"}
+    assert policy["spec"]["podSelector"] == {"matchLabels": {"app": "tenant-api"}}
+    assert policy["spec"]["policyTypes"] == ["Ingress"]
+    assert policy["spec"]["ingress"][-1] == {
+        "from": [{"podSelector": {"matchLabels": {"app": "harbor-supply-chain"}}}],
+        "ports": [{"port": 19448, "protocol": "TCP"}],
+    }
+    contract = yaml.safe_load((ROOT / "contracts/agent-runtime-exact-tenant-api-manager.yaml").read_text())
+    assert contract["spec"]["authorization"]["requireExisting"] is True
+    assert contract["spec"]["lifecycle"]["prune"] is False
+    assert "networking.k8s.io/NetworkPolicy" in contract["spec"]["authorization"]["resources"]
+    old = list(yaml.safe_load_all((ROOT / "releases/agent-runtime-domain-tenant-infrastructure/resources.yaml").read_text()))
+    assert not any(item["kind"] == "NetworkPolicy" and item["metadata"]["name"] == "tenant-api" for item in old if item)
+    access = list(yaml.safe_load_all((ROOT / "operations/releases/tenant-api-exact-release-access.yaml").read_text()))
+    role = next(item for item in access if item["kind"] == "Role")
+    assert next(rule for rule in role["rules"] if rule["resources"] == ["networkpolicies"]) == {
+        "apiGroups": ["networking.k8s.io"], "resources": ["networkpolicies"],
+        "resourceNames": ["tenant-api"], "verbs": ["get", "patch", "update"],
+    }
