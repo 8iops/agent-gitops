@@ -30,6 +30,8 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
         "re8ch.com/platform-modules-sha256": "5f1415d45bafad5005e714bfe43933771a4a403e86379b2db3ba3892d4902d67"
     }
     env = {item["name"]: item for item in container["env"]}
+    for name in ("GITHUB_SOURCE_REPOSITORIES", "GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY"):
+        assert env[name] == {"name": name, "value": "re8ch/mobile-device-remote-operations"}
     assert env["NATIVE_SERVICE_MCP_ENABLED"]["value"] == "true"
     assert env["KUBERNETES_SERVICE_HOST"]["valueFrom"]["fieldRef"] == {
         "apiVersion": "v1", "fieldPath": "status.hostIP",
