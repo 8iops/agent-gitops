@@ -96,10 +96,12 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
+              apiVersion: v1
         - name: POD_NAME
           valueFrom:
             fieldRef:
               fieldPath: metadata.name
+              apiVersion: v1
         ports:
         - name: http
           containerPort: 19447
