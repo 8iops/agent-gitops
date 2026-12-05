@@ -1,0 +1,39 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-tenant-control-controller
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-tenant-control-controller
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/observability-chart-birfucate-metering-tenant-infrastructure
+    resources:
+    - apps/Deployment
+    objectNames:
+    - tenant-control-controller
+    allowClusterScoped: false
+    requireExisting: true
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:30fa6605d15964704d8cd67ab6ee6d40eb0ce69919e6ec06d956126e56c11ddf
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - PersistentVolumeClaim
+    deletionAllowlist: []

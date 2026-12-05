@@ -79,3 +79,24 @@ bundle for the changed contract, then run the same explicit-object server dry-ru
 before applying that exact artifact. An older signed bundle with the former
 empty allowlist cannot be reused under the new contract. No resource outside this
 one Deployment may be forced, and protected-object exclusions remain intact.
+
+## Exact tenant control controller
+
+`agent-runtime-exact-tenant-control-controller` delivers only the existing
+`tenant-control-controller` Deployment. Its image and Sentry release identify the
+same reviewed Python source. The domain compiler reserves that Deployment and
+removes it from the generated tenant-infrastructure package; other domain
+objects and the historical handoff source remain unchanged. The exact package
+keeps the stable field manager, has no force allowance and is not added to the
+scheduled daily matrix.
+
+`operations/releases/tenant-control-exact-release-access.yaml` is a separate
+bootstrap prerequisite: an empty named accepted-state ConfigMap and a namespace
+Role/Binding for that state and the already-authorized Deployment. It grants no
+Secret access, creation wildcard, runtime ServiceAccount privileges or additional
+workload scope. The ordinary static release cannot seed these missing objects.
+Review and server-preview this precise bootstrap through the existing authority
+before runtime execution; source presence does not establish live permission.
+Publish and verify the immutable image once, then preview/execute the exact
+contract. Gateway route status or Namespace readiness does not replace external
+HTTP v1/v2, rejection and cleanup acceptance.

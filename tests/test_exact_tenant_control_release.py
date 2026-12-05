@@ -1,0 +1,81 @@
+"""Single-runtime delivery boundary for the managed Exposure controller fix."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).parents[1]
+RID = "agent-runtime-exact-tenant-control-controller"
+IDENTITY = "apps/Deployment/tenant-infrastructure/tenant-control-controller"
+SOURCE = "a198b1dbf917f5e6c55aa4e7e7a7d58634bd5a6c"
+IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:e45b0c740cded7dec123ea8033d64ad551f37918b6905182f995c32c1d597472"
+
+
+def docs(path):
+    return [x for x in yaml.safe_load_all((ROOT / path).read_text()) if x]
+
+
+def test_exact_controller_changes_only_approved_image_release_and_existing_api_env():
+    deployment, = docs(f"releases/{RID}/tenant-control-controller.yaml")
+    assert (deployment["apiVersion"], deployment["kind"], deployment["metadata"]) == (
+        "apps/v1", "Deployment", {"name": "tenant-control-controller", "namespace": "tenant-infrastructure"})
+    old, = docs("releases/agent-runtime-exact-tenant-api-manager/tenant-control-controller.yaml")
+    expected = copy.deepcopy(old)
+    container = expected["spec"]["template"]["spec"]["containers"][0]
+    container["image"] = IMAGE
+    next(x for x in container["env"] if x["name"] == "SENTRY_RELEASE")["value"] = "tenant-control@" + SOURCE
+    container["env"] = [
+        {"name": "KUBERNETES_SERVICE_HOST", "valueFrom": {"fieldRef": {"apiVersion": "v1", "fieldPath": "status.hostIP"}}},
+        {"name": "KUBERNETES_SERVICE_PORT", "value": "6443"},
+        {"name": "KUBERNETES_SERVICE_PORT_HTTPS", "value": "6443"},
+    ] + container["env"]
+    assert deployment == expected
+    assert docs(f"releases/{RID}/kustomization.yaml")[0]["resources"] == ["tenant-control-controller.yaml"]
+
+
+def test_contract_has_one_existing_deployment_same_manager_and_no_force():
+    contract, = docs(f"contracts/{RID}.yaml")
+    authorization = contract["spec"]["authorization"]
+    assert authorization == {
+        "fieldManager": "re8ch-release/observability-chart-birfucate-metering-tenant-infrastructure",
+        "resources": ["apps/Deployment"], "objectNames": ["tenant-control-controller"],
+        "allowClusterScoped": False, "requireExisting": True, "forceConflictObjects": [],
+    }
+    assert contract["spec"]["inventory"]["digest"] == "sha256:30fa6605d15964704d8cd67ab6ee6d40eb0ce69919e6ec06d956126e56c11ddf"
+    assert contract["spec"]["lifecycle"]["prune"] is False
+    assert contract["spec"]["lifecycle"]["deletionAllowlist"] == []
+    scheduled, = docs("operations/releases/scheduled-reconcile.yaml")
+    assert RID not in scheduled["spec"]["releases"]
+
+
+def test_generated_domain_excludes_only_controller_and_keeps_other_objects():
+    path = "releases/agent-runtime-domain-tenant-infrastructure/resources.yaml"
+    # Approved pre-split non-controller projection commitment; no history fetch
+    # dependency in shallow CI. Other runtime bytes must remain exactly equal.
+    remaining = docs(path)
+    assert not any(x["kind"] == "Deployment" and x["metadata"]["name"] == "tenant-control-controller" for x in remaining)
+    raw = json.dumps(remaining, sort_keys=True, separators=(",", ":")).encode()
+    assert hashlib.sha256(raw).hexdigest() == "954fad3e7187a129e1d391c6e82d5b19e639c62a62bc9f4786939d3e58e517a2"
+    domain, = docs("contracts/agent-runtime-domain-tenant-infrastructure.yaml")
+    assert IDENTITY not in domain["spec"]["authorization"]["forceConflictObjects"]
+    cohort = json.loads((ROOT / "operations/releases/domain-cohort.json").read_text())
+    assert {"identity": IDENTITY, "reason": "existing-release-contract"} in cohort["deferred"]
+    # Historical source bytes and accepted handoff identity remain pinned.
+    transfer = json.loads((ROOT / "operations/releases/authority-transfers.json").read_text())["tenant-infrastructure"]
+    assert transfer["sourceDigest"] == "sha256:41d7d09ebad4066d0ab49caae5ed0d2c74c37886a47450ecf2c7d2f58649d569"
+    assert transfer["previousAcceptedDigest"] == "sha256:41da942d273cdf8126b2d13621648a1d5bec1e6e2e1ae97e11a1f42469b8fc7a"
+    assert IDENTITY not in transfer["forceConflictObjects"]
+
+
+def test_bootstrap_access_adds_only_named_state_and_existing_deployment():
+    state, role, binding = docs("operations/releases/tenant-control-exact-release-access.yaml")
+    assert state["kind"] == "ConfigMap" and state["metadata"]["name"] == "ssa-state-" + RID
+    assert not state.get("data") and state["metadata"]["namespace"] == "tenant-infrastructure"
+    assert role["kind"] == "Role" and role["rules"] == [
+        {"apiGroups": [""], "resources": ["configmaps"], "resourceNames": ["ssa-state-" + RID], "verbs": ["get", "patch", "update"]},
+        {"apiGroups": ["apps"], "resources": ["deployments"], "resourceNames": ["tenant-control-controller"], "verbs": ["get", "patch", "update"]},
+    ]
+    assert binding["roleRef"] == {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": RID}
+    assert binding["subjects"] == [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "re8ch:release-executor:agent-runtime"}]
