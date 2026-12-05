@@ -31,6 +31,9 @@ def test_exact_controller_changes_only_approved_image_release_and_existing_api_e
         {"name": "KUBERNETES_SERVICE_PORT", "value": "6443"},
         {"name": "KUBERNETES_SERVICE_PORT_HTTPS", "value": "6443"},
     ] + container["env"]
+    for entry in container["env"]:
+        if entry["name"] in ("POD_NAME", "POD_NAMESPACE"):
+            entry["valueFrom"]["fieldRef"]["apiVersion"] = "v1"
     assert deployment == expected
     assert docs(f"releases/{RID}/kustomization.yaml")[0]["resources"] == ["tenant-control-controller.yaml"]
 
@@ -39,7 +42,7 @@ def test_contract_has_one_existing_deployment_same_manager_and_no_force():
     contract, = docs(f"contracts/{RID}.yaml")
     authorization = contract["spec"]["authorization"]
     assert authorization == {
-        "fieldManager": "re8ch-release/observability-chart-birfucate-metering-tenant-infrastructure",
+        "fieldManager": "re8ch-release/agent-runtime-exact-tenant-api",
         "resources": ["apps/Deployment"], "objectNames": ["tenant-control-controller"],
         "allowClusterScoped": False, "requireExisting": True, "forceConflictObjects": [],
     }
@@ -79,3 +82,15 @@ def test_bootstrap_access_adds_only_named_state_and_existing_deployment():
     ]
     assert binding["roleRef"] == {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": RID}
     assert binding["subjects"] == [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "re8ch:release-executor:agent-runtime"}]
+
+
+def test_old_exact_release_cannot_render_or_schedule_another_controller_writer():
+    old, = docs("releases/agent-runtime-exact-tenant-api-manager/kustomization.yaml")
+    assert old["resources"] == ["tenant-api.yaml", "tenant-platform-state.yaml", "tenant-native-mcp.yaml"]
+    for path in old["resources"]:
+        assert not any(x.get("kind") == "Deployment" and x["metadata"]["name"] == "tenant-control-controller"
+                       for x in docs("releases/agent-runtime-exact-tenant-api-manager/" + path))
+    assert not (ROOT / "contracts/agent-runtime-exact-tenant-api.yaml").exists()
+    scheduled, = docs("operations/releases/scheduled-reconcile.yaml")
+    assert "agent-runtime-exact-tenant-api" not in scheduled["spec"]["releases"]
+    assert RID not in scheduled["spec"]["releases"]
