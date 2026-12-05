@@ -62,3 +62,4 @@ or an approved evidence system.
 - [Cube recovery authority](operations/cube-recovery/README.md)
 - [Cross-organization context](docs/CROSS-ORG-CONTEXT.md)
 - [Dynamic tools](docs/RE8CH-TOOLS.md)
+- [Tenant API contract, Scalar reference and Schemathesis scope](api/tenant/README.md)
