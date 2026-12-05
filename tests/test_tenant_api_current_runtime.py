@@ -21,15 +21,16 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
     )
     pod_spec = deployment["spec"]["template"]["spec"]
     assert pod_spec["imagePullSecrets"] == [{"name": "harbor-registry-pull"}]
-    assert container["image"] == "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:9d61353a1ecdfbadbf0618f65c68fcd0994a53421e2b6b535e9bce6f87e62e0b"
-    # Intentionally omitted during the no-force SSA manager handoff. The live
-    # value remains owned by the retired exact manager while this release
-    # adopts the reviewed runtime image.
-    assert "SENTRY_RELEASE" not in {item["name"] for item in container["env"]}
+    assert container["image"] == "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:b9447f6a861ded9204f6a5c80cc896683569c1a13f3670bc4e304e107a24e46b"
     assert deployment["spec"]["template"]["metadata"]["annotations"] == {
         "re8ch.com/platform-modules-sha256": "5f1415d45bafad5005e714bfe43933771a4a403e86379b2db3ba3892d4902d67"
     }
     env = {item["name"]: item for item in container["env"]}
+    # Binary source of the exact b944 image, not the promotion commit.
+    assert env["SENTRY_RELEASE"] == {
+        "name": "SENTRY_RELEASE",
+        "value": "tenant-mcp@3e03033624bf2770a1ea6a8f12469bc181145c57",
+    }
     assert env["NATIVE_SERVICE_MCP_ENABLED"]["value"] == "true"
     assert env["KUBERNETES_SERVICE_HOST"]["valueFrom"]["fieldRef"] == {
         "apiVersion": "v1", "fieldPath": "status.hostIP",

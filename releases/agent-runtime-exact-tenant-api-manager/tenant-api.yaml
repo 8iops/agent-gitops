@@ -72,6 +72,8 @@ spec:
           value: https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088
         - name: SENTRY_ENVIRONMENT
           value: production
+        - name: SENTRY_RELEASE
+          value: tenant-mcp@3e03033624bf2770a1ea6a8f12469bc181145c57
         - name: RE8CH_TOOL_PROFILE
           value: tenant
         - name: RE8CH_TOOL_AUDIENCE
@@ -221,7 +223,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:9d61353a1ecdfbadbf0618f65c68fcd0994a53421e2b6b535e9bce6f87e62e0b
+        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:b9447f6a861ded9204f6a5c80cc896683569c1a13f3670bc4e304e107a24e46b
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
