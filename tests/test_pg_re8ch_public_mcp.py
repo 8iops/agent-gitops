@@ -200,7 +200,7 @@ def test_exact_release_is_name_bounded_and_bootstrap_access_is_external():
     contract = yaml.safe_load((ROOT / f"contracts/{RELEASE_ID}.yaml").read_text())
     auth = contract["spec"]["authorization"]
     assert auth["fieldManager"] == f"re8ch-release/{RELEASE_ID}"
-    assert auth["forceConflictObjects"] == []
+    assert auth["forceConflictObjects"] == ["apps/Deployment/tenant-infrastructure/pg-re8ch-mcp"]
     assert set(auth["objectNames"]) == {
         "pg-re8ch-mcp", "pg-re8ch-mcp-dns-authority", "pg-re8ch-mcp-egress", "pg-re8ch-mcp-http",
         "pg-re8ch-mcp-https", "pg-re8ch-mcp-modules", "tenant-control-controller-from-pg-re8ch-mcp",
@@ -237,3 +237,41 @@ def test_governed_admin_ingress_admits_only_exact_migration_facade():
             'podSelector':{'matchLabels':{'app.kubernetes.io/name':'pg-re8ch-mcp'}},
         }], 'ports':[{'port':8088, 'protocol':'TCP'}]}],
     }
+
+
+def test_pg_force_selector_rejects_every_other_inventory_object():
+    import force_selection
+    import pytest
+    contract = documents(f'contracts/{RELEASE_ID}.yaml')[0]
+    target = 'apps/Deployment/tenant-infrastructure/pg-re8ch-mcp'
+    assert force_selection.select(contract, False) == []
+    assert force_selection.select(contract, True, single=target) == [target]
+    # Check the actual complete published inventory, not only a few examples.
+    objects = documents(f'releases/{RELEASE_ID}/resources.yaml')
+    from unified_bundle import object_identity
+    other = [name for name in map(object_identity, objects) if name != target]
+    assert len(other) == 10
+    for name in other + ['core/Secret/tenant-infrastructure/harbor-registry-pull', 'core/PersistentVolumeClaim/tenant-infrastructure/anything']:
+        with pytest.raises(ValueError):
+            force_selection.select(contract, True, single=name)
+    with pytest.raises(ValueError):
+        force_selection.select(contract, False, single=target)
+
+
+def test_pg_actual_workflow_request_force_is_exact_for_dryrun_and_execute(tmp_path):
+    import os
+    import subprocess
+    from test_exact_force_selection import native_request_snippets
+    contract = documents(f'contracts/{RELEASE_ID}.yaml')[0]
+    target = 'apps/Deployment/tenant-infrastructure/pg-re8ch-mcp'
+    for i, script in enumerate(native_request_snippets()):
+        root = tmp_path/str(i);(root/'pulled').mkdir(parents=True)
+        (root/'pulled/bundle-metadata.json').write_text(json.dumps({'payloadDigest':'sha256:'+'b'*64, 'inventoryDigest':contract['spec']['inventory']['digest']}))
+        env = {**os.environ, 'RUNNER_TEMP':str(root),'CONTRACT':f'contracts/{RELEASE_ID}.yaml',
+               'REVIEWED_FORCE_OBJECT':target,'REVIEWED_FORCE_OBJECTS':'','FORCE_TAKEOVER':'true',
+               'OCI_REFERENCE':'oci://ghcr.io/8iops/agent-gitops-release/'+RELEASE_ID,'OCI_DIGEST':'sha256:'+'a'*64,
+               'GITHUB_REPOSITORY':'8iops/agent-gitops','GITHUB_REF':'refs/heads/main','GITHUB_SHA':'c'*40,'GITHUB_RUN_ID':'123'}
+        run = subprocess.run(['bash','-euo','pipefail','-c','root="$RUNNER_TEMP/executor-state"\n'+script],cwd=ROOT,env=env,capture_output=True,text=True)
+        assert run.returncode == 0, run.stderr
+        op = json.loads((root/'operation.json').read_text())
+        assert op['action'] == 'force-reconcile' and op['forceConflictObjects'] == [target]
