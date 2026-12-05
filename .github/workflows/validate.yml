@@ -10,8 +10,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   render:
+    needs: tenant-api
+    if: always()
     runs-on: ubuntu-24.04
     steps:
+      - name: Require tenant API contract verification
+        env:
+          CONTRACT_RESULT: ${{ needs.tenant-api.result }}
+        run: test "$CONTRACT_RESULT" = success
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
       - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0

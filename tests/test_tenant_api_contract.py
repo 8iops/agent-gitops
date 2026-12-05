@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 API = ROOT / "api/tenant"
@@ -43,3 +44,13 @@ def test_scalar_assets_integrity_and_no_credential_persistence():
     assert "persistAuth: false" in html and "telemetry: false" in html
     assert "proxyUrl" not in html and "cdn.jsdelivr" not in html
     assert "./openapi.json" in html
+
+
+def test_required_render_check_fails_if_contract_job_did_not_succeed():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/validate.yml").read_text())
+    render = workflow["jobs"]["render"]
+    assert render["needs"] == "tenant-api"
+    assert render["if"] == "always()"
+    gate = render["steps"][0]
+    assert gate["env"]["CONTRACT_RESULT"] == "${{ needs.tenant-api.result }}"
+    assert gate["run"] == 'test "$CONTRACT_RESULT" = success'
