@@ -43,3 +43,60 @@ surfaces as a red daily Agent badge. That drift must be reported by validation o
 an explicit observation workflow. Revisit the allowlist only when a release is
 stable enough to be a control-plane dependency rather than an application
 snapshot.
+
+## Explicit force subsets
+
+The bounded static release accepts either the legacy `force_object` string or a
+`force_objects` JSON array, together with `force_takeover=true`. The inputs are
+mutually exclusive. An array must be nonempty and contain distinct exact identities
+already in the selected contract's force allowlist. Global and contract-protected
+kinds remain forbidden. Validation, server dry-run and execution use the same
+selector; a selector failure stops before operation materialization.
+
+For compatibility, leaving both selectors blank retains the existing behavior:
+a force takeover selects the entire contract force allowlist. Use an explicit
+single object or array whenever the review authorizes only a subset. A supplied
+`[]` is rejected and never interpreted as the legacy blank default.
+
+This selection changes the bounded operation, not the signed objects or their
+certified build source. Existing exact `reuse_digest` / `reuse_source_commit`
+checks still require the current flat source and contract to match that build.
+
+## Exact PG facade ownership repair
+
+The dedicated PG facade contract permits force conflicts only for
+`apps/Deployment/tenant-infrastructure/pg-re8ch-mcp`. Its other ten inventory
+objects use ordinary SSA. This changes neither RBAC nor the runtime object
+bytes and introduces no new writer. The existing explicit selector must be
+`force_object=apps/Deployment/tenant-infrastructure/pg-re8ch-mcp`, with
+`force_takeover=true`; leave `force_objects` empty. Normal releases keep force
+false.
+
+Before execution, compare fresh UID, full spec and field owners with the reviewed
+runtime intent. The observed legacy `kubectl-set` image ownership is the repair
+trigger, not permission to adopt unrelated spec changes. Publish a new signed
+bundle for the changed contract, then run the same explicit-object server dry-run
+before applying that exact artifact. An older signed bundle with the former
+empty allowlist cannot be reused under the new contract. No resource outside this
+one Deployment may be forced, and protected-object exclusions remain intact.
+
+## Exact tenant control controller
+
+`agent-runtime-exact-tenant-control-controller` delivers only the existing
+`tenant-control-controller` Deployment. Its image and Sentry release identify the
+same reviewed Python source. The domain compiler reserves that Deployment and
+removes it from the generated tenant-infrastructure package; other domain
+objects and the historical handoff source remain unchanged. The exact package
+keeps the stable field manager, has no force allowance and is not added to the
+scheduled daily matrix.
+
+`operations/releases/tenant-control-exact-release-access.yaml` is a separate
+bootstrap prerequisite: an empty named accepted-state ConfigMap and a namespace
+Role/Binding for that state and the already-authorized Deployment. It grants no
+Secret access, creation wildcard, runtime ServiceAccount privileges or additional
+workload scope. The ordinary static release cannot seed these missing objects.
+Review and server-preview this precise bootstrap through the existing authority
+before runtime execution; source presence does not establish live permission.
+Publish and verify the immutable image once, then preview/execute the exact
+contract. Gateway route status or Namespace readiness does not replace external
+HTTP v1/v2, rejection and cleanup acceptance.

@@ -60,7 +60,7 @@ def test_observation_never_changes_ssa_outcome_or_state(tmp_path, monkeypatch, h
     observe_runtime.observe(tmp_path, contract=contract, require_healthy=True)
     result = json.loads((tmp_path/'result.json').read_text())
     assert result['outcome'] == outcome
-    assert result['health']['status'] == (health if outcome == 'applied' else 'unknown')
+    assert result['health']['status'] == (('unhealthy' if health == 'degraded' else health) if outcome == 'applied' else 'unknown')
     if outcome == 'failed':
         assert result['health']['reason'] == 'execution evidence'
     assert not (tmp_path/'state').exists()

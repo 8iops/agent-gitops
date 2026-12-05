@@ -40,6 +40,12 @@ credentials, one-shot Jobs and protected storage stay outside replay ownership.
 An SSA result proves execution, not service health; read-only observation is a
 separate result and never invents rollback authority.
 
+## Product module boundary
+
+See [8i module / host contract](modules/8i/README.md) for the proposed portable
+producer-consumer boundary and qualification gates. This is a contract-only
+interface; current production release authority is unchanged.
+
 ## Evidence and current contracts
 
 Public evidence follows the shared

@@ -56,7 +56,6 @@ spec:
     - apps/DaemonSet/tenant-infrastructure/tenant-runtime-image-cache
     - apps/Deployment/tenant-infrastructure/admin-api
     - apps/Deployment/tenant-infrastructure/tenant-api
-    - apps/Deployment/tenant-infrastructure/tenant-control-controller
     - apps/Deployment/tenant-infrastructure/postgresql-provider
     - apps/Deployment/tenant-infrastructure/tenant-provider-reconciler
     - cilium.io/CiliumNetworkPolicy/tenant-infrastructure/tenant-api-gateway
@@ -85,7 +84,7 @@ spec:
     - policy/PodDisruptionBudget/tenant-infrastructure/tenant-control-controller
     - tenancy.re8ch.com/TenantServiceInstance/tenant-infrastructure/mcp-catalog-runtime
   inventory:
-    digest: sha256:13a582fb4d3291352aa1e3467d5ca3a65f705a5e2909e49d58c498ae02584b95
+    digest: sha256:aaa5e0dbf232eef87270622a75da26d6ef0c7fa3c9a748d36303c3b4429a347b
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
