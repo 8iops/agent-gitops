@@ -61,3 +61,21 @@ single object or array whenever the review authorizes only a subset. A supplied
 This selection changes the bounded operation, not the signed objects or their
 certified build source. Existing exact `reuse_digest` / `reuse_source_commit`
 checks still require the current flat source and contract to match that build.
+
+## Exact PG facade ownership repair
+
+The dedicated PG facade contract permits force conflicts only for
+`apps/Deployment/tenant-infrastructure/pg-re8ch-mcp`. Its other ten inventory
+objects use ordinary SSA. This changes neither RBAC nor the runtime object
+bytes and introduces no new writer. The existing explicit selector must be
+`force_object=apps/Deployment/tenant-infrastructure/pg-re8ch-mcp`, with
+`force_takeover=true`; leave `force_objects` empty. Normal releases keep force
+false.
+
+Before execution, compare fresh UID, full spec and field owners with the reviewed
+runtime intent. The observed legacy `kubectl-set` image ownership is the repair
+trigger, not permission to adopt unrelated spec changes. Publish a new signed
+bundle for the changed contract, then run the same explicit-object server dry-run
+before applying that exact artifact. An older signed bundle with the former
+empty allowlist cannot be reused under the new contract. No resource outside this
+one Deployment may be forced, and protected-object exclusions remain intact.
