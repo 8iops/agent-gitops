@@ -9,7 +9,8 @@ def test_pages_uses_verified_deploy_action_and_static_scope():
     workflow = (ROOT / ".github/workflows/pages.yml").read_text()
 
     assert f"actions/deploy-pages@{DEPLOY_PAGES_SHA}" in workflow
-    assert 'paths: ["site/**", ".github/workflows/pages.yml"]' in workflow
+    assert 'paths: ["site/**", "api/tenant/**", ".github/workflows/pages.yml"]' in workflow
+    assert 'python api/tenant/generate.py --check' in workflow
 
 
 def test_runtime_reconcile_has_no_push_trigger():

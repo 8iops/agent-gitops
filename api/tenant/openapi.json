@@ -1,0 +1,2879 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "RE8CH Tenant Workload API",
+    "version": "0.1.0",
+    "description": "Existing JSON-RPC MCP transport. Tool input schemas are pinned from the producer; no new REST endpoints are introduced. Authorization, active organization and runtime grants remain authoritative. Result payloads are currently untyped and are a contract gap. See README for business lifecycle and audit acceptance."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:19448",
+      "description": "Local producer only; select an explicitly authorized endpoint for manual use"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/mcp": {
+      "post": {
+        "operationId": "tenantMcpCall",
+        "summary": "Call a tenant tool over MCP JSON-RPC",
+        "description": "Accept application/json and text/event-stream. HTTP 200 can contain JSON-RPC error or result.isError=true and is not business success. Initialize/session negotiation and streaming are outside this focused tools/call document.",
+        "parameters": [
+          {
+            "name": "Accept",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "application/json, text/event-stream"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "title": "operation_get",
+                    "description": "Read an immutable tenant operation record.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "operation_get"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/operation_get"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "runtime_image_build",
+                    "description": "Start, inspect, list or cancel tenant runtime-image builds with SBOM and provenance attestations.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "runtime_image_build"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/runtime_image_build"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "runtime_image_catalog",
+                    "description": "Inspect the authenticated tenant's runtime-image project, repositories, artifacts, security reports, OCI accessories and audit events.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "runtime_image_catalog"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/runtime_image_catalog"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "runtime_image_manage",
+                    "description": "Preview or apply runtime-image scan and tag lifecycle actions in the authenticated tenant project.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "runtime_image_manage"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/runtime_image_manage"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "runtime_source_credential",
+                    "description": "Preview, issue or revoke repository-bound source read authorization. Runtime permissions still apply; no credential material is returned.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "runtime_source_credential"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/runtime_source_credential"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "service_binding_create",
+                    "description": "Create an opaque tenant binding; credential material is never returned. Harbor kubernetes:image-pull-secret bindings require namespace and secretName parameters.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "service_binding_create"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/service_binding_create"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "service_binding_list",
+                    "description": "List bindings owned by the authenticated tenant.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "service_binding_list"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/service_binding_list"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "service_binding_revoke",
+                    "description": "Revoke a tenant binding and its opaque credential reference.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "service_binding_revoke"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/service_binding_revoke"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "service_catalog_list",
+                    "description": "List service classes backed by a service-instance controller, plans, regions, parameters and meters; listing does not prove provider health. For Kubernetes, volumes, readiness and other tenant operations call tenant_self_service_capabilities; use dynamic_skill_search for reviewed internal workflows.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "service_catalog_list"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/service_catalog_list"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "service_instance_create",
+                    "description": "Create a tenant instance only for a live service class from service_catalog_list. For volumes and workloads use tenant_claim_create; intent-only classes are rejected.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "service_instance_create"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/service_instance_create"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "service_instance_delete",
+                    "description": "Soft-delete a tenant service instance and retain recoverable data for the controller retention period.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "service_instance_delete"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/service_instance_delete"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "service_instance_get",
+                    "description": "Read one service instance owned by the authenticated tenant.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "service_instance_get"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/service_instance_get"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "service_instance_list",
+                    "description": "List service instances owned by the authenticated tenant.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "service_instance_list"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/service_instance_list"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "service_instance_plan",
+                    "description": "Validate and preview a tenant-scoped instance for a live service class from service_catalog_list. For volumes and workloads use tenant_claim_plan instead.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "service_instance_plan"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/service_instance_plan"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "service_instance_resume",
+                    "description": "Resume a suspended tenant service instance.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "service_instance_resume"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/service_instance_resume"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "service_instance_suspend",
+                    "description": "Suspend a tenant service instance without deleting retained data.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "service_instance_suspend"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/service_instance_suspend"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "service_instance_update",
+                    "description": "Update the desired specification of a tenant service instance idempotently.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "service_instance_update"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/service_instance_update"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_capabilities_list",
+                    "description": "List the active organization's current grant entitlements alongside compute and volume claim contracts. A grant is permission, not proof that a provider is healthy or an instance is Ready. For resource operations and Ready namespaces call tenant_self_service_capabilities; search dynamic_skill_search for reviewed workflows.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_capabilities_list"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_capabilities_list"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_claim_cancel",
+                    "description": "Release compute children; independent volume data remains retained.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_claim_cancel"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_claim_cancel"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_claim_create",
+                    "description": "Create an already planned tenant claim idempotently within the authenticated tenant.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_claim_create"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_claim_create"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_claim_get",
+                    "description": "Read one claim and its workload, volume or public endpoint binding.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_claim_get"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_claim_get"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_claim_list",
+                    "description": "List claims owned by the authenticated tenant.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_claim_list"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_claim_list"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_claim_plan",
+                    "description": "Normalize and quota-check a claim without changing cluster state; returns the claimHash required by writes.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_claim_plan"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_claim_plan"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_claim_renew",
+                    "description": "Renew a claim TTL from now without per-request approval.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_claim_renew"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_claim_renew"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_claim_update",
+                    "description": "Scale or roll a Deployment, or expand a volume, using a fresh claimHash. Job parameters are immutable.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_claim_update"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_claim_update"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_exposure_create",
+                    "description": "Preview or create a managed HTTPS exposure for a same-namespace ClusterIP Service through the platform PublicEdge. The Gateway, hostname and TLS policy remain platform-owned.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_exposure_create"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_exposure_create"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_exposure_delete",
+                    "description": "Preview or delete a tenant-managed PublicEdge exposure. Operator or admin role and apply=true are required.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_exposure_delete"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_exposure_delete"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_exposure_get",
+                    "description": "Read one managed PublicEdge exposure and its non-secret Gateway status.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_exposure_get"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_exposure_get"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_exposure_list",
+                    "description": "List managed PublicEdge exposures in a tenant-owned namespace.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_exposure_list"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_exposure_list"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_kubernetes_apply",
+                    "description": "Preview or server-side apply one Kubernetes object. Ordinary tenants remain limited to allowlisted objects in Ready namespaces; the verified Admin Meta tenant uses this same interface for namespaced or cluster-scoped resources. Explicit apply=true is required to persist.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_kubernetes_apply"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_kubernetes_apply"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_kubernetes_delete",
+                    "description": "Preview or delete one Kubernetes object. Ordinary tenants remain limited to allowlisted objects in Ready namespaces; the verified Admin Meta tenant uses this same interface for namespaced or cluster-scoped resources. Explicit apply=true is required to delete.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_kubernetes_delete"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_kubernetes_delete"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_kubernetes_get",
+                    "description": "Read a non-secret Kubernetes object. Ordinary tenants are limited to allowlisted kinds in their Ready namespaces; the verified Admin Meta tenant uses this same interface for any API resource across the directly connected cluster. Secret values are never returned.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_kubernetes_get"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_kubernetes_get"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_namespace_create",
+                    "description": "Request creation of a namespace allowed by the authenticated tenant namespace policy; optional TTL expires a PR environment after at most seven days.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_namespace_create"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_namespace_create"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_namespace_delete",
+                    "description": "Request deletion of a non-default namespace owned by the authenticated tenant.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_namespace_delete"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_namespace_delete"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_namespace_list",
+                    "description": "List namespaces owned by the authenticated tenant.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_namespace_list"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_namespace_list"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "tenant_usage_summary_get",
+                    "description": "Return auditable, unpriced showback records joined by tenant claim UID.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "tenant_usage_summary_get"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/tenant_usage_summary_get"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "usage_events_list",
+                    "description": "List accepted unpriced UsageEvents for the authenticated tenant.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "usage_events_list"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/usage_events_list"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "usage_summary_get",
+                    "description": "Return unpriced usage totals for the authenticated tenant.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "usage_summary_get"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/usage_summary_get"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "examples": {
+                "service_binding_list": {
+                  "summary": "service_binding_list",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "service_binding_list",
+                      "arguments": {}
+                    }
+                  }
+                },
+                "service_catalog_list": {
+                  "summary": "service_catalog_list",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "service_catalog_list",
+                      "arguments": {}
+                    }
+                  }
+                },
+                "service_instance_list": {
+                  "summary": "service_instance_list",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "service_instance_list",
+                      "arguments": {}
+                    }
+                  }
+                },
+                "tenant_capabilities_list": {
+                  "summary": "tenant_capabilities_list",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "tenant_capabilities_list",
+                      "arguments": {}
+                    }
+                  }
+                },
+                "tenant_claim_list": {
+                  "summary": "tenant_claim_list",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "tenant_claim_list",
+                      "arguments": {}
+                    }
+                  }
+                },
+                "tenant_exposure_list": {
+                  "summary": "tenant_exposure_list",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "tenant_exposure_list",
+                      "arguments": {}
+                    }
+                  }
+                },
+                "tenant_namespace_list": {
+                  "summary": "tenant_namespace_list",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "tenant_namespace_list",
+                      "arguments": {}
+                    }
+                  }
+                },
+                "tenant_usage_summary_get": {
+                  "summary": "tenant_usage_summary_get",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "tenant_usage_summary_get",
+                      "arguments": {}
+                    }
+                  }
+                },
+                "usage_events_list": {
+                  "summary": "usage_events_list",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "usage_events_list",
+                      "arguments": {}
+                    }
+                  }
+                },
+                "usage_summary_get": {
+                  "summary": "usage_summary_get",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "usage_summary_get",
+                      "arguments": {}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON-RPC success or error envelope; inspect the business result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "jsonrpc",
+                    "id"
+                  ],
+                  "properties": {
+                    "jsonrpc": {
+                      "const": "2.0"
+                    },
+                    "id": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "result": {
+                      "type": "object"
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      }
+                    }
+                  },
+                  "oneOf": [
+                    {
+                      "required": [
+                        "result"
+                      ],
+                      "not": {
+                        "required": [
+                          "error"
+                        ]
+                      }
+                    },
+                    {
+                      "required": [
+                        "error"
+                      ],
+                      "not": {
+                        "required": [
+                          "result"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "examples": {
+                  "protocolError": {
+                    "value": {
+                      "jsonrpc": "2.0",
+                      "id": 1,
+                      "error": {
+                        "code": -32602,
+                        "message": "Invalid params"
+                      }
+                    }
+                  }
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid protocol request"
+          },
+          "401": {
+            "description": "Missing or invalid identity"
+          },
+          "403": {
+            "description": "Denied"
+          },
+          "404": {
+            "description": "Endpoint not found"
+          },
+          "405": {
+            "description": "Method not allowed"
+          },
+          "406": {
+            "description": "Unsupported Accept"
+          },
+          "413": {
+            "description": "Request too large"
+          },
+          "415": {
+            "description": "Unsupported media type"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Identity or backend unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "operation_get": {
+        "additionalProperties": false,
+        "properties": {
+          "operation_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id"
+        ],
+        "type": "object"
+      },
+      "runtime_image_build": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "start",
+              "get",
+              "list",
+              "cancel"
+            ],
+            "type": "string"
+          },
+          "apply": {
+            "type": "boolean"
+          },
+          "build_args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "context": {
+            "type": "string"
+          },
+          "credential_ref": {
+            "type": "string"
+          },
+          "dockerfile": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "platforms": {
+            "items": {
+              "enum": [
+                "linux/amd64",
+                "linux/arm64"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "type": "array"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "scan": {
+            "type": "boolean"
+          },
+          "source_credential_ref": {
+            "description": "Optional opaque repository-bound GitHub source authorization; raw tokens are forbidden",
+            "type": "string"
+          },
+          "sign": {
+            "type": "boolean"
+          },
+          "tag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "runtime_image_catalog": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "get_project",
+              "list_repositories",
+              "list_artifacts",
+              "get_artifact",
+              "get_vulnerabilities",
+              "get_sbom",
+              "list_accessories",
+              "list_audit"
+            ],
+            "type": "string"
+          },
+          "credential_ref": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "credential_ref"
+        ],
+        "type": "object"
+      },
+      "runtime_image_manage": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "start_scan",
+              "create_tag",
+              "delete_tag"
+            ],
+            "type": "string"
+          },
+          "apply": {
+            "type": "boolean"
+          },
+          "credential_ref": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "credential_ref",
+          "repository",
+          "reference"
+        ],
+        "type": "object"
+      },
+      "runtime_source_credential": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "issue",
+              "revoke"
+            ]
+          },
+          "repository": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+          },
+          "revision": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}$"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "runtime-image-build"
+            ]
+          },
+          "requested_ttl_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 600,
+            "default": 600
+          },
+          "credential_ref": {
+            "type": "string",
+            "pattern": "^credential://github-source/[a-z0-9][a-z0-9._-]*/[a-f0-9]{32}$"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          },
+          "apply": {
+            "type": "boolean",
+            "default": false
+          },
+          "plan_hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "action",
+          "repository",
+          "revision",
+          "purpose",
+          "idempotency_key"
+        ],
+        "additionalProperties": false
+      },
+      "service_binding_create": {
+        "additionalProperties": false,
+        "properties": {
+          "binding_type": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "object"
+          },
+          "resource_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource_ref",
+          "binding_type"
+        ],
+        "type": "object"
+      },
+      "service_binding_list": {
+        "additionalProperties": false,
+        "properties": {
+          "resource_ref": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "service_binding_revoke": {
+        "additionalProperties": false,
+        "properties": {
+          "binding_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "binding_ref"
+        ],
+        "type": "object"
+      },
+      "service_catalog_list": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "service_instance_create": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "spec",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "service_instance_delete": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "type": "string"
+          },
+          "resource_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource_ref",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "service_instance_get": {
+        "additionalProperties": false,
+        "properties": {
+          "resource_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource_ref"
+        ],
+        "type": "object"
+      },
+      "service_instance_list": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "service_instance_plan": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "spec"
+        ],
+        "type": "object"
+      },
+      "service_instance_resume": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "type": "string"
+          },
+          "resource_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource_ref",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "service_instance_suspend": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "type": "string"
+          },
+          "resource_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource_ref",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "service_instance_update": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "type": "string"
+          },
+          "resource_ref": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "resource_ref",
+          "spec",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "tenant_capabilities_list": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "tenant_claim_cancel": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "tenant_claim_create": {
+        "additionalProperties": false,
+        "properties": {
+          "claim": {
+            "type": "object"
+          },
+          "claim_hash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim",
+          "claim_hash"
+        ],
+        "type": "object"
+      },
+      "tenant_claim_get": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "tenant_claim_list": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "tenant_claim_plan": {
+        "additionalProperties": false,
+        "properties": {
+          "claim": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "claim"
+        ],
+        "type": "object"
+      },
+      "tenant_claim_renew": {
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "maximum": 2592000,
+            "minimum": 300,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "ttl_seconds",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "tenant_claim_update": {
+        "additionalProperties": false,
+        "properties": {
+          "claim": {
+            "type": "object"
+          },
+          "claim_hash": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "claim",
+          "claim_hash",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "tenant_exposure_create": {
+        "additionalProperties": false,
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "healthPath": {
+            "type": "string"
+          },
+          "apply": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "service",
+          "port"
+        ],
+        "type": "object"
+      },
+      "tenant_exposure_delete": {
+        "additionalProperties": false,
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "apply": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "tenant_exposure_get": {
+        "additionalProperties": false,
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "tenant_exposure_list": {
+        "additionalProperties": false,
+        "properties": {
+          "namespace": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "tenant_kubernetes_apply": {
+        "additionalProperties": false,
+        "properties": {
+          "apply": {
+            "type": "boolean"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "object": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "object"
+        ],
+        "type": "object"
+      },
+      "tenant_kubernetes_delete": {
+        "additionalProperties": false,
+        "properties": {
+          "apply": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "tenant_kubernetes_get": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "tenant_namespace_create": {
+        "additionalProperties": false,
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "ttlSeconds": {
+            "maximum": 604800,
+            "minimum": 300,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "namespace"
+        ],
+        "type": "object"
+      },
+      "tenant_namespace_delete": {
+        "additionalProperties": false,
+        "properties": {
+          "apply": {
+            "type": "boolean"
+          },
+          "namespace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "namespace"
+        ],
+        "type": "object"
+      },
+      "tenant_namespace_list": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "tenant_usage_summary_get": {
+        "additionalProperties": false,
+        "properties": {
+          "claim_name": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "usage_events_list": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "resource_ref": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "usage_summary_get": {
+        "additionalProperties": false,
+        "properties": {
+          "resource_ref": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "x-producer": {
+    "repository": "re8ch/service-backend",
+    "revision": "f74f0d886326a7e40073d37d8217077568deaa9d",
+    "sources": {
+      "platform/apps/tenant-mcp/tenant_tools.json": "f5ec78de223f5063fa392b8355d9a035848417e575387fc8af33b501a51a18d7",
+      "platform/apps/tenant-mcp/github_source_credentials.go": "ace9988c643c80aabb527ad623cb76ef0fab4b87f12a0350657754dcabe71ff8"
+    },
+    "credentialSchemaSHA256": "1d95e2e386bdbcf04788777376e5cdf9d5f50ec76af083d961839b07b7212ad5"
+  },
+  "x-mcp-tools": [
+    {
+      "name": "operation_get",
+      "description": "Read an immutable tenant operation record.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/operation_get"
+      }
+    },
+    {
+      "name": "runtime_image_build",
+      "description": "Start, inspect, list or cancel tenant runtime-image builds with SBOM and provenance attestations.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/runtime_image_build"
+      }
+    },
+    {
+      "name": "runtime_image_catalog",
+      "description": "Inspect the authenticated tenant's runtime-image project, repositories, artifacts, security reports, OCI accessories and audit events.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/runtime_image_catalog"
+      }
+    },
+    {
+      "name": "runtime_image_manage",
+      "description": "Preview or apply runtime-image scan and tag lifecycle actions in the authenticated tenant project.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/runtime_image_manage"
+      }
+    },
+    {
+      "name": "runtime_source_credential",
+      "description": "Preview, issue or revoke repository-bound source read authorization. Runtime permissions still apply; no credential material is returned.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/runtime_source_credential"
+      }
+    },
+    {
+      "name": "service_binding_create",
+      "description": "Create an opaque tenant binding; credential material is never returned. Harbor kubernetes:image-pull-secret bindings require namespace and secretName parameters.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/service_binding_create"
+      }
+    },
+    {
+      "name": "service_binding_list",
+      "description": "List bindings owned by the authenticated tenant.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/service_binding_list"
+      }
+    },
+    {
+      "name": "service_binding_revoke",
+      "description": "Revoke a tenant binding and its opaque credential reference.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/service_binding_revoke"
+      }
+    },
+    {
+      "name": "service_catalog_list",
+      "description": "List service classes backed by a service-instance controller, plans, regions, parameters and meters; listing does not prove provider health. For Kubernetes, volumes, readiness and other tenant operations call tenant_self_service_capabilities; use dynamic_skill_search for reviewed internal workflows.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/service_catalog_list"
+      }
+    },
+    {
+      "name": "service_instance_create",
+      "description": "Create a tenant instance only for a live service class from service_catalog_list. For volumes and workloads use tenant_claim_create; intent-only classes are rejected.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/service_instance_create"
+      }
+    },
+    {
+      "name": "service_instance_delete",
+      "description": "Soft-delete a tenant service instance and retain recoverable data for the controller retention period.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/service_instance_delete"
+      }
+    },
+    {
+      "name": "service_instance_get",
+      "description": "Read one service instance owned by the authenticated tenant.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/service_instance_get"
+      }
+    },
+    {
+      "name": "service_instance_list",
+      "description": "List service instances owned by the authenticated tenant.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/service_instance_list"
+      }
+    },
+    {
+      "name": "service_instance_plan",
+      "description": "Validate and preview a tenant-scoped instance for a live service class from service_catalog_list. For volumes and workloads use tenant_claim_plan instead.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/service_instance_plan"
+      }
+    },
+    {
+      "name": "service_instance_resume",
+      "description": "Resume a suspended tenant service instance.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/service_instance_resume"
+      }
+    },
+    {
+      "name": "service_instance_suspend",
+      "description": "Suspend a tenant service instance without deleting retained data.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/service_instance_suspend"
+      }
+    },
+    {
+      "name": "service_instance_update",
+      "description": "Update the desired specification of a tenant service instance idempotently.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/service_instance_update"
+      }
+    },
+    {
+      "name": "tenant_capabilities_list",
+      "description": "List the active organization's current grant entitlements alongside compute and volume claim contracts. A grant is permission, not proof that a provider is healthy or an instance is Ready. For resource operations and Ready namespaces call tenant_self_service_capabilities; search dynamic_skill_search for reviewed workflows.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_capabilities_list"
+      }
+    },
+    {
+      "name": "tenant_claim_cancel",
+      "description": "Release compute children; independent volume data remains retained.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_claim_cancel"
+      }
+    },
+    {
+      "name": "tenant_claim_create",
+      "description": "Create an already planned tenant claim idempotently within the authenticated tenant.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_claim_create"
+      }
+    },
+    {
+      "name": "tenant_claim_get",
+      "description": "Read one claim and its workload, volume or public endpoint binding.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_claim_get"
+      }
+    },
+    {
+      "name": "tenant_claim_list",
+      "description": "List claims owned by the authenticated tenant.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_claim_list"
+      }
+    },
+    {
+      "name": "tenant_claim_plan",
+      "description": "Normalize and quota-check a claim without changing cluster state; returns the claimHash required by writes.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_claim_plan"
+      }
+    },
+    {
+      "name": "tenant_claim_renew",
+      "description": "Renew a claim TTL from now without per-request approval.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_claim_renew"
+      }
+    },
+    {
+      "name": "tenant_claim_update",
+      "description": "Scale or roll a Deployment, or expand a volume, using a fresh claimHash. Job parameters are immutable.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_claim_update"
+      }
+    },
+    {
+      "name": "tenant_exposure_create",
+      "description": "Preview or create a managed HTTPS exposure for a same-namespace ClusterIP Service through the platform PublicEdge. The Gateway, hostname and TLS policy remain platform-owned.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_exposure_create"
+      }
+    },
+    {
+      "name": "tenant_exposure_delete",
+      "description": "Preview or delete a tenant-managed PublicEdge exposure. Operator or admin role and apply=true are required.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_exposure_delete"
+      }
+    },
+    {
+      "name": "tenant_exposure_get",
+      "description": "Read one managed PublicEdge exposure and its non-secret Gateway status.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_exposure_get"
+      }
+    },
+    {
+      "name": "tenant_exposure_list",
+      "description": "List managed PublicEdge exposures in a tenant-owned namespace.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_exposure_list"
+      }
+    },
+    {
+      "name": "tenant_kubernetes_apply",
+      "description": "Preview or server-side apply one Kubernetes object. Ordinary tenants remain limited to allowlisted objects in Ready namespaces; the verified Admin Meta tenant uses this same interface for namespaced or cluster-scoped resources. Explicit apply=true is required to persist.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_kubernetes_apply"
+      }
+    },
+    {
+      "name": "tenant_kubernetes_delete",
+      "description": "Preview or delete one Kubernetes object. Ordinary tenants remain limited to allowlisted objects in Ready namespaces; the verified Admin Meta tenant uses this same interface for namespaced or cluster-scoped resources. Explicit apply=true is required to delete.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_kubernetes_delete"
+      }
+    },
+    {
+      "name": "tenant_kubernetes_get",
+      "description": "Read a non-secret Kubernetes object. Ordinary tenants are limited to allowlisted kinds in their Ready namespaces; the verified Admin Meta tenant uses this same interface for any API resource across the directly connected cluster. Secret values are never returned.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_kubernetes_get"
+      }
+    },
+    {
+      "name": "tenant_namespace_create",
+      "description": "Request creation of a namespace allowed by the authenticated tenant namespace policy; optional TTL expires a PR environment after at most seven days.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_namespace_create"
+      }
+    },
+    {
+      "name": "tenant_namespace_delete",
+      "description": "Request deletion of a non-default namespace owned by the authenticated tenant.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_namespace_delete"
+      }
+    },
+    {
+      "name": "tenant_namespace_list",
+      "description": "List namespaces owned by the authenticated tenant.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_namespace_list"
+      }
+    },
+    {
+      "name": "tenant_usage_summary_get",
+      "description": "Return auditable, unpriced showback records joined by tenant claim UID.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/tenant_usage_summary_get"
+      }
+    },
+    {
+      "name": "usage_events_list",
+      "description": "List accepted unpriced UsageEvents for the authenticated tenant.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/usage_events_list"
+      }
+    },
+    {
+      "name": "usage_summary_get",
+      "description": "Return unpriced usage totals for the authenticated tenant.",
+      "inputSchema": {
+        "$ref": "#/components/schemas/usage_summary_get"
+      }
+    }
+  ],
+  "x-verification": {
+    "generatedTests": "local producer anonymous-denial boundary only",
+    "businessAcceptance": "https://github.com/re8ch/service-backend/issues/4281",
+    "privateBuildAcceptance": "https://github.com/re8ch/service-backend/issues/4364",
+    "gaps": [
+      "typed business output schemas",
+      "full MCP protocol/session coverage",
+      "authenticated generative lifecycle",
+      "native operation lookup coverage",
+      "build original actor and parent correlation",
+      "underlying audit availability and retention",
+      "Ceph and cross-node recovery",
+      "private source/build/revoke live lifecycle"
+    ]
+  }
+}

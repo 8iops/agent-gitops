@@ -32,7 +32,7 @@ jobs:
             --contract contracts/agent-runtime-toolhive-operator.yaml \
             --rendered "$RUNNER_TEMP/toolhive-rendered.yaml" \
             --output "$RUNNER_TEMP/toolhive-release.bundle"
-      - run: python -m pytest -q
+      - run: python -m pytest -q --ignore=api/tenant/qa
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         with:
           go-version-file: operations/gitops-cli/go.mod
@@ -40,3 +40,31 @@ jobs:
       - run: go test -C operations/gitops-cli ./...
       - name: Check complete native domain cohort
         run: python operations/releases/compile_domain.py --check
+  tenant-api:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - name: Install contract test dependencies
+        run: python -m pip install -r api/tenant/qa/requirements.txt
+      - name: Fetch exact public producer source
+        env:
+          TENANT_API_SOURCE: ${{ runner.temp }}/tenant-api-producer
+        run: |
+          revision=$(python -c 'import json; print(json.load(open("api/tenant/source-lock.json"))["revision"])')
+          git init "$TENANT_API_SOURCE"
+          git -C "$TENANT_API_SOURCE" -c credential.helper= -c http.extraheader= fetch --depth=1 https://github.com/re8ch/service-backend.git "$revision"
+          git -C "$TENANT_API_SOURCE" checkout --detach FETCH_HEAD
+      - name: Verify contract and anonymous denial on real producer
+        env:
+          TENANT_API_SOURCE: ${{ runner.temp }}/tenant-api-producer
+        run: |
+          python api/tenant/generate.py --check
+          python -m pytest tests/test_tenant_api_contract.py api/tenant/qa -q
