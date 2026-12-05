@@ -14,6 +14,11 @@ def test_catalog_runtime_has_independent_identity_and_database_contract():
     by_identity = {(item["kind"], item["metadata"]["name"]): item for item in objects}
     deployment = by_identity[("Deployment", "re8ch-catalog-runtime")]
     assert deployment["spec"]["strategy"] == {"type": "Recreate"}
+    runtime = next(c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == "runtime")
+    # This independent PG writer must advance separately from tenant-api; its
+    # historical authority snapshot remains unchanged. Binary source6b832b03
+    # includes the additive-operation-schema compatibility fix (#4292).
+    assert runtime["image"] == "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:9d61353a1ecdfbadbf0618f65c68fcd0994a53421e2b6b535e9bce6f87e62e0b"
     assert deployment["spec"]["template"]["spec"]["serviceAccountName"] == "re8ch-catalog-runtime"
     assert deployment["spec"]["template"]["spec"]["imagePullSecrets"] == [{"name": "harbor-registry-pull"}]
     pod_spec = deployment["spec"]["template"]["spec"]
