@@ -60,6 +60,8 @@ spec:
     spec:
       automountServiceAccountToken: true
       serviceAccountName: pg-re8ch-mcp
+      imagePullSecrets:
+      - name: harbor-registry-pull
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
@@ -71,7 +73,7 @@ spec:
               topologyKey: kubernetes.io/hostname
       containers:
       - name: facade
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:59840e1200db6e3b9bba811e0519c2d2c63fffcfde93a9e5eee2cdb20d9d3012
+        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:9d61353a1ecdfbadbf0618f65c68fcd0994a53421e2b6b535e9bce6f87e62e0b
         imagePullPolicy: IfNotPresent
         env:
         - name: LISTEN_PORT
