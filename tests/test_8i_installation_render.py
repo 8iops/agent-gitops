@@ -32,7 +32,10 @@ def test_two_customer_renders_have_distinct_installation_and_no_host_snapshot():
         assert env["EIGHTI_DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {"name": "product-database", "key": "dsn"}
         assert env["EIGHTI_LISTEN"]["value"] == ":8080"
         assert "TENANT_MCP_HERMETIC_SQLITE" not in env
-        assert not rendered["installation"]["activationPermitted"]
+        assert rendered["installation"]["activationPermitted"]
+        assert not rendered["installation"]["businessVerified"]
+        assert rendered["installation"]["productQualificationGaps"]
+        assert pod["nodeSelector"] == {"kubernetes.io/arch":"amd64"}
 
 def test_deterministic_render_and_no_false_install_receipt(tmp_path):
     value = binding()
@@ -46,7 +49,7 @@ def test_deterministic_render_and_no_false_install_receipt(tmp_path):
     result = subprocess.run([sys.executable, str(ROOT / "operations/modules/render_installation.py"),
                              str(ROOT / "modules/8i/examples/installation-a.json"), "--output", str(tmp_path / "not-written"),
                              "--require-qualified"], capture_output=True)
-    assert result.returncode != 0 and not (tmp_path / "not-written").exists()
+    assert result.returncode == 0 and (tmp_path / "not-written").exists()
 
 @pytest.mark.parametrize("mutation", ["secret-value", "mutable-image", "endpoint-userinfo", "endpoint-query", "unexpected", "namespace"])
 def test_bad_customer_inputs_fail_closed(mutation):
@@ -66,10 +69,33 @@ def test_bad_customer_inputs_fail_closed(mutation):
     with pytest.raises((ValueError, jsonschema.ValidationError)):
         renderer.render(value)
 
-def test_runtime_lock_explains_unqualified_current_producer():
+def test_runtime_lock_qualifies_only_core_installation_not_all_business_features():
     lock = json.loads((ROOT / "modules/8i/runtime.lock.json").read_text())
-    assert lock["runtimeArtifact"] is None
+    assert lock["runtimeArtifact"]["sourceRevision"] == "664d0e1e531357ad4ed78bc38ff4e754fb357f88"
+    assert lock["installationProfiles"]["core"]["installPermitted"]
+    assert not lock["installationProfiles"]["stalwart"]["installPermitted"]
+    assert not lock["installationProfiles"]["agenttown"]["installPermitted"]
     assert lock["producerRepository"] == "8iops/agent-gitops"
     assert "tenant-mcp" not in json.dumps(binding()["spec"]["runtimeArtifact"])
     assert lock["qualificationGaps"]
 
+
+@pytest.mark.parametrize("feature", ["stalwart", "agenttown"])
+def test_optional_features_remain_closed(feature):
+    value=binding(); value["spec"]["installationProfile"]=feature
+    result=renderer.render(value)
+    assert not result["installation"]["activationPermitted"]
+    assert result["installation"]["qualificationGaps"]
+
+def test_core_cannot_smuggle_optional_components():
+    value=binding(); value["spec"]["components"]=[{"owner":"stalwart","object":{"apiVersion":"v1","kind":"Service","metadata":{"name":"mail","namespace":value["spec"]["namespace"]},"spec":{"ports":[{"port":8080}]}}}]
+    with pytest.raises(ValueError,match="core installation profile"):
+        renderer.render(value)
+
+def test_missing_profile_is_rejected():
+    value=binding(); del value["spec"]["installationProfile"]
+    with pytest.raises(jsonschema.ValidationError):renderer.render(value)
+
+def test_unknown_lock_version_cannot_fall_back_to_legacy():
+    with pytest.raises(ValueError,match="unsupported runtime lock"):
+        renderer.installation_gate({"schemaVersion":3,"qualificationGaps":[]},binding()["spec"])

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "8i customer installation input (render-only until producer qualified)",
+  "title": "8i customer installation input with explicit installation profile",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,7 +26,8 @@
         "identity",
         "databaseSecretRef",
         "publicOrigin",
-        "resources"
+        "resources",
+        "installationProfile"
       ],
       "properties": {
         "installationId": {
@@ -278,6 +279,13 @@
               }
             }
           }
+        },
+        "installationProfile": {
+          "enum": [
+            "core",
+            "stalwart",
+            "agenttown"
+          ]
         }
       }
     }
