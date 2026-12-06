@@ -126,3 +126,13 @@ Identity presence RPC writers must be stopped only after native consumer cutover
 is verified. Federation, persistent registered Agent migration and private
 runtime details remain compatibility gaps; this feature covers ephemeral session
 presence and the native directory, not all historical Agent-town functionality.
+
+Independent customer acceptance can use its own PostgreSQL, HTTPS OIDC issuer
+(discovery/JWKS, configured audience) and HTTPS organization resolver. Set
+`EIGHTI_ORGANIZATION_RESOLVER_MODE=json`; the resolver receives the original
+bearer by POST and returns `{subject, organization, role}` after checking active
+membership. The verified JWT subject must match the resolver subject; roles are
+viewer/operator/admin. This mode does not call RE8CH or require a Supabase RPC.
+Use a normally trusted CA (or `SSL_CERT_FILE` for a local customer test CA), not
+TLS bypass. Local test identities, issuer keys and custody are disposable and
+must not be represented as production customer authentication acceptance.

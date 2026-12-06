@@ -22,7 +22,7 @@ NONSPACE=r"[^\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202
 WHITESPACE=r"[\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
 # Search bounds the normalized trimmed value; interior whitespace counts.
 SEARCH={"type":"string","minLength":2,"pattern":"^"+WHITESPACE+"*"+NONSPACE+r"[\s\S]{0,498}"+NONSPACE+WHITESPACE+"*$"}
-def meaningful(maximum):return {"type":"string","minLength":1,"maxLength":maximum,"pattern":NONSPACE}
+def meaningful(maximum):return {"type":"string","minLength":1,"maxLength":maximum,"pattern":NONSPACE,"allOf":[{"pattern":"^[^\\u0000]*$"}]}
 nonempty={"type":"string","minLength":1}
 operation('/v1/skills','get','searchSkills','Search',parameters=[{"name":"query","in":"query","required":True,"schema":SEARCH}])
 operation('/v1/skills','post','submitSkill','Skill',obj({"name":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,63}$"},"description":meaningful(500),"workflow":meaningful(32768),"visibility":{"enum":["tenant","personal"]}},('name','description','workflow')))
@@ -33,7 +33,7 @@ states={"enum":["idle","working","waiting","degraded","offline"]}
 resultTypes['ExternalPresence']=obj({"published":{"const":True},"agentRef":text,"expiresAt":{"type":"string","format":"date-time"},"heartbeatAt":{"type":"string","format":"date-time"},"statusStartedAt":{"type":"string","format":"date-time"},"state":states},('published','agentRef','expiresAt','heartbeatAt','statusStartedAt','state'))
 resultTypes['ExternalEnded']=obj({"agentRef":text,"ended":{"type":"boolean"}},('agentRef','ended'))
 externalRef={"type":"string","minLength":8,"maxLength":256,"pattern":"^[^\\u0000\\r\\n]*$"}
-operation('/v1/presence/upsert','post','upsertPresence','ExternalPresence',obj({"sessionRef":externalRef,"displayName":{**meaningful(80),"pattern":"^(?![\\s\\S]*\\u0000)[\\s\\S]*[^\\s][\\s\\S]*$"},"activityCategory":{"enum":["none","coordination","research","planning","implementation","review","testing","security","release","operations","reporting","waiting_approval"]},"reportedState":states},('sessionRef','displayName','activityCategory','reportedState')))
+operation('/v1/presence/upsert','post','upsertPresence','ExternalPresence',obj({"sessionRef":externalRef,"displayName":meaningful(80),"activityCategory":{"enum":["none","coordination","research","planning","implementation","review","testing","security","release","operations","reporting","waiting_approval"]},"reportedState":states},('sessionRef','displayName','activityCategory','reportedState')))
 operation('/v1/presence/end','post','endPresence','ExternalEnded',obj({"sessionRef":externalRef},('sessionRef',)))
 
 describe=obj({"displayName":meaningful(120),"activityCategory":{"enum":["coordination","research","planning","implementation","review","testing","security","release","operations","reporting","waiting_approval"]}},('displayName','activityCategory'))

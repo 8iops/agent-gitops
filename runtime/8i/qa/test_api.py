@@ -67,6 +67,7 @@ def test_workflow_permissions_sessions_and_durable_operation(api):
  ('/v1/skills','description',{'name':'blank-repro','description':'valid','workflow':'valid'}),
  ('/v1/skills','workflow',{'name':'blank-repro','description':'valid','workflow':'valid'}),
  ('/v1/sessions','displayName',{'displayName':'valid','activityCategory':'planning'}),
+ ('/v1/presence/upsert','displayName',{'sessionRef':'blank-presence-fixture','displayName':'valid','activityCategory':'testing','reportedState':'working'}),
 ])
 @pytest.mark.parametrize('blank',['\n','\u0085','\u00a0','\u2003','\u3000',' \t\r\n'])
 def test_blank_contract_reproduction(api,path,field,base,blank):
@@ -81,6 +82,8 @@ def test_blank_contract_reproduction(api,path,field,base,blank):
 @pytest.mark.parametrize('path,body',[
  ('/v1/skills',{'name':'unicode-repro','description':'界'*500,'workflow':'界'*12000}),
  ('/v1/sessions',{'displayName':'界'*120,'activityCategory':'planning'}),
+ ('/v1/presence/upsert',{'sessionRef':'unicode-presence-fixture','displayName':'界'*80,'activityCategory':'testing','reportedState':'working'}),
+ ('/v1/presence/upsert',{'sessionRef':'control-presence-fixture','displayName':'\x1c','activityCategory':'testing','reportedState':'working'}),
 ])
 def test_unicode_character_limits(api,path,body):
  case=SCHEMA[path]['POST'].Case(body=body,headers={'Authorization':'Bearer owner'})
@@ -128,3 +131,16 @@ def test_external_presence_native_lifecycle(api):
  assert call('/v1/presence/end',body={'sessionRef':body['sessionRef']}).json()['result']['ended'] is False
  assert call('/v1/presence/upsert',body={**body,'reportedState':'invented'}).status_code==400
  assert call('/v1/presence/upsert',body={**body,'organizationRef':'foreign'}).status_code==400
+
+
+@pytest.mark.parametrize('path,body',[
+ ('/v1/skills',{'name':'nul-repro','description':'has\x00nul','workflow':'valid'}),
+ ('/v1/skills',{'name':'nul-repro','description':'valid','workflow':'has\x00nul'}),
+ ('/v1/sessions',{'displayName':'has\x00nul','activityCategory':'planning'}),
+ ('/v1/presence/upsert',{'sessionRef':'nul-presence-fixture','displayName':'has\x00nul','activityCategory':'testing','reportedState':'working'}),
+])
+def test_nul_text_is_explicit_client_error(api,path,body):
+ import jsonschema
+ with pytest.raises(jsonschema.ValidationError):jsonschema.validate(body,DOC['paths'][path]['post']['requestBody']['content']['application/json']['schema'])
+ response=requests.post(api+path,json=body,headers={'Authorization':'Bearer owner'},timeout=5)
+ assert response.status_code==400,response.text

@@ -49,7 +49,7 @@ func (s *server) submit(r request, direct bool) (any, error) {
 	if target != "*" && !tenantName.MatchString(target) {
 		return nil, errors.New("invalid tenant")
 	}
-	if !slug.MatchString(r.Name) || len(strings.TrimSpace(r.Description)) < 1 || utf8.RuneCountInString(r.Description) > 500 || len(strings.TrimSpace(r.Workflow)) < 1 || utf8.RuneCountInString(r.Workflow) > 32768 {
+	if strings.ContainsRune(r.Description, 0) || strings.ContainsRune(r.Workflow, 0) || !slug.MatchString(r.Name) || len(strings.TrimSpace(r.Description)) < 1 || utf8.RuneCountInString(r.Description) > 500 || len(strings.TrimSpace(r.Workflow)) < 1 || utf8.RuneCountInString(r.Workflow) > 32768 {
 		return nil, errors.New("invalid skill name, description or workflow")
 	}
 	if r.Subject == "" {
@@ -166,7 +166,7 @@ func (s *server) search(r request) (any, error) {
 }
 
 func (s *server) load(r request) (any, error) {
-	if len(strings.TrimSpace(r.Instruction)) < 1 || utf8.RuneCountInString(r.Instruction) > 8192 {
+	if strings.ContainsRune(r.Instruction, 0) || len(strings.TrimSpace(r.Instruction)) < 1 || utf8.RuneCountInString(r.Instruction) > 8192 {
 		return nil, errors.New("instruction must be 1-8192 characters")
 	}
 	var v skill

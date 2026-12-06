@@ -272,7 +272,7 @@ func (r *Runtime) agents(ctx context.Context, p Principal) (any, error) {
 	return map[string]any{"organizationRef": p.Organization, "agents": out}, rows.Err()
 }
 func (r *Runtime) describe(ctx context.Context, p Principal, ref string, in describeInput) (any, error) {
-	if len(strings.TrimSpace(in.DisplayName)) < 1 || utf8.RuneCountInString(in.DisplayName) > 120 || !activityCategories[in.ActivityCategory] {
+	if strings.ContainsRune(in.DisplayName, 0) || len(strings.TrimSpace(in.DisplayName)) < 1 || utf8.RuneCountInString(in.DisplayName) > 120 || !activityCategories[in.ActivityCategory] {
 		return nil, fail(400, "invalid_description")
 	}
 	_, e := r.s.db.ExecContext(ctx, `INSERT INTO eighti.agent_sessions(session_ref,tenant,subject,display_name,activity_category,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '2 minutes') ON CONFLICT(session_ref) DO UPDATE SET display_name=excluded.display_name,activity_category=excluded.activity_category,heartbeat_at=now(),expires_at=excluded.expires_at`, ref, p.Organization, p.Subject, in.DisplayName, in.ActivityCategory)
