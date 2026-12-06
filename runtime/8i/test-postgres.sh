@@ -38,6 +38,7 @@ done
 timeout 10s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d eighti_test >/dev/null <<'SQL'
 GRANT billing_commerce_runtime TO eighti_runtime;
 SQL
+timeout 15s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U eighti_migrator -d eighti_test < migrations/002_presence.sql >/dev/null
 port=$(timeout 5s docker port "$name" 5432/tcp | sed 's/.*://')
 export EIGHTI_TEST_DATABASE_URL="postgres://eighti_runtime@127.0.0.1:$port/eighti_test?sslmode=disable"
 export EIGHTI_TEST_ADMIN_DATABASE_URL="postgres://postgres@127.0.0.1:$port/eighti_test?sslmode=disable"
