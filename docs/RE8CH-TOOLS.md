@@ -1,17 +1,60 @@
-# RE8CH dynamic tools for GitOps agents
+# RE8CH tools for GitOps agents
 
-This page is the repository entry point for the authenticated RE8CH self-service tool catalog. It describes **how to discover and invoke** tools; it is not a snapshot of available tools or a grant of access. Tool names, schemas, backend health, and authorization can change between sessions and organizations.
+This is navigation guidance, not a grant or a snapshot of available tools. Read
+`AGENTS.md` first. Tool schemas, deployment versions and authorization must be
+verified in the current authenticated session.
 
-## Before a platform operation
+## Discover before operating
 
-1. Read this repository's `AGENTS.md` and follow its GitOps ownership and PR rules. Identify the authenticated organization. Re8ch Admin is the infrastructure organization; Re8ch is the application tenant. Membership in one does not imply membership in the other.
-2. Use the `re8ch-tenant` MCP server's `tenant_self_service_capabilities` for ordinary tenant resources and Ready namespaces. For reviewed procedures outside those resource tools, search `dynamic_skill_search` and load the relevant result.
-3. If the session exposes administrator tools, call `platform_tool_catalog` **in the current session**. Inspect `unavailableBackends` and find the exact tool. Do not infer platform access from the static connector tool count or from a previous catalog response.
-4. Call `platform_tool_call` with the selected entry's `backend`, tool `name` as `toolName`, and `arguments` matching that entry's current `inputSchema`. Read the complete result and audit reference. A successful transport response alone does not prove the operation succeeded.
-5. If a tool is absent, its backend is unavailable, or authorization fails, report that exact condition. Do not substitute local kubeconfig, SSH credentials, another organization identity, or an unlisted backend tool.
+1. Use `tenant_organization_context_list` to identify the existing active
+   organization. Re8CH Admin is the infrastructure organization; Re8ch is the
+   application tenant. The selected organization is account-wide: do not switch
+   it merely to make an operation succeed or assume another chat is unaffected.
+2. Start ordinary tenant resource work with `tenant_self_service_capabilities`.
+   Check supported operations, Ready namespaces and provider status. A grant is
+   permission, not provider readiness or a completed instance.
+3. Use the currently exposed **typed** administrator tools and their actual input
+   schemas. For resource inventory use `platform_kubernetes_resource_read`; for
+   database work first use `platform_database_governance_inventory`, then the
+   bounded `platform_postgres_admin_sql` plan/read/apply protocol. The retired
+   `platform_tool_catalog` / `platform_tool_call` bridge is not required and must
+   not be invented when absent from the current tool catalog.
+4. For a reviewed procedure outside those operations, use `dynamic_skill_search`
+   and `dynamic_skill_load`. A workflow is guidance, not additional authorization.
+5. Inspect complete operation results and audit references. A transport success,
+   a Ready Pod or a declared tool name is not business acceptance.
 
-For example, an authorized administrator may find `native/kubectl.exec` in the live catalog. Its input schema currently uses `argv` (such as `["get", "deployments", "-n", "NAMESPACE"]`), with optional `stdin` and `timeout`; copy the **live** schema before invoking it through `platform_tool_call`. Use bounded, named reads for inspection. A returned tool does not authorize a particular cluster write: apply this repository's ownership, review, and rollout rules to every mutation. For creates and material changes, use the platform plan-before-write workflow where published.
+## Preserve the delivery boundary
 
-## Keeping this guidance current
+Static cluster changes follow this repository's reviewed GitHub Actions and
+bounded Cloud SSA path. Generic Kubernetes apply, kubectl execution, SSH and
+local kubeconfig are not alternative writers for a missing release permission.
+Database writes use their exact reviewed SQL, inventoryHash, approvalId,
+planHash and idempotencyKey; never export database credentials. Preserve the
+existing source, object/field owner and accepted-state handoff requirements.
 
-The live `platform_tool_catalog` is the update mechanism for tool inventory and schemas. Query it for every new task and again if a selected tool changes or fails; do not pin a generated catalog, counts, or input schemas in Git. When the discovery/call protocol or GitOps ownership rules change, update this page and `AGENTS.md` through a signed pull request. Platform tool registration and authorization remain server-side; editing this file cannot enable a tool.
+The live metadata may expose `platform_kubectl_exec` with an `argv` array. Use its
+current schema for bounded named reads; presence does not authorize arbitrary
+writes or impersonation. Never substitute an unlisted tool, another organization
+or raw credentials when an authorized operation is unavailable.
+
+## Verify tool updates end to end
+
+Distinguish reviewed implementation, signed artifact, running image and the
+current consumer's discovered schema. After a tool update, verify the actual
+MCP `tools/list` result and a real authorized call, including the expected denial
+when an installation binding or permission is missing. Do not call a deployment
+complete from image readiness alone or diagnose a missing descriptor as a cache
+problem without a fresh same-identity discovery response.
+
+For example, the network product interfaces
+`platform_network_product_capabilities` and `platform_network_product_delivery`
+can be used only when exposed by the current session. Their deployed source does
+not make them callable in a stale or incomplete consumer catalog. Report that
+specific discovery gap and preserve existing installation/write guards rather
+than bypassing the product interface.
+
+Keep changing observations and private raw evidence in the linked work issues
+and approved evidence stores. Update this guidance through signed PRs when the
+actual discovery or delivery protocol changes; editing this page cannot enable
+a tool or grant access.
