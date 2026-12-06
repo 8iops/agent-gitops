@@ -1,7 +1,8 @@
 # RE8CH customer 8i database bootstrap
 
 This customer-only transition grants the existing `mcp_catalog_runtime` login
-membership in `eighti_runtime`, retaining its existing Catalog active-view
+membership in `eighti_runtime` with membership-level INHERIT TRUE, preserving
+the customer login NOINHERIT attribute and its existing Catalog active-view
 permissions. The password and `mcp-catalog-database` Secret remain unchanged and
 are never read/exported by these scripts. The 8i Deployment may reference that
 existing Secret DSN. This is a transitional customer credential, not the product
