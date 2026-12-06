@@ -260,12 +260,14 @@
                   "description": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 500
+                    "maxLength": 500,
+                    "pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
                   },
                   "workflow": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 32768
+                    "maxLength": 32768,
+                    "pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
                   },
                   "visibility": {
                     "enum": [
@@ -409,7 +411,8 @@
                   "instruction": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 8192
+                    "maxLength": 8192,
+                    "pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
                   }
                 },
                 "required": [
@@ -788,7 +791,8 @@
                   "displayName": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 120
+                    "maxLength": 120,
+                    "pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
                   },
                   "activityCategory": {
                     "enum": [
@@ -936,7 +940,8 @@
                   "displayName": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 120
+                    "maxLength": 120,
+                    "pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
                   },
                   "activityCategory": {
                     "enum": [

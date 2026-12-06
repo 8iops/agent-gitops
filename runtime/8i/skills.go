@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var slug = regexp.MustCompile(`^[a-z][a-z0-9-]{1,63}$`)
@@ -48,7 +49,7 @@ func (s *server) submit(r request, direct bool) (any, error) {
 	if target != "*" && !tenantName.MatchString(target) {
 		return nil, errors.New("invalid tenant")
 	}
-	if !slug.MatchString(r.Name) || len(strings.TrimSpace(r.Description)) < 1 || len(r.Description) > 500 || len(strings.TrimSpace(r.Workflow)) < 1 || len(r.Workflow) > 32768 {
+	if !slug.MatchString(r.Name) || len(strings.TrimSpace(r.Description)) < 1 || utf8.RuneCountInString(r.Description) > 500 || len(strings.TrimSpace(r.Workflow)) < 1 || utf8.RuneCountInString(r.Workflow) > 32768 {
 		return nil, errors.New("invalid skill name, description or workflow")
 	}
 	if r.Subject == "" {
@@ -103,7 +104,7 @@ func (s *server) submit(r request, direct bool) (any, error) {
 
 func (s *server) search(r request) (any, error) {
 	query := strings.TrimSpace(strings.ToLower(r.Query))
-	if len(query) < 2 || len(query) > 500 {
+	if utf8.RuneCountInString(query) < 2 || utf8.RuneCountInString(query) > 500 {
 		return nil, errors.New("query must be 2-500 characters")
 	}
 	rows, err := s.db.Query(`SELECT ref,tenant,name,version,description,owner_subject FROM eighti.dynamic_skills
@@ -165,7 +166,7 @@ func (s *server) search(r request) (any, error) {
 }
 
 func (s *server) load(r request) (any, error) {
-	if len(strings.TrimSpace(r.Instruction)) < 1 || len(r.Instruction) > 8192 {
+	if len(strings.TrimSpace(r.Instruction)) < 1 || utf8.RuneCountInString(r.Instruction) > 8192 {
 		return nil, errors.New("instruction must be 1-8192 characters")
 	}
 	var v skill

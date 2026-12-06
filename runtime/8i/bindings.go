@@ -123,6 +123,9 @@ func (r *Runtime) resolveBinding(ctx context.Context, p Principal, ref string) (
 	var result providerAccess
 	var connection Connection
 	var raw []byte
+	if !regexp.MustCompile(`^collaboration://[a-f0-9]{32}$`).MatchString(ref) {
+		return result, errors.New("invalid connection reference")
+	}
 	e := r.s.db.QueryRowContext(ctx, `SELECT ref,provider_credential_ref,scopes,state,account_id,expires_at FROM eighti.collaboration_connections WHERE ref=$1 AND tenant=$2 AND subject=$3`, ref, p.Organization, p.Subject).Scan(&connection.Ref, &connection.CredentialRef, &raw, &connection.State, &connection.AccountID, &connection.ExpiresAt)
 	if e != nil || connection.State != "Ready" || !connection.ExpiresAt.After(time.Now()) || json.Unmarshal(raw, &connection.Scopes) != nil {
 		return result, errors.New("binding unavailable")
@@ -184,6 +187,9 @@ func (r *Runtime) connectionRoutes(mux *http.ServeMux, auth Authenticator) {
 		}
 		if e := decode(req, &in); e != nil {
 			return nil, e
+		}
+		if !regexp.MustCompile(`^collaboration://[a-f0-9]{32}$`).MatchString(in.ConnectionRef) {
+			return nil, fail(404, "connection_unavailable")
 		}
 		result, e := r.s.db.ExecContext(ctx, `UPDATE eighti.collaboration_connections SET state='Revoked' WHERE ref=$1 AND tenant=$2 AND subject=$3`, in.ConnectionRef, p.Organization, p.Subject)
 		if e != nil {

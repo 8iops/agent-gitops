@@ -62,3 +62,35 @@ def test_workflow_permissions_sessions_and_durable_operation(api):
  assert call('POST','/v1/sessions/'+session+'/describe','foreign',{'displayName':'Stolen','activityCategory':'review'}).status_code==404
  assert call('DELETE','/v1/sessions/'+session).status_code==200
  assert call('POST','/v1/sessions/'+session+'/describe',body={'displayName':'Expired','activityCategory':'review'}).status_code==404
+
+@pytest.mark.parametrize('path,field,base',[
+ ('/v1/skills','description',{'name':'blank-repro','description':'valid','workflow':'valid'}),
+ ('/v1/skills','workflow',{'name':'blank-repro','description':'valid','workflow':'valid'}),
+ ('/v1/sessions','displayName',{'displayName':'valid','activityCategory':'planning'}),
+])
+@pytest.mark.parametrize('blank',['\n','\u0085','\u00a0','\u2003','\u3000',' \t\r\n'])
+def test_blank_contract_reproduction(api,path,field,base,blank):
+ import jsonschema
+ body={**base,field:blank}
+ schema=DOC['paths'][path]['post']['requestBody']['content']['application/json']['schema']
+ with pytest.raises(jsonschema.ValidationError):jsonschema.validate(body,schema)
+ response=requests.post(api+path,json=body,headers={'Authorization':'Bearer owner'})
+ assert response.status_code==400,response.text
+ jsonschema.validate(response.json(),DOC['components']['schemas']['Error'])
+
+@pytest.mark.parametrize('path,body',[
+ ('/v1/skills',{'name':'unicode-repro','description':'界'*500,'workflow':'界'*12000}),
+ ('/v1/sessions',{'displayName':'界'*120,'activityCategory':'planning'}),
+])
+def test_unicode_character_limits(api,path,body):
+ case=SCHEMA[path]['POST'].Case(body=body,headers={'Authorization':'Bearer owner'})
+ response=case.call(base_url=api)
+ case.validate_response(response)
+ assert response.status_code==200,response.text
+
+
+def test_malformed_connection_ref_does_not_reach_postgres(api):
+ case=SCHEMA['/v1/connections/revoke']['POST'].Case(body={'connectionRef':'\x10\x00invalid'},headers={'Authorization':'Bearer owner'})
+ response=case.call(base_url=api)
+ case.validate_response(response)
+ assert response.status_code==404,response.text

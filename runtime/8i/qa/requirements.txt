@@ -1,2 +1,4 @@
 schemathesis==4.35.0
 pytest==9.2.0
+
+jsonschema==4.25.1

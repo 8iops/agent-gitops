@@ -17,13 +17,16 @@ def operation(path,method,name,output,body=None,parameters=None):
  if body:op["requestBody"]={"required":True,"content":{"application/json":{"schema":body}}}
  if parameters:op["parameters"]=parameters
  paths.setdefault(path,{})[method]=op
+# Go strings.TrimSpace uses Unicode White_Space (including U+0085).
+NONSPACE=r"[^\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
+def meaningful(maximum):return {"type":"string","minLength":1,"maxLength":maximum,"pattern":NONSPACE}
 nonempty={"type":"string","minLength":1}
 operation('/v1/skills','get','searchSkills','Search',parameters=[{"name":"query","in":"query","required":True,"schema":{"type":"string","minLength":2,"maxLength":500}}])
-operation('/v1/skills','post','submitSkill','Skill',obj({"name":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,63}$"},"description":{"type":"string","minLength":1,"maxLength":500},"workflow":{"type":"string","minLength":1,"maxLength":32768},"visibility":{"enum":["tenant","personal"]}},('name','description','workflow')))
-operation('/v1/skills/load','post','loadSkill','Load',obj({"skillRef":nonempty,"instruction":{"type":"string","minLength":1,"maxLength":8192}},('skillRef','instruction')))
+operation('/v1/skills','post','submitSkill','Skill',obj({"name":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,63}$"},"description":meaningful(500),"workflow":meaningful(32768),"visibility":{"enum":["tenant","personal"]}},('name','description','workflow')))
+operation('/v1/skills/load','post','loadSkill','Load',obj({"skillRef":nonempty,"instruction":meaningful(8192)},('skillRef','instruction')))
 operation('/v1/workflows/review','post','reviewSkill','Review',obj({"skillRef":nonempty,"publish":{"type":"boolean"}},('skillRef','publish')))
 operation('/v1/agents','get','listAgents','Agents')
-describe=obj({"displayName":{"type":"string","minLength":1,"maxLength":120},"activityCategory":{"enum":["coordination","research","planning","implementation","review","testing","security","release","operations","reporting","waiting_approval"]}},('displayName','activityCategory'))
+describe=obj({"displayName":meaningful(120),"activityCategory":{"enum":["coordination","research","planning","implementation","review","testing","security","release","operations","reporting","waiting_approval"]}},('displayName','activityCategory'))
 operation('/v1/sessions','post','createSession','Presence',describe)
 param=[{"name":"sessionRef","in":"path","required":True,"schema":{"type":"string","pattern":"^agent_[a-f0-9]{32}$"}}]
 operation('/v1/sessions/{sessionRef}/describe','post','describeSession','Presence',describe,param)
