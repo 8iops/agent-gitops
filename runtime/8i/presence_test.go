@@ -1,0 +1,90 @@
+package eighti
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestPresenceReferenceIsolation(t *testing.T) {
+	a := Principal{Organization: "customer", Subject: "alice"}
+	x, e := presenceRef(a, "session-001")
+	if e != nil {
+		t.Fatal(e)
+	}
+	y, _ := presenceRef(a, "session-001")
+	if x != y {
+		t.Fatal("unstable reference")
+	}
+	for _, p := range []Principal{{Organization: "customer", Subject: "bob"}, {Organization: "other", Subject: "alice"}} {
+		y, _ = presenceRef(p, "session-001")
+		if x == y {
+			t.Fatal("cross-principal collision")
+		}
+	}
+	for _, s := range []string{"short", "new\nline-001", strings.Repeat("a", 257)} {
+		if _, e = presenceRef(a, s); e == nil {
+			t.Fatal("invalid accepted")
+		}
+	}
+}
+func TestPostgreSQLExternalPresenceLifecycle(t *testing.T) {
+	dsn := os.Getenv("EIGHTI_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("disposable PostgreSQL required")
+	}
+	db, e := sql.Open("pgx", dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	var name string
+	if e = db.QueryRow("SELECT current_database()").Scan(&name); e != nil || name != "eighti_test" {
+		t.Fatal("disposable DB required")
+	}
+	r, e := Open(context.Background(), dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer r.Close()
+	auth := authFunc(func(_ context.Context, token string) (Principal, error) {
+		return Principal{Organization: "presence-fixture", Subject: token, Role: "viewer"}, nil
+	})
+	mux := http.NewServeMux()
+	r.routes(mux, auth)
+	call := func(path, token, body string) map[string]any {
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Fatalf("%s %d %s", path, w.Code, w.Body)
+		}
+		var out map[string]any
+		json.Unmarshal(w.Body.Bytes(), &out)
+		return out["result"].(map[string]any)
+	}
+	body := `{"sessionRef":"fixture-session-001","displayName":"Fixture","activityCategory":"testing","reportedState":"waiting"}`
+	first := call("/v1/presence/upsert", "alice", body)
+	second := call("/v1/presence/upsert", "alice", body)
+	if first["agentRef"] != second["agentRef"] || first["statusStartedAt"] != second["statusStartedAt"] {
+		t.Fatal("heartbeat changed identity or status time")
+	}
+	var count int
+	if e = db.QueryRow(`SELECT count(*) FROM eighti.agent_sessions WHERE session_ref=$1 AND expires_at>now()+interval '9 minutes'`, first["agentRef"]).Scan(&count); e != nil || count != 1 {
+		t.Fatal("TTL not renewed", e)
+	}
+	for _, c := range []struct {
+		token string
+		ended bool
+	}{{"bob", false}, {"alice", true}, {"alice", false}} {
+		if v := call("/v1/presence/end", c.token, `{"sessionRef":"fixture-session-001"}`); v["ended"] != c.ended {
+			t.Fatal("ownership/idempotency violation", v)
+		}
+	}
+}

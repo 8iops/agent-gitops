@@ -114,3 +114,15 @@ read directly: approved customer custody may copy into a private emptyDir using
 an init container and refresh it atomically through a custody sidecar, or use
 a CSI provider that guarantees the same file ownership and layout. The runtime
 remains nonroot and does not export Secret values.
+
+Native Agent-town presence uses `POST /v1/presence/upsert` and `/end`. Apply the
+additive `migrations/002_presence.sql` with the product migration identity before
+starting this runtime revision; startup refuses a schema missing its columns.
+No runtime auto-migration or elevated database credential is introduced. The
+customer RE8CH upgrade wrapper is `operations/customers/re8ch/8i-presence.sql`,
+generated with the existing bounded role checks and postconditions for data,
+ACL/RLS, exact state types/defaults and enum constraint preservation. Legacy
+Identity presence RPC writers must be stopped only after native consumer cutover
+is verified. Federation, persistent registered Agent migration and private
+runtime details remain compatibility gaps; this feature covers ephemeral session
+presence and the native directory, not all historical Agent-town functionality.

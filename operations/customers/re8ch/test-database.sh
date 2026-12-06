@@ -14,6 +14,11 @@ CREATE DATABASE re8ch_billing OWNER supabase_admin;
 SQL
 for i in 1 2; do { echo BEGIN\;; cat 8i-database.sql; echo COMMIT\;; } | timeout 20s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U supabase_admin -d re8ch_billing >/dev/null; done
 timeout 10s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U mcp_catalog_runtime -d re8ch_billing >/dev/null <<'SQL'
+INSERT INTO eighti.agent_sessions(session_ref,tenant,subject,display_name,activity_category,expires_at) VALUES('pre-upgrade-fixture','customer','owner','preserve this row','testing',now()+interval '2 minutes');
+SQL
+# Separate additive upgrade, executed by the same nonsuper governed identity.
+for i in 1 2; do { echo BEGIN\;; cat 8i-presence.sql; echo COMMIT\;; } | timeout 20s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U supabase_admin -d re8ch_billing >/dev/null; done
+timeout 10s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U mcp_catalog_runtime -d re8ch_billing >/dev/null <<'SQL'
 INSERT INTO eighti.agent_sessions(session_ref,tenant,subject,display_name,activity_category,expires_at) VALUES('fixture','customer','owner','测试','testing',now()+interval '2 minutes');
 UPDATE eighti.agent_sessions SET display_name='updated' WHERE session_ref='fixture';
 DELETE FROM eighti.agent_sessions WHERE session_ref='fixture';
@@ -77,3 +82,14 @@ ALTER TABLE public.foreign_owned OWNER TO eighti_migrator;
 SQL
 reject_plan external-owned-object
 echo 'PASS: external grant, unknown view/function, default ACL, foreign owner all rejected before new login inheritance'
+
+# A wrong preexisting002 default must be rejected, not hidden by IF NOT EXISTS.
+fixture <<'SQL'
+DROP TABLE public.foreign_owned;
+ALTER TABLE eighti.agent_sessions ALTER COLUMN reported_state SET DEFAULT 'offline';
+SQL
+if { echo BEGIN\;; cat 8i-presence.sql; echo COMMIT\;; } | timeout 20s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U supabase_admin -d re8ch_billing >/dev/null 2>&1; then echo 'drifted presence default accepted' >&2; exit 1; fi
+fixture <<'SQL'
+DO $$ BEGIN IF NOT EXISTS(SELECT FROM eighti.agent_sessions WHERE session_ref='pre-upgrade-fixture' AND display_name='preserve this row' AND reported_state='working') THEN RAISE EXCEPTION 'upgrade lost preexisting row'; END IF; END $$;
+SQL
+echo 'PASS: presence additive upgrade repeated, old row preserved, drifted default rejected'

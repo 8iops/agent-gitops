@@ -3,7 +3,7 @@
   "info": {
     "title": "8i Product Core API",
     "version": "0.1.0",
-    "description": "Independent product runtime. MCP is an adapter. No host control, Agenttown or mail endpoints are claimed."
+    "description": "Independent product runtime. MCP is an adapter. Native session presence is product-owned. No federation or host control endpoints are claimed."
   },
   "servers": [
     {
@@ -666,6 +666,306 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/presence/upsert": {
+      "post": {
+        "operationId": "upsertPresence",
+        "responses": {
+          "200": {
+            "description": "Completed product operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string",
+                      "pattern": "^op_[a-f0-9]{32}$"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/ExternalPresence"
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionRef": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 256,
+                    "pattern": "^[^\\u0000\\r\\n]*$"
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "pattern": "^(?![\\s\\S]*\\u0000)[\\s\\S]*[^\\s][\\s\\S]*$"
+                  },
+                  "activityCategory": {
+                    "enum": [
+                      "none",
+                      "coordination",
+                      "research",
+                      "planning",
+                      "implementation",
+                      "review",
+                      "testing",
+                      "security",
+                      "release",
+                      "operations",
+                      "reporting",
+                      "waiting_approval"
+                    ]
+                  },
+                  "reportedState": {
+                    "enum": [
+                      "idle",
+                      "working",
+                      "waiting",
+                      "degraded",
+                      "offline"
+                    ]
+                  }
+                },
+                "required": [
+                  "sessionRef",
+                  "displayName",
+                  "activityCategory",
+                  "reportedState"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/presence/end": {
+      "post": {
+        "operationId": "endPresence",
+        "responses": {
+          "200": {
+            "description": "Completed product operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string",
+                      "pattern": "^op_[a-f0-9]{32}$"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/ExternalEnded"
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionRef": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 256,
+                    "pattern": "^[^\\u0000\\r\\n]*$"
+                  }
+                },
+                "required": [
+                  "sessionRef"
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -2060,6 +2360,23 @@
                 "heartbeatAt": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "state": {
+                  "enum": [
+                    "idle",
+                    "working",
+                    "waiting",
+                    "degraded",
+                    "offline"
+                  ]
+                },
+                "statusStartedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "format": "date-time"
                 }
               },
               "required": [
@@ -2187,6 +2504,63 @@
           "state",
           "httpStatus",
           "response"
+        ],
+        "additionalProperties": false
+      },
+      "ExternalPresence": {
+        "type": "object",
+        "properties": {
+          "published": {
+            "const": true
+          },
+          "agentRef": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "heartbeatAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "statusStartedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "working",
+              "waiting",
+              "degraded",
+              "offline"
+            ]
+          }
+        },
+        "required": [
+          "published",
+          "agentRef",
+          "expiresAt",
+          "heartbeatAt",
+          "statusStartedAt",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "ExternalEnded": {
+        "type": "object",
+        "properties": {
+          "agentRef": {
+            "type": "string"
+          },
+          "ended": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agentRef",
+          "ended"
         ],
         "additionalProperties": false
       },

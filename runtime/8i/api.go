@@ -125,6 +125,7 @@ func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 	mux.Handle("GET /docs/", docsHandler())
 	r.stalwartRoutes(mux, auth)
 	r.connectionRoutes(mux, auth)
+	r.presenceRoutes(mux, auth)
 	mux.Handle("GET /v1/skills", r.endpoint(auth, func(ctx context.Context, req *http.Request, p Principal) (any, error) {
 		v, e := r.s.search(request{Tenant: p.Organization, Subject: p.Subject, Query: req.URL.Query().Get("query")})
 		if e != nil {
@@ -254,19 +255,19 @@ func (r *Runtime) reviewWorkflow(ctx context.Context, req *http.Request, p Princ
 	return map[string]any{"skillRef": in.SkillRef, "status": status}, nil
 }
 func (r *Runtime) agents(ctx context.Context, p Principal) (any, error) {
-	rows, e := r.s.db.QueryContext(ctx, `SELECT session_ref,display_name,activity_category,heartbeat_at FROM eighti.agent_sessions WHERE tenant=$1 AND expires_at>now() ORDER BY session_ref`, p.Organization)
+	rows, e := r.s.db.QueryContext(ctx, `SELECT session_ref,display_name,activity_category,heartbeat_at,reported_state,status_started_at,expires_at FROM eighti.agent_sessions WHERE tenant=$1 AND expires_at>now() ORDER BY session_ref`, p.Organization)
 	if e != nil {
 		return nil, e
 	}
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var ref, name, cat string
-		var at time.Time
-		if e = rows.Scan(&ref, &name, &cat, &at); e != nil {
+		var ref, name, cat, state string
+		var at, started, expires time.Time
+		if e = rows.Scan(&ref, &name, &cat, &at, &state, &started, &expires); e != nil {
 			return nil, e
 		}
-		out = append(out, map[string]any{"agentRef": ref, "displayName": name, "activityCategory": cat, "heartbeatAt": at})
+		out = append(out, map[string]any{"agentRef": ref, "displayName": name, "activityCategory": cat, "heartbeatAt": at, "state": state, "statusStartedAt": started, "expiresAt": expires})
 	}
 	return map[string]any{"organizationRef": p.Organization, "agents": out}, rows.Err()
 }

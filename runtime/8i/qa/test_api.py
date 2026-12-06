@@ -114,3 +114,17 @@ def test_trimmed_search_contract_boundaries(api,query,valid):
   case=SCHEMA['/v1/skills']['GET'].Case(query={'query':query},headers={'Authorization':'Bearer owner'})
   case.validate_response(response)
  else:jsonschema.validate(response.json(),DOC['components']['schemas']['Error'])
+
+
+def test_external_presence_native_lifecycle(api):
+ def call(path,user='owner',body=None):return requests.post(api+path,json=body,headers={'Authorization':'Bearer '+user},timeout=5)
+ body={'sessionRef':'qa-external-session','displayName':'External Agent','activityCategory':'testing','reportedState':'waiting'}
+ first=call('/v1/presence/upsert',body=body);assert first.status_code==200,first.text
+ SCHEMA['/v1/presence/upsert']['POST'].Case(body=body,headers={'Authorization':'Bearer owner'}).validate_response(first)
+ second=call('/v1/presence/upsert',body=body);assert second.status_code==200
+ a,b=first.json()['result'],second.json()['result'];assert a['agentRef']==b['agentRef'] and a['statusStartedAt']==b['statusStartedAt']
+ assert call('/v1/presence/end','foreign',{'sessionRef':body['sessionRef']}).json()['result']['ended'] is False
+ assert call('/v1/presence/end',body={'sessionRef':body['sessionRef']}).json()['result']['ended'] is True
+ assert call('/v1/presence/end',body={'sessionRef':body['sessionRef']}).json()['result']['ended'] is False
+ assert call('/v1/presence/upsert',body={**body,'reportedState':'invented'}).status_code==400
+ assert call('/v1/presence/upsert',body={**body,'organizationRef':'foreign'}).status_code==400
