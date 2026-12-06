@@ -1,4 +1,5 @@
 pub mod client;
+pub mod delivery;
 pub mod installer;
 pub mod kube;
 use serde_json::Value;

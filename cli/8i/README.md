@@ -27,3 +27,51 @@ Local verification includes real TLS API fixtures and an opt-in independent Kind
 Profile-v2 reads the selected core installation qualification independently from global feature gaps. Core accepts exactly its Deployment and Service; optional Stalwart/Agenttown profiles stay closed. Applied and status never imply authenticated customer acceptance. Legacy v1 lock semantics remain supported for previously qualified packages.
 
 The v2 artifactVerification object records reviewed release-time provenance evidence. Install checks that record against the locked image/source; it performs no online OCI attestation verification. Delivery must verify publisher evidence before approving lock updates.
+
+## RE8CH delivery adapter (separate from BYOC)
+
+RE8CH requires GitHub Actions plus its bounded Cloud SSA executor as the sole
+cluster writer. Use the native `delivery` adapter, not direct-Kubernetes BYOC
+commands against that customer. The adapter never shells out or invokes tenant
+MCP; it only calls the fixed `8iops/agent-gitops` repository, `static-release.yml`,
+`main` ref and `agent-runtime-exact-eighti-runtime` contract on api.github.com.
+
+The operator supplies a caller-owned 0600 GitHub credential file with the
+customer-approved repository Actions access. The CLI does not read the gh CLI
+credential store, print a token, or reuse an Identity login as GitHub authority.
+Every request securely rereads that file, honoring rotation. There are no CLI
+options for alternate API endpoints, repositories, contracts, force or reset.
+
+```
+eighti delivery --action plan --mode preflight --credential-file github.token > preflight-plan.json
+eighti delivery --action preflight --credential-file github.token --plan preflight-plan.json --expect-plan sha256:REVIEWED_PLAN --receipt preflight-request.json
+eighti delivery --action wait --credential-file github.token --receipt preflight-request.json --timeout-seconds 900
+```
+
+Apply requires a new plan with `--mode apply --reuse-digest sha256:REVIEWED_BUNDLE
+--reuse-source ORIGINAL_PUBLICATION_COMMIT`, followed by `--action apply` with
+that plan/hash, a new receipt path and `--approve`. Apply never rebuilds a
+preflight bundle. Obtain the reviewed immutable bundle identity through existing
+signed release evidence; this adapter does not download artifact ZIPs or follow
+cross-origin storage redirects. It does not claim an automatic preflight-to-apply
+artifact-discovery closure.
+
+The workflow checks `expected_source_commit` before publishing/signing/applying,
+closing a main-ref movement between approval and dispatch. A source change
+requires a newly reviewed plan. The GitHub API's documented
+[`return_run_details`](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
+response supplies the exact run ID; the CLI does not guess a run by time.
+
+A private receipt is reserved and synced before POST. A lost/missing response
+leaves DispatchUnknown and consumes that path; no automatic resend or run search
+occurs. Resume `status` or `wait` with a known run receipt. A missing run ID needs
+explicit investigation. Status binds repository, workflow, main source, event and
+attempt 1; an external rerun is a different attempt and is refused. Wait has a
+bounded budget and never retries dispatch. A failed terminal workflow prints its
+receipt then exits nonzero.
+
+`WorkflowSucceeded` is a GitHub workflow receipt only. Both applicationVerified
+and businessVerified remain false; Deployment/image readiness and authenticated
+customer API acceptance require independent runtime read-back. The RE8CH adapter
+has no production customer credential/deployment acceptance evidence merely
+because its isolated real TLS fixtures pass.
