@@ -2,7 +2,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "api/tenant/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "api/tenant/**", "api/agent/**", "api/ownership.json", "docs/DOMAIN-OWNERSHIP.md", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,11 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b
-      - name: Include reviewed tenant API reference
+      - name: Include reviewed Agent and host API references
         run: |
           python api/tenant/generate.py --check
-          mkdir -p site/api/tenant/docs
+          python api/agent/generate.py --check
+          mkdir -p site/api/tenant/docs site/api/agent
           cp api/tenant/index.html api/tenant/openapi.json site/api/tenant/
+          cp api/agent/index.html api/agent/openapi.json site/api/agent/
+          cp api/ownership.json site/api/
           cp api/tenant/docs/scalar-1.87.0.js api/tenant/docs/SCALAR-LICENSE site/api/tenant/docs/
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:

@@ -1,6 +1,6 @@
-# Tenant workload API reference
+# Host integration facade — existing tenant API
 
-The producer remains `re8ch/service-backend`. This directory projects its reviewed
+The 38 existing tools stay compatible. This is the host integration facade, not an independent Agent product API. The producer remains `re8ch/service-backend`. This directory projects its reviewed
 input schemas onto the existing `POST /mcp` JSON-RPC transport, with embedded
 Scalar documentation. It does not introduce REST resource endpoints or another
 cluster writer. Active organization, authentication, grants and backend policy

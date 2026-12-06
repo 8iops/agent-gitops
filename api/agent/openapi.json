@@ -1,0 +1,679 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "8i Agent API",
+    "version": "0.1.0",
+    "description": "Five existing Agent tools from the shared service-backend producer. Documentation selection only: no separate Agent runtime or new endpoint. Identity, active organization, session custody and database authority remain host capabilities. HTTP 200 may contain a protocol or tool error."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:19449",
+      "description": "Explicit local producer/fixture only; not a deployed Agent endpoint"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/mcp": {
+      "post": {
+        "operationId": "agentMcpCall",
+        "summary": "Call an existing Agent tool over the shared MCP transport",
+        "description": "Accept application/json and text/event-stream. HTTP 200 can contain JSON-RPC error or result.isError=true and is not business success. Initialize/session negotiation and streaming are outside this focused tools/call document.",
+        "parameters": [
+          {
+            "name": "Accept",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "application/json, text/event-stream"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "title": "agent_directory_list",
+                    "description": "List agents visible in the active organization with their liveness and public activity status. Returns no private runtime details.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "agent_directory_list"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/agent_directory_list"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "agent_session_describe",
+                    "description": "Describe this temporary MCP session to coworkers using only a public display name and coarse activity category. Tool calls already create the temporary Agent automatically.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "agent_session_describe"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/agent_session_describe"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "dynamic_skill_load",
+                    "description": "Read a published workflow for a natural-language task. The current Agent interprets it using its existing tools and approvals.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "dynamic_skill_load"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/dynamic_skill_load"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "dynamic_skill_search",
+                    "description": "Search reviewed internal and tenant-specific workflows visible to the authenticated active organization. Use tenant_self_service_capabilities first for supported resource operations; use this search to find procedures and integrations not represented by static tools.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "dynamic_skill_search"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/dynamic_skill_search"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "title": "dynamic_skill_submit",
+                    "description": "Submit a tenant workflow draft for platform review. Drafts cannot be loaded or executed.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "jsonrpc",
+                      "id",
+                      "method",
+                      "params"
+                    ],
+                    "properties": {
+                      "jsonrpc": {
+                        "const": "2.0"
+                      },
+                      "id": {
+                        "type": [
+                          "string",
+                          "integer"
+                        ]
+                      },
+                      "method": {
+                        "const": "tools/call"
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "name",
+                          "arguments"
+                        ],
+                        "properties": {
+                          "name": {
+                            "const": "dynamic_skill_submit"
+                          },
+                          "arguments": {
+                            "$ref": "#/components/schemas/dynamic_skill_submit"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "examples": {
+                "directory": {
+                  "summary": "List active-organization agents",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "agent_directory_list",
+                      "arguments": {}
+                    }
+                  }
+                },
+                "search": {
+                  "summary": "Search reviewed workflows",
+                  "value": {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {
+                      "name": "dynamic_skill_search",
+                      "arguments": {
+                        "query": "review"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "JSON-RPC success or error envelope; inspect the business result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "jsonrpc",
+                    "id"
+                  ],
+                  "properties": {
+                    "jsonrpc": {
+                      "const": "2.0"
+                    },
+                    "id": {
+                      "type": [
+                        "string",
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "result": {
+                      "type": "object"
+                    },
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {}
+                      }
+                    }
+                  },
+                  "oneOf": [
+                    {
+                      "required": [
+                        "result"
+                      ],
+                      "not": {
+                        "required": [
+                          "error"
+                        ]
+                      }
+                    },
+                    {
+                      "required": [
+                        "error"
+                      ],
+                      "not": {
+                        "required": [
+                          "result"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "examples": {
+                  "protocolError": {
+                    "value": {
+                      "jsonrpc": "2.0",
+                      "id": 1,
+                      "error": {
+                        "code": -32602,
+                        "message": "Invalid params"
+                      }
+                    }
+                  }
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid protocol request"
+          },
+          "401": {
+            "description": "Missing or invalid identity"
+          },
+          "403": {
+            "description": "Denied"
+          },
+          "404": {
+            "description": "Endpoint not found"
+          },
+          "405": {
+            "description": "Method not allowed"
+          },
+          "406": {
+            "description": "Unsupported Accept"
+          },
+          "413": {
+            "description": "Request too large"
+          },
+          "415": {
+            "description": "Unsupported media type"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Identity or backend unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "agent_directory_list": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "agent_session_describe": {
+        "additionalProperties": false,
+        "properties": {
+          "activityCategory": {
+            "description": "Coarse public activity: coordination, research, planning, implementation, review, testing, security, release, operations, reporting, or waiting_approval",
+            "type": "string"
+          },
+          "displayName": {
+            "description": "Short public name for this temporary Agent session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "displayName",
+          "activityCategory"
+        ],
+        "type": "object"
+      },
+      "dynamic_skill_load": {
+        "additionalProperties": false,
+        "properties": {
+          "instruction": {
+            "description": "The user's current task in natural language",
+            "type": "string"
+          },
+          "skillRef": {
+            "description": "Published dynamic skill reference returned by dynamic_skill_search",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skillRef",
+          "instruction"
+        ],
+        "type": "object"
+      },
+      "dynamic_skill_search": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "description": "Search phrase describing the capability needed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "dynamic_skill_submit": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "What this tenant-specific workflow does",
+            "type": "string"
+          },
+          "name": {
+            "description": "Stable lowercase skill name",
+            "type": "string"
+          },
+          "visibility": {
+            "description": "Use personal to make the reviewed workflow visible only to this authenticated user; default is tenant",
+            "type": "string"
+          },
+          "workflow": {
+            "description": "Instructions for the current Agent to follow after review",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "workflow"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "x-producer": {
+    "repository": "re8ch/service-backend",
+    "revision": "fb0e6a2f9fcef6cd33613c2c547a49cead559a9a",
+    "exportMethod": "real Go SDK initialized tools/list from server.skillMCP; selected existing five names",
+    "sdk": {
+      "module": "github.com/modelcontextprotocol/go-sdk",
+      "version": "v1.7.0"
+    },
+    "sources": {
+      "platform/apps/tenant-mcp/go.mod": "17adcd45cc2314236711a032c7fd4adc03df1d4188f20d992557c790e8746c21",
+      "platform/apps/tenant-mcp/go.sum": "d56063d4240ae4874883cb1d2a182ca32e2aa27e86aafae32894677e82150a22",
+      "platform/apps/tenant-mcp/main.go": "7a525c789a2b8a1393ebb985009c07ddb19f1f93902a476ea1c2b750d6fb2e0c",
+      "platform/apps/tenant-mcp/skills.go": "ac328334408888cdea3624f44e9fa4c6f71bb1e788bb0ef3c828b592bc5bf301",
+      "platform/apps/tenant-mcp/agent_directory.go": "28ca56107362b2727fa2069c76be998ec3a773fcfddded1dacf97df0808965e9",
+      "platform/apps/tenant-mcp/auth.go": "fedbbe1f8d10c4c7a9b277b87cf6a283f38801c77fc36e787a768c5cb744098e",
+      "platform/apps/tenant-mcp/organization_context.go": "6acde56d55f4f91ffe7c97ed3057568c73861f13c11bc026c73ffa4999d655a4",
+      "platform/apps/tenant-mcp/agent_presence_observer.go": "ce621f77b73fa46c768e81face77a5e13c586efd0383d7e999af2836899459e6",
+      "platform/apps/tenant-mcp/main_test.go": "841fa3fb22754d60a8b5a5b6a4a8c2dd94d15e55f0386e85da9b7590ac513dd0",
+      "platform/apps/tenant-mcp/http_test.go": "b933960a9b11889d7ccea05214e6c15c986eb9eb04e1e4a06890453c165e418c",
+      "platform/apps/tenant-mcp/agent_directory_test.go": "6d711d608944e2e34930d7263c285e4114bcec2dd0d79aad9c334a28c1a763da",
+      "platform/apps/tenant-mcp/agent_presence_observer_test.go": "c3802c095174d299a761e305b4cd5971ac67c251ba19c00ca34e392e2d46e9c6"
+    },
+    "exportSHA256": "0ff9cf5343eee7ef9ea05c12169270ceeda12d86a2be255f4875e48ce17b74ad"
+  },
+  "x-mcp-tools": [
+    {
+      "_meta": {
+        "re8ch.com/input-schema-sha256": "51da7ceec6376f5f1caac4b422cfa832718adde8bb2de8fda7940d2aff2b043f"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "List agents visible in the active organization with their liveness and public activity status. Returns no private runtime details.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "agent_directory_list"
+    },
+    {
+      "_meta": {
+        "re8ch.com/input-schema-sha256": "6491f01b35cbb5b3f9c737ece35269e4f2d929e8f2448d7e14e4d0220aea901f"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Describe this temporary MCP session to coworkers using only a public display name and coarse activity category. Tool calls already create the temporary Agent automatically.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "activityCategory": {
+            "description": "Coarse public activity: coordination, research, planning, implementation, review, testing, security, release, operations, reporting, or waiting_approval",
+            "type": "string"
+          },
+          "displayName": {
+            "description": "Short public name for this temporary Agent session",
+            "type": "string"
+          }
+        },
+        "required": [
+          "displayName",
+          "activityCategory"
+        ],
+        "type": "object"
+      },
+      "name": "agent_session_describe"
+    },
+    {
+      "_meta": {
+        "re8ch.com/input-schema-sha256": "652e2b24b0e9c5de4bbf0074d436586ca10303a341321528d62654b9d2136a34"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read a published workflow for a natural-language task. The current Agent interprets it using its existing tools and approvals.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "instruction": {
+            "description": "The user's current task in natural language",
+            "type": "string"
+          },
+          "skillRef": {
+            "description": "Published dynamic skill reference returned by dynamic_skill_search",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skillRef",
+          "instruction"
+        ],
+        "type": "object"
+      },
+      "name": "dynamic_skill_load"
+    },
+    {
+      "_meta": {
+        "re8ch.com/input-schema-sha256": "d5bfabf87ee6448b945d28058052d031c252a4cd7bd6215e0b059b403bca6f21"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Search reviewed internal and tenant-specific workflows visible to the authenticated active organization. Use tenant_self_service_capabilities first for supported resource operations; use this search to find procedures and integrations not represented by static tools.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "description": "Search phrase describing the capability needed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "name": "dynamic_skill_search"
+    },
+    {
+      "_meta": {
+        "re8ch.com/input-schema-sha256": "68a5f069481193096c90ca2a5703b0d151bda6964303e9988b4f2bb419b14b9a"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Submit a tenant workflow draft for platform review. Drafts cannot be loaded or executed.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "What this tenant-specific workflow does",
+            "type": "string"
+          },
+          "name": {
+            "description": "Stable lowercase skill name",
+            "type": "string"
+          },
+          "visibility": {
+            "description": "Use personal to make the reviewed workflow visible only to this authenticated user; default is tenant",
+            "type": "string"
+          },
+          "workflow": {
+            "description": "Instructions for the current Agent to follow after review",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "workflow"
+        ],
+        "type": "object"
+      },
+      "name": "dynamic_skill_submit"
+    }
+  ],
+  "x-verification": {
+    "anonymous": "Schemathesis HTTP requests against exact producer process; unauthenticated denial only",
+    "fixtureAuthenticated": "Actual SDK registration and handlers with isolated synthetic identities/Identity RPC; not OAuth or production DB",
+    "realOAuth": "Not verified by this projection",
+    "gaps": [
+      "typed business output schemas",
+      "full MCP session/streaming generative coverage",
+      "live OAuth/credential lifecycle",
+      "production DB migrations",
+      "operation ledger trace completeness",
+      "standalone Agent runtime and portable installation"
+    ],
+    "ownership": "../ownership.json"
+  }
+}
