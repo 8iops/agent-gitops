@@ -132,6 +132,9 @@ async fn fixture(mode: &'static str) -> Fixture {
                         json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"Verified product-canary-secret model-canary-secret"}}]})
                     }
                 };
+                if mode == "oversizetranscript" && path == "/v1/chat/completions" {
+                    result["choices"][0]["message"]["content"] = json!("x".repeat(MAX_TRANSCRIPT));
+                }
                 if mode == "mixedbatch" && path == "/v1/chat/completions" {
                     result["choices"][0]["message"]["tool_calls"].as_array_mut().unwrap().push(json!({"id":"other","type":"function","function":{"name":"notapproved","arguments":"{}"}}));
                 }
@@ -309,4 +312,21 @@ async fn tool_error_stops_with_known_operation_receipt() {
             .count(),
         1
     );
+}
+
+#[tokio::test]
+async fn transcript_limit_rejects_before_first_tool_execution() {
+    let f = fixture("oversizetranscript").await;
+    let e = AiRun::new(profile(&f))
+        .unwrap()
+        .run("canary")
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("before tool execution"));
+    assert!(!f
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(p, _)| p == "/v1/catalog/invoke"));
 }

@@ -442,6 +442,10 @@ impl AiRun {
                 pending.push((id.to_owned(), index, args));
             }
             messages.push(json!({"role":"assistant","content":message.get("content").cloned().unwrap_or(Value::Null),"tool_calls":batch}));
+            ensure!(
+                serde_json::to_vec(&messages)?.len() <= MAX_TRANSCRIPT,
+                "transcript exceeds limit before tool execution"
+            );
             for (id, index, args) in pending {
                 let t = &self.profile.allowed_tools[index];
                 let input = json!({"serverRef":t.server_ref,"revisionRef":t.revision_ref,"toolName":t.tool_name,"arguments":args});
@@ -480,6 +484,10 @@ impl AiRun {
                 let content = serde_json::to_string(upstream)?;
                 ensure!(content.len() <= 8192, "tool output exceeds limit");
                 messages.push(json!({"role":"tool","tool_call_id":id,"content":content}));
+                ensure!(
+                    serde_json::to_vec(&messages)?.len() <= MAX_TRANSCRIPT,
+                    "transcript exceeds limit after tool result"
+                );
             }
             ensure!(
                 serde_json::to_vec(&messages)?.len() <= MAX_TRANSCRIPT,
