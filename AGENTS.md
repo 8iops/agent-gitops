@@ -3,9 +3,10 @@
 - Use signed commits and pull requests for every desired-state change.
 - Never commit credentials or decrypted SOPS material.
 - Pin images and OCI/Helm artifacts by digest.
-- The production root is `clusters/re8ch`.
+- `clusters/re8ch` is the RE8CH customer desired-state root. The 8i product runtime, API, CLI and independent installation protocol are owned here.
 - Keep product runtime Deployments excluded when their authority is `product-publisher` or `control-plane-direct`.
-- GitHub Actions and the bounded cloud SSA executor are the sole delivery path.
+- For RE8CH production, GitHub Actions and the bounded cloud SSA executor remain the sole delivery path. Independent customer environments may use the native Rust installer with explicit customer credentials and scoped ownership; follow that customer environment policy.
+- Pillars-infra is an optional infrastructure provider consumed through explicit customer bindings and standard interfaces. Do not require Pillars or tenant-mcp to run or qualify the 8i product.
 
 - Before using RE8CH self-service or platform tools, read [docs/RE8CH-TOOLS.md](docs/RE8CH-TOOLS.md) and discover the current authenticated catalog.
 

@@ -117,3 +117,25 @@ does not create, export, rotate or remove the referenced Secret.
 
 Set targetPlatform explicitly for the customer nodes. A platform absent from the
 reviewed artifact profile remains unqualified even when its schema is supported.
+
+## Optional customer provider snapshot
+
+`integration` binds a pre-existing customer custody Secret, an exact list of flat
+file keys and `snapshotRevision`. Optional `stalwartOrigin` enables an external
+Stalwart provider using `credential-files.json`; `upstreamBindings: true` uses
+`upstream-bindings.json`. Mapping paths refer to `/var/run/eighti-custody/` files.
+This configures provider adapters; it does not install or assume lifecycle
+ownership of the provider. The complete provider trust bundle is supplied through
+the customer CA reference above. No customer credential bytes belong in Git.
+
+The same immutable runtime image prepares a bounded, pinned Secret generation in
+an init container running as UID65532. Runtime sees only ordinary 0600 files in a
+read-only memory emptyDir. Its O_NOFOLLOW and owner checks remain enabled. The
+artifact must explicitly provide custodySnapshotVersion1 before this integration
+qualifies; an older runtime image is refused.
+
+Credential changes are snapshot-restart: update the customer Secret and increment
+snapshotRevision in an approved reconciliation. Verify the new Pod and provider
+credential before retiring the old credential. A Secret update alone is not
+reported as effective rotation. No automatic refresh or hot-snapshot guarantee is
+provided. Revoke retains the Secret and all customer data.
