@@ -18,7 +18,7 @@ type CatalogEntry struct {
 }
 
 func (r *Runtime) Catalog(ctx context.Context, org string) ([]CatalogEntry, error) {
-	rows, e := r.s.db.QueryContext(ctx, `SELECT server_ref,owner_org_ref,revision_ref,activation_sequence,tool_name,input_schema,tool_definition FROM bifurcate.active_mcp_catalog WHERE audience_org_ref=$1 ORDER BY server_ref,activation_sequence,tool_name`, org)
+	rows, e := r.s.db.QueryContext(ctx, `SELECT h.server_ref,h.owner_org,h.revision_ref,h.sequence,t->>'name',t->'inputSchema',t FROM eighti.catalog_heads h JOIN eighti.catalog_revisions v USING(owner_org,server_ref,revision_ref) JOIN eighti.catalog_audiences a USING(owner_org,server_ref,revision_ref) CROSS JOIN LATERAL jsonb_array_elements(v.tools) t WHERE a.audience_org=$1 AND h.active AND NOT v.revoked ORDER BY h.server_ref,h.sequence,t->>'name'`, org)
 	if e != nil {
 		return nil, e
 	}

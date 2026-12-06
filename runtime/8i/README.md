@@ -21,7 +21,8 @@ required. Roles are viewer/operator/admin; subject comes only from verified
 OIDC. Customer extension mode `json` is explicit, documented below. No
 client-supplied organization claim chooses the authorization boundary.
 
-The customer's separate DDL identity applies `migrations/001_product.sql`.
+The customer's separate DDL identity applies `migrations/001_product.sql`, then
+`002_presence.sql` and `003_catalog.sql` in order.
 Provision a runtime role with DML on the `eighti` product tables and schema USAGE;
 never use a database owner as the runtime DSN. Startup refuses missing schemas
 and never executes migrations. Existing workflow records are not silently
@@ -35,20 +36,39 @@ refreshes bounded product-owned PostgreSQL presence. Display names and coarse
 activities are stored for two minutes. `POST /v1/workflows/review` permits a
 different organization administrator to publish/reject a draft. Workflow text
 is data, never execution authority. `GET /v1/catalog` reads only the caller's
-published audience from the separately provisioned Catalog SQL view. `/livez`
+published audience from its product-owned Catalog revision/head/audience tables. `/livez`
 is process liveness; `/readyz` checks PostgreSQL reachability only.
 
 Catalog invocation is implemented through the currently published audience and
 exact revision/tool. Only an explicitly configured HTTPS endpoint with matching
 bindingRef can execute. `EIGHTI_UPSTREAM_BINDINGS_FILE` names JSON mapping each
-bindingRef to `{endpoint,tokenFile,caFile?}`. Token files must be private (0600 or
+bindingRef to `{endpoint,ownerOrganization,allowedTools,tokenFile,caFile?}`. Token files must be private (0600 or
 stricter); their bytes are read fresh, never inherited from the caller, printed,
 or stored in operation receipts. Optional customer CA files add trust without
 disabling hostname/certificate checks. Redirects are rejected. Only the existing
-binding-reference auth mode is supported. Publication/approval/active-head writes
-remain the existing versioned SQL protocol; no new unreviewed publication facade
-or privileged base-table runtime grant is introduced. Notifications and automatic
-MCP dynamic-tools projection remain separate follow-up coverage.
+binding-reference auth mode is supported. The binding owner must match the
+published revision's verified owner organization. A nonempty exact upstream tool
+allowlist independently bounds what a publisher can expose; metadata cannot expand
+the installed credential's tool authority. Explicit audience grants share
+approved invocation capability, never the credential itself. A second organization
+cannot borrow a configured binding merely by copying its endpoint/reference.
+
+Native Catalog management is `POST /v1/catalog/revisions`, `/audiences`, `/activate`
+and `/revoke`, plus `GET /v1/catalog/publications` for the owner's state. Operators
+publish immutable content-hashed revisions; audience replacement, activation and
+revocation require the current expectedSequence. Audience changes take effect on
+the next authorization read; revocation does not cancel an already authorized
+in-flight upstream request. Revoked revisions cannot be reactivated. There is no
+host schema, Identity migration or privileged legacy role requirement. Existing
+RE8CH Catalog records are not implicitly imported or silently dual-written.
+
+Tool schemas use the documented inline typed object/array/primitive subset in
+OpenAPI, including properties/items/required/additionalProperties/description.
+External schema resources, credentials in definitions, implicit authentication
+forwarding, schema references/composition, provider-specific policy approval and
+notification/dynamic MCP-tool projection are not claimed. Runtime validates tool
+arguments before touching the bound provider. The private endpoint mapping and
+fresh token files remain independently supplied customer configuration.
 
 The canonical HTTP contract is served at `/api/openapi.json`; embedded Scalar is
 served at `/docs/`, without remote assets, telemetry or stored authentication.
@@ -136,3 +156,18 @@ viewer/operator/admin. This mode does not call RE8CH or require a Supabase RPC.
 Use a normally trusted CA (or `SSL_CERT_FILE` for a local customer test CA), not
 TLS bypass. Local test identities, issuer keys and custody are disposable and
 must not be represented as production customer authentication acceptance.
+
+
+`qa/oidc_acceptance.py` runs against a deployed HTTPS binary and compares its live
+OpenAPI to the runner contract before writing. It reads private 0600 bearer files
+named owner/reviewer/viewer/foreign from a supplied custody directory. These must
+be real, distinct authenticated subjects, with owner/operator and reviewer/admin
+in one active organization and foreign/operator in another. Caller-controlled
+claims or fake authenticators are not used. Refresh tokens once with the customer's
+normal PKCE custody tool before running; this runner neither stores refresh tokens
+nor automatically retries authentication failures. Runtime must have a matching
+organization-owned upstream binding; its own HTTPS `/mcp` dynamic_skill_search can
+be the real provider. A configured Stalwart credential reference is required for
+full connection lifecycle; `--core-only` explicitly records that unverified gap.
+The runner sends deterministic business flows and generated Schemathesis requests,
+never prints token/body/header failures, and writes a private JSON report.

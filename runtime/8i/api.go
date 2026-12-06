@@ -126,6 +126,7 @@ func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 	r.stalwartRoutes(mux, auth)
 	r.connectionRoutes(mux, auth)
 	r.presenceRoutes(mux, auth)
+	r.catalogLifecycleRoutes(mux, auth)
 	mux.Handle("GET /v1/skills", r.endpoint(auth, func(ctx context.Context, req *http.Request, p Principal) (any, error) {
 		v, e := r.s.search(request{Tenant: p.Organization, Subject: p.Subject, Query: req.URL.Query().Get("query")})
 		if e != nil {

@@ -41,10 +41,28 @@ operation('/v1/sessions','post','createSession','Presence',describe)
 param=[{"name":"sessionRef","in":"path","required":True,"schema":{"type":"string","pattern":"^agent_[a-f0-9]{32}$"}}]
 operation('/v1/sessions/{sessionRef}/describe','post','describeSession','Presence',describe,param)
 operation('/v1/sessions/{sessionRef}','delete','endSession','Ended',parameters=param)
+
+CATALOG_NAME={"type":"string","pattern":"^[a-z][a-z0-9-]{1,63}$"}
+REVISION={"type":"string","pattern":"^rev_[a-f0-9]{64}$"}
+SEQ={"type":"integer","minimum":0,"maximum":9007199254740991}
+ORG={"type":"string","pattern":"^[a-z0-9][a-z0-9_-]{0,127}$"}
+resultTypes['CatalogSchema']=obj({"type":{"enum":["string","number","integer","boolean","object","array","null"]},"properties":{"type":"object","propertyNames":{"pattern":"^[^\\u0000]*$"},"additionalProperties":ref('CatalogSchema')},"items":ref('CatalogSchema'),"required":{"type":"array","uniqueItems":True,"items":{"type":"string","pattern":"^[^\\u0000]*$"}},"additionalProperties":{"type":"boolean"},"description":meaningful(2048)})
+DEFINITION=obj({"class":{"type":"string","pattern":"^integration\\.mcp\\.[a-z][a-z0-9._-]{0,95}$"},"endpoint":{"type":"string","format":"uri","pattern":"^https://[^/?#@]+(?:/[^?#]*)?$"},"protocol":{"const":"streamable-http"},"authMode":{"const":"binding-reference"},"bindingRef":{"type":"string","minLength":1,"maxLength":256,"pattern":"^[^\\u0000\\r\\n]*$"}},('class','endpoint','protocol','authMode','bindingRef'))
+TOOL=obj({"name":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$"},"upstreamName":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$"},"inputSchema":{"allOf":[ref('CatalogSchema'),{"type":"object","required":["type"],"properties":{"type":{"const":"object"}}}]}},('name','upstreamName','inputSchema'))
+resultTypes['CatalogRevision']=obj({"serverRef":CATALOG_NAME,"revisionRef":REVISION,"sequence":SEQ,"revoked":{"type":"boolean"}},('serverRef','revisionRef','sequence','revoked'))
+resultTypes['CatalogChange']=obj({"serverRef":CATALOG_NAME,"revisionRef":REVISION,"sequence":SEQ,"active":{"type":"boolean"}},('serverRef','revisionRef','sequence','active'))
+resultTypes['CatalogPublications']=obj({"items":{"type":"array","items":obj({"serverRef":CATALOG_NAME,"revisionRef":REVISION,"sequence":SEQ,"active":{"type":"boolean"},"revoked":{"type":"boolean"},"definition":DEFINITION,"tools":{"type":"array","items":TOOL},"audiences":{"type":"array","items":ORG}},('serverRef','revisionRef','sequence','active','revoked','definition','tools','audiences'))}},('items',))
+operation('/v1/catalog/revisions','post','publishCatalogRevision','CatalogRevision',obj({"serverRef":CATALOG_NAME,"definition":DEFINITION,"tools":{"type":"array","minItems":1,"maxItems":64,"items":TOOL}},('serverRef','definition','tools')))
+change={"serverRef":CATALOG_NAME,"revisionRef":REVISION,"expectedSequence":SEQ}
+operation('/v1/catalog/audiences','post','setCatalogAudiences','CatalogChange',obj({**change,"audiences":{"type":"array","maxItems":128,"uniqueItems":True,"items":ORG}},('serverRef','revisionRef','expectedSequence','audiences')))
+operation('/v1/catalog/activate','post','activateCatalogRevision','CatalogChange',obj(change,tuple(change)))
+operation('/v1/catalog/revoke','post','revokeCatalogRevision','CatalogChange',obj(change,tuple(change)))
+operation('/v1/catalog/publications','get','listCatalogPublications','CatalogPublications')
+
 operation('/v1/catalog','get','listCatalog','Catalog')
 operation('/v1/catalog/invoke','post','invokeCatalog','Invocation',obj({"serverRef":nonempty,"revisionRef":nonempty,"toolName":nonempty,"arguments":{"type":"object"}},('serverRef','revisionRef','toolName','arguments')))
 operation('/v1/operations/{operationId}','get','getOperation','Operation',parameters=[{"name":"operationId","in":"path","required":True,"schema":ID}])
-doc={"openapi":"3.1.0","info":{"title":"8i Product Core API","version":"0.1.0","description":"Independent product runtime. MCP is an adapter. Native session presence is product-owned. No federation or host control endpoints are claimed."},"servers":[{"url":"/"}],"security":[{"bearerAuth":[]}],"paths":paths,"components":{"securitySchemes":{"bearerAuth":{"type":"http","scheme":"bearer"}},"schemas":{"Error":error,**resultTypes}},"x-coverage-gaps":["production OIDC and deployment","Agenttown and Stalwart managed adapters","Catalog publication/activation HTTP lifecycle","arbitrary upstream authentication modes","MCP transport operation correlation"]}
+doc={"openapi":"3.1.0","info":{"title":"8i Product Core API","version":"0.1.0","description":"Independent product runtime. MCP is an adapter. Native session presence is product-owned. No federation or host control endpoints are claimed."},"servers":[{"url":"/"}],"security":[{"bearerAuth":[]}],"paths":paths,"components":{"securitySchemes":{"bearerAuth":{"type":"http","scheme":"bearer"}},"schemas":{"Error":error,**resultTypes}},"x-coverage-gaps":["production OIDC and deployment","Agenttown and Stalwart managed adapters","legacy customer Catalog import and schema composition","arbitrary upstream authentication modes","MCP transport operation correlation"]}
 resultTypes['Connection']=obj({'connectionRef':text,'credentialRef':text,'accountId':text,'state':{'enum':['Ready','Revoked','ReauthorizationRequired']},'scopes':{'type':'array','items':text},'expiresAt':{'type':'string','format':'date-time'}},('connectionRef','credentialRef','accountId','state','scopes','expiresAt'))
 resultTypes['Connections']=obj({'connections':{'type':'array','items':ref('Connection')}},('connections',))
 resultTypes['RevokedConnection']=obj({'connectionRef':text,'state':{'const':'Revoked'}},('connectionRef','state'))

@@ -31,6 +31,10 @@ func TestPostgreSQLPublishedCatalogInvocation(t *testing.T) {
 	if e = admin.QueryRow("SELECT current_database()").Scan(&database); e != nil || database != "eighti_test" {
 		t.Fatal("disposable database required")
 	}
+	var independent bool
+	if e = admin.QueryRow("SELECT to_regnamespace('bifurcate') IS NULL").Scan(&independent); e != nil || !independent {
+		t.Fatal("host schema unexpectedly required/present", e)
+	}
 	secret := "fixture-upstream-only-secret"
 	var calls atomic.Int64
 	up := mcp.NewServer(&mcp.Implementation{Name: "customer-provider", Version: "1"}, nil)
@@ -56,30 +60,13 @@ func TestPostgreSQLPublishedCatalogInvocation(t *testing.T) {
 		t.Fatal(e)
 	}
 	os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}), 0600)
-	raw, e := os.ReadFile("../../operations/migrations/catalog-audience-v3/fixture.json")
-	if e != nil {
-		t.Fatal(e)
-	}
-	var fixture map[string]string
-	json.Unmarshal(raw, &fixture)
-	payload := strings.NewReplacer("https://mcp.supabase.com/mcp", endpoint.URL+"/mcp", "oauth-forward", "binding-reference", "oauthcl_abcdefghijklmnop", "binding://customer/upstream").Replace(fixture["submission"])
-	exec := func(q string) {
-		if _, e = admin.Exec(q); e != nil {
-			t.Fatal(e)
-		}
-	}
-	exec(fmt.Sprintf("SELECT * FROM bifurcate_api.submit_mcp_server_revision('org_one','%s',%s)", fixture["REQUESTOR"], payload))
-	exec(fmt.Sprintf("SELECT * FROM bifurcate_api.request_mcp_catalog_registration('%s','org_one','%s','%s','%s','independent-proxy','%s','binding://customer/upstream')", fixture["REGISTRATION"], fixture["SERVER"], fixture["REVISION"], fixture["REQUESTOR"], fixture["DIGEST"]))
-	for _, transition := range [][2]string{{"requested", "validated"}, {"validated", "approved"}, {"approved", "published"}} {
-		exec(fmt.Sprintf("SELECT * FROM bifurcate_api.transition_mcp_catalog_registration('%s','%s','%s','%s',null)", fixture["REGISTRATION"], transition[0], transition[1], fixture["REVIEWER"]))
-	}
-	exec(fmt.Sprintf("SELECT * FROM bifurcate_api.activate_mcp_catalog_revision('%s','%s')", fixture["REGISTRATION"], fixture["REVIEWER"]))
+	fixture := map[string]string{"SERVER": "customer-provider"}
 	r, e := Open(context.Background(), dsn)
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer r.Close()
-	if e = r.ConfigureUpstreams(map[string]UpstreamBinding{"binding://customer/upstream": {Endpoint: endpoint.URL + "/mcp", TokenFile: token, CAFile: ca}}); e != nil {
+	if e = r.ConfigureUpstreams(map[string]UpstreamBinding{"binding://customer/upstream": {Endpoint: endpoint.URL + "/mcp", OwnerOrganization: "org_one", AllowedTools: []string{"list_tables"}, TokenFile: token, CAFile: ca}}); e != nil {
 		t.Fatal(e)
 	}
 	auth := authFunc(func(_ context.Context, token string) (Principal, error) {
@@ -91,6 +78,53 @@ func TestPostgreSQLPublishedCatalogInvocation(t *testing.T) {
 	})
 	server := httptest.NewServer(r.Handler(auth))
 	defer server.Close()
+	lifecycle := func(path, who string, body any) *http.Response {
+		raw, _ := json.Marshal(body)
+		req, _ := http.NewRequest("POST", server.URL+path, strings.NewReader(string(raw)))
+		req.Header.Set("Authorization", "Bearer "+who)
+		response, e := server.Client().Do(req)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return response
+	}
+	publisher := "owner"
+	callLifecycle := func(path string, body any) map[string]any {
+		response := lifecycle(path, publisher, body)
+		defer response.Body.Close()
+		var value Response
+		json.NewDecoder(response.Body).Decode(&value)
+		if response.StatusCode != 200 {
+			t.Fatalf("native lifecycle %s: %d %+v", path, response.StatusCode, value)
+		}
+		return value.Result.(map[string]any)
+	}
+	publication := map[string]any{"serverRef": fixture["SERVER"], "definition": map[string]any{"class": "integration.mcp.customer", "endpoint": endpoint.URL + "/mcp", "protocol": "streamable-http", "bindingRef": "binding://customer/upstream", "authMode": "binding-reference"}, "tools": []any{map[string]any{"name": "supabase_list_tables", "upstreamName": "list_tables", "inputSchema": map[string]any{"type": "object", "additionalProperties": false}}}}
+	duplicate := map[string]any{"serverRef": fixture["SERVER"], "definition": publication["definition"], "tools": []any{publication["tools"].([]any)[0], publication["tools"].([]any)[0]}}
+	conflict := lifecycle("/v1/catalog/revisions", "owner", duplicate)
+	conflict.Body.Close()
+	if conflict.StatusCode != 409 {
+		t.Fatal("duplicate tool name accepted")
+	}
+	revision := callLifecycle("/v1/catalog/revisions", publication)
+	fixture["REVISION"] = revision["revisionRef"].(string)
+	change := map[string]any{"serverRef": fixture["SERVER"], "revisionRef": fixture["REVISION"], "expectedSequence": revision["sequence"], "audiences": []string{"org_one"}}
+	audience := callLifecycle("/v1/catalog/audiences", change)
+	delete(change, "audiences")
+	change["expectedSequence"] = audience["sequence"]
+	active := callLifecycle("/v1/catalog/activate", change)
+	change["expectedSequence"] = active["sequence"]
+	// Stale CAS and another organization cannot mutate this publication.
+	stale := lifecycle("/v1/catalog/activate", "owner", map[string]any{"serverRef": fixture["SERVER"], "revisionRef": fixture["REVISION"], "expectedSequence": 0})
+	stale.Body.Close()
+	if stale.StatusCode != 409 {
+		t.Fatal("stale activation accepted")
+	}
+	foreign := lifecycle("/v1/catalog/activate", "foreign", change)
+	foreign.Body.Close()
+	if foreign.StatusCode != 404 {
+		t.Fatal("cross-org publication mutation accepted")
+	}
 	invoke := func(who, revision string) *http.Response {
 		body := fmt.Sprintf(`{"serverRef":%q,"revisionRef":%q,"toolName":"supabase_list_tables","arguments":{}}`, fixture["SERVER"], revision)
 		req, _ := http.NewRequest("POST", server.URL+"/v1/catalog/invoke", strings.NewReader(body))
@@ -116,6 +150,26 @@ func TestPostgreSQLPublishedCatalogInvocation(t *testing.T) {
 	if e = r.s.db.QueryRow("SELECT response::text FROM eighti.operations WHERE operation_id=?", result.OperationID).Scan(&persisted); e != nil || strings.Contains(persisted, "safe") || strings.Contains(persisted, secret) {
 		t.Fatal("upstream body retained")
 	}
+
+	invalid := lifecycle("/v1/catalog/invoke", "owner", map[string]any{"serverRef": fixture["SERVER"], "revisionRef": fixture["REVISION"], "toolName": "supabase_list_tables", "arguments": map[string]any{"unexpected": true}})
+	invalid.Body.Close()
+	if invalid.StatusCode != 400 {
+		t.Fatal("invalid tool arguments reached provider")
+	}
+	configured := r.upstreams["binding://customer/upstream"]
+	denied := configured
+	denied.AllowedTools = []string{"other_tool"}
+	if e = r.ConfigureUpstreams(map[string]UpstreamBinding{"binding://customer/upstream": denied}); e != nil {
+		t.Fatal(e)
+	}
+	response = invoke("owner", fixture["REVISION"])
+	response.Body.Close()
+	if response.StatusCode != 403 {
+		t.Fatal("installed tool allowlist bypassed")
+	}
+	if e = r.ConfigureUpstreams(map[string]UpstreamBinding{"binding://customer/upstream": configured}); e != nil {
+		t.Fatal(e)
+	}
 	for _, c := range [][2]string{{"foreign", fixture["REVISION"]}, {"owner", "mcprev_wrong"}} {
 		response = invoke(c[0], c[1])
 		response.Body.Close()
@@ -123,10 +177,46 @@ func TestPostgreSQLPublishedCatalogInvocation(t *testing.T) {
 			t.Fatal(response.StatusCode)
 		}
 	}
-	exec(fmt.Sprintf("SELECT * FROM bifurcate_api.transition_mcp_catalog_registration('%s','published','revoked','%s','contract revoke')", fixture["REGISTRATION"], fixture["REVIEWER"]))
+
+	// Audience grants share the approved tool, not credential custody.
+	change["audiences"] = []string{"org_one", "org_other"}
+	shared := callLifecycle("/v1/catalog/audiences", change)
+	delete(change, "audiences")
+	change["expectedSequence"] = shared["sequence"]
+	response = invoke("foreign", fixture["REVISION"])
+	response.Body.Close()
+	if response.StatusCode != 200 {
+		t.Fatal("explicit audience could not invoke")
+	}
+	change["audiences"] = []string{"org_one"}
+	removed := callLifecycle("/v1/catalog/audiences", change)
+	delete(change, "audiences")
+	change["expectedSequence"] = removed["sequence"]
+	response = invoke("foreign", fixture["REVISION"])
+	response.Body.Close()
+	if response.StatusCode != 404 {
+		t.Fatal("removed audience retained invocation")
+	}
+	// Republishing another org's endpoint/binding must not borrow its credential.
+	publisher = "foreign"
+	borrowed := callLifecycle("/v1/catalog/revisions", publication)
+	borrowedChange := map[string]any{"serverRef": fixture["SERVER"], "revisionRef": borrowed["revisionRef"], "expectedSequence": borrowed["sequence"], "audiences": []string{"org_other"}}
+	granted := callLifecycle("/v1/catalog/audiences", borrowedChange)
+	delete(borrowedChange, "audiences")
+	borrowedChange["expectedSequence"] = granted["sequence"]
+	activated := callLifecycle("/v1/catalog/activate", borrowedChange)
+	borrowedChange["expectedSequence"] = activated["sequence"]
+	response = invoke("foreign", borrowed["revisionRef"].(string))
+	response.Body.Close()
+	if response.StatusCode != 403 {
+		t.Fatal("cross-org binding credential borrowed")
+	}
+	callLifecycle("/v1/catalog/revoke", borrowedChange)
+	publisher = "owner"
+	callLifecycle("/v1/catalog/revoke", change)
 	response = invoke("owner", fixture["REVISION"])
 	response.Body.Close()
-	if response.StatusCode != 404 || calls.Load() != 1 {
+	if response.StatusCode != 404 || calls.Load() != 2 {
 		t.Fatalf("revoked or cross-org invocation reached upstream: %d/%d", response.StatusCode, calls.Load())
 	}
 }
