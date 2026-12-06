@@ -7,25 +7,44 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 )
 
 // UpstreamBinding is customer-owned custody configuration. References and HTTPS
 // endpoints are non-secret; token file bytes are read fresh for every invocation.
 type UpstreamBinding struct {
-	Endpoint  string `json:"endpoint"`
-	TokenFile string `json:"tokenFile"`
-	CAFile    string `json:"caFile,omitempty"`
+	Endpoint          string   `json:"endpoint"`
+	OwnerOrganization string   `json:"ownerOrganization"`
+	AllowedTools      []string `json:"allowedTools"`
+	MinimumRole       string   `json:"minimumRole,omitempty"`
+	TokenFile         string   `json:"tokenFile"`
+	CAFile            string   `json:"caFile,omitempty"`
 }
 
 func (r *Runtime) ConfigureUpstreams(bindings map[string]UpstreamBinding) error {
 	for ref, b := range bindings {
+		if b.MinimumRole != "" && !validBindingRole(b.MinimumRole) {
+			return errors.New("invalid upstream minimum role")
+		}
 		u, e := url.Parse(b.Endpoint)
-		if ref == "" || e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || b.TokenFile == "" {
+		if len(b.AllowedTools) < 1 || len(b.AllowedTools) > 128 {
+			return errors.New("exact upstream tool allowlist required")
+		}
+		seen := map[string]bool{}
+		for _, name := range b.AllowedTools {
+			if !catalogToolName.MatchString(name) || seen[name] {
+				return errors.New("invalid upstream tool allowlist")
+			}
+			seen[name] = true
+		}
+		if !tenantName.MatchString(b.OwnerOrganization) || ref == "" || e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || b.TokenFile == "" {
 			return errors.New("invalid exact upstream binding")
 		}
 	}
@@ -55,7 +74,8 @@ func (r *Runtime) invokeCatalog(ctx context.Context, req *http.Request, p Princi
 		return nil, e
 	}
 	var definitionRaw, toolRaw []byte
-	e := r.s.db.QueryRowContext(ctx, `SELECT revision_definition,tool_definition FROM bifurcate.active_mcp_catalog WHERE audience_org_ref=$1 AND server_ref=$2 AND revision_ref=$3 AND tool_name=$4`, p.Organization, in.Server, in.Revision, in.Tool).Scan(&definitionRaw, &toolRaw)
+	var owner string
+	e := r.s.db.QueryRowContext(ctx, `SELECT v.definition,t,h.owner_org FROM eighti.catalog_heads h JOIN eighti.catalog_revisions v USING(owner_org,server_ref,revision_ref) JOIN eighti.catalog_audiences a USING(owner_org,server_ref,revision_ref) CROSS JOIN LATERAL jsonb_array_elements(v.tools) t WHERE a.audience_org=$1 AND h.server_ref=$2 AND h.revision_ref=$3 AND t->>'name'=$4 AND h.active AND NOT v.revoked`, p.Organization, in.Server, in.Revision, in.Tool).Scan(&definitionRaw, &toolRaw, &owner)
 	if e != nil {
 		return nil, fail(404, "publication_unavailable")
 	}
@@ -66,25 +86,47 @@ func (r *Runtime) invokeCatalog(ctx context.Context, req *http.Request, p Princi
 		Binding  string `json:"bindingRef"`
 		AuthMode string `json:"authMode"`
 	}
-	var tool struct {
-		UpstreamName string `json:"upstreamName"`
-	}
+	var tool CatalogTool
 	if json.Unmarshal(definitionRaw, &definition) != nil || json.Unmarshal(toolRaw, &tool) != nil {
 		return nil, fail(503, "publication_invalid")
 	}
+	c := newCatalogCompiler()
+	if !localSchema(tool.InputSchema) || c.AddResource("urn:eighti:arguments", tool.InputSchema) != nil {
+		return nil, fail(503, "publication_invalid")
+	}
+	compiled, e := c.Compile("urn:eighti:arguments")
+	if e != nil {
+		return nil, fail(503, "publication_invalid")
+	}
+	if compiled.Validate(in.Arguments) != nil {
+		return nil, fail(400, "invalid_tool_arguments")
+	}
 	binding, ok := r.upstreams[definition.Binding]
-	if !ok || binding.Endpoint != definition.Endpoint || !strings.HasPrefix(definition.Class, "integration.mcp.") || definition.Protocol != "streamable-http" || definition.AuthMode != "binding-reference" {
+	if !ok || binding.OwnerOrganization != owner || binding.Endpoint != definition.Endpoint || !strings.HasPrefix(definition.Class, "integration.mcp.") || definition.Protocol != "streamable-http" || definition.AuthMode != "binding-reference" {
 		return nil, fail(403, "upstream_binding_denied")
 	}
-	info, e := os.Stat(binding.TokenFile)
-	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 16384 {
+	minimum := binding.MinimumRole
+	if minimum == "" {
+		minimum = "operator"
+	}
+	ranks := map[string]int{"viewer": 0, "operator": 1, "admin": 2}
+	if !validBindingRole(p.Role) || ranks[p.Role] < ranks[minimum] {
+		return nil, fail(403, "upstream_role_denied")
+	}
+	allowed := false
+	for _, name := range binding.AllowedTools {
+		if name == tool.UpstreamName {
+			allowed = true
+		}
+	}
+	if !allowed {
+		return nil, fail(403, "upstream_tool_denied")
+	}
+	token, e := privateUpstreamToken(binding.TokenFile)
+	if e != nil {
 		return nil, fail(503, "upstream_identity_unavailable")
 	}
-	raw, e := os.ReadFile(binding.TokenFile)
-	token := strings.TrimSpace(string(raw))
-	if e != nil || token == "" || strings.ContainsAny(token, "\r\n") {
-		return nil, fail(503, "upstream_identity_unavailable")
-	}
+
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	if binding.CAFile != "" {
@@ -144,4 +186,43 @@ func redactCredential(value any, secret string) any {
 	default:
 		return value
 	}
+}
+
+func openPrivateUpstreamToken(path string) (*os.File, error) {
+	fd, e := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if e != nil {
+		return nil, errors.New("upstream custody unavailable")
+	}
+	file := os.NewFile(uintptr(fd), path)
+	info, e := file.Stat()
+	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 16384 {
+		file.Close()
+		return nil, errors.New("unsafe upstream custody")
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || owner.Uid != uint32(os.Geteuid()) {
+		file.Close()
+		return nil, errors.New("upstream custody owner mismatch")
+	}
+	return file, nil
+}
+func readOpenedUpstreamToken(file *os.File) (string, error) {
+	raw, e := io.ReadAll(io.LimitReader(file, 16385))
+	token := strings.TrimSpace(string(raw))
+	if e != nil || len(raw) > 16384 || token == "" || strings.ContainsAny(token, "\r\n\x00") {
+		return "", errors.New("invalid upstream custody")
+	}
+	return token, nil
+}
+func privateUpstreamToken(path string) (string, error) {
+	file, e := openPrivateUpstreamToken(path)
+	if e != nil {
+		return "", e
+	}
+	defer file.Close()
+	return readOpenedUpstreamToken(file)
+}
+
+func validBindingRole(role string) bool {
+	return role == "viewer" || role == "operator" || role == "admin"
 }

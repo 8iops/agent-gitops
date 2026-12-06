@@ -63,7 +63,7 @@ func Open(ctx context.Context, dsn string) (*Runtime, error) {
 	}
 	// Deployment runs the reviewed migration separately with its DDL identity.
 	var ready bool
-	e = db.QueryRowContext(ctx, "SELECT to_regclass('eighti.dynamic_skills') IS NOT NULL AND to_regclass('eighti.agent_sessions') IS NOT NULL AND (SELECT count(*)=2 FROM pg_attribute WHERE attrelid=to_regclass('eighti.agent_sessions') AND attname IN ('reported_state','status_started_at') AND NOT attisdropped AND attnotnull)").Scan(&ready)
+	e = db.QueryRowContext(ctx, "SELECT to_regclass('eighti.catalog_revisions') IS NOT NULL AND to_regclass('eighti.catalog_heads') IS NOT NULL AND to_regclass('eighti.catalog_audiences') IS NOT NULL AND to_regclass('eighti.dynamic_skills') IS NOT NULL AND to_regclass('eighti.agent_sessions') IS NOT NULL AND (SELECT count(*)=2 FROM pg_attribute WHERE attrelid=to_regclass('eighti.agent_sessions') AND attname IN ('reported_state','status_started_at') AND NOT attisdropped AND attnotnull)").Scan(&ready)
 	if e != nil || !ready {
 		db.Close()
 		return nil, errors.New("8i product schema is not initialized")
