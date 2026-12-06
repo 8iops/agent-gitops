@@ -31,6 +31,20 @@ async fn main() -> Result<()> {
             .map(String::as_str)
             .context("required option absent")
     };
+    if action == "ai-run" {
+        ensure!(
+            flags
+                .keys()
+                .all(|k| ["--profile", "--prompt-file"].contains(&k.as_str())),
+            "unknown AI option"
+        );
+        let profile = eighti::ai_run::AiRun::from_file(&PathBuf::from(required("--profile")?))?;
+        let prompt =
+            eighti::ai_run::AiRun::read_prompt(&PathBuf::from(required("--prompt-file")?))?;
+        let result = profile.run(&prompt).await?;
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        return Ok(());
+    }
     if action == "api" {
         let service = required("--service")?;
         if flags.contains_key("--list") {
