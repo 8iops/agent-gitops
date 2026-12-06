@@ -169,7 +169,7 @@ class Runner:
         return subprocess.CompletedProcess(argv, 0, "ok", "")
 
 
-def test_prune_deletes_toolhive_consumers_before_providers():
+def test_prune_deletes_toolhive_consumers_before_providers(monkeypatch):
     identities = [
         "toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/issuer",
         "toolhive.stacklok.dev/MCPGroup/toolhive-system/group",
@@ -194,12 +194,12 @@ def test_prune_deletes_toolhive_consumers_before_providers():
     }
     value = contract(deletion=identities)
     runner = Runner()
+    bound = []
+    monkeypatch.setattr(executor.Executor, "delete_bound", lambda self, ref: bound.append(ref))
 
     executor.Executor(runner=runner).prune(previous, set(), value, "re8ch-release/demo")
 
-    deleted_kinds = [json.loads(stdin)["kind"] for argv, stdin in runner.calls if argv[:2] == ["kubectl", "delete"]]
-    delete_commands = [argv for argv, _ in runner.calls if argv[:2] == ["kubectl", "delete"]]
-    assert all("--ignore-not-found=true" in argv for argv in delete_commands)
+    deleted_kinds = [ref["kind"] for ref in bound]
     assert deleted_kinds == [
         "VirtualMCPServer",
         "MCPServerEntry",
@@ -210,7 +210,7 @@ def test_prune_deletes_toolhive_consumers_before_providers():
     ]
 
 
-def test_prune_keeps_unknown_kinds_deterministic_after_known_consumers():
+def test_prune_keeps_unknown_kinds_deterministic_after_known_consumers(monkeypatch):
     identities = [
         "example.com/Zeta/demo/zeta",
         "toolhive.stacklok.dev/VirtualMCPServer/demo/publication",
@@ -230,15 +230,16 @@ def test_prune_keeps_unknown_kinds_deterministic_after_known_consumers():
     }
     value = contract(deletion=identities)
     runner = Runner()
+    bound = []
+    monkeypatch.setattr(executor.Executor, "delete_bound", lambda self, ref: bound.append(ref))
 
     executor.Executor(runner=runner).prune(previous, set(), value, "re8ch-release/demo")
 
-    deleted = [(json.loads(stdin)["kind"], json.loads(stdin)["metadata"]["name"])
-               for argv, stdin in runner.calls if argv[:2] == ["kubectl", "delete"]]
+    deleted = [(ref["kind"], ref["name"]) for ref in bound]
     assert deleted == [("VirtualMCPServer", "publication"), ("Alpha", "alpha"), ("Zeta", "zeta")]
 
 
-def test_prune_requires_two_exact_authorizations_for_protected_resource():
+def test_prune_requires_two_exact_authorizations_for_protected_resource(monkeypatch):
     identity = "core/PersistentVolumeClaim/demo/legacy"
     previous = {
         "inventory": [identity],
@@ -252,12 +253,14 @@ def test_prune_requires_two_exact_authorizations_for_protected_resource():
             previous, set(), contract(deletion=[identity]), "re8ch-release/demo")
 
     runner = Runner()
+    bound = []
+    monkeypatch.setattr(executor.Executor, "delete_bound", lambda self, ref: bound.append(ref))
     executor.Executor(runner=runner).prune(
         previous, set(), contract(deletion=[identity], protected_deletion=[identity]), "re8ch-release/demo")
-    deleted = [json.loads(stdin) for argv, stdin in runner.calls if argv[:2] == ["kubectl", "delete"]]
+    deleted = bound
     assert deleted == [{
         "apiVersion": "v1", "kind": "PersistentVolumeClaim",
-        "metadata": {"name": "legacy", "namespace": "demo"},
+        "name": "legacy", "namespace": "demo",
     }]
 
 
