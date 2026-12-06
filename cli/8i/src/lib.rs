@@ -1,3 +1,4 @@
+pub mod ai_run;
 pub mod client;
 pub mod installer;
 pub mod kube;
