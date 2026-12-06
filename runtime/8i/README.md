@@ -114,3 +114,25 @@ read directly: approved customer custody may copy into a private emptyDir using
 an init container and refresh it atomically through a custody sidecar, or use
 a CSI provider that guarantees the same file ownership and layout. The runtime
 remains nonroot and does not export Secret values.
+
+Native Agent-town presence uses `POST /v1/presence/upsert` and `/end`. Apply the
+additive `migrations/002_presence.sql` with the product migration identity before
+starting this runtime revision; startup refuses a schema missing its columns.
+No runtime auto-migration or elevated database credential is introduced. The
+customer RE8CH upgrade wrapper is `operations/customers/re8ch/8i-presence.sql`,
+generated with the existing bounded role checks and postconditions for data,
+ACL/RLS, exact state types/defaults and enum constraint preservation. Legacy
+Identity presence RPC writers must be stopped only after native consumer cutover
+is verified. Federation, persistent registered Agent migration and private
+runtime details remain compatibility gaps; this feature covers ephemeral session
+presence and the native directory, not all historical Agent-town functionality.
+
+Independent customer acceptance can use its own PostgreSQL, HTTPS OIDC issuer
+(discovery/JWKS, configured audience) and HTTPS organization resolver. Set
+`EIGHTI_ORGANIZATION_RESOLVER_MODE=json`; the resolver receives the original
+bearer by POST and returns `{subject, organization, role}` after checking active
+membership. The verified JWT subject must match the resolver subject; roles are
+viewer/operator/admin. This mode does not call RE8CH or require a Supabase RPC.
+Use a normally trusted CA (or `SSL_CERT_FILE` for a local customer test CA), not
+TLS bypass. Local test identities, issuer keys and custody are disposable and
+must not be represented as production customer authentication acceptance.

@@ -125,6 +125,7 @@ func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 	mux.Handle("GET /docs/", docsHandler())
 	r.stalwartRoutes(mux, auth)
 	r.connectionRoutes(mux, auth)
+	r.presenceRoutes(mux, auth)
 	mux.Handle("GET /v1/skills", r.endpoint(auth, func(ctx context.Context, req *http.Request, p Principal) (any, error) {
 		v, e := r.s.search(request{Tenant: p.Organization, Subject: p.Subject, Query: req.URL.Query().Get("query")})
 		if e != nil {
@@ -254,24 +255,24 @@ func (r *Runtime) reviewWorkflow(ctx context.Context, req *http.Request, p Princ
 	return map[string]any{"skillRef": in.SkillRef, "status": status}, nil
 }
 func (r *Runtime) agents(ctx context.Context, p Principal) (any, error) {
-	rows, e := r.s.db.QueryContext(ctx, `SELECT session_ref,display_name,activity_category,heartbeat_at FROM eighti.agent_sessions WHERE tenant=$1 AND expires_at>now() ORDER BY session_ref`, p.Organization)
+	rows, e := r.s.db.QueryContext(ctx, `SELECT session_ref,display_name,activity_category,heartbeat_at,reported_state,status_started_at,expires_at FROM eighti.agent_sessions WHERE tenant=$1 AND expires_at>now() ORDER BY session_ref`, p.Organization)
 	if e != nil {
 		return nil, e
 	}
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var ref, name, cat string
-		var at time.Time
-		if e = rows.Scan(&ref, &name, &cat, &at); e != nil {
+		var ref, name, cat, state string
+		var at, started, expires time.Time
+		if e = rows.Scan(&ref, &name, &cat, &at, &state, &started, &expires); e != nil {
 			return nil, e
 		}
-		out = append(out, map[string]any{"agentRef": ref, "displayName": name, "activityCategory": cat, "heartbeatAt": at})
+		out = append(out, map[string]any{"agentRef": ref, "displayName": name, "activityCategory": cat, "heartbeatAt": at, "state": state, "statusStartedAt": started, "expiresAt": expires})
 	}
 	return map[string]any{"organizationRef": p.Organization, "agents": out}, rows.Err()
 }
 func (r *Runtime) describe(ctx context.Context, p Principal, ref string, in describeInput) (any, error) {
-	if len(strings.TrimSpace(in.DisplayName)) < 1 || utf8.RuneCountInString(in.DisplayName) > 120 || !activityCategories[in.ActivityCategory] {
+	if strings.ContainsRune(in.DisplayName, 0) || len(strings.TrimSpace(in.DisplayName)) < 1 || utf8.RuneCountInString(in.DisplayName) > 120 || !activityCategories[in.ActivityCategory] {
 		return nil, fail(400, "invalid_description")
 	}
 	_, e := r.s.db.ExecContext(ctx, `INSERT INTO eighti.agent_sessions(session_ref,tenant,subject,display_name,activity_category,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '2 minutes') ON CONFLICT(session_ref) DO UPDATE SET display_name=excluded.display_name,activity_category=excluded.activity_category,heartbeat_at=now(),expires_at=excluded.expires_at`, ref, p.Organization, p.Subject, in.DisplayName, in.ActivityCategory)
