@@ -19,9 +19,12 @@ def operation(path,method,name,output,body=None,parameters=None):
  paths.setdefault(path,{})[method]=op
 # Go strings.TrimSpace uses Unicode White_Space (including U+0085).
 NONSPACE=r"[^\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
+WHITESPACE=r"[\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
+# Search bounds the normalized trimmed value; interior whitespace counts.
+SEARCH={"type":"string","minLength":2,"pattern":"^"+WHITESPACE+"*"+NONSPACE+r"[\s\S]{0,498}"+NONSPACE+WHITESPACE+"*$"}
 def meaningful(maximum):return {"type":"string","minLength":1,"maxLength":maximum,"pattern":NONSPACE}
 nonempty={"type":"string","minLength":1}
-operation('/v1/skills','get','searchSkills','Search',parameters=[{"name":"query","in":"query","required":True,"schema":{"type":"string","minLength":2,"maxLength":500}}])
+operation('/v1/skills','get','searchSkills','Search',parameters=[{"name":"query","in":"query","required":True,"schema":SEARCH}])
 operation('/v1/skills','post','submitSkill','Skill',obj({"name":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,63}$"},"description":meaningful(500),"workflow":meaningful(32768),"visibility":{"enum":["tenant","personal"]}},('name','description','workflow')))
 operation('/v1/skills/load','post','loadSkill','Load',obj({"skillRef":nonempty,"instruction":meaningful(8192)},('skillRef','instruction')))
 operation('/v1/workflows/review','post','reviewSkill','Review',obj({"skillRef":nonempty,"publish":{"type":"boolean"}},('skillRef','publish')))

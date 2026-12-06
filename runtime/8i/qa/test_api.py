@@ -94,3 +94,23 @@ def test_malformed_connection_ref_does_not_reach_postgres(api):
  response=case.call(base_url=api)
  case.validate_response(response)
  assert response.status_code==404,response.text
+
+
+@pytest.mark.parametrize('query,valid',[
+ ('\u00a0\U0010ba0d',False),('a',False),(' a ',False),('\u0085界\u3000',False),
+ ('ab',True),(' ab ',True),('\u00a0界文\u3000',True),('a b',True),
+ ('界'*500,True),('\u00a0'+'界'*500+'\u3000',True),('界'*501,False),
+ ('\u00a0'+'界'*501+'\u3000',False),('\n',False),
+])
+def test_trimmed_search_contract_boundaries(api,query,valid):
+ import jsonschema
+ schema=DOC['paths']['/v1/skills']['get']['parameters'][0]['schema']
+ if valid:jsonschema.validate(query,schema)
+ else:
+  with pytest.raises(jsonschema.ValidationError):jsonschema.validate(query,schema)
+ response=requests.get(api+'/v1/skills',params={'query':query},headers={'Authorization':'Bearer owner'})
+ assert response.status_code==(200 if valid else 400),response.text
+ if valid:
+  case=SCHEMA['/v1/skills']['GET'].Case(query={'query':query},headers={'Authorization':'Bearer owner'})
+  case.validate_response(response)
+ else:jsonschema.validate(response.json(),DOC['components']['schemas']['Error'])
