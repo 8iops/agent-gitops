@@ -23,7 +23,7 @@ The runtime artifact must be the independently published 8i software. Profile v2
 
 ## Core installation qualification and later acceptance
 
-The input explicitly selects `installationProfile: core`. The reviewed core profile permits installing only the independent Deployment and ClusterIP Service on `linux/amd64`. The renderer pins the architecture selector. `--require-qualified` checks this selected installation profile, not whether a customer has already completed post-install acceptance.
+The input explicitly selects `installationProfile: core`. The reviewed core profile permits installing only the independent Deployment and ClusterIP Service on the reviewed `linux/amd64` and `linux/arm64` artifact platforms. The renderer pins the architecture selector. `--require-qualified` checks this selected installation profile, not whether a customer has already completed post-install acceptance.
 
 Successful render remains `rendered-not-installed`; `activationPermitted=true` means installation may be attempted. It always records `businessVerified=false` and `postInstallAcceptanceRequired=true`. Neither readiness nor an Applied receipt marks the customer's authenticated business flow complete. The top-level product qualification gaps remain visible in `productQualificationGaps`.
 
@@ -117,6 +117,33 @@ does not create, export, rotate or remove the referenced Secret.
 
 Set targetPlatform explicitly for the customer nodes. A platform absent from the
 reviewed artifact profile remains unqualified even when its schema is supported.
+
+## Promoted artifact and evidence scope
+
+The default lock and both examples point to the already published multiarch core
+artifact from producer source `2515b055ee3bb7f40b41f98fe2c63c849cabb056`.
+Its exact publisher workflow, source, index and both child configurations were
+verified at release time. This promotion does not rebuild the runtime or make the
+promotion commit its binary source. The lock records the exact 21-core/20-provider
+OpenAPI contract digests and custody snapshot interface version1.
+
+`platformQualification` separates artifact verification from actual container
+execution: the arm64 container completed an independent native customer lifecycle,
+real OIDC API use and persisted-record recovery after explicit revoke/reinstall.
+The new amd64 child/config/provenance were verified; this acceptance batch did not
+execute that container leaf. Both may be installed, and both still require each
+customer's post-install acceptance. This is not automatic full-feature qualification.
+Runtime platform evidence does not qualify a CLI distribution: the native macOS
+arm64 lifecycle used a build from the exact reviewed CLI source. The official CLI
+package is Linux amd64; additional native package platforms are tracked in #721.
+
+Apply the product-owned database migrations 001/002/003 with the customer's scoped
+migration identity before this artifact. The runtime requires that schema and
+uses a separate DML identity; it does not perform DDL or import a host catalog.
+Short-lived upstream credentials require their own renewal. Preserving a credential
+Secret or recreating Ready Pods does not renew an expired upstream bearer. Optional
+Stalwart/Agenttown component installation profiles and their remaining qualification
+gaps stay closed; a configured provider adapter is not component lifecycle acceptance.
 
 ## Optional customer provider snapshot
 

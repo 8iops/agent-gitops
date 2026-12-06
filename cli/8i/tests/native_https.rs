@@ -760,11 +760,16 @@ async fn core_profile_v2_install_is_independent_from_optional_feature_acceptance
     let mut integration = package.clone();
     integration["binding"]["spec"]["integration"] = json!({"custodySecretRef":{"name":"customer-custody"},"fileKeys":["token"],"snapshotRevision":"v1"});
     integration["installation"]["bindingDigest"] = json!(commitment(&integration["binding"]));
+    let mut legacy_custody = lock.clone();
+    legacy_custody["runtimeInterface"]
+        .as_object_mut()
+        .unwrap()
+        .remove("custodySnapshotVersion");
     let blocked = Installer::new(
         Kube::load(f.file.path(), "customer").unwrap(),
         identity(),
         integration,
-        lock.clone(),
+        legacy_custody,
     )
     .unwrap();
     assert!(blocked
@@ -791,11 +796,13 @@ async fn core_profile_v2_install_is_independent_from_optional_feature_acceptance
     let mut arm = package.clone();
     arm["binding"]["spec"]["targetPlatform"] = json!("linux/arm64");
     arm["installation"]["bindingDigest"] = json!(commitment(&arm["binding"]));
+    let mut amd64_only = lock.clone();
+    amd64_only["installationProfiles"]["core"]["supportedPlatforms"] = json!(["linux/amd64"]);
     let blocked = Installer::new(
         Kube::load(f.file.path(), "customer").unwrap(),
         identity(),
         arm,
-        lock.clone(),
+        amd64_only,
     )
     .unwrap();
     assert!(blocked
