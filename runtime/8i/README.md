@@ -178,3 +178,25 @@ be the real provider. A configured Stalwart credential reference is required for
 full connection lifecycle; `--core-only` explicitly records that unverified gap.
 The runner sends deterministic business flows and generated Schemathesis requests,
 never prints token/body/header failures, and writes a private JSON report.
+
+The real-OIDC acceptance runner explicitly configures every registered Schemathesis
+check after loading OpenAPI. It reports invocation, applicable and non-applicable
+counts separately; invoking fourteen checks is not fourteen effective assertions.
+This runner has no framework creator-recorder or escalating peer-auth resource
+pool, so the three automatic state/resource-ownership checks report N/A, while
+actual session end, Catalog revoke and four-identity isolation are asserted in
+its deterministic business flows. Missing-auth, unsupported-method and OPTIONS
+probes carry honest coverage metadata and verify real backend Allow headers.
+Generated positive and negative cases use the real custody auth provider through
+`auth_storage`; intentionally invalid generated auth is retained, never replaced
+with a valid bearer. There are no strategy filters, seed selection or automatic
+refresh/retry on failure. A draft review rejects only a Pending draft; it is not
+a published-workflow withdrawal API. A separate draft is used for reject tests.
+
+Customer TLS frontends must preserve backend method dispatch and RFC Allow
+headers. The tested standalone Nginx fixture delegates locally intercepted 405s
+to a named proxy location with the original method and URI; it does not maintain
+a second copied path/method inventory. Credential snapshots also remain explicit:
+a short-lived upstream service bearer can expire while core APIs stay healthy;
+renew the customer credential and reconcile a new snapshot before a safe retry.
+The runtime does not impersonate an interactive user or silently refresh custody.
