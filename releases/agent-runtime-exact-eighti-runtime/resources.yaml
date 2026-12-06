@@ -52,7 +52,7 @@ spec:
         - name: EIGHTI_OIDC_AUDIENCE
           value: authenticated
         - name: EIGHTI_ORGANIZATION_RESOLVER
-          value: https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_contexts
+          value: https://db-rw.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_contexts
         readinessProbe:
           httpGet:
             path: /readyz

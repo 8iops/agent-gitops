@@ -18,7 +18,8 @@ NAME = 'eighti-runtime'
 CUSTOMER = {
     'issuer': 'https://db-rw.re8ch.com/auth/v1',
     'audience': 'authenticated',
-    'resolver': 'https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_contexts',
+    # This canonical RPC reconciles personal organization/active context; POST requires the writable authority.
+    'resolver': 'https://db-rw.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_contexts',
     'databaseSecret': 'mcp-catalog-database',
     'databaseKey': 'MCP_CATALOG_DATABASE_URL',
     'hostname': 'eighti.service.re8ch.com',

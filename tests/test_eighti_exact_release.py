@@ -16,6 +16,7 @@ def test_customer_release_is_exact_and_credential_free():
  env=pod['containers'][0]['env'];assert env[0]['valueFrom']['secretKeyRef']=={'name':'mcp-catalog-database','key':'MCP_CATALOG_DATABASE_URL'}
  assert not any(x.get('name','').startswith(('IDENTITY_SERVICE','TENANT_')) for x in env)
  assert {x['name']:x.get('value') for x in env}['EIGHTI_ORGANIZATION_RESOLVER']==m.CUSTOMER['resolver']
+ assert m.CUSTOMER['resolver']=='https://db-rw.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_contexts'
  assert all('tenant-mcp' not in str(x) for x in objects)
  assert contract['spec']['authorization']['objectNames']==['eighti-runtime']
  assert 'forceConflictObjects' not in contract['spec']['authorization']
