@@ -18,6 +18,29 @@ def canonical(value):
 def digest(value):
     return "sha256:" + hashlib.sha256(canonical(value)).hexdigest()
 
+def installation_gate(lock, spec):
+    """Install qualification is distinct from post-install business acceptance."""
+    if lock.get("schemaVersion") not in (None, 1, 2):
+        raise ValueError("unsupported runtime lock schema version")
+    if lock.get("schemaVersion") != 2:
+        return list(lock.get("qualificationGaps", [])), None
+    selected = spec.get("installationProfile")
+    profile = lock.get("installationProfiles", {}).get(selected)
+    if not isinstance(profile, dict):
+        raise ValueError("unknown explicit installation profile")
+    if selected == "core" and spec.get("components"):
+        raise ValueError("core installation profile cannot install optional components")
+    blocked = list(profile.get("qualificationGaps", []))
+    if profile.get("installPermitted") is not True:
+        blocked.append("selected feature profile is not installable")
+    proof = lock.get("artifactVerification", {})
+    artifact = lock.get("runtimeArtifact") or {}
+    if proof.get("verified") is not True or proof.get("subjectDigest") != artifact.get("image", "").split("@")[-1] or proof.get("sourceRevision") != artifact.get("sourceRevision"):
+        blocked.append("artifact provenance qualification is missing or inconsistent")
+    if selected == "core" and profile.get("supportedPlatforms") != ["linux/amd64"]:
+        blocked.append("core artifact platform qualification differs")
+    return blocked, profile
+
 def render(binding):
     binding = copy.deepcopy(binding)
     schema = json.loads((PRODUCT / "installation.schema.json").read_text())
@@ -55,6 +78,8 @@ def render(binding):
                            "livenessProbe": {"httpGet": {"path": "/livez", "port": "mcp"}}}]}
     if spec.get("imagePullSecret"):
         pod["imagePullSecrets"] = [{"name": spec["imagePullSecret"]}]
+    if lock.get("schemaVersion") == 2:
+        pod["nodeSelector"] = {"kubernetes.io/arch": "amd64"}
     objects = [
         {"apiVersion": "apps/v1", "kind": "Deployment",
          "metadata": {"name": name, "namespace": ns, "labels": labels},
@@ -92,7 +117,7 @@ def render(binding):
         if component.get("reviewedHandoff"): adoptions[key]=component["reviewedHandoff"]
     retained=spec.get("retainedReferences",[])
     if any(r["namespace"]!=ns for r in retained):raise ValueError("retained reference crosses installation namespace")
-    blocked = list(lock["qualificationGaps"])
+    blocked, profile = installation_gate(lock, spec)
     if not qualified and not blocked:
         blocked.append("runtime artifact is not qualified")
     record = {
@@ -101,6 +126,9 @@ def render(binding):
         "target": spec["target"],
         "acceptedStateKey": ["8i", spec["target"]["clusterIdentityDigest"], spec["installationId"]],
         "runtimeArtifact": spec["runtimeArtifact"],
+        "installationProfile": spec["installationProfile"],
+        "businessVerified": False, "postInstallAcceptanceRequired": True,
+        "productQualificationGaps": list(lock.get("qualificationGaps", [])),
         "bindingDigest": digest(binding), "objectsDigest": digest(objects),
         "componentOwners": component_owners, "reviewedHandoffs": adoptions, "retainedReferences": retained,
         "inventory": [{"kind": o["kind"], "namespace": ns, "name": o["metadata"]["name"], "revokeDisposition":"stop-and-retain" if o["kind"]=="StatefulSet" else "delete-runtime"} for o in objects],

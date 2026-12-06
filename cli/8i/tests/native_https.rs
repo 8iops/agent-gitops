@@ -668,3 +668,96 @@ async fn product_https_bounds_length_and_stream() {
         assert!(error.to_string().contains("exceeds 2 MiB"));
     }
 }
+
+#[tokio::test]
+async fn core_profile_v2_install_is_independent_from_optional_feature_acceptance() {
+    let f = fixture().await;
+    let lock: Value =
+        serde_json::from_str(include_str!("../../../modules/8i/runtime.lock.json")).unwrap();
+    assert!(!lock["qualificationGaps"].as_array().unwrap().is_empty());
+    let (mut package, _) = package();
+    package["objects"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|o| o["kind"] != "StatefulSet");
+    package["objects"][0]["spec"]["template"]["spec"]["nodeSelector"] =
+        json!({"kubernetes.io/arch":"amd64"});
+    package["objects"][0]["spec"]["template"]["spec"]["containers"][0]["image"] =
+        lock["runtimeArtifact"]["image"].clone();
+    package["binding"] = json!({"spec":{"installationProfile":"core","components":[]}});
+    package["installation"]["installationProfile"] = json!("core");
+    package["installation"]["businessVerified"] = json!(false);
+    package["installation"]["postInstallAcceptanceRequired"] = json!(true);
+    package["installation"]["componentOwners"]
+        .as_object_mut()
+        .unwrap()
+        .remove("StatefulSet/stalwart-mail");
+    package["installation"]["runtimeArtifact"] = lock["runtimeArtifact"].clone();
+    package["installation"]["bindingDigest"] = json!(commitment(&package["binding"]));
+    package["installation"]["objectsDigest"] = json!(commitment(&package["objects"]));
+    let mut c = Installer::new(
+        Kube::load(f.file.path(), "customer").unwrap(),
+        identity(),
+        package.clone(),
+        lock.clone(),
+    )
+    .unwrap();
+    let plan = c.plan("install").await.unwrap();
+    assert!(f.state.lock().await.writes.is_empty());
+    assert_eq!(
+        c.execute("install", &commitment(&plan)).await.unwrap()["phase"],
+        "Applied"
+    );
+    let writes = f.state.lock().await.writes.len();
+    for feature in ["stalwart", "agenttown"] {
+        let mut bad = package.clone();
+        bad["binding"]["spec"]["installationProfile"] = json!(feature);
+        bad["installation"]["installationProfile"] = json!(feature);
+        bad["installation"]["bindingDigest"] = json!(commitment(&bad["binding"]));
+        let c = Installer::new(
+            Kube::load(f.file.path(), "customer").unwrap(),
+            identity(),
+            bad,
+            lock.clone(),
+        )
+        .unwrap();
+        assert!(c.plan("reconcile").await.is_err());
+    }
+    let mut forged_lock = lock.clone();
+    forged_lock["artifactVerification"]["sourceRevision"] = json!("0".repeat(40));
+    let c = Installer::new(
+        Kube::load(f.file.path(), "customer").unwrap(),
+        identity(),
+        package.clone(),
+        forged_lock,
+    )
+    .unwrap();
+    assert!(c.plan("reconcile").await.is_err());
+    let mut missing = package.clone();
+    missing["binding"]["spec"]
+        .as_object_mut()
+        .unwrap()
+        .remove("installationProfile");
+    missing["installation"]["bindingDigest"] = json!(commitment(&missing["binding"]));
+    let c = Installer::new(
+        Kube::load(f.file.path(), "customer").unwrap(),
+        identity(),
+        missing,
+        lock.clone(),
+    )
+    .unwrap();
+    assert!(c.plan("reconcile").await.is_err());
+    let mut bad = package.clone();
+    bad["objects"][0]["spec"]["template"]["spec"]["nodeSelector"] =
+        json!({"kubernetes.io/arch":"arm64"});
+    bad["installation"]["objectsDigest"] = json!(commitment(&bad["objects"]));
+    let c = Installer::new(
+        Kube::load(f.file.path(), "customer").unwrap(),
+        identity(),
+        bad,
+        lock,
+    )
+    .unwrap();
+    assert!(c.plan("reconcile").await.is_err());
+    assert_eq!(writes, f.state.lock().await.writes.len());
+}

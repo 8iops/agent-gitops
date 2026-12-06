@@ -9,9 +9,9 @@
     },
     "namespace": "customer-b-8i",
     "runtimeArtifact": {
-      "image": "ghcr.io/8iops/8i-runtime@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "image": "ghcr.io/8iops/8i-runtime@sha256:719035497813eb543172cacbe834987b5105d821b6cb6642054cac8592d25273",
       "producerRepository": "8iops/agent-gitops",
-      "sourceRevision": "0000000000000000000000000000000000000000"
+      "sourceRevision": "664d0e1e531357ad4ed78bc38ff4e754fb357f88"
     },
     "identity": {
       "issuer": "https://identity.customer-b.example",
@@ -32,6 +32,7 @@
         "cpu": "500m",
         "memory": "512Mi"
       }
-    }
+    },
+    "installationProfile": "core"
   }
 }

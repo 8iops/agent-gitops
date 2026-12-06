@@ -19,29 +19,17 @@ The customer supplies namespace, public origin, Identity endpoints, an existing
 scoped application database Secret reference and resources. The host must
 allocate and migrate that application database; PostgreSQL is the existing
 producer's required state authority. Raw DSNs and secret values are rejected.
-The runtime artifact must be the independent 8i software produced by this product. The old shared tenant-mcp image is forbidden. runtime.lock.json currently has no qualified artifact until the separate runtime implementation/build is complete. The artifact registry is producer provenance; it is not a
-customer cluster, network or Identity binding. Registry pull access must be
-supplied through a customer imagePullSecret if required.
+The runtime artifact must be the independently published 8i software. Profile v2 locks the verified core artifact and its source revision; it never installs the old shared tenant-mcp runtime. Artifact provenance does not prove customer configuration or business readiness. `artifactVerification` is a reviewed release-time verification record. The CLI checks its locked digest/source consistency locally; it does not fetch OCI attestations or verify them online on every install. Delivery must verify the publisher evidence before approving an updated lock. Registry access, existing namespace, scoped DB migration and trusted Identity configuration remain customer prerequisites.
 
-## Actual producer blockers
+## Core installation qualification and later acceptance
 
-This is a real deterministic render closure, **not yet a qualified portable
-runtime**. The old shared producer is no longer an allowed product artifact. The independent runtime is being implemented separately; its actual digest/source and qualification results must enter runtime.lock.json before reconcile is enabled. Synthetic example zero digests are fixtures, never installable images.
+The input explicitly selects `installationProfile: core`. The reviewed core profile permits installing only the independent Deployment and ClusterIP Service on `linux/amd64`. The renderer pins the architecture selector. `--require-qualified` checks this selected installation profile, not whether a customer has already completed post-install acceptance.
 
-`--require-qualified` therefore refuses the current artifact before writing
-outputs. Until a real independent artifact is qualified, the installation record states activationPermitted=false and
-rendered-not-installed. Do not apply the draft output to a customer environment
-or label an anonymous health response as product acceptance.
+Successful render remains `rendered-not-installed`; `activationPermitted=true` means installation may be attempted. It always records `businessVerified=false` and `postInstallAcceptanceRequired=true`. Neither readiness nor an Applied receipt marks the customer's authenticated business flow complete. The top-level product qualification gaps remain visible in `productQualificationGaps`.
 
-Required next producer work: configurable canonical issuer and metadata,
-explicit 8i registration profile without host/admin/provider tools, scoped
-Identity RPC capability compatibility, and a reviewed initialization/migration
-contract for the product DB. Then publish/sign the actual producer image,
-update the lock, install on an independent compatible customer, verify an
-authenticated user task, upgrade, and uninstall while retaining data. These
-gates cannot be implemented by changing the module maturity label.
+Stalwart and Agenttown profiles remain closed, and the core profile rejects optional component recipes. They need separately reviewed configuration, credential lifecycle and data-preservation acceptance. Their incomplete qualification cannot prevent installing the core, and core installation cannot silently authorize them. The installation examples contain the real core artifact reference but synthetic customer configuration; they are not customer acceptance evidence.
 
-The minimal draft does not install ToolHive/operator-generated children, model
+The core profile does not install ToolHive/operator-generated children, model
 gateway, sandbox, mail or database providers. Those remain optional integrations
 requiring their own host capability bindings. Customer data disposal remains a
 separate explicit operation; uninstall of the generated runtime inventory

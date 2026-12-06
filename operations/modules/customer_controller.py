@@ -133,11 +133,11 @@ class Controller:
         return {"recordPhase":record.get("phase","New"),"observations":observations,"businessVerified":False,"mutated":False}
 
     def run(self, package, action, expected_digest):
-        from render_installation import digest, render, PRODUCT
+        from render_installation import digest, render, PRODUCT, installation_gate
         if digest(package) != expected_digest:
             raise Refused("reviewed package commitment differs")
         lock=json.loads((PRODUCT / "runtime.lock.json").read_text())
-        if not lock.get("runtimeArtifact") or lock.get("qualificationGaps") or package.get("installation",{}).get("runtimeArtifact") != lock["runtimeArtifact"]:
+        if not lock.get("runtimeArtifact") or installation_gate(lock, package.get("binding",{}).get("spec",{}))[0] or package.get("installation",{}).get("runtimeArtifact") != lock["runtimeArtifact"]:
             raise Refused("own runtime artifact is not locked and qualified")
         if render(package.get("binding",{})) != package:
             raise Refused("package does not match canonical product renderer")
