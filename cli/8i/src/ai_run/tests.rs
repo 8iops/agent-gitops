@@ -44,6 +44,7 @@ async fn fixture(mode: &'static str) -> Fixture {
         "https://localhost:{}",
         listener.local_addr().unwrap().port()
     );
+    let model_token_path = dir.path().join("model-token");
     let calls = Arc::new(Mutex::new(Vec::new()));
     let saved = calls.clone();
     let task = tokio::spawn(async move {
@@ -51,6 +52,7 @@ async fn fixture(mode: &'static str) -> Fixture {
             let (socket, _) = listener.accept().await.unwrap();
             let acceptor = acceptor.clone();
             let saved = saved.clone();
+            let model_token_path = model_token_path.clone();
             tokio::spawn(async move {
                 let Ok(mut socket) = acceptor.accept(socket).await else {
                     return;
@@ -148,7 +150,22 @@ async fn fixture(mode: &'static str) -> Fixture {
                     result["result"]["items"][0]["inputSchema"] =
                         json!({"$dynamicRef":"https://evil.invalid/schema"})
                 }
-                let (status, body) = if mode == "redirect" {
+                if path == "/v1/chat/completions" {
+                    result["id"] = json!("chatcmpl-canary");
+                }
+                if mode == "rotate_invalid_json" && path == "/v1/chat/completions" {
+                    private(&model_token_path, "rotated-model-token");
+                }
+                let (status, body) = if path == "/v1/chat/completions" && mode == "http_failure" {
+                    (
+                        "500 Internal Server Error",
+                        "model-canary-secret".to_owned(),
+                    )
+                } else if path == "/v1/chat/completions"
+                    && matches!(mode, "invalid_json" | "rotate_invalid_json")
+                {
+                    ("200 OK", "invalid JSON model-canary-secret".to_owned())
+                } else if mode == "redirect" {
                     ("302 Found", "ignored".to_owned())
                 } else if mode == "oversize" {
                     ("200 OK", "x".repeat(MAX_RESPONSE + 1))
@@ -156,7 +173,13 @@ async fn fixture(mode: &'static str) -> Fixture {
                     ("200 OK", serde_json::to_string(&result).unwrap())
                 };
                 let id = if path == "/v1/chat/completions" {
-                    "x-request-id: model-one\r\n"
+                    if mode == "rotate_invalid_json" {
+                        "x-litellm-call-id: model-canary-secret\r\nllm_provider-x-request-id: provider-one\r\n"
+                    } else if mode == "gateway_only" {
+                        "x-litellm-call-id: gateway-one\r\nllm_provider-x-request-id: provider-one\r\n"
+                    } else {
+                        "x-request-id: model-one\r\nx-litellm-call-id: gateway-one\r\nllm_provider-x-request-id: provider-one\r\n"
+                    }
                 } else if path == "/v1/catalog/invoke" {
                     "x-operation-id: op_22222222222222222222222222222222\r\n"
                 } else {
@@ -329,4 +352,81 @@ async fn transcript_limit_rejects_before_first_tool_execution() {
         .unwrap()
         .iter()
         .any(|(p, _)| p == "/v1/catalog/invoke"));
+}
+
+#[tokio::test]
+async fn sourced_gateway_provider_and_completion_ids_without_fabricated_request_id() {
+    let f = fixture("gateway_only").await;
+    let out = AiRun::new(profile(&f))
+        .unwrap()
+        .run("canary")
+        .await
+        .unwrap();
+    assert_eq!(out["modelRequestIds"], json!([]));
+    let calls = out["modelCalls"].as_array().unwrap();
+    assert_eq!(calls.len(), 2);
+    for (index, call) in calls.iter().enumerate() {
+        assert_eq!(call["sequence"], index + 1);
+        assert_eq!(call["httpStatus"], 200);
+        assert!(call["requestId"].is_null());
+        assert_eq!(
+            call["gatewayCallId"],
+            json!({"value":"gateway-one","source":"response.header.x-litellm-call-id"})
+        );
+        assert_eq!(
+            call["providerRequestId"],
+            json!({"value":"provider-one","source":"response.header.llm_provider-x-request-id"})
+        );
+        assert_eq!(
+            call["completionId"],
+            json!({"value":"chatcmpl-canary","source":"response.body.id"})
+        );
+    }
+}
+fn stop_receipt(error: anyhow::Error) -> Value {
+    serde_json::from_str(error.to_string().split_once("receipt ").unwrap().1).unwrap()
+}
+#[tokio::test]
+async fn stopped_retains_header_ids_when_body_is_invalid_or_http_fails() {
+    for mode in ["invalid_json", "http_failure"] {
+        let f = fixture(mode).await;
+        let receipt = stop_receipt(
+            AiRun::new(profile(&f))
+                .unwrap()
+                .run("canary")
+                .await
+                .unwrap_err(),
+        );
+        assert_eq!(receipt["modelRequestIds"], json!(["model-one"]));
+        let call = &receipt["modelCalls"][0];
+        assert_eq!(call["gatewayCallId"]["value"], "gateway-one");
+        assert_eq!(call["providerRequestId"]["value"], "provider-one");
+        assert!(call["completionId"].is_null());
+        assert_eq!(
+            call["httpStatus"],
+            if mode == "http_failure" { 500 } else { 200 }
+        );
+        assert!(!receipt.to_string().contains("model-canary-secret"));
+    }
+}
+#[tokio::test]
+async fn stopped_redacts_header_identifier_matching_token_before_rotation() {
+    let f = fixture("rotate_invalid_json").await;
+    let receipt = stop_receipt(
+        AiRun::new(profile(&f))
+            .unwrap()
+            .run("canary")
+            .await
+            .unwrap_err(),
+    );
+    assert_eq!(
+        receipt["modelCalls"][0]["gatewayCallId"]["value"],
+        "[REDACTED]"
+    );
+    assert_eq!(
+        receipt["modelCalls"][0]["gatewayCallId"]["source"],
+        "response.header.x-litellm-call-id"
+    );
+    assert!(!receipt.to_string().contains("model-canary-secret"));
+    assert!(!receipt.to_string().contains("rotated-model-token"));
 }
