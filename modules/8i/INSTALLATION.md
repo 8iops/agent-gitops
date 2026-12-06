@@ -101,3 +101,19 @@ This generic customer mechanism does not bootstrap or assume RE8CH production
 permissions. The current production Stalwart lifecycle authority remains its own
 exact reviewed inventory and writer. Nothing in these customer examples imports
 or automatically executes that production inventory.
+
+## Independent customer identity
+
+Set identity.organizationResolverMode to json for a customer-owned HTTPS resolver
+returning subject, organization and role after verifying membership. identity-rpc
+retains the earlier array-shaped canonical Identity RPC contract; omitted mode
+keeps that compatibility default. No Pillars or RE8CH endpoint is required.
+
+An optional identity.caSecretRef names a pre-existing same-namespace Secret key
+containing the customer trust bundle. It is mounted read-only and supplied through
+SSL_CERT_FILE; certificate and hostname validation remain enabled. This bundle is
+process trust configuration, so include every required customer root. The installer
+does not create, export, rotate or remove the referenced Secret.
+
+Set targetPlatform explicitly for the customer nodes. A platform absent from the
+reviewed artifact profile remains unqualified even when its schema is supported.
