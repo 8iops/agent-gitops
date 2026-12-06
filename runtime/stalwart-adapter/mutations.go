@@ -243,6 +243,29 @@ func validateAdminPatch(object string, patch map[string]any) error {
 	}
 	return nil
 }
+
+// Stalwart's registry get/set API has no client CAS state. A plan binds an
+// approved field snapshot, checks it freshly before the single write, and
+// verifies readback. An external writer can still race that read/write window.
+func snapshotConsistency() map[string]any {
+	return map[string]any{"mode": "snapshot-checked", "nativeCAS": false, "externalConcurrentWriterWindow": true}
+}
+func snapshotHash(value any) string {
+	raw, _ := json.Marshal(value)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+func approvedSnapshot(object string, row, patch map[string]any) map[string]any {
+	before := map[string]any{}
+	for key := range patch {
+		if strings.HasPrefix(key, "quotas/") {
+			before[key] = collaborationMap(row["quotas"])[strings.TrimPrefix(key, "quotas/")]
+		} else {
+			before[key] = row[key]
+		}
+	}
+	return map[string]any{"object": object, "id": row["id"], "domainId": row["domainId"], "@type": row["@type"], "fields": before}
+}
 func (a Admin) Plan(ctx context.Context, j Journal, connection, object, id string, patch map[string]any) (Plan, error) {
 	if err := validateAdminPatch(object, patch); err != nil {
 		return Plan{}, err
@@ -251,18 +274,19 @@ func (a Admin) Plan(ctx context.Context, j Journal, connection, object, id strin
 	if err != nil {
 		return Plan{}, err
 	}
-	state := collaborationString(read, "state")
 	items := collaborationItems(read)
-	if state == "" || len(items) != 1 {
-		return Plan{}, newOperationError("native mutation state required")
+	if len(items) != 1 {
+		return Plan{}, newOperationError("management object missing")
 	}
+	row := collaborationMap(items[0])
 	if quota, ok := patch["quotas/maxDiskQuota"].(float64); ok {
-		used, valid := collaborationMap(items[0])["usedDiskQuota"].(float64)
+		used, valid := row["usedDiskQuota"].(float64)
 		if !valid || used > quota {
 			return Plan{}, newOperationError("disk quota below current use")
 		}
 	}
-	return a.Data.plan(ctx, j, connection, "admin.update", map[string]any{"object": object, "id": id, "state": state, "patch": patch})
+	snapshot := approvedSnapshot(object, row, patch)
+	return a.Data.plan(ctx, j, connection, "admin.update", map[string]any{"object": object, "id": id, "patch": patch, "approvedSnapshot": snapshot, "snapshotHash": snapshotHash(snapshot), "consistency": snapshotConsistency()})
 }
 func (a Admin) Apply(ctx context.Context, j Journal, connection, hash, key string) (map[string]any, error) {
 	if j == nil || key == "" || !a.ManagementScope || a.Data == nil {
@@ -281,11 +305,19 @@ func (a Admin) Apply(ctx context.Context, j Journal, connection, hash, key strin
 	if err != nil {
 		return nil, err
 	}
-	if collaborationString(current, "state") != collaborationString(p.Arguments, "state") {
+	items := collaborationItems(current)
+	if len(items) != 1 || collaborationString(collaborationMap(p.Arguments["consistency"]), "mode") != "snapshot-checked" || snapshotHash(approvedSnapshot(object, collaborationMap(items[0]), patch)) != collaborationString(p.Arguments, "snapshotHash") {
 		_ = j.Finish(ctx, hash, "stale", nil)
-		return nil, newOperationError("native state changed")
+		return nil, &OperationError{Status: 409, Code: "plan_stale", message: "approved provider fields changed"}
 	}
-	result, err := a.method(ctx, object, "set", map[string]any{"ifInState": p.Arguments["state"], "update": map[string]any{id: patch}})
+	if quota, ok := patch["quotas/maxDiskQuota"].(float64); ok {
+		used, valid := collaborationMap(items[0])["usedDiskQuota"].(float64)
+		if !valid || used > quota {
+			_ = j.Finish(ctx, hash, "stale", nil)
+			return nil, &OperationError{Status: 409, Code: "plan_stale", message: "quota use changed"}
+		}
+	}
+	result, err := a.method(ctx, object, "set", map[string]any{"update": map[string]any{id: patch}})
 	if err != nil {
 		_ = j.Finish(ctx, hash, "outcome_unknown", nil)
 		return nil, newOperationError("management outcome unknown; inspect before retry")
@@ -316,7 +348,7 @@ func (a Admin) Apply(ctx context.Context, j Journal, connection, hash, key strin
 			return nil, newOperationError("update readback differs")
 		}
 	}
-	out := map[string]any{"status": "verified", "object": object, "id": id, "planHash": hash}
+	out := map[string]any{"status": "verified", "object": object, "id": id, "planHash": hash, "consistency": snapshotConsistency()}
 	if err = j.Finish(ctx, hash, "verified", out); err != nil {
 		return nil, newOperationError("result journal unavailable")
 	}
@@ -452,15 +484,11 @@ func (a Admin) ProvisionPlan(ctx context.Context, j Journal, connection, domainI
 	if ids, ok := found["ids"].([]any); !ok || len(ids) != 0 {
 		return Plan{}, newOperationError("account already exists or ambiguous query")
 	}
-	stateRead, err := a.method(ctx, "Account", "get", map[string]any{"ids": []string{}, "properties": []string{"id"}})
-	if err != nil {
-		return Plan{}, err
+	rows := collaborationItems(domain)
+	if len(rows) != 1 {
+		return Plan{}, newOperationError("authorized domain unavailable")
 	}
-	state := collaborationString(stateRead, "state")
-	if state == "" {
-		return Plan{}, newOperationError("account collection state required")
-	}
-	return a.Data.plan(ctx, j, connection, "admin.provision", map[string]any{"state": state, "name": name, "domainId": domainID, "description": description})
+	return a.Data.plan(ctx, j, connection, "admin.provision", map[string]any{"name": name, "domainId": domainID, "description": description, "domainSnapshotHash": snapshotHash(rows[0]), "consistency": snapshotConsistency()})
 }
 func (a Admin) ProvisionApply(ctx context.Context, j Journal, connection, hash, key string) (map[string]any, error) {
 	if j == nil || key == "" || !a.ManagementScope || a.Data == nil {
@@ -473,11 +501,26 @@ func (a Admin) ProvisionApply(ctx context.Context, j Journal, connection, hash, 
 	if p.Operation != "admin.provision" || p.Connection != connection || p.Account != a.Data.access.AccountID {
 		return nil, newOperationError("provision plan mismatch")
 	}
-	if _, err = a.Read(ctx, "Domain", collaborationString(p.Arguments, "domainId")); err != nil {
+	domain, err := a.Read(ctx, "Domain", collaborationString(p.Arguments, "domainId"))
+	if err != nil {
 		return nil, err
 	}
+	rows := collaborationItems(domain)
+	if len(rows) != 1 || collaborationString(collaborationMap(p.Arguments["consistency"]), "mode") != "snapshot-checked" || snapshotHash(rows[0]) != collaborationString(p.Arguments, "domainSnapshotHash") {
+		_ = j.Finish(ctx, hash, "stale", nil)
+		return nil, &OperationError{Status: 409, Code: "plan_stale", message: "approved domain changed"}
+	}
+	found, err := a.method(ctx, "Account", "query", map[string]any{"filter": map[string]any{"name": p.Arguments["name"], "domainId": p.Arguments["domainId"]}, "limit": 2})
+	if err != nil {
+		return nil, err
+	}
+	ids, ok := found["ids"].([]any)
+	if !ok || len(ids) != 0 {
+		_ = j.Finish(ctx, hash, "stale", nil)
+		return nil, &OperationError{Status: 409, Code: "plan_stale", message: "account name no longer available"}
+	}
 	object := map[string]any{"@type": "User", "name": p.Arguments["name"], "domainId": p.Arguments["domainId"], "description": p.Arguments["description"]}
-	result, err := a.method(ctx, "Account", "set", map[string]any{"ifInState": p.Arguments["state"], "create": map[string]any{"user": object}})
+	result, err := a.method(ctx, "Account", "set", map[string]any{"create": map[string]any{"user": object}})
 	if err != nil {
 		_ = j.Finish(ctx, hash, "outcome_unknown", nil)
 		return nil, newOperationError("provision outcome unknown; inspect before retry")
@@ -501,7 +544,7 @@ func (a Admin) ProvisionApply(ctx context.Context, j Journal, connection, hash, 
 		_ = j.Finish(ctx, hash, "readback_mismatch", map[string]any{"id": id})
 		return nil, newOperationError("account readback differs")
 	}
-	out := map[string]any{"status": "verified", "id": id, "credentialsProvisioned": false, "loginVerified": false}
+	out := map[string]any{"status": "verified", "id": id, "credentialsProvisioned": false, "loginVerified": false, "consistency": snapshotConsistency()}
 	if err = j.Finish(ctx, hash, "verified", out); err != nil {
 		return nil, newOperationError("provision journal unavailable")
 	}

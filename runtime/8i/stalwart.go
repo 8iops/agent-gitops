@@ -132,7 +132,7 @@ func (r *Runtime) componentEndpoint(auth Authenticator) http.Handler {
 		}
 		if recorder.Code >= 400 {
 
-			allowed := map[string]bool{"operation_unconfirmed": true, "rotation_unknown": true, "revocation_unknown": true, "invalid_request": true, "connection_denied": true, "binding_invalid": true, "provider_operation_failed": true, "not_found": true, "invalid_arguments": true, "permission_denied": true, "not_permitted": true, "conflict": true, "not_supported": true}
+			allowed := map[string]bool{"plan_stale": true, "operation_unconfirmed": true, "rotation_unknown": true, "revocation_unknown": true, "invalid_request": true, "connection_denied": true, "binding_invalid": true, "provider_operation_failed": true, "not_found": true, "invalid_arguments": true, "permission_denied": true, "not_permitted": true, "conflict": true, "not_supported": true}
 			if !allowed[problem.Error] {
 				problem.Error = "component_request_rejected"
 			}
