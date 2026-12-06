@@ -99,3 +99,31 @@ def test_missing_profile_is_rejected():
 def test_unknown_lock_version_cannot_fall_back_to_legacy():
     with pytest.raises(ValueError,match="unsupported runtime lock"):
         renderer.installation_gate({"schemaVersion":3,"qualificationGaps":[]},binding()["spec"])
+
+
+def test_customer_identity_modes_and_ca_use_private_retained_reference():
+    value=binding();value['spec']['identity'].update(organizationResolverMode='json',caSecretRef={'name':'customer-trust','key':'root.pem'})
+    result=renderer.render(value);pod=result['objects'][0]['spec']['template']['spec']
+    env={e['name']:e for e in pod['containers'][0]['env']}
+    assert env['EIGHTI_ORGANIZATION_RESOLVER_MODE']['value']=='json'
+    assert env['SSL_CERT_FILE']['value']=='/etc/8i/customer-trust/ca.crt'
+    assert pod['volumes']==[{'name':'identity-trust','secret':{'secretName':'customer-trust','items':[{'key':'root.pem','path':'ca.crt'}]}}]
+    assert pod['containers'][0]['volumeMounts']==[{'name':'identity-trust','mountPath':'/etc/8i/customer-trust','readOnly':True}]
+    assert all(o['kind']!='Secret' for o in result['objects'])
+    del value['spec']['identity']['organizationResolverMode'];del value['spec']['identity']['caSecretRef']
+    pod=renderer.render(value)['objects'][0]['spec']['template']['spec']
+    assert next(e['value'] for e in pod['containers'][0]['env'] if e['name']=='EIGHTI_ORGANIZATION_RESOLVER_MODE')=='identity-rpc'
+    assert 'volumes' not in pod
+
+@pytest.mark.parametrize('bad',[{'organizationResolverMode':'permissive'},{'caSecretRef':{'name':'../other','key':'ca'}},{'caSecretRef':{'name':'trust','key':'../key'}},{'caSecretRef':{'name':'trust','key':'ca','value':'material'}}])
+def test_customer_identity_configuration_refuses_mode_or_reference_escape(bad):
+    value=binding();value['spec']['identity'].update(bad)
+    with pytest.raises(jsonschema.ValidationError):renderer.render(value)
+
+
+def test_schema_supported_platform_is_not_automatically_qualified():
+    value=binding();value['spec']['targetPlatform']='linux/arm64'
+    result=renderer.render(value)
+    assert result['objects'][0]['spec']['template']['spec']['nodeSelector']=={'kubernetes.io/arch':'arm64'}
+    assert not result['installation']['activationPermitted']
+    assert 'core artifact platform qualification differs' in result['installation']['qualificationGaps']
