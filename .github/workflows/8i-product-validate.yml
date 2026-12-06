@@ -21,7 +21,7 @@ jobs:
     - run: python3 operations/product/check_contracts.py
     - run: go test -C runtime/8i -race ./...
     - run: go test -C runtime/stalwart-adapter -race ./...
-    - run: runtime/8i/test-postgres.sh
+    - run: bash runtime/8i/test-postgres.sh
     - run: python api/product/stalwart/qa/contract.py
     - name: Preserve workflow failure evidence
       if: failure()

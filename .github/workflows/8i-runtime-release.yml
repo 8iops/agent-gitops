@@ -29,7 +29,7 @@ jobs:
     - name: Test independent runtime
       run: go test -C runtime/8i -race ./...
     - name: Test PostgreSQL business lifecycle
-      run: runtime/8i/test-postgres.sh
+      run: bash runtime/8i/test-postgres.sh
     - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
       with:
         registry: ghcr.io
