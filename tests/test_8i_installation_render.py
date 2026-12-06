@@ -127,3 +127,31 @@ def test_schema_supported_platform_is_not_automatically_qualified():
     assert result['objects'][0]['spec']['template']['spec']['nodeSelector']=={'kubernetes.io/arch':'arm64'}
     assert not result['installation']['activationPermitted']
     assert 'core artifact platform qualification differs' in result['installation']['qualificationGaps']
+
+
+def test_external_provider_snapshot_is_scoped_and_requires_artifact_capability():
+    value=binding();value['spec']['integration']={'custodySecretRef':{'name':'customer-provider-custody'},'fileKeys':['credential-files.json','alice.json','upstream-bindings.json','upstream-token'],'snapshotRevision':'reviewed-v1','stalwartOrigin':'https://mail.customer.example','upstreamBindings':True}
+    package=renderer.render(value);pod=package['objects'][0]['spec']['template']['spec'];env={e['name']:e for e in pod['containers'][0]['env']}
+    assert env['EIGHTI_STALWART_ORIGIN']['value']=='https://mail.customer.example'
+    assert env['EIGHTI_STALWART_CREDENTIAL_FILES']['value']=='/var/run/eighti-custody/credential-files.json'
+    assert pod['securityContext']['runAsUser']==65532 and pod['securityContext']['fsGroup']==65532
+    assert pod['initContainers'][0]['image']==value['spec']['runtimeArtifact']['image']
+    assert pod['initContainers'][0]['args'][0]=='prepare-custody'
+    assert next(v for v in pod['volumes'] if v['name']=='custody-input')['secret']['defaultMode']==0o440
+    assert all(v['name']!='custody-input' for v in pod['containers'][0]['volumeMounts'])
+    assert next(v for v in pod['containers'][0]['volumeMounts'] if v['name']=='custody-output')['readOnly']
+    assert package['objects'][0]['spec']['template']['metadata']['annotations']['products.8iops.com/custody-snapshot']=='reviewed-v1'
+    assert not package['installation']['activationPermitted']
+    assert 'artifact does not provide the reviewed custody snapshot command' in package['installation']['qualificationGaps']
+    updated=copy.deepcopy(value);updated['spec']['integration']['snapshotRevision']='reviewed-v2'
+    assert renderer.render(updated)['installation']['objectsDigest']!=package['installation']['objectsDigest']
+
+@pytest.mark.parametrize('mutation',['missing-mapping','missing-upstream','origin-userinfo','origin-path','input-escape'])
+def test_provider_snapshot_refuses_ambiguous_or_unbounded_bindings(mutation):
+    value=binding();setting={'custodySecretRef':{'name':'customer-provider-custody'},'fileKeys':['credential-files.json','upstream-bindings.json'],'snapshotRevision':'v1','stalwartOrigin':'https://mail.customer.example','upstreamBindings':True};value['spec']['integration']=setting
+    if mutation=='missing-mapping':setting['fileKeys'].remove('credential-files.json')
+    elif mutation=='missing-upstream':setting['fileKeys'].remove('upstream-bindings.json')
+    elif mutation=='origin-userinfo':setting['stalwartOrigin']='https://user:password@mail.customer.example'
+    elif mutation=='origin-path':setting['stalwartOrigin']+='/outside'
+    else:setting['fileKeys'].append('file..escape')
+    with pytest.raises((ValueError,jsonschema.ValidationError)):renderer.render(value)

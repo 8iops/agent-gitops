@@ -320,6 +320,69 @@
             "linux/arm64"
           ],
           "default": "linux/amd64"
+        },
+        "integration": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "custodySecretRef",
+            "fileKeys",
+            "snapshotRevision"
+          ],
+          "properties": {
+            "custodySecretRef": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                }
+              }
+            },
+            "fileKeys": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$"
+              }
+            },
+            "snapshotRevision": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            },
+            "stalwartOrigin": {
+              "type": "string",
+              "pattern": "^https://"
+            },
+            "upstreamBindings": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "stalwartOrigin"
+              ]
+            },
+            {
+              "required": [
+                "upstreamBindings"
+              ],
+              "properties": {
+                "upstreamBindings": {
+                  "const": true
+                }
+              }
+            }
+          ]
         }
       }
     }
