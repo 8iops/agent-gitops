@@ -82,3 +82,37 @@ func TestAdminHTTPProjectsProviderSecretsOut(t *testing.T) {
 		t.Fatal("allowed quota metadata disappeared")
 	}
 }
+
+func TestHTTPFileListDiscoversOwnRootWithoutGuessedPath(t *testing.T) {
+	forbiddenReads := 0
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/jmap/session" {
+			writeJSON(w, 200, map[string]any{"apiUrl": "/jmap/", "capabilities": map[string]any{collaborationFiles: map[string]any{}}, "accounts": map[string]any{"acct": map[string]any{"accountCapabilities": map[string]any{collaborationFiles: map[string]any{}}}}})
+			return
+		}
+		if r.URL.Path != "/dav/file/" {
+			forbiddenReads++
+			http.Error(w, "foreign path", 403)
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(207)
+		w.Write([]byte(`<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/file/</d:href><d:propstat><d:prop><d:current-user-principal><d:href>/dav/pal/alice%40canary.test/</d:href></d:current-user-principal></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:response><d:href>/dav/file/alice%40canary.test/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:response><d:href>/dav/file/other/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`))
+	}))
+	defer provider.Close()
+	h := Handler{Origin: provider.URL, Resolve: func(context.Context, *http.Request, string) (Principal, Access, error) {
+		return Principal{Tenant: "org", Subject: "alice"}, Access{Tenant: "org", Subject: "alice", AccountID: "acct", CredentialRef: "opaque", Bearer: "private-fixture", Scopes: []string{"files.read"}, ExpiresAt: time.Now().Add(time.Hour)}, nil
+	}}
+	request := httptest.NewRequest("POST", "/v1/files/list", strings.NewReader(`{"connectionRef":"connection://own"}`))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, request)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "alice%40canary.test/") || strings.Contains(w.Body.String(), "/other/") {
+		t.Fatalf("root discovery %d %s", w.Code, w.Body.String())
+	}
+	request = httptest.NewRequest("POST", "/v1/files/list", strings.NewReader(`{"connectionRef":"connection://own","href":"/dav/file/other/"}`))
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, request)
+	if w.Code != 403 || forbiddenReads != 0 {
+		t.Fatalf("foreign root %d reads%d", w.Code, forbiddenReads)
+	}
+}

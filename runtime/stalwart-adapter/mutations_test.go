@@ -119,7 +119,7 @@ func TestAdminPatchIsBounded(t *testing.T) {
 	}
 }
 
-func TestManagementProvisionAndUpdateHaveNativeStateAndReadback(t *testing.T) {
+func TestManagementProvisionAndUpdateUseExplicitSnapshotsAndReadback(t *testing.T) {
 	creates, updates := 0, 0
 	description := "old"
 	c, srv := collaborationFixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +137,7 @@ func TestManagementProvisionAndUpdateHaveNativeStateAndReadback(t *testing.T) {
 		var args map[string]any
 		_ = json.Unmarshal(body.Calls[0][0], &method)
 		_ = json.Unmarshal(body.Calls[0][1], &args)
-		result := map[string]any{"state": "s1"}
+		result := map[string]any{}
 		switch method {
 		case "x:Domain/get":
 			result["list"] = []any{map[string]any{"id": "domain", "name": "example.test"}}
@@ -151,8 +151,8 @@ func TestManagementProvisionAndUpdateHaveNativeStateAndReadback(t *testing.T) {
 				result["list"] = []any{map[string]any{"id": "user", "name": "alice", "domainId": "domain", "description": description}}
 			}
 		case "x:Account/set":
-			if args["ifInState"] != "s1" {
-				t.Fatal("missing native state")
+			if _, exists := args["ifInState"]; exists {
+				t.Fatal("registry API does not expose client CAS")
 			}
 			if create := collaborationMap(args["create"]); len(create) > 0 {
 				creates++
@@ -188,6 +188,20 @@ func TestManagementProvisionAndUpdateHaveNativeStateAndReadback(t *testing.T) {
 	}
 	if _, err = a.ProvisionApply(context.Background(), j, "connection://admin", plan.Hash, "create"); err == nil {
 		t.Fatal("provision replay")
+	}
+	plan, err = a.Plan(context.Background(), j, "connection://admin", "Account", "user", map[string]any{"description": "new"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	description = "external writer"
+	if _, err = a.Apply(context.Background(), j, "connection://admin", plan.Hash, "stale"); err == nil {
+		t.Fatal("stale approved snapshot was accepted")
+	}
+	if updates != 0 {
+		t.Fatal("stale snapshot performed native update")
+	}
+	if _, err = a.Apply(context.Background(), j, "connection://admin", plan.Hash, "stale"); err == nil {
+		t.Fatal("stale claim was replayable")
 	}
 	plan, err = a.Plan(context.Background(), j, "connection://admin", "Account", "user", map[string]any{"description": "new"})
 	if err != nil {

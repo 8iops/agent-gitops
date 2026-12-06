@@ -84,3 +84,30 @@ from the repository root. It starts the real Go Handler and a local native
 JMAP/DAV provider fixture, tests all twenty operations with all thirteen registered
 checks, generated positive and negative cases and stateful plan/apply/replay.
 It does not claim production OAuth, custody, PG-journal or Stalwart acceptance.
+
+Registry management uses `snapshot-checked` consistency: real Stalwart 1.0.1
+`x:Account/get` and `x:Domain/get` omit state, and registry set does not implement
+client `ifInState` CAS. Plans bind the exact approved fields/domain snapshot;
+apply re-reads them, rejects stale plans, performs only the approved patch and
+verifies native readback. An external writer can race between fresh read and
+write; `nativeCAS=false` and `externalConcurrentWriterWindow=true` are explicit
+in plan and apply receipts. Unknown results cannot replay. Credential rotation
+and revocation remain library-only and their native-state prerequisites are
+not proven by management snapshot support.
+
+### Actual provider acceptance profile
+
+The opt-in `runtime/8i/qa/real_provider/check.py` targets an isolated, loopback-only
+Stalwart 1.0.1 stack and the product HTTP mount with verified OIDC, ordinary 0600
+customer credential files and a non-superuser PostgreSQL runtime. It exercises all
+20 operations and their schema checks; fixture-generated tests remain separate.
+The actual-provider profile uses inherited native AppPasswords. Credential
+rotation/revocation library routines are not mounted HTTP capabilities and are
+not included in this profile. They still require native state/conditional-write
+semantics that the tested registry API does not provide; do not advertise their
+fixture success as actual-provider credential lifecycle acceptance.
+
+The macOS acceptance launcher installs an explicit process-local test CA while
+retaining production identity/provider handlers. This does not prove the Linux
+image entrypoint, customer Secret projection or one-command installation; those
+require the separate deployment acceptance. No production credentials are inputs.
