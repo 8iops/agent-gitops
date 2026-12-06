@@ -110,6 +110,8 @@ def object_ref(item: dict) -> dict:
     result = {"apiVersion": item["apiVersion"], "kind": item["kind"], "name": metadata["name"]}
     if metadata.get("namespace"):
         result["namespace"] = metadata["namespace"]
+    if metadata.get("uid"):
+        result["uid"] = metadata["uid"]
     return result
 
 
@@ -417,7 +419,7 @@ class Executor:
                 # The exact object passed strict server dry-run above. Avoid a
                 # second OpenAPI download for each write across the public edge.
                 argv.append("--validate=false")
-            argv += ["-f", "-"]
+            argv += ["-f", "-", "-o", "json"]
             for attempt in range(3 if require_existing else 1):
                 current = self.with_existing_versions([item])[0] if require_existing else item
                 try:
@@ -430,9 +432,22 @@ class Executor:
                                       f"--field-manager={field_manager}"]
                         if dry_run:
                             patch_argv.append("--dry-run=server")
-                        self.command(patch_argv, json.dumps(patch), timeout=120)
+                        response = self.command(patch_argv + ["-o", "json"], json.dumps(patch), timeout=120)
                     else:
-                        self.command(argv, json.dumps(current), timeout=120, redact=object_identity(item) in self._restricted_identities)
+                        response = self.command(argv, json.dumps(current), timeout=120, redact=object_identity(item) in self._restricted_identities)
+                    if not dry_run:
+                        try:
+                            observed = json.loads(response.stdout)
+                            meta = observed["metadata"]
+                            if (observed["apiVersion"] != item["apiVersion"] or observed["kind"] != item["kind"]
+                                or meta.get("name") != item["metadata"]["name"]
+                                or meta.get("namespace") != item["metadata"].get("namespace")
+                                or not isinstance(meta.get("uid"), str) or not meta["uid"]
+                                or (item["metadata"].get("uid") and item["metadata"]["uid"] != meta["uid"])):
+                                raise ValueError()
+                            item["metadata"]["uid"] = meta["uid"]
+                        except (ValueError, KeyError, TypeError):
+                            raise Rejected("SSA returned no matching server object identity") from None
                     break
                 except Rejected as error:
                     if not require_existing or attempt == 2 or not (resource_version_conflict(str(error)) or transient_kube_error(str(error))):
@@ -574,6 +589,8 @@ class Executor:
 
     def delete_bound(self, ref: dict) -> None:
         """One CAS deletion; never refresh preconditions or retry a changed name."""
+        if not isinstance(ref.get("uid"), str) or not ref["uid"]:
+            raise Rejected("legacy accepted object has no UID; explicit reapply/adoption required")
         api, kind, name = ref["apiVersion"], ref["kind"], ref["name"]
         namespace = ref.get("namespace")
         discovery = "/apis/" + api if "/" in api else "/api/" + api
@@ -874,7 +891,7 @@ class Executor:
                 "payloadDigest": operation["bundle"]["payloadDigest"],
                 "appliedDigest": operation["bundle"]["digest"],
                 "healthyDigest": operation["bundle"]["digest"], "inventoryDigest": manifest["inventoryDigest"],
-                "inventory": manifest["inventory"], "objectRefs": [object_ref(item) for item in objects],
+                "inventory": manifest["inventory"], "objectRefs": [object_ref(by_identity[object_identity(item)]) for item in objects],
                 "history": history, "sequence": operation["sequence"],
                 "updatedAt": self.now().isoformat(), "blocked": False,
             }

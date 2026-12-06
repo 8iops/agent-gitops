@@ -158,6 +158,9 @@ class Runner:
         self.calls.append((argv, kwargs.get("input")))
         if self.conflict and "--dry-run=server" in argv and "--force-conflicts" not in argv:
             return subprocess.CompletedProcess(argv, 1, "", "field manager conflict")
+        if argv[:2] == ["kubectl", "apply"]:
+            body=json.loads(kwargs["input"]);body["metadata"].setdefault("uid","fixture-uid")
+            return subprocess.CompletedProcess(argv,0,json.dumps(body),"")
         if argv[:2] == ["kubectl", "get"]:
             body = self.live or {"metadata": {"generation": 2}, "spec": {"replicas": 1},
                                  "status": {"observedGeneration": 2, "updatedReplicas": 1,
@@ -287,6 +290,7 @@ def test_reconcile_dry_runs_applies_persists_and_is_idempotent(tmp_path):
     assert "--field-manager=re8ch-release/demo" in apply_calls[1][0]
     persisted = json.loads((tmp_path / "state/state/demo.json").read_text())
     assert persisted["inventory"] == ["apps/Deployment/demo/demo"]
+    assert persisted["objectRefs"][0]["uid"] == "fixture-uid"
     assert persisted["bundleReference"] == "oci://registry.example/releases/demo"
     assert persisted["payloadDigest"] == operation["bundle"]["payloadDigest"]
     count = len(runner.calls)
@@ -727,3 +731,17 @@ def test_blocked_reset_resolves_accepted_bundle_after_inventory_change(tmp_path)
     contract_path.write_text(yaml.safe_dump(value))
     assert materialize.accepted_bundle(cm_path, contract_path, allow_blocked=True) == {
         "reference": state["bundleReference"], "digest": state["appliedDigest"]}
+
+def test_repeated_ssa_receipts_cannot_replace_bound_uid():
+    item={"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"demo","namespace":"demo"}}
+    calls=[]
+    def run(argv,**kwargs):
+        obj=json.loads(kwargs["input"]);obj["metadata"]["uid"]="first" if not calls else "replacement"
+        calls.append(obj)
+        return subprocess.CompletedProcess(argv,0,json.dumps(obj),"")
+    instance=executor.Executor(runner=run)
+    instance.apply([item],"reviewed",False)
+    assert executor.object_ref(item)["uid"]=="first"
+    with pytest.raises(executor.Rejected,match="server object identity"):
+        instance.apply([item],"reviewed",False)
+    assert item["metadata"]["uid"]=="first"
