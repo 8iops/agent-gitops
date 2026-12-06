@@ -225,7 +225,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:9d61353a1ecdfbadbf0618f65c68fcd0994a53421e2b6b535e9bce6f87e62e0b
+        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:44c46925a492f5e8707059161d39e6423b2a86667688620c80fb623815807ce3
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
