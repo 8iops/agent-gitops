@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "sourceRepository": "re8ch/identity-gitops",
+  "sourceRevision": "532ff20a7c1f7d42a4a40dc342d67351a66080a6",
+  "migrationSourceOwner": "8iops/agent-gitops",
+  "execution": "historical source only; no automatic replay; existing state requires bounded owner handoff",
+  "canonicalIdentityDependencies": [
+    "core.organizations",
+    "core.organization_members",
+    "core.user_active_organizations",
+    "api.current_user_id",
+    "core.can_access_tenant_resources"
+  ],
+  "migrations": [
+    {
+      "order": 1,
+      "sourcePath": "clusters/re8ch/agent-town-presence.yaml",
+      "manifest": "operations/agent-town/migrations/agent-town-presence.yaml",
+      "manifestSHA256": "2660a3a8af5112efaa0fae203d0b0ff4f8b5e4695158c5e888311b2ad529b584",
+      "sql": "operations/agent-town/migrations/agent-town-presence.sql",
+      "sqlSHA256": "8164388260e2b233dd8155575151e83d9cd7875b7666ea2f792762c960f523b4",
+      "objectName": "supabase-agent-town-presence-v1"
+    },
+    {
+      "order": 2,
+      "sourcePath": "clusters/re8ch/codex-session-presence.yaml",
+      "manifest": "operations/agent-town/migrations/codex-session-presence.yaml",
+      "manifestSHA256": "efbc8a8614ca3c7e8aadba6f82b2da584e7ad33d1fdb1a07ce23f50ef2f6fd5b",
+      "sql": "operations/agent-town/migrations/codex-session-presence.sql",
+      "sqlSHA256": "cdfb5459f595652f73d1b69271d261577ff702894f9582d2f2956d6b409c73b6",
+      "objectName": "supabase-codex-session-presence-v1"
+    },
+    {
+      "order": 3,
+      "sourcePath": "clusters/re8ch/agent-directory-v2.yaml",
+      "manifest": "operations/agent-town/migrations/agent-directory-v2.yaml",
+      "manifestSHA256": "fffe2a110236b484d150a3968e95356b91f089978694cbfb3e1278bbc003cc92",
+      "sql": "operations/agent-town/migrations/agent-directory-v2.sql",
+      "sqlSHA256": "3e21b1a6af92ca80a459ec1eb9998db35870cff0ca530f8ed5cfa36a5784d337",
+      "objectName": "supabase-agent-directory-v2"
+    },
+    {
+      "order": 4,
+      "sourcePath": "clusters/re8ch/agent-federation-channels.yaml",
+      "manifest": "operations/agent-town/migrations/agent-federation-channels.yaml",
+      "manifestSHA256": "a0dbc6a1562950190f58408de815de6704167f2998c155ca1740587f56c85fba",
+      "sql": "operations/agent-town/migrations/agent-federation-channels.sql",
+      "sqlSHA256": "7f12a87b26f9e4406f1e0b40dc2b855a3538ae69c116eca35966de37a312be2d",
+      "objectName": "supabase-agent-federation-channels-v1"
+    },
+    {
+      "order": 5,
+      "sourcePath": "clusters/re8ch/agent-federation-dispatch.yaml",
+      "manifest": "operations/agent-town/migrations/agent-federation-dispatch.yaml",
+      "manifestSHA256": "8539f93fefbefaca18e845355d138abbfcdfa7df4c628620836d9670c1b0b568",
+      "sql": "operations/agent-town/migrations/agent-federation-dispatch.sql",
+      "sqlSHA256": "20844f9ef62fd86b354d0bd61e5eda578c2c65b667f40ce5006cd1f1a30c6dba",
+      "objectName": "supabase-agent-federation-dispatch-v1"
+    }
+  ]
+}

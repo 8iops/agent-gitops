@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Deterministic customer installation renderer. No cluster or credential client."""
+import argparse
+import copy
+import hashlib
+import json
+from pathlib import Path
+from urllib.parse import urlparse
+
+import jsonschema
+
+ROOT = Path(__file__).resolve().parents[2]
+PRODUCT = ROOT / "modules/8i"
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+def digest(value):
+    return "sha256:" + hashlib.sha256(canonical(value)).hexdigest()
+
+def render(binding):
+    binding = copy.deepcopy(binding)
+    schema = json.loads((PRODUCT / "installation.schema.json").read_text())
+    jsonschema.Draft202012Validator.check_schema(schema)
+    jsonschema.validate(binding, schema)
+    lock = json.loads((PRODUCT / "runtime.lock.json").read_text())
+    spec = binding["spec"]
+    qualified = lock["runtimeArtifact"] is not None and spec["runtimeArtifact"] == lock["runtimeArtifact"]
+    if lock["runtimeArtifact"] is not None and not qualified:
+        raise ValueError("runtime artifact must match the reviewed immutable producer lock")
+    for endpoint in (spec["identity"]["issuer"], spec["identity"]["organizationResolver"]):
+        parsed = urlparse(endpoint)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError("Identity bindings must be credential-free HTTPS endpoints")
+    parsed = urlparse(spec["publicOrigin"])
+    if parsed.scheme != "https" or not parsed.hostname or parsed.path not in ("", "/") or parsed.query or parsed.fragment or parsed.username or parsed.password:
+        raise ValueError("publicOrigin must be a credential-free HTTPS origin")
+    name = "i8-" + spec["installationId"]
+    ns = spec["namespace"]
+    labels = {"app.kubernetes.io/name": "8i", "app.kubernetes.io/instance": spec["installationId"]}
+    env = [
+        {"name":"EIGHTI_LISTEN","value":":8080"},
+        {"name":"EIGHTI_OIDC_ISSUER","value":spec["identity"]["issuer"]},
+        {"name":"EIGHTI_OIDC_AUDIENCE","value":spec["identity"]["audience"]},
+        {"name":"EIGHTI_ORGANIZATION_RESOLVER","value":spec["identity"]["organizationResolver"]},
+        {"name":"EIGHTI_DATABASE_URL","valueFrom":{"secretKeyRef":spec["databaseSecretRef"]}},
+    ]
+    # No legacy host controllers, kube token, broker secrets or default platform
+    # DSN are copied. A customer allocates and migrates the isolated application DB.
+    pod = {"automountServiceAccountToken": False,
+           "containers": [{"name": "runtime", "image": spec["runtimeArtifact"]["image"],
+                           "ports": [{"name": "mcp", "containerPort": 8080}],
+                           "env": env, "resources": spec["resources"],
+                           "readinessProbe": {"httpGet": {"path": "/readyz", "port": "mcp"}},
+                           "livenessProbe": {"httpGet": {"path": "/livez", "port": "mcp"}}}]}
+    if spec.get("imagePullSecret"):
+        pod["imagePullSecrets"] = [{"name": spec["imagePullSecret"]}]
+    objects = [
+        {"apiVersion": "apps/v1", "kind": "Deployment",
+         "metadata": {"name": name, "namespace": ns, "labels": labels},
+         "spec": {"replicas": 1, "selector": {"matchLabels": labels},
+                  "template": {"metadata": {"labels": labels}, "spec": pod}}},
+        {"apiVersion": "v1", "kind": "Service",
+         "metadata": {"name": name, "namespace": ns, "labels": labels},
+         "spec": {"type": "ClusterIP", "selector": labels,
+                  "ports": [{"name": "mcp", "port": 8080, "targetPort": "mcp"}]}}
+    ]
+    component_owners = {"Deployment/"+name:"8i-runtime", "Service/"+name:"8i-runtime"}
+    adoptions = {}
+    for component in spec.get("components",[]):
+        obj = component["object"]
+        meta = obj["metadata"]
+        if meta.get("namespace") != ns or not __import__("re").fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", meta.get("name","")) or meta["name"] in {"tenant-api","admin-api","tenant-control-controller","tenant-provider-reconciler","postgresql-provider"}:
+            raise ValueError("component escapes exact installation owner prefix")
+        key=obj["kind"]+"/"+meta["name"]
+        if key in component_owners: raise ValueError("duplicate component identity")
+        if obj["kind"] in {"Deployment","StatefulSet","CronJob"}:
+            workload=obj["spec"].get("jobTemplate",{}).get("spec",{}) if obj["kind"]=="CronJob" else obj["spec"]
+            podspec=workload.get("template",{}).get("spec",{})
+            if any(podspec.get(k) for k in ("hostNetwork","hostPID","hostIPC","serviceAccountName")):
+                raise ValueError("component cannot acquire host execution scope")
+            if any("hostPath" in x for x in podspec.get("volumes",[])) or obj["spec"].get("volumeClaimTemplates"):
+                raise ValueError("customer allocates retained data; no host paths or implicit PVC allocation")
+            for container in podspec.get("containers",[])+podspec.get("initContainers",[]):
+                if "@sha256:" not in container.get("image","") or container.get("securityContext",{}).get("privileged"):
+                    raise ValueError("component image must be immutable and unprivileged")
+            podspec["automountServiceAccountToken"]=False
+        elif obj["kind"]=="Service" and obj["spec"].get("type","ClusterIP") != "ClusterIP":
+            raise ValueError("public exposure is a separate customer-approved binding")
+        objects.append(obj)
+        component_owners[key]=component["owner"]
+        if component.get("reviewedHandoff"): adoptions[key]=component["reviewedHandoff"]
+    retained=spec.get("retainedReferences",[])
+    if any(r["namespace"]!=ns for r in retained):raise ValueError("retained reference crosses installation namespace")
+    blocked = list(lock["qualificationGaps"])
+    if not qualified and not blocked:
+        blocked.append("runtime artifact is not qualified")
+    record = {
+        "apiVersion": "products.8iops.com/v1alpha1", "kind": "InstallationRender",
+        "installationId": spec["installationId"],
+        "target": spec["target"],
+        "acceptedStateKey": ["8i", spec["target"]["clusterIdentityDigest"], spec["installationId"]],
+        "runtimeArtifact": spec["runtimeArtifact"],
+        "bindingDigest": digest(binding), "objectsDigest": digest(objects),
+        "componentOwners": component_owners, "reviewedHandoffs": adoptions, "retainedReferences": retained,
+        "inventory": [{"kind": o["kind"], "namespace": ns, "name": o["metadata"]["name"], "revokeDisposition":"stop-and-retain" if o["kind"]=="StatefulSet" else "delete-runtime"} for o in objects],
+        "activationPermitted": qualified and not blocked, "qualificationGaps": blocked,
+        "dataDisposition": "retain; uninstall must not delete host namespace, DB, Secret or persistent data",
+        "status": "rendered-not-installed"}
+    return {"binding": binding, "objects": objects, "installation": record}
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("binding", type=Path)
+    p.add_argument("--output", required=True, type=Path)
+    p.add_argument("--require-qualified", action="store_true")
+    args = p.parse_args()
+    result = render(json.loads(args.binding.read_text()))
+    if args.require_qualified and result["installation"]["qualificationGaps"]:
+        raise SystemExit("Producer qualification incomplete: " + "; ".join(result["installation"]["qualificationGaps"]))
+    args.output.mkdir(parents=True, exist_ok=True)
+    (args.output / "package.json").write_text(json.dumps(result, indent=2) + "\n")
+    (args.output / "objects.json").write_text(json.dumps({"apiVersion": "v1", "kind": "List", "items": result["objects"]}, indent=2) + "\n")
+    (args.output / "installation.json").write_text(json.dumps(result["installation"], indent=2) + "\n")
+    print(json.dumps({"output": str(args.output), "objectsDigest": result["installation"]["objectsDigest"],
+                      "activationPermitted": result["installation"]["activationPermitted"]}))
+
+if __name__ == "__main__":
+    main()
+

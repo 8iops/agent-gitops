@@ -1,0 +1,16 @@
+{
+  "repository": "re8ch/service-backend",
+  "revision": "bcf9df953028986709e055ca2dc0b6b4986df315",
+  "extractedBusinessRules": [
+    "platform/apps/tenant-mcp/skills.go"
+  ],
+  "boundary": "Independent product module; no runtime import or binary dependency on producer. New auth/storage/session adapters are owned here.",
+  "sourceHashes": {
+    "platform/apps/tenant-mcp/skills.go": "7514bee771301af1f44eb3fa4b6503565a7178c37d03ab249ae969c40a003990"
+  },
+  "inputSchemas": {
+    "snapshot": "tools.json",
+    "sha256": "0ff9cf5343eee7ef9ea05c12169270ceeda12d86a2be255f4875e48ce17b74ad",
+    "origin": "fb0e6a2f9fcef6cd33613c2c547a49cead559a9a"
+  }
+}

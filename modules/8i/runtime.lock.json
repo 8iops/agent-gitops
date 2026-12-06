@@ -1,0 +1,23 @@
+{
+  "runtimeArtifact": null,
+  "producerRepository": "8iops/agent-gitops",
+  "runtimeInterface": {
+    "listenPort": 8080,
+    "livenessPath": "/livez",
+    "readinessPath": "/readyz",
+    "profile": "8i-product-only",
+    "environment": [
+      "EIGHTI_LISTEN",
+      "EIGHTI_DATABASE_URL",
+      "EIGHTI_OIDC_ISSUER",
+      "EIGHTI_OIDC_AUDIENCE",
+      "EIGHTI_ORGANIZATION_RESOLVER"
+    ]
+  },
+  "qualificationGaps": [
+    "Independent 8i runtime image digest and verified source have not been locked",
+    "Independent runtime Postgres/OIDC/organization-resolver and customer acceptance must pass",
+    "Agenttown and Stalwart customer component recipes and data preservation must be accepted"
+  ],
+  "sourceEvidence": "No tenant-mcp/shared host runtime may be installed as the 8i product."
+}
