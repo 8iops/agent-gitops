@@ -43,7 +43,9 @@ Catalog invocation is implemented through the currently published audience and
 exact revision/tool. Only an explicitly configured HTTPS endpoint with matching
 bindingRef can execute. `EIGHTI_UPSTREAM_BINDINGS_FILE` names JSON mapping each
 bindingRef to `{endpoint,ownerOrganization,allowedTools,tokenFile,caFile?}`. Token files must be private (0600 or
-stricter); their bytes are read fresh, never inherited from the caller, printed,
+stricter), owned by the runtime effective UID and opened as ordinary files
+without following symlinks. Prepare Kubernetes projections into ordinary private
+custody files before use. Their bytes are read fresh, never inherited from the caller, printed,
 or stored in operation receipts. Optional customer CA files add trust without
 disabling hostname/certificate checks. Redirects are rejected. Only the existing
 binding-reference auth mode is supported. The binding owner must match the

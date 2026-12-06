@@ -8,10 +8,12 @@ import (
 	"errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -108,15 +110,11 @@ func (r *Runtime) invokeCatalog(ctx context.Context, req *http.Request, p Princi
 	if !allowed {
 		return nil, fail(403, "upstream_tool_denied")
 	}
-	info, e := os.Stat(binding.TokenFile)
-	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 16384 {
+	token, e := privateUpstreamToken(binding.TokenFile)
+	if e != nil {
 		return nil, fail(503, "upstream_identity_unavailable")
 	}
-	raw, e := os.ReadFile(binding.TokenFile)
-	token := strings.TrimSpace(string(raw))
-	if e != nil || token == "" || strings.ContainsAny(token, "\r\n") {
-		return nil, fail(503, "upstream_identity_unavailable")
-	}
+
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	if binding.CAFile != "" {
@@ -176,4 +174,39 @@ func redactCredential(value any, secret string) any {
 	default:
 		return value
 	}
+}
+
+func openPrivateUpstreamToken(path string) (*os.File, error) {
+	fd, e := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if e != nil {
+		return nil, errors.New("upstream custody unavailable")
+	}
+	file := os.NewFile(uintptr(fd), path)
+	info, e := file.Stat()
+	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 16384 {
+		file.Close()
+		return nil, errors.New("unsafe upstream custody")
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || owner.Uid != uint32(os.Geteuid()) {
+		file.Close()
+		return nil, errors.New("upstream custody owner mismatch")
+	}
+	return file, nil
+}
+func readOpenedUpstreamToken(file *os.File) (string, error) {
+	raw, e := io.ReadAll(io.LimitReader(file, 16385))
+	token := strings.TrimSpace(string(raw))
+	if e != nil || len(raw) > 16384 || token == "" || strings.ContainsAny(token, "\r\n\x00") {
+		return "", errors.New("invalid upstream custody")
+	}
+	return token, nil
+}
+func privateUpstreamToken(path string) (string, error) {
+	file, e := openPrivateUpstreamToken(path)
+	if e != nil {
+		return "", e
+	}
+	defer file.Close()
+	return readOpenedUpstreamToken(file)
 }

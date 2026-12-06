@@ -13,7 +13,7 @@ def main():
  if not a.confirm_disposable or not a.base_url.startswith('https://') or not a.provider_endpoint.startswith('https://') or not 1<=a.generated_examples<=10:raise SystemExit('explicit disposable HTTPS acceptance configuration required')
  if not a.credential_ref and not a.core_only:raise SystemExit('complete connection lifecycle requires a real configured credential reference; use explicit --core-only to record that gap')
  def token(user):
-  fd=os.open(Path(a.token_directory)/(user+'-bearer'),os.O_RDONLY|os.O_NOFOLLOW)
+  fd=os.open(Path(a.token_directory)/(user+'-bearer'),os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
   try:
    s=os.fstat(fd)
    if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or s.st_mode&0o077 or s.st_size>16384:raise RuntimeError('unsafe token custody')
