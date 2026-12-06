@@ -49,7 +49,7 @@ def test_scalar_assets_integrity_and_no_credential_persistence():
 def test_required_render_check_fails_if_contract_job_did_not_succeed():
     workflow = yaml.safe_load((ROOT / ".github/workflows/validate.yml").read_text())
     render = workflow["jobs"]["render"]
-    assert render["needs"] == ["tenant-api", "agent-api"]
+    assert render["needs"] == ["tenant-api", "agent-api", "catalog-migrations"]
     assert render["if"] == "always()"
     gate = render["steps"][0]
     assert gate["env"]["CONTRACT_RESULT"] == "${{ needs.tenant-api.result }}"

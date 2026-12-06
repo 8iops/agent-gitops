@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "classification-only; no authority transfer",
+  "status": "Catalog migration source/regression custody transferred; physical database owner handoff requires a separate governed receipt",
   "sourceAuthority": "Existing ReleaseContracts, exact RBAC and accepted state remain authoritative.",
   "roles": {
     "businessOwner": "Owns product behavior, data invariants and compatibility decisions.",
@@ -50,7 +50,7 @@
     {
       "id": "catalog-authority",
       "businessOwner": "8iops/agent-gitops (8i MCP tool catalog/publication contract)",
-      "implementationOwner": "re8ch/identity-gitops",
+      "implementationOwner": "8iops/agent-gitops (Catalog SQL) + re8ch/service-backend (Go runtime)",
       "implementationPaths": [
         "operations/migrations/catalog-audience-v3/migration.sql",
         "operations/migrations/catalog-notifications-v1/migration.sql"
@@ -59,10 +59,13 @@
       "dependencies": [
         "pg-billing"
       ],
-      "changeRouting": "MCP tool catalog/publication behavior: producer PR in service-backend, coordinated Identity migration when needed, then Agent pins/contracts. Current SQL migration custody stays Identity; no physical transfer.",
-      "ownerStatus": "business contract classified here; current custody/producer compatibility to be verified in #4388",
-      "currentMigrationCustodian": "re8ch/identity-gitops",
-      "canonicalIdentityAuthority": "pg-identity"
+      "changeRouting": "Change Catalog SQL/RPC in Agent with producer compatibility tests; canonical Identity authorization remains pg-identity. Existing v3/notification SQL is deployed history, not an online ownership handoff script.",
+      "ownerStatus": "Agent owns MCP Catalog business contract and migration source; physical owner/grant handoff is separately executed and observed",
+      "currentMigrationCustodian": "8iops/agent-gitops (source and regression custody)",
+      "canonicalIdentityAuthority": "pg-identity",
+      "currentMigrationSourceCustodian": "8iops/agent-gitops",
+      "historicalMigrationSource": "re8ch/identity-gitops@532ff20a7c1f7d42a4a40dc342d67351a66080a6",
+      "databaseObjectOwnerTransfer": "separate governed operations/catalog-handoff receipt required"
     },
     {
       "id": "shared-tenant-runtime",
@@ -185,13 +188,19 @@
         "runtime",
         "catalog"
       ],
-      "currentMigrationCustodian": "re8ch/identity-gitops",
+      "currentMigrationCustodian": "per-domain: Agent for MCP Catalog source; existing custodians for billing, commerce and runtime",
       "canonicalIdentityAuthority": "pg-identity",
       "domainOwners": {
         "billing": "billing business domain; specific long-term repository confirmation deferred to #4388",
         "commerce": "Commerce commercial product/price/order domain, not MCP tool catalog",
         "runtime": "host platform runtime domain",
         "catalog": "8iops/agent-gitops MCP tool catalog business contract"
+      },
+      "migrationSourceCustodians": {
+        "catalog": "8iops/agent-gitops",
+        "billing": "existing billing custodian",
+        "commerce": "existing Commerce custodian",
+        "runtime": "existing host runtime custodian"
       }
     },
     {
@@ -249,15 +258,16 @@
         "runtime",
         "catalog"
       ],
-      "currentMigrationCustodian": "re8ch/identity-gitops",
+      "currentMigrationCustodian": "per-domain; MCP Catalog source is Agent, not a whole-pg-billing transfer",
       "ownerStatus": "per-domain ownership confirmation deferred to #4388"
     },
     {
       "domain": "catalog",
       "owner": "8iops/agent-gitops MCP tool catalog/publication business contract",
       "purpose": "bifurcate catalog registrations/revisions/audiences/outbox/active head, consumed by Agent catalog. This is not the Commerce product/price/order catalog.",
-      "currentMigrationCustodian": "re8ch/identity-gitops",
-      "ownerStatus": "current migration custody and producer compatibility verified separately in #4388"
+      "currentMigrationCustodian": "8iops/agent-gitops (source/regressions)",
+      "ownerStatus": "physical existing-object owner/grant handoff requires separate governed receipt",
+      "currentMigrationSourceCustodian": "8iops/agent-gitops"
     },
     {
       "domain": "agent workflow persistence",
@@ -293,5 +303,8 @@
     }
   ],
   "authorityChanges": false,
-  "classificationStatus": "Current delivery and migration custody are facts; business-domain routing is a reviewed classification with explicit deferred owner confirmation, not a physical transfer."
+  "classificationStatus": "Catalog source and regression custody moved to Agent; existing production database object ownership and runtime grants require separately reviewed handoff/readback. No runtime authority transfer is implied by metadata.",
+  "sourceCustodyChanges": [
+    "MCP Catalog audience v3 and notification v1 SQL/history/regressions now maintained by 8iops/agent-gitops"
+  ]
 }

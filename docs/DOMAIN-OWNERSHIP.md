@@ -13,7 +13,7 @@ repository name, legacy field manager or one visible Role.
 | Area | Business and data boundary | Current delivery / implementation |
 | --- | --- | --- |
 | Agent workflows, directory and session description | Agent product behavior; Identity derives the actor, organization and presence authorization | Five real tools in the shared service-backend Go producer; documented in api/agent |
-| Catalog | Agent consumes published schemas; 8i MCP tool-catalog business protocol owns registration, revisions, audiences, outbox and active head | Agent catalog runtime; current Identity SQL/RPC migration custody; scoped PostgreSQL credential projection |
+| Catalog | Agent consumes published schemas; 8i MCP tool-catalog business protocol owns registration, revisions, audiences, outbox and active head | Agent catalog runtime; Agent SQL/RPC source and regression custody; scoped PostgreSQL credential projection |
 | Tenant/admin API, control and provider reconcilers | Host control plane, including workload, exposure, provider and shared operation ledger semantics | Agent GitOps currently publishes exact/domain contracts; source remains service-backend |
 | PG facade versus database | The facade is an adapter, not owner of all databases it reaches | Agent exact PG facade; mixed-domain DB schemas; pg-identity actor/role authority |
 | Identity and credential custody | Host Identity capability: OIDC, membership, grants, session and credential custody | Identity and producer source; not an Agent product engine |
@@ -66,6 +66,12 @@ linked work issues; source presence is not a production deployment or migration.
 
 ## Current custody versus business ownership
 
-Identity GitOps currently carries catalog SQL migrations; this does not make Identity the catalog business owner. The MCP tool catalog/publication business contract belongs to 8iops/agent-gitops. Current SQL migration custody and producer compatibility are verified separately in service-backend#4388; the mixed billing/commerce/runtime/catalog domains of pg-billing route individually. The Commerce product/price/order catalog is a different domain and is not part of the MCP tool catalog. Canonical identity remains pg-identity. These classifications do not transfer physical databases, migration rights or runtime writers. Identity implementation also includes the real cloud-functions gateway and producer adapters, not only this repository.
+Catalog SQL and its self-contained PostgreSQL regressions are now under Agent operations/migrations. Their immutable origin remains recorded in source-custody.json; no sibling Identity checkout is needed. The MCP tool catalog/publication business contract belongs to 8iops/agent-gitops. Existing-object database owner/grant handoff and producer compatibility are verified separately in service-backend#4388; the mixed billing/commerce/runtime/catalog domains of pg-billing route individually. The Commerce product/price/order catalog is a different domain and is not part of the MCP tool catalog. Canonical identity remains pg-identity. These classifications do not transfer physical databases, migration rights or runtime writers. Identity implementation also includes the real cloud-functions gateway and producer adapters, not only this repository.
 
 To change executable behavior, change the real producer through a reviewed producer PR, coordinate an actual schema migration where needed, then update the corresponding GitOps image/source pin and contract. Editing a projected JSON document cannot create an interface or authorize a data operation.
+
+## Catalog source custody and database handoff
+
+Agent now owns the Catalog audience/registration/outbox/notification SQL source and mandatory disposable PostgreSQL regressions in operations/migrations. Existing v3 and notification schemas are already deployed; the retained resources.yaml files are historical source, not automatic Job execution. In particular v3 contains schema-wide REVOKE and must not be replayed online as a handoff.
+
+The historical v2 fixture is test-only. Source custody and CI success do not prove a physical DB owner or runtime-role transfer. The separately reviewed operations/catalog-handoff path must target only existing Catalog objects and record actual owner/grant readback. Canonical identity remains pg-identity; other billing/Commerce/runtime data does not move merely because Catalog source moved.

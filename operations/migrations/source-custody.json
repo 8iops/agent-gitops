@@ -1,0 +1,29 @@
+{
+  "sourceRepository": "re8ch/identity-gitops",
+  "sourceRevision": "532ff20a7c1f7d42a4a40dc342d67351a66080a6",
+  "purpose": "source custody transfer; historical provenance only, no runtime fetch dependency or online reapplication authorization",
+  "originalFilesSHA256": {
+    "operations/migrations/catalog-audience-v3/README.md": "758dcbab21e02a49ad2e8bf5280fb85a9e01b9efbe8bc07125fbf0858bbcfd61",
+    "operations/migrations/catalog-audience-v3/fixture.json": "300156914c75c57957415e72693bd6fa7a78fa126076f105e503150082519cc5",
+    "operations/migrations/catalog-audience-v3/migration.sql": "f5e3da05991ba5042229614a35d01a65fc0498b1c60a6093d2d009f00a83ff15",
+    "operations/migrations/catalog-audience-v3/resources.yaml": "d968d691c82d7147300d1a6a4490b9ac26b04d7d87fddcd3c68000095d67f279",
+    "operations/migrations/catalog-audience-v3/verify_local.py": "de06347c7246b8ce4dec01991d432ddf01b697b6869e0f9cd22f4c745c9a1abf",
+    "operations/migrations/catalog-notifications-v1/README.md": "5c0fab51e5bb070038817380237987032a6298a70ec3392c75b6f8dbc48a1841",
+    "operations/migrations/catalog-notifications-v1/migration.sql": "e18bf3e50bc20f31b1d49e2df3e92febda817e8b9794dfc29a34018f75bab671",
+    "operations/migrations/catalog-notifications-v1/resources.yaml": "35176f16e2074fe5b67a8aaa94e0931fae16f094564191047c7eeb376b0cadf8",
+    "operations/migrations/catalog-notifications-v1/verify_local.py": "f23e8c6ce3892b4b0878ccdfc2bc0177ad2a1eb3a4b7a656ce7db4c5e50221eb"
+  },
+  "historicalV2Fixture": {
+    "sourcePath": "clusters/re8ch/billing-runtime-authority-migrations.yaml",
+    "configMapName": "supabase-billing-dynamic-mcp-catalog-v2",
+    "dataKey": "migration.sql",
+    "path": "operations/migrations/fixtures/catalog-v2.sql",
+    "sha256": "656714709d8d057702b39f1f086037ebc77736fe6bd12ec4f5a5dd998f59b9ae"
+  },
+  "immutableSQLAndResources": [
+    "operations/migrations/catalog-audience-v3/migration.sql",
+    "operations/migrations/catalog-audience-v3/resources.yaml",
+    "operations/migrations/catalog-notifications-v1/migration.sql",
+    "operations/migrations/catalog-notifications-v1/resources.yaml"
+  ]
+}
