@@ -308,6 +308,20 @@ async fn native_https_lifecycle_plan_install_reconcile_status_revoke() {
     let state = i.execute("install", &commitment(&plan)).await.unwrap();
     assert_eq!(state["phase"], "Applied");
     let ids = state["uids"].clone();
+    let deployment_path = "/apis/apps/v1/namespaces/customer-a-8i/deployments/i8-workspace-a";
+    let removed = f
+        .state
+        .lock()
+        .await
+        .objects
+        .remove(deployment_path)
+        .unwrap();
+    assert!(installer(&f).plan("install").await.is_err());
+    f.state
+        .lock()
+        .await
+        .objects
+        .insert(deployment_path.into(), removed);
     let mut i = installer(&f);
     let plan = i.plan("reconcile").await.unwrap();
     let state = i.execute("reconcile", &commitment(&plan)).await.unwrap();
@@ -332,6 +346,25 @@ async fn native_https_lifecycle_plan_install_reconcile_status_revoke() {
         .writes
         .iter()
         .any(|(_, p)| p.contains("persistentvolumeclaims") || p.contains("secrets")));
+    drop(s);
+    // Revoked is the only recovery boundary; reconcile cannot recreate missing objects.
+    let mut i = installer(&f);
+    assert!(i.plan("reconcile").await.is_err());
+    f.state.lock().await.objects.insert(
+        deployment_path.into(),
+        json!({"metadata":{"uid":"foreign"},"spec":{}}),
+    );
+    assert!(i.plan("install").await.is_err());
+    f.state.lock().await.objects.remove(deployment_path);
+    let plan = i.plan("install").await.unwrap();
+    let reinstalled = i.execute("install", &commitment(&plan)).await.unwrap();
+    assert_eq!(reinstalled["phase"], "Applied");
+    assert_ne!(
+        reinstalled["uids"]["Deployment/i8-workspace-a"],
+        ids["Deployment/i8-workspace-a"]
+    );
+    assert_eq!(reinstalled["revocations"][0]["uids"], ids);
+    assert_eq!(reinstalled["revocations"].as_array().unwrap().len(), 1);
 }
 #[tokio::test]
 async fn loss_after_dryrun_keeps_unknown_and_never_effects() {
@@ -723,6 +756,54 @@ async fn core_profile_v2_install_is_independent_from_optional_feature_acceptance
         .unwrap();
         assert!(c.plan("reconcile").await.is_err());
     }
+    // Customer integration must not mount credentials into an older artifact.
+    let mut integration = package.clone();
+    integration["binding"]["spec"]["integration"] = json!({"custodySecretRef":{"name":"customer-custody"},"fileKeys":["token"],"snapshotRevision":"v1"});
+    integration["installation"]["bindingDigest"] = json!(commitment(&integration["binding"]));
+    let blocked = Installer::new(
+        Kube::load(f.file.path(), "customer").unwrap(),
+        identity(),
+        integration,
+        lock.clone(),
+    )
+    .unwrap();
+    assert!(blocked
+        .plan("reconcile")
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("custody snapshot"));
+    let mut candidate = lock.clone();
+    candidate["candidateTarget"] = json!({"stage":"isolated-platform-acceptance","clusterUID":"foreign","namespace":"customer","namespaceUID":"foreign"});
+    let blocked = Installer::new(
+        Kube::load(f.file.path(), "customer").unwrap(),
+        identity(),
+        package.clone(),
+        candidate,
+    )
+    .unwrap();
+    assert!(blocked
+        .plan("reconcile")
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("exact isolated"));
+    let mut arm = package.clone();
+    arm["binding"]["spec"]["targetPlatform"] = json!("linux/arm64");
+    arm["installation"]["bindingDigest"] = json!(commitment(&arm["binding"]));
+    let blocked = Installer::new(
+        Kube::load(f.file.path(), "customer").unwrap(),
+        identity(),
+        arm,
+        lock.clone(),
+    )
+    .unwrap();
+    assert!(blocked
+        .plan("reconcile")
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("not qualified"));
     let mut forged_lock = lock.clone();
     forged_lock["artifactVerification"]["sourceRevision"] = json!("0".repeat(40));
     let c = Installer::new(

@@ -7,6 +7,21 @@ use serde_json::{json, Value};
 use std::{collections::BTreeSet, time::Instant};
 use uuid::Uuid;
 
+// Preserve revoked identities before a later explicitly approved installation.
+fn archive_revocation(state: &mut Value) -> Result<()> {
+    let snapshot = json!({"uids":state["uids"],"objectsDigest":state["objectsDigest"],"componentOwners":state["componentOwners"]});
+    if state.get("revocations").is_none() {
+        state["revocations"] = json!([]);
+    }
+    let history = state["revocations"]
+        .as_array_mut()
+        .context("invalid revocation history")?;
+    if history.last() != Some(&snapshot) {
+        history.push(snapshot);
+    }
+    Ok(())
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Target {
@@ -200,12 +215,61 @@ impl Installer {
                 "optional feature profile remains closed"
             );
             let profile = &self.lock["installationProfiles"][selected];
+            if self.package["binding"]["spec"]
+                .get("integration")
+                .is_some_and(|v| !v.is_null())
+            {
+                ensure!(
+                    self.lock["runtimeInterface"]["custodySnapshotVersion"] == 1,
+                    "integration requires a qualified custody snapshot runtime"
+                );
+            }
+
+            let platform_value = &self.package["binding"]["spec"]["targetPlatform"];
+            let platform = if platform_value.is_null() {
+                "linux/amd64"
+            } else {
+                platform_value
+                    .as_str()
+                    .context("target platform must be a string")?
+            };
+            ensure!(
+                ["linux/amd64", "linux/arm64"].contains(&platform),
+                "unreviewed runtime target platform"
+            );
+            let supported = profile["supportedPlatforms"]
+                .as_array()
+                .context("qualified platform list absent")?;
+            ensure!(
+                !supported.is_empty()
+                    && supported.iter().all(|p| p.as_str().is_some_and(|p| [
+                        "linux/amd64",
+                        "linux/arm64"
+                    ]
+                    .contains(&p)))
+                    && supported
+                        .iter()
+                        .collect::<std::collections::HashSet<_>>()
+                        .len()
+                        == supported.len()
+                    && supported.iter().any(|p| p == platform),
+                "runtime target platform is not qualified"
+            );
+            if let Some(scope) = self.lock.get("candidateTarget") {
+                ensure!(
+                    scope["stage"] == "isolated-platform-acceptance"
+                        && scope["clusterUID"] == self.target.cluster_uid
+                        && scope["namespaceUID"] == self.target.namespace_uid
+                        && scope["namespace"] == self.target.namespace,
+                    "candidate lock is restricted to its exact isolated customer target"
+                );
+            }
+
             ensure!(
                 profile["installPermitted"] == true
                     && profile["qualificationGaps"]
                         .as_array()
                         .is_some_and(|g| g.is_empty())
-                    && profile["supportedPlatforms"] == json!(["linux/amd64"])
                     && profile["postInstallAcceptanceRequired"] == true,
                 "core installation profile not qualified"
             );
@@ -253,8 +317,8 @@ impl Installer {
                 if o["kind"] == "Deployment" {
                     ensure!(
                         o["spec"]["template"]["spec"]["nodeSelector"]
-                            == json!({"kubernetes.io/arch":"amd64"}),
-                        "core artifact requires amd64 target selector"
+                            == json!({"kubernetes.io/arch":platform.strip_prefix("linux/").context("invalid target platform")?}),
+                        "runtime selector differs from the reviewed target platform"
                     );
                 }
             }
@@ -471,7 +535,7 @@ impl Installer {
                     )
                 }
                 None if !expected.is_null() => ensure!(
-                    action == "revoke" && state["phase"] == "Revoked",
+                    state["phase"] == "Revoked" && ["install", "revoke"].contains(&action),
                     "recorded resource missing"
                 ),
                 _ => {}
@@ -556,6 +620,9 @@ impl Installer {
         );
         let mut record = self.record().await?;
         let mut state = self.state(&record)?;
+        if action == "install" && state["phase"] == "Revoked" {
+            archive_revocation(&mut state)?;
+        }
         state["componentOwners"] = self.package["installation"]["componentOwners"].clone();
         state["retainedReferences"] = self.package["installation"]["retainedReferences"].clone();
         let objects = self.objects()?.clone();
@@ -647,7 +714,7 @@ impl Installer {
                             .await?
                             .context("retained workload absent")?;
                         let mut expected = current["spec"].clone();
-                        expected[field] = value;
+                        expected[field] = value.clone();
                         ensure!(after["spec"] == expected, "stop changed non-target fields");
                         ensure!(
                             after["metadata"]["uid"] == current["metadata"]["uid"],
@@ -661,6 +728,8 @@ impl Installer {
                             },
                             "workload not stopped"
                         );
+                        // This controller's verified stop becomes its next owned baseline.
+                        state["ownedSpecs"][&key][field] = value;
                     } else {
                         let options = json!({"apiVersion":"v1","kind":"DeleteOptions","preconditions":{"uid":current["metadata"]["uid"],"resourceVersion":current["metadata"]["resourceVersion"]}});
                         self.api
@@ -767,6 +836,9 @@ impl Installer {
             "Applied"
         });
         state["objectsDigest"] = self.package["installation"]["objectsDigest"].clone();
+        if action == "revoke" {
+            archive_revocation(&mut state)?;
+        }
         self.save(&mut record, &state).await?;
         self.fence().await?;
         let mut lease = self
