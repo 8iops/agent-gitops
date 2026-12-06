@@ -4,7 +4,7 @@ The Rust binary owns customer plan/install/reconcile/status/revoke. It uses a ty
 
 Build: cargo build --locked --release --manifest-path cli/8i/Cargo.toml (Rust toolchain pinned in this directory).
 
-The customer identity JSON pins installationId, clusterUID (kube-system Namespace), namespace and namespaceUID, recordName/recordUID and leaseName/leaseUID. The named installation ConfigMap and Lease are precreated by customer bootstrap, with the Lease annotation products.8iops.com/target-uid. No credential value belongs in identity/package/record. A qualified independently produced runtime artifact and customer rendered package are required; synthetic example artifacts cannot install.
+The customer identity JSON pins installationId, clusterUID (kube-system Namespace), namespace and namespaceUID, recordName/recordUID and leaseName/leaseUID. The named installation ConfigMap and Lease are precreated by customer bootstrap, with the Lease annotation products.8iops.com/target-uid. No credential value belongs in identity/package/record. A qualified independently produced runtime artifact and customer rendered package are required; profile-v2 installation requires an explicit core binding and the reviewed amd64 selector; synthetic customer configuration is not business acceptance.
 
 ```
 eighti plan --action install --kubeconfig customer.kubeconfig --context customer --identity identity.json --package package.json --runtime-lock runtime.lock.json
@@ -23,3 +23,7 @@ This CLI is separate from the repository Go OCI transport client. The current Py
 Product REST calls use `eighti api --service agent|stalwart --list`, then `--connection connection.json --operation operationId --input input.json`. Non-GET calls require `--approve`. Routes and body/parameter validation come exclusively from bundled canonical OpenAPI; input cannot supply arbitrary methods, endpoints, headers or redirects. Connection pins a credential-free HTTPS origin, CA file and caller-owned 0600 bearer file. The file is securely reopened for every call to honor rotation; response Content-Length and streamed chunks are bounded to 2 MiB. No automatic retry occurs. The producer-spec source lock must be updated with reviewed contract changes.
 
 Local verification includes real TLS API fixtures and an opt-in independent Kind cluster with explicit loopback kubeconfig plus pinned initial/upgrade image references. A runnable pause image proves K8s transport, actual image/config rollout and terminal cleanup only, never 8i business readiness or artifact provenance. Test commands require `EIGHTI_KIND_KUBECONFIG`, `EIGHTI_KIND_FIXTURE_IMAGE`, and `EIGHTI_KIND_UPGRADE_IMAGE`; no ambient production context is used.
+
+Profile-v2 reads the selected core installation qualification independently from global feature gaps. Core accepts exactly its Deployment and Service; optional Stalwart/Agenttown profiles stay closed. Applied and status never imply authenticated customer acceptance. Legacy v1 lock semantics remain supported for previously qualified packages.
+
+The v2 artifactVerification object records reviewed release-time provenance evidence. Install checks that record against the locked image/source; it performs no online OCI attestation verification. Delivery must verify publisher evidence before approving lock updates.

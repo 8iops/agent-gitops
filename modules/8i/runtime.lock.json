@@ -1,5 +1,9 @@
 {
-  "runtimeArtifact": null,
+  "runtimeArtifact": {
+    "image": "ghcr.io/8iops/8i-runtime@sha256:719035497813eb543172cacbe834987b5105d821b6cb6642054cac8592d25273",
+    "producerRepository": "8iops/agent-gitops",
+    "sourceRevision": "664d0e1e531357ad4ed78bc38ff4e754fb357f88"
+  },
   "producerRepository": "8iops/agent-gitops",
   "runtimeInterface": {
     "listenPort": 8080,
@@ -15,9 +19,42 @@
     ]
   },
   "qualificationGaps": [
-    "Independent 8i runtime image digest and verified source have not been locked",
-    "Independent runtime Postgres/OIDC/organization-resolver and customer acceptance must pass",
-    "Agenttown and Stalwart customer component recipes and data preservation must be accepted"
+    "Customer authenticated business acceptance must follow installation and is not yet recorded",
+    "Stalwart customer component, credential lifecycle and data preservation acceptance remain incomplete",
+    "Agenttown customer component lifecycle acceptance remains incomplete"
   ],
-  "sourceEvidence": "No tenant-mcp/shared host runtime may be installed as the 8i product."
+  "sourceEvidence": "No tenant-mcp/shared host runtime may be installed as the 8i product.",
+  "schemaVersion": 2,
+  "artifactVerification": {
+    "verified": true,
+    "method": "gh attestation verify",
+    "subjectDigest": "sha256:719035497813eb543172cacbe834987b5105d821b6cb6642054cac8592d25273",
+    "sourceRevision": "664d0e1e531357ad4ed78bc38ff4e754fb357f88",
+    "signerWorkflow": "8iops/agent-gitops/.github/workflows/8i-runtime-release.yml",
+    "sourceRef": "refs/heads/main",
+    "scope": "Independent core artifact provenance verified; no customer business acceptance implied"
+  },
+  "installationProfiles": {
+    "core": {
+      "installPermitted": true,
+      "supportedPlatforms": [
+        "linux/amd64"
+      ],
+      "components": [],
+      "qualificationGaps": [],
+      "postInstallAcceptanceRequired": true
+    },
+    "stalwart": {
+      "installPermitted": false,
+      "qualificationGaps": [
+        "Customer credential custody, component configuration and lifecycle acceptance are incomplete"
+      ]
+    },
+    "agenttown": {
+      "installPermitted": false,
+      "qualificationGaps": [
+        "Agenttown component recipe and customer lifecycle acceptance are incomplete"
+      ]
+    }
+  }
 }
