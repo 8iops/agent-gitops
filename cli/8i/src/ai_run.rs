@@ -1,7 +1,7 @@
 //! Bounded customer-approved read-only AI loop over existing HTTPS interfaces.
 use anyhow::{ensure, Context, Result};
 use reqwest::{Client, Method, Url};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{io::Read, path::Path, time::Duration};
 const MAX_RESPONSE: usize = 256 * 1024;
@@ -24,11 +24,57 @@ pub struct Profile {
     pub max_rounds: u8,
     pub max_tool_calls: u8,
 }
+#[derive(Serialize)]
+enum IdentifierSource {
+    #[serde(rename = "response.header.x-request-id")]
+    RequestHeader,
+    #[serde(rename = "response.header.x-litellm-call-id")]
+    GatewayHeader,
+    #[serde(rename = "response.header.llm_provider-x-request-id")]
+    ProviderHeader,
+    #[serde(rename = "response.body.id")]
+    CompletionBody,
+}
+#[derive(Serialize)]
+struct SourcedIdentifier {
+    value: String,
+    source: IdentifierSource,
+}
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelCall {
+    sequence: usize,
+    http_status: Option<u16>,
+    request_id: Option<SourcedIdentifier>,
+    gateway_call_id: Option<SourcedIdentifier>,
+    provider_request_id: Option<SourcedIdentifier>,
+    completion_id: Option<SourcedIdentifier>,
+}
+fn identifier(value: &str) -> Option<String> {
+    (!value.is_empty()
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-.:".contains(&c)))
+    .then(|| value.to_owned())
+}
+fn header_identifier(
+    headers: &reqwest::header::HeaderMap,
+    name: &str,
+    source: IdentifierSource,
+) -> Option<SourcedIdentifier> {
+    headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .and_then(identifier)
+        .map(|value| SourcedIdentifier { value, source })
+}
 #[derive(Default)]
 struct Trace {
     correlation: String,
     operation_ids: Vec<String>,
     model_ids: Vec<String>,
+    model_calls: Vec<ModelCall>,
     secrets: Vec<String>,
 }
 pub struct AiRun {
@@ -233,10 +279,39 @@ impl AiRun {
             );
             req = req.json(b)
         }
+        let model_call_index = if model {
+            let index = trace.model_calls.len();
+            trace.model_calls.push(ModelCall {
+                sequence: index + 1,
+                ..Default::default()
+            });
+            Some(index)
+        } else {
+            None
+        };
         let mut res = req
             .send()
             .await
             .map_err(|_| anyhow::anyhow!("AI transport outcome unknown; no retry"))?;
+        if let Some(index) = model_call_index {
+            let call = &mut trace.model_calls[index];
+            call.http_status = Some(res.status().as_u16());
+            call.request_id = header_identifier(
+                res.headers(),
+                "x-request-id",
+                IdentifierSource::RequestHeader,
+            );
+            call.gateway_call_id = header_identifier(
+                res.headers(),
+                "x-litellm-call-id",
+                IdentifierSource::GatewayHeader,
+            );
+            call.provider_request_id = header_identifier(
+                res.headers(),
+                "llm_provider-x-request-id",
+                IdentifierSource::ProviderHeader,
+            );
+        }
         let id = res
             .headers()
             .get(if model {
@@ -245,12 +320,7 @@ impl AiRun {
                 "x-operation-id"
             })
             .and_then(|v| v.to_str().ok())
-            .filter(|s| {
-                s.len() <= 128
-                    && s.bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"_-.:".contains(&c))
-            })
-            .map(str::to_owned);
+            .and_then(identifier);
         if let Some(id) = &id {
             if model {
                 trace.model_ids.push(id.clone());
@@ -281,6 +351,16 @@ impl AiRun {
         }
         let mut value: Value = serde_json::from_slice(&raw)
             .map_err(|_| anyhow::anyhow!("AI endpoint returned invalid JSON"))?;
+        if let Some(index) = model_call_index {
+            trace.model_calls[index].completion_id = value
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(identifier)
+                .map(|value| SourcedIdentifier {
+                    value,
+                    source: IdentifierSource::CompletionBody,
+                });
+        }
         scrub(&mut value, secrets);
         if !model {
             let op = id.as_ref().context("product operation ID absent")?;
@@ -313,7 +393,7 @@ impl AiRun {
                     Ok(Err(e)) => e.to_string(),
                     _ => "AI run deadline; outcomes may be unknown; no retry".into(),
                 };
-                let mut receipt = json!({"runCorrelation":trace.correlation,"state":"Stopped","reason":reason,"outcomesMayBeUnknown":true,"operationIds":trace.operation_ids,"modelRequestIds":trace.model_ids});
+                let mut receipt = json!({"runCorrelation":trace.correlation,"state":"Stopped","reason":reason,"outcomesMayBeUnknown":true,"operationIds":trace.operation_ids,"modelRequestIds":trace.model_ids,"modelCalls":trace.model_calls});
                 scrub(&mut receipt, &trace.secrets);
                 anyhow::bail!("AI run stopped; no automatic retry; receipt {}", receipt)
             }
@@ -401,7 +481,7 @@ impl AiRun {
                 );
                 let answer = message["content"].as_str().context("model answer absent")?;
                 ensure!(answer.len() <= 16384, "model output exceeds limit");
-                let mut result = json!({"runCorrelation":trace.correlation,"answer":answer,"toolCalls":calls,"modelRounds":rounds,"modelRequestIds":model_ids,"operationIds":operation_ids,"launchProfile":"customer-approved-read-only"});
+                let mut result = json!({"runCorrelation":trace.correlation,"answer":answer,"toolCalls":calls,"modelRounds":rounds,"modelRequestIds":model_ids,"modelCalls":trace.model_calls,"operationIds":operation_ids,"launchProfile":"customer-approved-read-only"});
                 scrub(&mut result, &secrets);
                 return Ok(result);
             }

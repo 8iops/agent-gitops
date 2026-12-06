@@ -75,3 +75,15 @@ runtime, real Keycloak identity and its real self-MCP published tool is a separa
 integration proof. It is not a claim that a real model vendor chose the tool.
 Actual LiteLLM/OpenAI acceptance must use the gateway's existing upstream through
 a usable scoped virtual-key custody, without exporting that upstream key.
+
+`modelRequestIds` remains the compatible list of actual `X-Request-ID` values;
+other identifiers are never substituted into that list. The additional typed
+`modelCalls` array records each attempted model request's sequence and known HTTP
+status. Its nullable `requestId`, `gatewayCallId`, `providerRequestId`, and
+`completionId` each contain `{value, source}` with the exact response header name
+or `response.body.id`. Header IDs are captured before reading/validating the body,
+so Stopped receipts retain them on HTTP errors or malformed JSON. A completion
+ID requires a valid JSON body's string `id`. Missing/invalid IDs remain null.
+All these fields are redacted with the current and previously read bearer values,
+including a token rotated while a response was in flight. These are client
+observations, not a claim that the server persisted the run correlation header.
