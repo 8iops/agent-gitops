@@ -1,12 +1,15 @@
 """Actual PostgreSQL ownership handoff, compatibility and denial regression."""
 import json
+import os
 import subprocess
 import time
 import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE = 'postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a'
+IMAGES = {'16':'postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a',
+          '18':'postgres@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42'}
+IMAGE = IMAGES[os.getenv('CATALOG_HANDOFF_PG_VERSION','18')]
 name = 'catalog-owner-' + uuid.uuid4().hex[:10]
 
 def sql(statement, *, ok=True):
@@ -39,26 +42,28 @@ try:
     for before,after,who in [('requested','validated',actor),('validated','approved',reviewer),('approved','published',reviewer)]:
         sql(f"SELECT * FROM bifurcate_api.transition_mcp_catalog_registration('{reg}','{before}','{after}','{who}',null);")
     sql(f"SELECT * FROM bifurcate_api.activate_mcp_catalog_revision('{reg}','{reviewer}');")
+    sql('CREATE ROLE supabase_admin CREATEROLE CREATEDB; GRANT re8ch_billing_migrator TO supabase_admin;')
     migration=(ROOT/'operations/catalog-handoff/migration.sql').read_text()
     # Abort the whole transaction and prove that neither data nor roles escape.
-    sql('BEGIN;'+migration+'ROLLBACK;')
+    sql('BEGIN; SET LOCAL ROLE supabase_admin;'+migration+'ROLLBACK;')
     assert sql("SELECT count(*) FROM pg_roles WHERE rolname='re8ch_catalog_owner'")=='0'
     # Pre-existing inherited access must not be turned into Catalog ownership.
     sql('CREATE ROLE re8ch_catalog_owner; CREATE ROLE re8ch_catalog_migrator; CREATE ROLE unexpected_catalog_member; GRANT re8ch_catalog_migrator TO unexpected_catalog_member;')
-    sql('BEGIN;'+migration+'COMMIT;',ok=False)
+    sql('BEGIN; SET LOCAL ROLE supabase_admin;'+migration+'COMMIT;',ok=False)
     assert sql("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid='bifurcate.mcp_servers'::regclass")=='re8ch_billing_migrator'
     sql('REVOKE re8ch_catalog_migrator FROM unexpected_catalog_member; DROP ROLE unexpected_catalog_member; DROP ROLE re8ch_catalog_migrator; DROP ROLE re8ch_catalog_owner;')
     sql('CREATE ROLE re8ch_catalog_owner; CREATE ROLE re8ch_catalog_migrator; ALTER TABLE bifurcate.billing_unrelated OWNER TO re8ch_catalog_owner;')
-    sql('BEGIN;'+migration+'COMMIT;',ok=False)
+    sql('BEGIN; SET LOCAL ROLE supabase_admin;'+migration+'COMMIT;',ok=False)
     assert sql("SELECT count(*) FROM pg_auth_members WHERE roleid='re8ch_catalog_owner'::regrole AND member='re8ch_catalog_migrator'::regrole")=='0'
     sql('ALTER TABLE bifurcate.billing_unrelated OWNER TO re8ch_billing_migrator; DROP ROLE re8ch_catalog_migrator; DROP ROLE re8ch_catalog_owner;')
     # An overload cannot hide a missing exact reviewed signature.
     sql('ALTER FUNCTION bifurcate_api.ack_mcp_catalog_projection_event(bigint) RENAME TO saved_ack_mcp_catalog_projection_event; SET ROLE re8ch_billing_migrator; CREATE FUNCTION bifurcate_api.ack_mcp_catalog_projection_event(text) RETURNS text LANGUAGE sql AS $$ SELECT $1 $$;')
-    sql('BEGIN;'+migration+'COMMIT;',ok=False)
+    sql('BEGIN; SET LOCAL ROLE supabase_admin;'+migration+'COMMIT;',ok=False)
     sql('DROP FUNCTION bifurcate_api.ack_mcp_catalog_projection_event(text); ALTER FUNCTION bifurcate_api.saved_ack_mcp_catalog_projection_event(bigint) RENAME TO ack_mcp_catalog_projection_event;')
     for _ in range(2):
-        sql('BEGIN;'+migration+'COMMIT;')
+        sql('BEGIN; SET LOCAL ROLE supabase_admin;'+migration+'COMMIT;')
     assert sql("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid='bifurcate.mcp_servers'::regclass")=='re8ch_catalog_owner'
+    assert sql("SELECT count(*) FROM pg_auth_members WHERE member='supabase_admin'::regrole AND roleid='re8ch_catalog_owner'::regrole AND (inherit_option OR set_option)")=='0'
     assert sql("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid='bifurcate.billing_unrelated'::regclass")=='re8ch_billing_migrator'
     assert sql('SET ROLE billing_commerce_runtime; SELECT count(*) FROM bifurcate.active_mcp_catalog WHERE audience_org_ref=\'org_one\';')=='1'
     assert sql('SET ROLE billing_commerce_runtime; SELECT count(*) FROM bifurcate.active_mcp_catalog WHERE audience_org_ref=\'org_other\';')=='0'

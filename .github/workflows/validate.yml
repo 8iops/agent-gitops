@@ -128,4 +128,6 @@ jobs:
       - name: Verify transaction notifications on disposable PostgreSQL
         run: python operations/migrations/catalog-notifications-v1/verify_local.py
       - name: Verify actual Catalog ownership handoff and rollback
-        run: python operations/catalog-handoff/verify_local.py
+        run: |
+          python operations/catalog-handoff/verify_local.py
+          CATALOG_HANDOFF_PG_VERSION=16 python operations/catalog-handoff/verify_local.py

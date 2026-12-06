@@ -1,7 +1,9 @@
 # Catalog database ownership handoff
 
 `migration.sql` transfers the existing Catalog objects to `re8ch_catalog_owner`,
-with `re8ch_catalog_migrator` as its only member. Both roles are NOLOGIN and have
+with `re8ch_catalog_migrator` as its only inheriting member. The governed
+creator retains PostgreSQL's ADMIN-only automatic membership; temporary INHERIT/SET
+authority is granted by, and revoked from, that same executor within the transaction. Both roles are NOLOGIN and have
 no elevated cluster/database attributes. This is an actual PostgreSQL object
 ownership change, not a database copy or a replay of the v2/v3 bootstrap.
 
@@ -26,7 +28,9 @@ recreates a completed Kubernetes Job, exports a credential or adds canary rows.
 ## Execution and acceptance
 
 1. Run `python operations/catalog-handoff/verify_local.py` on disposable,
-   digest-pinned PostgreSQL. The test covers rollback and repeated execution,
+   digest-pinned PostgreSQL 18 (the live major version) and PostgreSQL 16.
+   Both simulate the non-superuser `supabase_admin` executor and its real
+   pre-existing billing-owner inheritance. The test covers rollback and repeated execution,
    prior publication/read/revocation, cross-organization denial, old migrator
    DDL denial, non-Catalog isolation, unexpected inherited access and mismatched
    function signatures. `validate / render` requires the real PostgreSQL job.

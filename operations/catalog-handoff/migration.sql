@@ -1,6 +1,7 @@
 -- Catalog object ownership transfer; never replay the historical v2/v3 bootstrap.
 -- Execute on re8ch_billing through the governed database API as one transaction.
 -- Shared schemas, canonical identity, runtime grants and application data stay intact.
+SET LOCAL createrole_self_grant = '';
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 SELECT pg_advisory_xact_lock(732846102);
@@ -26,9 +27,11 @@ DECLARE
   item text;
   old_owner oid := 're8ch_billing_migrator'::regrole;
   target_owner oid;
+  executor oid := current_user::regrole;
   before_state jsonb;
   after_state jsonb;
 BEGIN
+  IF current_user NOT IN ('supabase_admin','postgres') THEN RAISE EXCEPTION 'unreviewed database executor'; END IF;
   IF current_database() <> 're8ch_billing' THEN
     RAISE EXCEPTION 'wrong database';
   END IF;
@@ -49,7 +52,6 @@ BEGIN
     IF to_regclass('bifurcate.'||item) IS NULL THEN
       RAISE EXCEPTION 'missing catalog relation %',item;
     END IF;
-    EXECUTE format('LOCK TABLE bifurcate.%I IN SHARE ROW EXCLUSIVE MODE',item);
   END LOOP;
   -- Snapshot definitions and all non-owner effective ACL entries. Also snapshot
   -- unrelated objects so a future edit cannot silently broaden the handoff.
@@ -69,6 +71,57 @@ BEGIN
       OR (SELECT count(*) FROM catalog_handoff_functions) NOT IN (12,13) THEN
     RAISE EXCEPTION 'unexpected object count';
   END IF;
+  FOREACH item IN ARRAY ARRAY['re8ch_catalog_owner','re8ch_catalog_migrator'] LOOP
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname=item) THEN
+      EXECUTE format('CREATE ROLE %I NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS',item);
+    END IF;
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname=item AND
+        (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) THEN
+      RAISE EXCEPTION 'unexpected elevated role %',item;
+    END IF;
+  END LOOP;
+  target_owner := 're8ch_catalog_owner'::regrole;
+  -- PostgreSQL gives a non-superuser creator an ADMIN-only grant from the
+  -- bootstrap superuser. It is administration, not inherited Catalog access.
+  IF EXISTS (SELECT FROM pg_auth_members WHERE roleid='re8ch_catalog_migrator'::regrole
+      AND NOT (member=executor AND grantor=10 AND admin_option AND NOT inherit_option AND NOT set_option))
+    OR EXISTS (SELECT FROM pg_auth_members WHERE roleid=target_owner AND NOT (
+      (member='re8ch_catalog_migrator'::regrole AND grantor=executor AND NOT admin_option AND inherit_option AND set_option)
+      OR (member=executor AND grantor=10 AND admin_option AND NOT inherit_option AND NOT set_option)))
+    OR EXISTS (SELECT FROM pg_auth_members WHERE member IN
+      (target_owner,'re8ch_catalog_migrator'::regrole) AND roleid<>target_owner) THEN
+    RAISE EXCEPTION 'unexpected catalog role membership';
+  END IF;
+  IF EXISTS (SELECT FROM pg_class c WHERE c.relowner IN (target_owner,'re8ch_catalog_migrator'::regrole)
+      AND c.oid NOT IN (SELECT oid FROM catalog_handoff_objects)
+      AND c.oid NOT IN (SELECT base.reltoastrelid FROM pg_class base JOIN catalog_handoff_objects o ON o.oid=base.oid)
+      AND NOT EXISTS (SELECT FROM pg_index i WHERE i.indexrelid=c.oid AND
+        (i.indrelid IN (SELECT oid FROM catalog_handoff_objects) OR i.indrelid IN
+          (SELECT base.reltoastrelid FROM pg_class base JOIN catalog_handoff_objects o ON o.oid=base.oid))))
+    OR EXISTS (SELECT FROM pg_proc p WHERE p.proowner IN (target_owner,'re8ch_catalog_migrator'::regrole)
+      AND p.oid NOT IN (SELECT oid FROM catalog_handoff_functions))
+    OR EXISTS (SELECT FROM pg_namespace WHERE nspowner IN (target_owner,'re8ch_catalog_migrator'::regrole))
+    OR EXISTS (SELECT FROM pg_database WHERE datdba IN (target_owner,'re8ch_catalog_migrator'::regrole))
+    OR EXISTS (SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+      WHERE a.grantee IN (target_owner,'re8ch_catalog_migrator'::regrole) AND c.oid NOT IN (SELECT oid FROM catalog_handoff_objects))
+    OR EXISTS (SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
+      WHERE a.grantee IN (target_owner,'re8ch_catalog_migrator'::regrole) AND p.oid NOT IN (SELECT oid FROM catalog_handoff_functions))
+    OR EXISTS (SELECT FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a
+      WHERE a.grantee IN (target_owner,'re8ch_catalog_migrator'::regrole)
+        AND (n.nspname NOT IN ('bifurcate','bifurcate_api') OR a.privilege_type<>'USAGE'))
+    OR EXISTS (SELECT FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+      WHERE a.grantee IN (target_owner,'re8ch_catalog_migrator'::regrole)) THEN
+    RAISE EXCEPTION 'unexpected existing Catalog role ownership or direct grant';
+  END IF;
+  GRANT re8ch_catalog_owner TO re8ch_catalog_migrator
+    WITH ADMIN FALSE, INHERIT TRUE, SET TRUE GRANTED BY CURRENT_USER;
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE oid=executor) THEN
+    GRANT re8ch_catalog_owner TO CURRENT_USER
+      WITH ADMIN FALSE, INHERIT TRUE, SET TRUE GRANTED BY CURRENT_USER;
+  END IF;
+  FOREACH item IN ARRAY names LOOP
+    EXECUTE format('LOCK TABLE bifurcate.%I IN SHARE ROW EXCLUSIVE MODE',item);
+  END LOOP;
   CREATE TEMP TABLE catalog_handoff_rows(name text PRIMARY KEY, fingerprint text) ON COMMIT DROP;
   FOREACH item IN ARRAY names LOOP
     EXECUTE format('INSERT INTO catalog_handoff_rows SELECT %L, md5(coalesce(string_agg(h,'''' ORDER BY h),'''')) FROM (SELECT md5(to_jsonb(t)::text) h FROM bifurcate.%I t ORDER BY h) q',item,item);
@@ -104,45 +157,6 @@ BEGIN
         WHERE n.nspname IN ('bifurcate','bifurcate_api') AND p.oid NOT IN (SELECT oid FROM catalog_handoff_functions))
     ) AS state;
   SELECT state INTO before_state FROM catalog_handoff_snapshot;
-  FOREACH item IN ARRAY ARRAY['re8ch_catalog_owner','re8ch_catalog_migrator'] LOOP
-    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname=item) THEN
-      EXECUTE format('CREATE ROLE %I NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS',item);
-    END IF;
-    IF EXISTS (SELECT FROM pg_roles WHERE rolname=item AND
-        (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) THEN
-      RAISE EXCEPTION 'unexpected elevated role %',item;
-    END IF;
-  END LOOP;
-  target_owner := 're8ch_catalog_owner'::regrole;
-  IF EXISTS (SELECT FROM pg_auth_members WHERE roleid='re8ch_catalog_migrator'::regrole)
-    OR EXISTS (SELECT FROM pg_auth_members WHERE roleid=target_owner
-      AND (member <> 're8ch_catalog_migrator'::regrole OR admin_option))
-    OR EXISTS (SELECT FROM pg_auth_members WHERE member IN
-      (target_owner,'re8ch_catalog_migrator'::regrole) AND roleid<>target_owner) THEN
-    RAISE EXCEPTION 'unexpected catalog role membership';
-  END IF;
-  IF EXISTS (SELECT FROM pg_class c WHERE c.relowner IN (target_owner,'re8ch_catalog_migrator'::regrole)
-      AND c.oid NOT IN (SELECT oid FROM catalog_handoff_objects)
-      AND c.oid NOT IN (SELECT base.reltoastrelid FROM pg_class base JOIN catalog_handoff_objects o ON o.oid=base.oid)
-      AND NOT EXISTS (SELECT FROM pg_index i WHERE i.indexrelid=c.oid AND
-        (i.indrelid IN (SELECT oid FROM catalog_handoff_objects) OR i.indrelid IN
-          (SELECT base.reltoastrelid FROM pg_class base JOIN catalog_handoff_objects o ON o.oid=base.oid))))
-    OR EXISTS (SELECT FROM pg_proc p WHERE p.proowner IN (target_owner,'re8ch_catalog_migrator'::regrole)
-      AND p.oid NOT IN (SELECT oid FROM catalog_handoff_functions))
-    OR EXISTS (SELECT FROM pg_namespace WHERE nspowner IN (target_owner,'re8ch_catalog_migrator'::regrole))
-    OR EXISTS (SELECT FROM pg_database WHERE datdba IN (target_owner,'re8ch_catalog_migrator'::regrole))
-    OR EXISTS (SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
-      WHERE a.grantee IN (target_owner,'re8ch_catalog_migrator'::regrole) AND c.oid NOT IN (SELECT oid FROM catalog_handoff_objects))
-    OR EXISTS (SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
-      WHERE a.grantee IN (target_owner,'re8ch_catalog_migrator'::regrole) AND p.oid NOT IN (SELECT oid FROM catalog_handoff_functions))
-    OR EXISTS (SELECT FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a
-      WHERE a.grantee IN (target_owner,'re8ch_catalog_migrator'::regrole)
-        AND (n.nspname NOT IN ('bifurcate','bifurcate_api') OR a.privilege_type<>'USAGE'))
-    OR EXISTS (SELECT FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
-      WHERE a.grantee IN (target_owner,'re8ch_catalog_migrator'::regrole)) THEN
-    RAISE EXCEPTION 'unexpected existing Catalog role ownership or direct grant';
-  END IF;
-  GRANT re8ch_catalog_owner TO re8ch_catalog_migrator;
   CREATE TEMP TABLE catalog_handoff_schema_create ON COMMIT DROP AS
     SELECT nspname,has_schema_privilege('re8ch_catalog_owner',oid,'CREATE') AS allowed
     FROM pg_namespace WHERE nspname IN ('bifurcate','bifurcate_api');
@@ -172,6 +186,12 @@ BEGIN
   IF EXISTS (SELECT FROM pg_class c JOIN catalog_handoff_objects o USING(oid) WHERE c.relowner<>target_owner)
     OR EXISTS (SELECT FROM pg_proc p JOIN catalog_handoff_functions f USING(oid) WHERE p.proowner<>target_owner) THEN
     RAISE EXCEPTION 'incomplete ownership transfer';
+  END IF;
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE oid=executor) THEN
+    REVOKE re8ch_catalog_owner FROM CURRENT_USER GRANTED BY CURRENT_USER RESTRICT;
+    IF EXISTS (SELECT FROM pg_auth_members WHERE roleid=target_owner AND member=executor AND grantor=executor) THEN
+      RAISE EXCEPTION 'temporary executor SET authority survived';
+    END IF;
   END IF;
   DROP VIEW catalog_handoff_snapshot;
 END
