@@ -165,6 +165,7 @@ jobs:
     - run: go test -C runtime/8i -race ./...
     - run: go test -C runtime/stalwart-adapter -race ./...
     - run: bash runtime/8i/test-postgres.sh
+    - run: bash operations/customers/re8ch/test-database.sh
     - run: python api/product/stalwart/qa/contract.py
     - name: Preserve workflow failure evidence
       if: failure()
