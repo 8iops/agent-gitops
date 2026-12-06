@@ -35,7 +35,7 @@ def test_two_customer_renders_have_distinct_installation_and_no_host_snapshot():
         assert rendered["installation"]["activationPermitted"]
         assert not rendered["installation"]["businessVerified"]
         assert rendered["installation"]["productQualificationGaps"]
-        assert pod["nodeSelector"] == {"kubernetes.io/arch":"amd64"}
+        assert pod["nodeSelector"] == {"kubernetes.io/arch":rendered["binding"]["spec"]["targetPlatform"].split("/")[1]}
 
 def test_deterministic_render_and_no_false_install_receipt(tmp_path):
     value = binding()
@@ -71,7 +71,7 @@ def test_bad_customer_inputs_fail_closed(mutation):
 
 def test_runtime_lock_qualifies_only_core_installation_not_all_business_features():
     lock = json.loads((ROOT / "modules/8i/runtime.lock.json").read_text())
-    assert lock["runtimeArtifact"]["sourceRevision"] == "664d0e1e531357ad4ed78bc38ff4e754fb357f88"
+    assert lock["runtimeArtifact"]["sourceRevision"] == "2515b055ee3bb7f40b41f98fe2c63c849cabb056"
     assert lock["installationProfiles"]["core"]["installPermitted"]
     assert not lock["installationProfiles"]["stalwart"]["installPermitted"]
     assert not lock["installationProfiles"]["agenttown"]["installPermitted"]
@@ -121,7 +121,9 @@ def test_customer_identity_configuration_refuses_mode_or_reference_escape(bad):
     with pytest.raises(jsonschema.ValidationError):renderer.render(value)
 
 
-def test_schema_supported_platform_is_not_automatically_qualified():
+def test_schema_supported_platform_is_not_automatically_qualified(tmp_path,monkeypatch):
+    lock=json.loads((ROOT/"modules/8i/runtime.lock.json").read_text());lock["installationProfiles"]["core"]["supportedPlatforms"]=["linux/amd64"]
+    (tmp_path/"runtime.lock.json").write_text(json.dumps(lock));(tmp_path/"installation.schema.json").write_text((ROOT/"modules/8i/installation.schema.json").read_text());monkeypatch.setattr(renderer,"PRODUCT",tmp_path)
     value=binding();value['spec']['targetPlatform']='linux/arm64'
     result=renderer.render(value)
     assert result['objects'][0]['spec']['template']['spec']['nodeSelector']=={'kubernetes.io/arch':'arm64'}
@@ -129,7 +131,7 @@ def test_schema_supported_platform_is_not_automatically_qualified():
     assert 'core artifact platform qualification differs' in result['installation']['qualificationGaps']
 
 
-def test_external_provider_snapshot_is_scoped_and_requires_artifact_capability():
+def test_external_provider_snapshot_is_scoped_and_requires_artifact_capability(tmp_path,monkeypatch):
     value=binding();value['spec']['integration']={'custodySecretRef':{'name':'customer-provider-custody'},'fileKeys':['credential-files.json','alice.json','upstream-bindings.json','upstream-token'],'snapshotRevision':'reviewed-v1','stalwartOrigin':'https://mail.customer.example','upstreamBindings':True}
     package=renderer.render(value);pod=package['objects'][0]['spec']['template']['spec'];env={e['name']:e for e in pod['containers'][0]['env']}
     assert env['EIGHTI_STALWART_ORIGIN']['value']=='https://mail.customer.example'
@@ -141,8 +143,13 @@ def test_external_provider_snapshot_is_scoped_and_requires_artifact_capability()
     assert all(v['name']!='custody-input' for v in pod['containers'][0]['volumeMounts'])
     assert next(v for v in pod['containers'][0]['volumeMounts'] if v['name']=='custody-output')['readOnly']
     assert package['objects'][0]['spec']['template']['metadata']['annotations']['products.8iops.com/custody-snapshot']=='reviewed-v1'
-    assert not package['installation']['activationPermitted']
-    assert 'artifact does not provide the reviewed custody snapshot command' in package['installation']['qualificationGaps']
+    assert package['installation']['activationPermitted']
+    assert not package['installation']['businessVerified']
+    old=json.loads((ROOT/"modules/8i/runtime.lock.json").read_text());old['runtimeInterface'].pop('custodySnapshotVersion')
+    (tmp_path/"runtime.lock.json").write_text(json.dumps(old));(tmp_path/"installation.schema.json").write_text((ROOT/"modules/8i/installation.schema.json").read_text());monkeypatch.setattr(renderer,"PRODUCT",tmp_path)
+    blocked=renderer.render(value)
+    assert not blocked['installation']['activationPermitted']
+    assert 'artifact does not provide the reviewed custody snapshot command' in blocked['installation']['qualificationGaps']
     updated=copy.deepcopy(value);updated['spec']['integration']['snapshotRevision']='reviewed-v2'
     assert renderer.render(updated)['installation']['objectsDigest']!=package['installation']['objectsDigest']
 
@@ -155,3 +162,23 @@ def test_provider_snapshot_refuses_ambiguous_or_unbounded_bindings(mutation):
     elif mutation=='origin-path':setting['stalwartOrigin']+='/outside'
     else:setting['fileKeys'].append('file..escape')
     with pytest.raises((ValueError,jsonschema.ValidationError)):renderer.render(value)
+
+
+def test_promoted_artifact_keeps_platform_execution_and_contract_evidence_separate():
+    import hashlib
+    lock=json.loads((ROOT/"modules/8i/runtime.lock.json").read_text())
+    assert lock['runtimeArtifact']['image']=='ghcr.io/8iops/8i-runtime@sha256:7d037106a8b4ad8af98032bdb1517f93c5f296e9b20537e7a76d7e349c154137'
+    assert lock['artifactVerification']['subjectDigest']==lock['runtimeArtifact']['image'].split('@')[1]
+    assert lock['artifactVerification']['sourceRevision']==lock['runtimeArtifact']['sourceRevision']
+    assert lock['runtimeInterface']['custodySnapshotVersion']==1
+    assert 'candidateTarget' not in lock
+    assert lock['platformQualification']['linux/arm64']['publishedContainerExecutionVerified']
+    assert not lock['platformQualification']['linux/amd64']['publishedContainerExecutionVerified']
+    assert set(lock['installationProfiles']['core']['supportedPlatforms'])==set(lock['platformQualification'])
+    assert lock['installationProfiles']['core']['postInstallAcceptanceRequired']
+    for family,file in [('core','runtime/8i/openapi.json'),('provider','runtime/8i/stalwart-openapi.json')]:
+        data=json.loads((ROOT/file).read_text());sha=hashlib.sha256(json.dumps(data,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+        assert lock['runtimeInterface']['openAPIContracts'][family]['canonicalJSONSHA256']==sha
+    for which in ['a','b']:
+        rendered=renderer.render(binding(which))
+        assert rendered['installation']['activationPermitted'] and not rendered['installation']['businessVerified']
