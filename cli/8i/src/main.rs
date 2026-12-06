@@ -1,0 +1,97 @@
+use anyhow::{ensure, Context, Result};
+use eighti::{
+    commitment,
+    installer::{Installer, Target},
+    kube::Kube,
+};
+use serde_json::Value;
+use std::{collections::BTreeMap, path::PathBuf};
+fn read(path: &str) -> Result<Value> {
+    Ok(serde_json::from_slice(
+        &std::fs::read(path).context("read local input")?,
+    )?)
+}
+#[tokio::main]
+async fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    let action=args.next().context("usage: eighti plan|install|reconcile|status|revoke --kubeconfig PATH --context NAME --identity FILE --package FILE --runtime-lock FILE [--action install|reconcile|revoke] [--expect-plan SHA --approve]")?;
+    let mut flags = BTreeMap::new();
+    while let Some(key) = args.next() {
+        ensure!(key.starts_with("--"), "named options required");
+        let value = if key == "--approve" || key == "--list" {
+            "true".to_string()
+        } else {
+            args.next().context("option value absent")?
+        };
+        ensure!(flags.insert(key, value).is_none(), "duplicate option");
+    }
+    let required = |key: &str| -> Result<&str> {
+        flags
+            .get(key)
+            .map(String::as_str)
+            .context("required option absent")
+    };
+    if action == "api" {
+        let service = required("--service")?;
+        if flags.contains_key("--list") {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&eighti::client::ProductClient::operations(service)?)?
+            );
+            return Ok(());
+        }
+        let client = eighti::client::ProductClient::from_file(
+            &PathBuf::from(required("--connection")?),
+            service,
+        )?;
+        let input = if let Some(path) = flags.get("--input") {
+            read(path)?
+        } else {
+            serde_json::json!({})
+        };
+        let result = client
+            .call(
+                required("--operation")?,
+                &input,
+                flags.contains_key("--approve"),
+            )
+            .await?;
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        return Ok(());
+    }
+    let api = Kube::load(
+        &PathBuf::from(required("--kubeconfig")?),
+        required("--context")?,
+    )?;
+    let target: Target = serde_json::from_value(read(required("--identity")?)?)?;
+    let package = if action == "status" {
+        Value::Null
+    } else {
+        read(required("--package")?)?
+    };
+    let lock = if action == "status" {
+        Value::Null
+    } else {
+        read(required("--runtime-lock")?)?
+    };
+    let mut installer = Installer::new(api, target, package, lock)?;
+    let output = match action.as_str() {
+        "status" => installer.status().await?,
+        "plan" => {
+            let p = installer.plan(required("--action")?).await?;
+            serde_json::json!({"planDigest":commitment(&p),"plan":p})
+        }
+        "install" | "reconcile" | "revoke" => {
+            ensure!(
+                required("--approve")? == "true",
+                "explicit approval required"
+            );
+            installer
+                .execute(&action, required("--expect-plan")?)
+                .await?
+        }
+        _ => anyhow::bail!("unknown command"),
+    };
+    println!("{}", serde_json::to_string_pretty(&output)?);
+    Ok(())
+}

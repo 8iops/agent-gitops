@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "components": {
+    "stalwart": {
+      "implementedReadRoutes": [
+        "/v1/mail/query",
+        "/v1/mail/read",
+        "/v1/mail/mailboxes",
+        "/v1/calendar/query",
+        "/v1/calendar/read",
+        "/v1/calendar/calendars",
+        "/v1/contacts/query",
+        "/v1/contacts/read",
+        "/v1/contacts/addressbooks",
+        "/v1/files/list",
+        "/v1/files/read"
+      ],
+      "nativeProtocols": [
+        "JMAP",
+        "WebDAV"
+      ],
+      "actualAdapter": "runtime/stalwart-adapter",
+      "remaining": [
+        "credential lifecycle HTTP mounting and customer custody production acceptance",
+        "SSO/SCIM provider integration (explicitly unavailable in this adapter)",
+        "customer durable journal + credential resolver mounted service",
+        "production account scope isolation and live acceptance",
+        "Rust CLI integration"
+      ],
+      "coverage": "Go race native HTTP fixtures verify reads, mail two-stage submission/unknown-no-replay, bounded admin update/provision and calendar native state. Test memory journal is fixture-only; production durable Claim is mandatory.",
+      "implementedMutationAndAdminRoutes": [
+        "/v1/mail/send/plan",
+        "/v1/mail/send/apply",
+        "/v1/calendar/respond/plan",
+        "/v1/calendar/respond/apply",
+        "/v1/admin/read",
+        "/v1/admin/update/plan",
+        "/v1/admin/update/apply",
+        "/v1/admin/provision/plan",
+        "/v1/admin/provision/apply"
+      ],
+      "credentialLifecycleLibrary": "Native AppPassword bounded smtp-submit profile; write-only custody + probe + create-before-old-revoke; HTTP mounting remains unavailable until customer custody is configured",
+      "schemathesis": {
+        "operations": 20,
+        "checks": "all 13 registered; none excluded",
+        "generatedPositive": 200,
+        "generatedNegative": 300,
+        "positiveDomains": "authorized native sender/domain/file root, Unicode bounded text, paired calendar window, fresh native plans",
+        "nativeFixtureOnly": true
+      }
+    },
+    "agent-town": {
+      "sourcePackage": "operations/agent-town",
+      "models": [
+        "presence",
+        "directory",
+        "sessions",
+        "channels",
+        "tasks",
+        "child-runs",
+        "dispatch"
+      ],
+      "runtime": "runtime/8i maintained separately",
+      "remaining": [
+        "federation HTTP lifecycle implementation and schema",
+        "existing data migration and old writer live denial",
+        "Schemathesis lifecycle coverage",
+        "Rust CLI"
+      ]
+    }
+  }
+}

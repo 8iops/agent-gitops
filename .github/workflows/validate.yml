@@ -1,6 +1,4 @@
 name: validate
-on:
-  pull_request:
 permissions:
   contents: read
   issues: read
@@ -10,124 +8,207 @@ concurrency:
   cancel-in-progress: true
 jobs:
   render:
-    needs: [tenant-api, agent-api, catalog-migrations]
+    needs:
+    - tenant-api
+    - agent-api
+    - catalog-migrations
+    - product-runtime
+    - native-cli
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: Require tenant API contract verification
-        env:
-          CONTRACT_RESULT: ${{ needs.tenant-api.result }}
-        run: test "$CONTRACT_RESULT" = success
-      - name: Require Agent API source and HTTP verification
-        env:
-          AGENT_CONTRACT_RESULT: ${{ needs.agent-api.result }}
-        run: test "$AGENT_CONTRACT_RESULT" = success
-      - name: Require real PostgreSQL catalog migration verification
-        env:
-          CATALOG_MIGRATIONS_RESULT: ${{ needs.catalog-migrations.result }}
-        run: test "$CATALOG_MIGRATIONS_RESULT" = success
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
-      - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
-      - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
-        with: {version: v3.19.0}
-      - run: python -m pip install 'PyYAML>=6.0.2' 'jsonschema>=4.23' 'pytest>=8'
-      - name: Validate Project-Issue-PR context
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python operations/github/validate_pr_context.py --event "$GITHUB_EVENT_PATH"
-      - run: python operations/cube-recovery/render.py --check
-      - run: kubectl kustomize clusters/re8ch >/dev/null
-      - run: python3 policies/validate.py
-      - name: Validate native ToolHive operator bundle
-        run: |
-          python operations/releases/profile.py --contract contracts/agent-runtime-toolhive-operator.yaml
-          kubectl kustomize releases/agent-runtime-toolhive-operator > "$RUNNER_TEMP/toolhive-rendered.yaml"
-          python operations/releases/unified_bundle.py \
-            --contract contracts/agent-runtime-toolhive-operator.yaml \
-            --rendered "$RUNNER_TEMP/toolhive-rendered.yaml" \
-            --output "$RUNNER_TEMP/toolhive-release.bundle"
-      - run: python -m pytest -q --ignore=api/tenant/qa --ignore=api/agent/qa
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
-        with:
-          go-version-file: operations/gitops-cli/go.mod
-          cache-dependency-path: operations/gitops-cli/go.sum
-      - run: go test -C operations/gitops-cli ./...
-      - name: Check complete native domain cohort
-        run: python operations/releases/compile_domain.py --check
+    - name: Require tenant API contract verification
+      env:
+        CONTRACT_RESULT: ${{ needs.tenant-api.result }}
+      run: test "$CONTRACT_RESULT" = success
+    - name: Require Agent API source and HTTP verification
+      env:
+        AGENT_CONTRACT_RESULT: ${{ needs.agent-api.result }}
+      run: test "$AGENT_CONTRACT_RESULT" = success
+    - name: Require real PostgreSQL catalog migration verification
+      env:
+        CATALOG_MIGRATIONS_RESULT: ${{ needs.catalog-migrations.result }}
+      run: test "$CATALOG_MIGRATIONS_RESULT" = success
+    - name: Require independent product runtime and native CLI
+      env:
+        PRODUCT_RUNTIME: ${{ needs.product-runtime.result }}
+        NATIVE_CLI: ${{ needs.native-cli.result }}
+      run: test "$PRODUCT_RUNTIME" = success && test "$NATIVE_CLI" = success
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+    - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
+    - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112
+      with:
+        version: v3.19.0
+    - run: python -m pip install -r operations/modules/requirements.txt 'PyYAML>=6.0.2' 'jsonschema>=4.23' 'pytest>=8'
+    - name: Validate Project-Issue-PR context
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python operations/github/validate_pr_context.py --event "$GITHUB_EVENT_PATH"
+    - run: python operations/cube-recovery/render.py --check
+    - run: kubectl kustomize clusters/re8ch >/dev/null
+    - run: python3 policies/validate.py
+    - name: Validate native ToolHive operator bundle
+      run: "python operations/releases/profile.py --contract contracts/agent-runtime-toolhive-operator.yaml\nkubectl kustomize releases/agent-runtime-toolhive-operator > \"$RUNNER_TEMP/toolhive-rendered.yaml\"\npython operations/releases/unified_bundle.py \\\n  --contract contracts/agent-runtime-toolhive-operator.yaml \\\n  --rendered \"$RUNNER_TEMP/toolhive-rendered.yaml\" \\\n  --output \"$RUNNER_TEMP/toolhive-release.bundle\"\n"
+    - run: python -m pytest -q --ignore=api/tenant/qa --ignore=api/agent/qa --ignore=runtime/8i/qa
+    - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+      with:
+        go-version-file: operations/gitops-cli/go.mod
+        cache-dependency-path: operations/gitops-cli/go.sum
+    - run: go test -C operations/gitops-cli ./...
+    - name: Check complete native domain cohort
+      run: python operations/releases/compile_domain.py --check
   tenant-api:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
-        with:
-          go-version: '1.25.0'
-          cache: false
-      - name: Install contract test dependencies
-        run: python -m pip install -r api/tenant/qa/requirements.txt
-      - name: Fetch exact public producer source
-        env:
-          TENANT_API_SOURCE: ${{ runner.temp }}/tenant-api-producer
-        run: |
-          revision=$(python -c 'import json; print(json.load(open("api/tenant/source-lock.json"))["revision"])')
-          git init "$TENANT_API_SOURCE"
-          git -C "$TENANT_API_SOURCE" -c credential.helper= -c http.extraheader= fetch --depth=1 https://github.com/re8ch/service-backend.git "$revision"
-          git -C "$TENANT_API_SOURCE" checkout --detach FETCH_HEAD
-      - name: Verify contract and anonymous denial on real producer
-        env:
-          TENANT_API_SOURCE: ${{ runner.temp }}/tenant-api-producer
-        run: |
-          python api/tenant/generate.py --check
-          python -m pytest tests/test_tenant_api_contract.py api/tenant/qa -q
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+      with:
+        go-version: 1.25.0
+        cache: false
+    - name: Install contract test dependencies
+      run: python -m pip install -r api/tenant/qa/requirements.txt
+    - name: Fetch exact public producer source
+      env:
+        TENANT_API_SOURCE: ${{ runner.temp }}/tenant-api-producer
+      run: 'revision=$(python -c ''import json; print(json.load(open("api/tenant/source-lock.json"))["revision"])'')
+
+        git init "$TENANT_API_SOURCE"
+
+        git -C "$TENANT_API_SOURCE" -c credential.helper= -c http.extraheader= fetch --depth=1 https://github.com/re8ch/service-backend.git "$revision"
+
+        git -C "$TENANT_API_SOURCE" checkout --detach FETCH_HEAD
+
+        '
+    - name: Verify contract and anonymous denial on real producer
+      env:
+        TENANT_API_SOURCE: ${{ runner.temp }}/tenant-api-producer
+      run: 'python api/tenant/generate.py --check
+
+        python -m pytest tests/test_tenant_api_contract.py api/tenant/qa -q
+
+        '
   agent-api:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
-        with:
-          go-version: '1.25.0'
-          cache: false
-      - name: Install contract test dependencies
-        run: python -m pip install -r api/tenant/qa/requirements.txt
-      - name: Fetch exact Agent interface producer
-        env:
-          AGENT_API_SOURCE: ${{ runner.temp }}/agent-api-producer
-        run: |
-          revision=$(python -c 'import json; print(json.load(open("api/agent/source-lock.json"))["revision"])')
-          git init "$AGENT_API_SOURCE"
-          git -C "$AGENT_API_SOURCE" -c credential.helper= -c http.extraheader= fetch --depth=1 https://github.com/re8ch/service-backend.git "$revision"
-          git -C "$AGENT_API_SOURCE" checkout --detach FETCH_HEAD
-      - name: Compare actual SDK export and verify real HTTP boundaries
-        env:
-          AGENT_API_SOURCE: ${{ runner.temp }}/agent-api-producer
-        run: |
-          python api/agent/generate.py --check
-          python -m pytest tests/test_agent_api_contract.py api/agent/qa -q
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+      with:
+        go-version: 1.25.0
+        cache: false
+    - name: Install contract test dependencies
+      run: python -m pip install -r api/tenant/qa/requirements.txt
+    - name: Fetch exact Agent interface producer
+      env:
+        AGENT_API_SOURCE: ${{ runner.temp }}/agent-api-producer
+      run: 'revision=$(python -c ''import json; print(json.load(open("api/agent/source-lock.json"))["revision"])'')
+
+        git init "$AGENT_API_SOURCE"
+
+        git -C "$AGENT_API_SOURCE" -c credential.helper= -c http.extraheader= fetch --depth=1 https://github.com/re8ch/service-backend.git "$revision"
+
+        git -C "$AGENT_API_SOURCE" checkout --detach FETCH_HEAD
+
+        '
+    - name: Compare actual SDK export and verify real HTTP boundaries
+      env:
+        AGENT_API_SOURCE: ${{ runner.temp }}/agent-api-producer
+      run: 'python api/agent/generate.py --check
+
+        python -m pytest tests/test_agent_api_contract.py api/agent/qa -q
+
+        '
   catalog-migrations:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
-        with:
-          persist-credentials: false
-      - name: Install local PostgreSQL regression dependencies
-        run: python -m pip install -r operations/migrations/requirements.txt
-      - name: Verify source custody and packaged SQL equality
-        run: python -m pytest tests/test_catalog_migration_custody.py -q
-      - name: Verify historical v2 upgrade on disposable PostgreSQL
-        run: python operations/migrations/catalog-audience-v3/verify_local.py
-      - name: Verify transaction notifications on disposable PostgreSQL
-        run: python operations/migrations/catalog-notifications-v1/verify_local.py
-      - name: Verify actual Catalog ownership handoff and rollback
-        run: |
-          python operations/catalog-handoff/verify_local.py
-          CATALOG_HANDOFF_PG_VERSION=16 python operations/catalog-handoff/verify_local.py
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - name: Install local PostgreSQL regression dependencies
+      run: python -m pip install -r operations/migrations/requirements.txt
+    - name: Verify source custody and packaged SQL equality
+      run: python -m pytest tests/test_catalog_migration_custody.py -q
+    - name: Verify historical v2 upgrade on disposable PostgreSQL
+      run: python operations/migrations/catalog-audience-v3/verify_local.py
+    - name: Verify transaction notifications on disposable PostgreSQL
+      run: python operations/migrations/catalog-notifications-v1/verify_local.py
+    - name: Verify actual Catalog ownership handoff and rollback
+      run: 'python operations/catalog-handoff/verify_local.py
+
+        CATALOG_HANDOFF_PG_VERSION=16 python operations/catalog-handoff/verify_local.py
+
+        '
+  product-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+      with:
+        go-version-file: runtime/8i/go.mod
+        cache-dependency-path: runtime/8i/go.sum
+    - run: python -m pip install -r runtime/8i/qa/requirements.txt
+    - run: python3 operations/product/check_independence.py
+    - run: python3 operations/product/check_contracts.py
+    - run: go test -C runtime/8i -race ./...
+    - run: go test -C runtime/stalwart-adapter -race ./...
+    - run: bash runtime/8i/test-postgres.sh
+    - run: python api/product/stalwart/qa/contract.py
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error
+  native-cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - run: rustup toolchain install 1.91.1 --profile minimal --component clippy
+    - run: python3 operations/product/check_independence.py
+    - run: python3 operations/product/check_contracts.py
+    - run: python -m pip install -r operations/modules/requirements.txt pytest PyYAML
+    - run: python -m pytest tests/test_8i_installation_render.py tests/test_8i_customer_controller.py -q
+    - working-directory: cli/8i
+      run: 'cargo +1.91.1 test --locked
+
+        cargo +1.91.1 clippy --locked --all-targets -- -D warnings
+
+        cargo +1.91.1 build --release --locked
+
+        '
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error
+'on':
+  pull_request: null

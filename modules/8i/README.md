@@ -98,3 +98,7 @@ revision. `--require-deployable` refuses this contract-only stage;
 The producer contract is [module.json](module.json); the consumer shape is
 [host-binding.schema.json](host-binding.schema.json). The host keeps a digest
 locked copy of these reviewed files to validate its side without mutable imports.
+
+## Customer renderer implementation
+
+The additive [installation renderer](INSTALLATION.md) now produces deterministic customer-bound runtime manifests and an installation record without copying the reference host snapshot. Existing contract-only validation remains compatible. The current executable producer still blocks real independent-customer authentication/profile qualification; the new renderer explicitly refuses --require-qualified until those producer gaps are closed. RE8CH is a customer integration, not the product definition.

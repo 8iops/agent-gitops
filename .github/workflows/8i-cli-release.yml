@@ -1,0 +1,88 @@
+name: 8i-cli-release
+permissions:
+  contents: read
+concurrency:
+  group: 8i-cli-release-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - name: Verify CLI contracts match executable producers
+      run: python3 operations/product/check_contracts.py
+    - name: Install declared toolchain
+      run: rustup toolchain install 1.91.1 --profile minimal
+    - name: Verify native customer client and build locked binary
+      working-directory: cli/8i
+      run: 'cargo +1.91.1 test --locked
+
+        cargo +1.91.1 build --locked --release
+
+        '
+    - name: Package commit-addressed CLI
+      run: 'install -d dist
+
+        install -m755 cli/8i/target/release/eighti dist/eighti-linux-amd64
+
+        cd dist
+
+        sha256sum eighti-linux-amd64 > eighti-linux-amd64.sha256
+
+        '
+    - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+      with:
+        subject-path: dist/eighti-linux-amd64
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: eighti-cli-${{ github.sha }}
+        path: dist/*
+        if-no-files-found: error
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: eighti-cli-${{ github.sha }}
+        path: dist
+    - name: Publish immutable source-addressed assets
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: eighti-cli-${{ github.sha }}
+      run: "set -euo pipefail\nif gh release view \"$TAG\" --repo \"$GITHUB_REPOSITORY\" >/dev/null 2>&1; then\n  mkdir remote\n  gh release download \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --dir remote\n  diff -r dist remote\nelse\n  gh release create \"$TAG\" dist/* --repo \"$GITHUB_REPOSITORY\" --target \"$GITHUB_SHA\" --title \"$TAG\" --notes \"Native 8i customer CLI from $GITHUB_SHA; verify provenance and checksums before execution.\"\nfi\n"
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error
+'on':
+  workflow_dispatch: null

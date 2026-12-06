@@ -1,0 +1,81 @@
+name: 8i-runtime-release
+permissions:
+  contents: read
+concurrency:
+  group: 8i-runtime-release-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+      with:
+        go-version-file: runtime/8i/go.mod
+        cache-dependency-path: runtime/8i/go.sum
+    - name: Verify executable API and CLI projections
+      run: python3 operations/product/check_contracts.py
+    - name: Install product contract verification dependencies
+      run: python -m pip install -r runtime/8i/qa/requirements.txt
+    - name: Test independent runtime
+      run: go test -C runtime/8i -race ./...
+    - name: Test PostgreSQL business lifecycle
+      run: bash runtime/8i/test-postgres.sh
+    - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    - name: Build and publish commit-addressed product image
+      id: image
+      shell: bash
+      run: 'set -euo pipefail
+
+        image="ghcr.io/8iops/8i-runtime:source-${GITHUB_SHA}"
+
+        docker build --file runtime/8i/Dockerfile --tag "$image" .
+
+        docker push "$image"
+
+        digest=$(docker inspect --format=''{{index .RepoDigests 0}}'' "$image")
+
+        [[ "$digest" =~ ^ghcr.io/8iops/8i-runtime@sha256:[a-f0-9]{64}$ ]]
+
+        echo "digest=${digest##*@}" >> "$GITHUB_OUTPUT"
+
+        printf ''%s\n'' "$digest" > 8i-runtime.image
+
+        '
+    - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+      with:
+        subject-name: ghcr.io/8iops/8i-runtime
+        subject-digest: ${{ steps.image.outputs.digest }}
+        push-to-registry: true
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: 8i-runtime-release-${{ github.sha }}
+        path: 8i-runtime.image
+        if-no-files-found: error
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error
+'on':
+  workflow_dispatch: null

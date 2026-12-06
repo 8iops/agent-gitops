@@ -1,0 +1,285 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "8i customer installation input (render-only until producer qualified)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "spec"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "products.8iops.com/v1alpha1"
+    },
+    "kind": {
+      "const": "CustomerInstallation"
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "installationId",
+        "target",
+        "namespace",
+        "runtimeArtifact",
+        "identity",
+        "databaseSecretRef",
+        "publicOrigin",
+        "resources"
+      ],
+      "properties": {
+        "installationId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,49}$"
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "clusterRef",
+            "clusterIdentityDigest"
+          ],
+          "properties": {
+            "clusterRef": {
+              "type": "string",
+              "minLength": 1
+            },
+            "clusterIdentityDigest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "runtimeArtifact": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "image",
+            "producerRepository",
+            "sourceRevision"
+          ],
+          "properties": {
+            "image": {
+              "type": "string",
+              "pattern": "^ghcr.io/8iops/8i-runtime@sha256:[0-9a-f]{64}$"
+            },
+            "producerRepository": {
+              "const": "8iops/agent-gitops"
+            },
+            "sourceRevision": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            }
+          }
+        },
+        "identity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "issuer",
+            "audience",
+            "organizationResolver"
+          ],
+          "properties": {
+            "issuer": {
+              "type": "string",
+              "pattern": "^https://"
+            },
+            "audience": {
+              "type": "string",
+              "minLength": 1
+            },
+            "organizationResolver": {
+              "type": "string",
+              "pattern": "^https://"
+            }
+          }
+        },
+        "databaseSecretRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+$"
+            }
+          }
+        },
+        "publicOrigin": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://"
+        },
+        "imagePullSecret": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "cpu",
+                "memory"
+              ],
+              "properties": {
+                "cpu": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*m$"
+                },
+                "memory": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*(Mi|Gi)$"
+                }
+              }
+            },
+            "limits": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "cpu",
+                "memory"
+              ],
+              "properties": {
+                "cpu": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*m$"
+                },
+                "memory": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]*(Mi|Gi)$"
+                }
+              }
+            }
+          }
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "owner",
+              "object"
+            ],
+            "properties": {
+              "owner": {
+                "enum": [
+                  "agenttown",
+                  "stalwart"
+                ]
+              },
+              "object": {
+                "type": "object",
+                "required": [
+                  "apiVersion",
+                  "kind",
+                  "metadata",
+                  "spec"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "Deployment",
+                      "StatefulSet",
+                      "CronJob",
+                      "Service",
+                      "HTTPRoute",
+                      "TCPRoute",
+                      "Ingress"
+                    ]
+                  }
+                }
+              },
+              "reviewedHandoff": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "expectedUID",
+                  "expectedSpecSha256"
+                ],
+                "properties": {
+                  "expectedUID": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "expectedSpecSha256": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "retainedReferences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "namespace",
+              "name",
+              "expectedUID",
+              "owner"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "PersistentVolumeClaim",
+                  "ConfigMap",
+                  "Secret",
+                  "Certificate",
+                  "Issuer",
+                  "ServiceAccount",
+                  "NetworkPolicy",
+                  "CiliumNetworkPolicy",
+                  "ReferenceGrant",
+                  "VMServiceScrape"
+                ]
+              },
+              "namespace": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9.-]{0,252}$"
+              },
+              "expectedUID": {
+                "type": "string",
+                "minLength": 1
+              },
+              "owner": {
+                "enum": [
+                  "stalwart",
+                  "agenttown"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

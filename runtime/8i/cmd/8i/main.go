@@ -1,0 +1,61 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	eighti "github.com/8iops/agent-gitops/runtime/8i"
+	"log"
+	"net/http"
+	"os"
+	"time"
+)
+
+func main() {
+	ctx := context.Background()
+	r, e := eighti.Open(ctx, os.Getenv("EIGHTI_DATABASE_URL"))
+	if e != nil {
+		log.Fatal(e)
+	}
+	defer r.Close()
+	if path := os.Getenv("EIGHTI_UPSTREAM_BINDINGS_FILE"); path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			log.Fatal("upstream binding file unavailable")
+		}
+		var bindings map[string]eighti.UpstreamBinding
+		if json.Unmarshal(raw, &bindings) != nil || r.ConfigureUpstreams(bindings) != nil {
+			log.Fatal("invalid upstream binding configuration")
+		}
+	}
+	auth, e := eighti.NewOIDC(ctx, os.Getenv("EIGHTI_OIDC_ISSUER"), os.Getenv("EIGHTI_OIDC_AUDIENCE"), os.Getenv("EIGHTI_ORGANIZATION_RESOLVER"))
+	if e != nil {
+		log.Fatal(e)
+	}
+	if origin := os.Getenv("EIGHTI_STALWART_ORIGIN"); origin != "" {
+		if e = r.ConfigureStalwart(eighti.StalwartConfig{Origin: origin, CredentialFiles: credentialFiles()}); e != nil {
+			log.Fatal(e)
+		}
+	}
+	auth.IdentityRPC = os.Getenv("EIGHTI_ORGANIZATION_RESOLVER_MODE") != "json"
+	addr := os.Getenv("EIGHTI_LISTEN")
+	if addr == "" {
+		addr = ":8080"
+	}
+	log.Fatal((&http.Server{Addr: addr, Handler: r.Handler(auth), ReadHeaderTimeout: 5 * time.Second}).ListenAndServe())
+}
+
+func credentialFiles() map[string]string {
+	path := os.Getenv("EIGHTI_STALWART_CREDENTIAL_FILES")
+	if path == "" {
+		return nil
+	}
+	raw, e := os.ReadFile(path)
+	if e != nil {
+		log.Fatal("custody mapping unavailable")
+	}
+	var mapping map[string]string
+	if json.Unmarshal(raw, &mapping) != nil {
+		log.Fatal("invalid custody mapping")
+	}
+	return mapping
+}
