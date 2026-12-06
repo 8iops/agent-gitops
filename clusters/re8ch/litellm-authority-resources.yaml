@@ -4,6 +4,8 @@ kind: ConfigMap
 metadata:
   name: litellm-config
   namespace: llm-gateway
+  annotations:
+    security.re8ch.com/restricted-data-sha256: '{"HTTP_PROXY":"299777b008a51eed0d9d9acefde29bbb2c5406b3e8d88e5544447188d5b2c7ed","HTTPS_PROXY":"299777b008a51eed0d9d9acefde29bbb2c5406b3e8d88e5544447188d5b2c7ed","NO_PROXY":"49181c0bc0046b700383284f438d27a814db06fc6a8278717829cf877765267c"}'
 data:
   config.yaml: |
     model_list:
@@ -86,6 +88,24 @@ data:
       store_prompts_in_spend_logs: false
       maximum_spend_logs_retention_period: 30d
       maximum_spend_logs_retention_interval: 1d
+  HTTP_PROXY: ENC[AES256_GCM,data:lIr91giBp7gYNJqsd97fnGeCpxx1dAj/PL84QRksXpLm0bf7mOsJYZfiAgp8Xbv3qgDhwmofAHmJK2eO9cKy4g==,iv:mQoFr+9K649qyFsDYQXIHSqRcp7BqJE9yBvNR8vcyK8=,tag:33/9txGWeRDh7NL0U6HroQ==,type:str]
+  HTTPS_PROXY: ENC[AES256_GCM,data:+qFOTr0PLyqNfOspn4Noqn1CJCZzF/1k/To0UIrQzgdoqkEc7A4BU3/r1D81CygYmKVRqKHdgtanFbhYmoL6nA==,iv:OvmFZm9GY9td5xUbt4RNf8KYmDO2Au0Ot5fGpYH/8So=,tag:pyUH9/mZdXhW7L+1D3z0+A==,type:str]
+  NO_PROXY: ENC[AES256_GCM,data:b/UeIOu8uI6VyqWwz8rZZgAe8fvKWOqg0QrnFAGU6nPbZi8/v0wqpvmJn1GtOURyMBXCgfd4t6yqXAEEWTJ7Wqzd0U7rpeoUpoT42Jb8R7z7SMA=,iv:HfNyXGKs7PmbXoo4MhBkMsTMPzJt94U4jix4HDnab5A=,tag:yMI8A2bq6zQtW6XSfEkezA==,type:str]
+sops:
+  age:
+  - enc: |
+      -----BEGIN AGE ENCRYPTED FILE-----
+      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBVSGpTU1l4VFhXVThsSC9Q
+      NnUwSTV5OW10VEUzSUFPSUhVSFpZR3Nvb0E4Cm5HMnJiU0Z5NmNETHZkZGcrcEF4
+      N2Jxb1dnbGlaWmFROWlGZmlyZ3RrTFUKLS0tIDdzZ3kxMUFWdjJUZ29ZTWU2VjJp
+      N1VtQlBmcGFDWExnSllHVVNpaGF4ZUkKHX1Wv1qxIosVCNoCwKy17cB2p2QQrumM
+      SGYiXKiBh+ciMKss0g/j9Thpmd4B5/6QyTTx95zASmiJpLw28nZKrQ==
+      -----END AGE ENCRYPTED FILE-----
+    recipient: age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj
+  encrypted_regex: ^(HTTP_PROXY|HTTPS_PROXY|NO_PROXY)$
+  lastmodified: '2026-12-06T22:57:40Z'
+  mac: ENC[AES256_GCM,data:DLnKF28AqHjwUyWiPHNhiGJy4cwiUqdU0e9urc5QNQrwxi2Mbusfr/b52VDogBY9HLaSdNdJoR8j3K57Dw/9KpJlaCPu2GFSgh98c19Xxh1jrP27wbpMB7Cify2D7CkTmBjl+4rxTgXP8RbIKkhsHS0waWBsxxNhyderxb4/jXo=,iv:ZFAKlds0SObTVW+QoBpddvwgIjiQguBUOmPamFqI6uw=,tag:hxotlTAY+O5nmTspsV7dZA==,type:str]
+  version: 3.13.1
 ---
 apiVersion: v1
 kind: Service
@@ -296,7 +316,7 @@ spec:
         - name: PROXY_BASE_URL
           value: https://litellm.service.re8ch.com
         - name: FORWARDED_ALLOW_IPS
-          value: "*"
+          value: '*'
         - name: GENERIC_CLIENT_ID
           valueFrom:
             secretKeyRef:
@@ -327,6 +347,21 @@ spec:
           value: /docs
         - name: ROOT_REDIRECT_URL
           value: /ui/
+        - name: HTTP_PROXY
+          valueFrom:
+            configMapKeyRef:
+              name: litellm-config
+              key: HTTP_PROXY
+        - name: HTTPS_PROXY
+          valueFrom:
+            configMapKeyRef:
+              name: litellm-config
+              key: HTTPS_PROXY
+        - name: NO_PROXY
+          valueFrom:
+            configMapKeyRef:
+              name: litellm-config
+              key: NO_PROXY
         readinessProbe:
           httpGet:
             path: /health/readiness
