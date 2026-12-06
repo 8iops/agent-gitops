@@ -74,7 +74,11 @@ func TestPostgreSQLPublishedCatalogInvocation(t *testing.T) {
 		if token == "foreign" {
 			org = "org_other"
 		}
-		return Principal{"actor", org, "operator"}, nil
+		role := "operator"
+		if token == "viewer" {
+			role = "viewer"
+		}
+		return Principal{"actor", org, role}, nil
 	})
 	server := httptest.NewServer(r.Handler(auth))
 	defer server.Close()
@@ -146,6 +150,33 @@ func TestPostgreSQLPublishedCatalogInvocation(t *testing.T) {
 	if strings.Contains(string(bytes), secret) || !strings.Contains(string(bytes), "safe") {
 		t.Fatalf("unsafe output %s", bytes)
 	}
+
+	publication["definition"].(map[string]any)["minimumRole"] = "viewer"
+	tampered := lifecycle("/v1/catalog/revisions", "owner", publication)
+	tampered.Body.Close()
+	delete(publication["definition"].(map[string]any), "minimumRole")
+	if tampered.StatusCode != 400 {
+		t.Fatal("publisher overrode customer-owned minimum role")
+	}
+	viewerDenied := invoke("viewer", fixture["REVISION"])
+	viewerDenied.Body.Close()
+	if viewerDenied.StatusCode != 403 {
+		t.Fatal("default operator binding exposed to viewer")
+	}
+	original := r.upstreams["binding://customer/upstream"]
+	readOnly := original
+	readOnly.MinimumRole = "viewer"
+	if e = r.ConfigureUpstreams(map[string]UpstreamBinding{"binding://customer/upstream": readOnly}); e != nil {
+		t.Fatal(e)
+	}
+	viewerAllowed := invoke("viewer", fixture["REVISION"])
+	viewerAllowed.Body.Close()
+	if viewerAllowed.StatusCode != 200 {
+		t.Fatal("explicit customer viewer binding unavailable")
+	}
+	if e = r.ConfigureUpstreams(map[string]UpstreamBinding{"binding://customer/upstream": original}); e != nil {
+		t.Fatal(e)
+	}
 	var persisted string
 	if e = r.s.db.QueryRow("SELECT response::text FROM eighti.operations WHERE operation_id=?", result.OperationID).Scan(&persisted); e != nil || strings.Contains(persisted, "safe") || strings.Contains(persisted, secret) {
 		t.Fatal("upstream body retained")
@@ -216,7 +247,7 @@ func TestPostgreSQLPublishedCatalogInvocation(t *testing.T) {
 	callLifecycle("/v1/catalog/revoke", change)
 	response = invoke("owner", fixture["REVISION"])
 	response.Body.Close()
-	if response.StatusCode != 404 || calls.Load() != 2 {
+	if response.StatusCode != 404 || calls.Load() != 3 {
 		t.Fatalf("revoked or cross-org invocation reached upstream: %d/%d", response.StatusCode, calls.Load())
 	}
 }

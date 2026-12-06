@@ -23,12 +23,16 @@ type UpstreamBinding struct {
 	Endpoint          string   `json:"endpoint"`
 	OwnerOrganization string   `json:"ownerOrganization"`
 	AllowedTools      []string `json:"allowedTools"`
+	MinimumRole       string   `json:"minimumRole,omitempty"`
 	TokenFile         string   `json:"tokenFile"`
 	CAFile            string   `json:"caFile,omitempty"`
 }
 
 func (r *Runtime) ConfigureUpstreams(bindings map[string]UpstreamBinding) error {
 	for ref, b := range bindings {
+		if b.MinimumRole != "" && !validBindingRole(b.MinimumRole) {
+			return errors.New("invalid upstream minimum role")
+		}
 		u, e := url.Parse(b.Endpoint)
 		if len(b.AllowedTools) < 1 || len(b.AllowedTools) > 128 {
 			return errors.New("exact upstream tool allowlist required")
@@ -100,6 +104,14 @@ func (r *Runtime) invokeCatalog(ctx context.Context, req *http.Request, p Princi
 	binding, ok := r.upstreams[definition.Binding]
 	if !ok || binding.OwnerOrganization != owner || binding.Endpoint != definition.Endpoint || !strings.HasPrefix(definition.Class, "integration.mcp.") || definition.Protocol != "streamable-http" || definition.AuthMode != "binding-reference" {
 		return nil, fail(403, "upstream_binding_denied")
+	}
+	minimum := binding.MinimumRole
+	if minimum == "" {
+		minimum = "operator"
+	}
+	ranks := map[string]int{"viewer": 0, "operator": 1, "admin": 2}
+	if !validBindingRole(p.Role) || ranks[p.Role] < ranks[minimum] {
+		return nil, fail(403, "upstream_role_denied")
 	}
 	allowed := false
 	for _, name := range binding.AllowedTools {
@@ -209,4 +221,8 @@ func privateUpstreamToken(path string) (string, error) {
 	}
 	defer file.Close()
 	return readOpenedUpstreamToken(file)
+}
+
+func validBindingRole(role string) bool {
+	return role == "viewer" || role == "operator" || role == "admin"
 }

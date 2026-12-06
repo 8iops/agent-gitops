@@ -42,7 +42,7 @@ is process liveness; `/readyz` checks PostgreSQL reachability only.
 Catalog invocation is implemented through the currently published audience and
 exact revision/tool. Only an explicitly configured HTTPS endpoint with matching
 bindingRef can execute. `EIGHTI_UPSTREAM_BINDINGS_FILE` names JSON mapping each
-bindingRef to `{endpoint,ownerOrganization,allowedTools,tokenFile,caFile?}`. Token files must be private (0600 or
+bindingRef to `{endpoint,ownerOrganization,allowedTools,minimumRole?,tokenFile,caFile?}`. Token files must be private (0600 or
 stricter), owned by the runtime effective UID and opened as ordinary files
 without following symlinks. Prepare Kubernetes projections into ordinary private
 custody files before use. Their bytes are read fresh, never inherited from the caller, printed,
@@ -51,7 +51,12 @@ disabling hostname/certificate checks. Redirects are rejected. Only the existing
 binding-reference auth mode is supported. The binding owner must match the
 published revision's verified owner organization. A nonempty exact upstream tool
 allowlist independently bounds what a publisher can expose; metadata cannot expand
-the installed credential's tool authority. Explicit audience grants share
+the installed credential's tool authority. `minimumRole` defaults to operator and
+accepts viewer/operator/admin. Only an explicitly reviewed customer binding can
+allow viewer calls; publisher metadata, arguments and provider readOnlyHint cannot
+lower this threshold. External organization audiences must still meet the minimum
+verified role. The generic native CLI invokes the same contract and cannot bypass
+these customer-owned binding checks. Explicit audience grants share
 approved invocation capability, never the credential itself. A second organization
 cannot borrow a configured binding merely by copying its endpoint/reference.
 

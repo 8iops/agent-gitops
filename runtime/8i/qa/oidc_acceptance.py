@@ -74,7 +74,7 @@ def main():
   change['expectedSequence']=call('activateCatalogRevision',body=change)['result']['sequence']
   call('listCatalogPublications');call('listCatalog')
   invocation={'serverRef':name,'revisionRef':rev['revisionRef'],'toolName':'workflow-search','arguments':{'query':'fixture'}}
-  call('invokeCatalog',body=invocation);call('invokeCatalog','foreign',invocation,expected=404)
+  call('invokeCatalog',body=invocation);call('invokeCatalog','viewer',invocation,expected=403);call('invokeCatalog','foreign',invocation,expected=404)
   change['expectedSequence']=call('setCatalogAudiences',body={**change,'audiences':[org,foreign_org]})['result']['sequence'];call('invokeCatalog','foreign',invocation)
   change['expectedSequence']=call('setCatalogAudiences',body={**change,'audiences':[org]})['result']['sequence'];call('invokeCatalog','foreign',invocation,expected=404)
   call('activateCatalogRevision',body={**change,'expectedSequence':0},expected=409)

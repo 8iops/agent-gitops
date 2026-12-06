@@ -3665,5 +3665,18 @@
     "legacy customer Catalog import and schema composition",
     "arbitrary upstream authentication modes",
     "MCP transport operation correlation"
-  ]
+  ],
+  "x-upstream-binding-policy": {
+    "ownerOrganization": "must match published owner",
+    "allowedTools": "nonempty exact customer-owned upstream name allowlist",
+    "minimumRole": {
+      "enum": [
+        "viewer",
+        "operator",
+        "admin"
+      ],
+      "default": "operator",
+      "authority": "customer custody only; publication/arguments/readOnlyHint cannot override"
+    }
+  }
 }
