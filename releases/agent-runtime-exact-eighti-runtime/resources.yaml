@@ -1,0 +1,122 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: eighti-runtime
+  namespace: tenant-infrastructure
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eighti-runtime
+  namespace: tenant-infrastructure
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 180
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: eighti-runtime
+      app.kubernetes.io/part-of: 8i
+  template:
+    metadata:
+      labels: *id001
+      annotations:
+        products.8iops.com/source-revision: 664d0e1e531357ad4ed78bc38ff4e754fb357f88
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      serviceAccountName: eighti-runtime
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: runtime
+        image: ghcr.io/8iops/8i-runtime@sha256:719035497813eb543172cacbe834987b5105d821b6cb6642054cac8592d25273
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: EIGHTI_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: mcp-catalog-database
+              key: MCP_CATALOG_DATABASE_URL
+        - name: EIGHTI_LISTEN
+          value: :8080
+        - name: EIGHTI_OIDC_ISSUER
+          value: https://db-rw.re8ch.com/auth/v1
+        - name: EIGHTI_OIDC_AUDIENCE
+          value: authenticated
+        - name: EIGHTI_ORGANIZATION_RESOLVER
+          value: https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_contexts
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /livez
+            port: http
+          periodSeconds: 15
+          timeoutSeconds: 3
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eighti-runtime
+  namespace: tenant-infrastructure
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: eighti-runtime
+    app.kubernetes.io/part-of: 8i
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: eighti-runtime
+  namespace: tenant-infrastructure
+  labels:
+    public.re8ch.com/external-dns: enabled
+  annotations:
+    external-dns.alpha.kubernetes.io/hostname: eighti.service.re8ch.com
+    external-dns.alpha.kubernetes.io/cloudflare-proxied: 'false'
+    external-dns.alpha.kubernetes.io/ttl: '60'
+spec:
+  hostnames:
+  - eighti.service.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: service-wildcard-https
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    backendRefs:
+    - name: eighti-runtime
+      port: 8080
