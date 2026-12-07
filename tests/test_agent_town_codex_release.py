@@ -15,7 +15,7 @@ def test_exact_managed_pump_preserves_guest_and_credential_boundaries():
     assert contract["spec"]["authorization"]["requireExisting"] is True
     assert contract["spec"]["lifecycle"]["prune"] is False
     docs = list(yaml.safe_load_all(path.read_text()))
-    assert not any(d["kind"] in {"Secret", "Service", "HTTPRoute", "Role", "RoleBinding"} for d in docs)
+    assert not any(d["kind"] in {"Secret", "Service", "HTTPRoute", "Role", "RoleBinding", "ConfigMap"} for d in docs)
     deployment = next(d for d in docs if d["kind"] == "Deployment")
     assert deployment["spec"]["strategy"] == {"type": "Recreate"}
     pod = deployment["spec"]["template"]["spec"]
@@ -41,7 +41,7 @@ def test_exact_managed_pump_preserves_guest_and_credential_boundaries():
     assert env["AGENT_TOWN_CUSTODY_TOKEN_SOURCE"]["value"] == "projected-service-account"
     assert env["IDENTITY_SERVICE_KEY"]["valueFrom"]["secretKeyRef"] == {"name": "tenant-provider-identity", "key": "service-role-key"}
     assert "AGENT_TOWN_CUSTODY_SERVICE_TOKEN" not in env
-    assert "4339" not in env["AGENT_TOWN_TASK_REF"]["value"]
+    assert env["AGENT_TOWN_TASK_REF"]["value"] == ""
     assert pump["volumeMounts"][0] == {"name": "pump-state", "mountPath": "/pump-state", "subPath": "pump-cube-aurora"}
     token = next(v for v in pod["volumes"] if v["name"] == "pump-sa")
     assert token["projected"]["sources"][0] == {"serviceAccountToken": {"path": "token", "expirationSeconds": 600}}

@@ -24,13 +24,11 @@ spec:
     fieldManager: re8ch-release/agent-runtime-exact-agent-town-codex
     resources:
     - apps/Deployment
-    - core/ConfigMap
     - core/PersistentVolumeClaim
     - core/ServiceAccount
     - networking.k8s.io/NetworkPolicy
     objectNames:
     - agent-town-codex
-    - agent-town-codex-config
     - agent-town-codex-home
     - agent-town-supervisor
     allowClusterScoped: false
@@ -39,7 +37,7 @@ spec:
     - apps/Deployment/tenant-infrastructure/agent-town-supervisor
     - networking.k8s.io/NetworkPolicy/tenant-infrastructure/agent-town-supervisor
   inventory:
-    digest: sha256:f6fd1855e3fb97f99b138b72bf07199c9a2e3226b8f95df8ec1f078db4abd8b5
+    digest: sha256:22db9542f2479103a843f072e09b6c4799ba823c51278bccb78961d9612fac1e
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
