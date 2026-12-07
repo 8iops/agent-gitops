@@ -70,8 +70,11 @@ An exclusive state lock prevents duplicate workers for the same agent volume.
 Set `AGENT_TOWN_AGENT_REF`, an explicit `AGENT_TOWN_CHANNEL_REF`, and optionally
 a fixed `AGENT_TOWN_TASK_REF` for first acceptance. The pump consumes the existing
 Federation bulletin, claim and revision-CAS transition RPCs. It pins public
-source main once per accepted source event, fetches the exact Issue/comment body
-without GitHub credentials, and saves the accepted envelope before inference.
+source main once per accepted event through credential-free fixed Git transport.
+Issue context comes from the existing persisted signed-event payload and is
+explicitly bounded; an exact comment URL is fetched and checked against its owning
+Issue instead of substituting the Issue body. No GitHub credential is delegated.
+The accepted envelope is saved before inference.
 It renews the held task lease while awaiting the loopback execution receipt,
 then records its source/model/thread/token-usage metadata and applies the result
 with the latest held task revision. Completed receipt replay does not reinfer.

@@ -18,6 +18,7 @@ def test_comment_context_is_exact_and_cannot_borrow_another_issue(monkeypatch):
             return {'sha':'a'*40}
         return {'issue_url':'https://api.github.com/repos/strata-silica/storage-gitops/issues/78', 'html_url':value['sourceUrl'], 'body':'Exact comment body; not the issue body'}
     monkeypatch.setattr(pump, 'public_github', github)
+    monkeypatch.setattr(pump, 'source_revision', lambda owner: 'a'*40)
     envelope = pump.source_envelope(value)
     assert 'Exact comment body; not the issue body' in envelope['task_context']
     assert envelope['source_revision'] == 'a'*40
@@ -76,3 +77,11 @@ def test_duplicate_worker_requires_exclusive_state_ownership(tmp_path, monkeypat
         first.close()
     recovered=pump.worker_lock()
     recovered.close()
+
+
+def test_issue_intake_uses_persisted_event_without_anonymous_rest_dependency(monkeypatch):
+    monkeypatch.setattr(pump, 'public_github', lambda path: pytest.fail('Issue REST is unnecessary'))
+    monkeypatch.setattr(pump, 'source_revision', lambda owner: 'a'*40)
+    envelope=pump.source_envelope(task(sourceUrl='https://github.com/strata-silica/storage-gitops/issues/78'))
+    assert 'Queued summary' in envelope['task_context']
+    assert 'do not claim full Issue text' in envelope['task_context']

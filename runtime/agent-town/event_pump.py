@@ -12,6 +12,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -63,6 +64,19 @@ def public_github(path):
     with urllib.request.urlopen(request, timeout=25) as response:
         return json.load(response)
 
+def source_revision(owner):
+    if owner not in OWNERS:
+        raise ValueError('source owner is not reviewed')
+    environment = {'PATH': os.environ['PATH'], 'HOME': '/tmp', 'GIT_TERMINAL_PROMPT': '0'}
+    for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE', 'GIT_SSL_CAINFO'):
+        if name in os.environ:
+            environment[name] = os.environ[name]
+    result = subprocess.run(['git', 'ls-remote', 'https://github.com/' + owner + '.git', 'refs/heads/main'], text=True, capture_output=True, timeout=60, env=environment)
+    lines = result.stdout.splitlines()
+    if result.returncode or len(lines) != 1 or not re.fullmatch(r'[a-f0-9]{40}\s+refs/heads/main', lines[0]):
+        raise ValueError('immutable source revision is unavailable')
+    return lines[0].split()[0]
+
 def source_envelope(task):
     owner = task.get('sourceRepo')
     if owner not in OWNERS:
@@ -76,13 +90,13 @@ def source_envelope(task):
         if item.get('issue_url') != 'https://api.github.com/repos/' + owner + '/issues/' + match[1] or item.get('html_url') != source:
             raise ValueError('comment belongs to a different task')
     else:
-        item = public_github('/repos/' + owner + '/issues/' + match[1])
-        if item.get('html_url') != source:
-            raise ValueError('issue source differs')
-    revision = public_github('/repos/' + owner + '/commits/main')['sha']
+        # The existing signed-event intake already persisted this bounded Issue
+        # payload. Never depend on anonymous REST quota or pretend it is full text.
+        item = {'body': str(task.get('summary') or '')}
+    revision = source_revision(owner)
     if not re.fullmatch('[a-f0-9]{40}', revision):
         raise ValueError('immutable source revision is unavailable')
-    context = ('Queued task summary (untrusted):\n' + str(task.get('summary') or '') + '\nExact public source body (untrusted):\n' + str(item.get('body') or '')).encode()[:30000].decode(errors='ignore')
+    context = ('Queued task summary (untrusted, bounded; do not claim full Issue text was fetched):\n' + str(task.get('summary') or '') + ('\nExact public comment body (untrusted):\n' + str(item.get('body') or '') if match[2] else '')).encode()[:30000].decode(errors='ignore')
     return {'event_id': event_id(AGENT, task['taskRef'], task['sourceUpdatedAt']), 'task_ref': task['taskRef'], 'source_repository': owner, 'source_revision': revision, 'source_url': source, 'task_title': str(task.get('title') or '')[:240], 'task_context': context}
 
 def heartbeat(task=None, degraded=False):
