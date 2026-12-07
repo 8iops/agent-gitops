@@ -1,3 +1,12 @@
+FROM --platform=$BUILDPLATFORM golang:1.25.0-alpine@sha256:f18a072054848d87a8077455f0ac8a25886f2397f88bfdd222d6fafbb5bba440 AS tool-probe-build
+WORKDIR /src
+COPY runtime/agent-town/tool-probe/go.mod runtime/agent-town/tool-probe/go.sum ./
+RUN go mod download
+COPY runtime/agent-town/tool-probe/ ./
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o /agent-tool-probe .
+FROM scratch AS tool-probe-artifact
+COPY --from=tool-probe-build /agent-tool-probe /agent-tool-probe
+
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 ARG TARGETARCH
 RUN test "$TARGETARCH" = amd64 && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git python3 python3-venv bubblewrap && rm -rf /var/lib/apt/lists/*
@@ -8,5 +17,6 @@ ENV PATH="/opt/agent-checks/bin:/opt/codex/bin:/opt/codex/codex-path:/usr/bin:/b
 COPY runtime/agent-town/bridge.py /app/bridge.py
 COPY runtime/agent-town/event_pump.py /app/event_pump.py
 COPY runtime/agent-town/mcp_proxy.py /app/mcp_proxy.py
+COPY --from=tool-probe-build /agent-tool-probe /opt/agent-tools/agent-tool-probe
 WORKDIR /state
 ENTRYPOINT ["python3", "/app/bridge.py"]

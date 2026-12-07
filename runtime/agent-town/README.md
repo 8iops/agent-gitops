@@ -133,3 +133,25 @@ recent successful authenticated bulletin/heartbeat cycle for its configured
 agent/channel; failed RPC/execution transport removes that private readiness
 signal. Model readiness and business acceptance are still proven by the real
 queued event/receipt, not this process/queue connectivity probe.
+
+### Static own-session capability probe
+
+`/opt/agent-tools/agent-tool-probe` uses the pinned official MCP Go SDK. It can run
+on an agent VM without a Python installation. The release exports the same
+static binary from the cached image build, provides its SHA-256 checksum and
+attests that binary separately. Verify that attestation and source before using
+the approved guest file sink; do not transport a binary as a large command
+argument or expose a provider key to download it.
+
+The probe requires the sealed file and exact `--user-id` / `--runtime-uid`
+bindings, with `--custody-organization re8ch` and the reviewed
+`--active-organization admin` only for an agent actually enrolled in that
+organization. It pins the native MCP endpoint, disables redirects and inherited
+HTTP proxies, lists tools, calls only `tenant_self_service_capabilities`, and
+verifies that a modified signature is denied. Its output contains tool names,
+read status, organization-match and denial checks, and any returned audit
+references. It never emits the access/refresh token, raw read response or MCP
+session identifier. It has no mutation command or caller-selected endpoint.
+A successful probe proves that normal agent credential's discovery/read path;
+model-driven tool use and an already-approved delivery plan remain separate
+acceptance checks.
