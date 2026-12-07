@@ -106,3 +106,20 @@ def test_model_request_captures_original_grant_and_native_dial_deadline(monkeypa
     _, _, deadline, authorization = relay.request(json.dumps({'model': relay.model}).encode())
     assert seen[0].controlled_admission_deadline == grant and deadline == dial and authorization == AUTH
     assert json.loads(seen[0].data)['store'] is False
+
+
+def test_official_model_id_maps_only_to_its_selected_organization_route(monkeypatch):
+    from email.message import Message
+    now=dt.datetime.now(dt.timezone.utc)
+    monkeypatch.setenv('RE8CH_MODEL_ENDPOINT_FILE','/private/model-endpoint.json')
+    monkeypatch.setattr(module,'lease',lambda *a:({},now+dt.timedelta(seconds=90)))
+    monkeypatch.setattr(module,'credential',lambda:('synthetic-model-key',now+dt.timedelta(seconds=60),AUTH))
+    relay=module.Relay();requests=[]
+    class Response:
+        headers=Message();headers['Content-Type']='application/json'
+    class Transport:
+        def open(self,request,**kwargs):requests.append(request);return Response()
+    relay.transport=Transport()
+    relay.request(json.dumps({'model':'gpt-6.1-sol'}).encode())
+    assert json.loads(requests[0].data)['model']=='ruiqi/gpt-6.1-sol'
+    with pytest.raises(ValueError):relay.request(json.dumps({'model':'gpt-6.2-astra'}).encode())

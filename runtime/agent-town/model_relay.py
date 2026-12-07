@@ -96,8 +96,9 @@ class Relay:
         key, credential_expiry, authorization = credential()
         admission = min(native_expiry, credential_expiry)
         value = json.loads(body)
-        if not isinstance(value, dict) or value.get('model') != self.model or ('store' in value and value['store'] is not False):
+        if not isinstance(value, dict) or value.get('model') not in (self.model, self.model.removeprefix('ruiqi/')) or ('store' in value and value['store'] is not False):
             raise ValueError('selected Responses model and store:false required')
+        value['model'] = self.model
         value['store'] = False
         body = json.dumps(value, separators=(',', ':')).encode()
         request = urllib.request.Request(UPSTREAM, data=body, method='POST', headers={
@@ -176,4 +177,8 @@ def handler(relay):
 
 
 if __name__ == '__main__':
-    ThreadingHTTPServer(('127.0.0.1', 8767), handler(Relay())).serve_forever()
+    if os.getenv('RE8CH_RELAY_UNIX') == '1':
+        from private_relay import serve_root
+        serve_root('model', handler(Relay()))
+    else:
+        ThreadingHTTPServer(('127.0.0.1', 8767), handler(Relay())).serve_forever()

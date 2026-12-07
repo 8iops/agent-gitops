@@ -200,3 +200,19 @@ proxies read the real credentials. Shell subprocesses retain the existing
 is installed in the guest or model process. Software installation, isolated
 process startup and live own-identity/model verification remain separate
 acceptance steps; source qualification does not perform them.
+
+A guest's local envd process API is a root authority. UID changes alone do not
+isolate model code from it. In Cube, start both root proxies with
+`RE8CH_RELAY_UNIX=1`; their fixed sockets are under root-only
+`/root/.re8ch/relay`. `isolated_runtime.py` creates a guest-only network namespace
+with only loopback, exposes only the two fixed proxy bridges there, and launches
+the model executor as UID/GID10001 with all bounding capabilities removed and
+`no-new-privs`. The model cannot reach host-netns envd, DNS or ordinary egress.
+
+Accepted event requests use a separate root-owned0600 Unix listener inherited by
+the trusted root event controller. Its checkpoints and stop records live in a separate root-only driver directory; both Git and the official AppServer run as UID10001. Privileged Python starts with the user site disabled. They are not exposed on a model-accessible event
+TCP port. Child official AppServer/shell processes do not inherit that listener.
+The trusted provider must prepopulate the exact source workspace; the isolated
+model does not clone through a general GitHub network permission. Real negative
+checks against envd, private root files/sockets and external destinations remain
+mandatory before credential-bearing operation.
