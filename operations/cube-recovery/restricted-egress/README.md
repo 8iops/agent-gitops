@@ -2,7 +2,7 @@
 
 Owner: #567. This is a one-time bounded activation contract, not a controller.
 `release.json` pins the reviewed v0.6-compatible source, qualification and public
-signed images. The bounded Cloud SSA executor remains the only runtime writer.
+signed images. Component-specific `networkAgentRelease` records override the historical common source/qualification only for the network-agent artifact; proxy/net-helper locks retain their original provenance. The bounded Cloud SSA executor remains the only runtime writer.
 Do not apply the full Helm release, delete a Pod, restart Cubelet, recreate a VM,
 or change Eclipse's paused/running state to activate networking.
 
