@@ -35,3 +35,14 @@ container and runs actual non-super creator bootstrap twice, runtime DML,
 forbidden DDL and owner SET, creator ADMIN-only checks, and foreign-membership
 rejection. All Docker commands are bounded and cleanup failure fails the test.
 This does not establish customer production migration or runtime readiness.
+
+Catalog migration 003 uses `generate-catalog-plan.py`: a one-time additive plan
+for the established five-table product baseline. It rejects a missing baseline
+or any preexisting/partial Catalog instead of hiding drift with IF NOT EXISTS.
+The governance API supplies the single enclosing transaction and idempotency
+receipt. Replay that receipt for a lost acknowledgment; never rerun the SQL.
+It locks existing product tables briefly against writes, changes no legacy rows,
+checks their owner/ACL/RLS state, and grants runtime DML only on the three new
+canonical Catalog tables. It retains the explicit transitional login boundary;
+it does not claim independent credential handoff. Use --expected-sql-sha256 to
+emit exact reviewed SQL; a mismatch emits nothing.
