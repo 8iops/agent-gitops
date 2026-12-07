@@ -113,7 +113,12 @@ class AppServer:
             self.process.wait(timeout=5)
 
 def fixed_git(workspace, arguments):
-    result = subprocess.run(['git', '-C', str(workspace), *arguments], text=True, capture_output=True, timeout=60, env={'PATH': os.environ['PATH'], 'HOME': '/tmp'})
+    environment = {'PATH': os.environ['PATH'], 'HOME': '/tmp'}
+    # Only reviewed deployment transport settings; never model/tenant credentials.
+    for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE', 'GIT_SSL_CAINFO'):
+        if name in os.environ:
+            environment[name] = os.environ[name]
+    result = subprocess.run(['git', '-C', str(workspace), *arguments], text=True, capture_output=True, timeout=60, env=environment)
     if result.returncode:
         raise RuntimeError('fixed source operation failed')
     return result.stdout
