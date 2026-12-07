@@ -56,6 +56,22 @@ class ProjectionTests(unittest.TestCase):
                 self.assertNotIn(private,json.dumps(evidence))
                 self.assertNotIn('fixture-jwt',json.dumps(evidence))
                 self.assertNotIn('sk-',json.dumps(evidence))
+    def test_exact_immutable_subject_is_required_without_weakening_other_claims(self):
+        claims={'aud':MODULE.AUDIENCE,'repository_visibility':'public','repository_id':'1435935941',
+            'repository_owner_id':'334604670','repository':'8iops/agent-gitops','iss':'https://token.actions.githubusercontent.com',
+            'ref':'refs/heads/main','runner_environment':'github-hosted','workflow_ref':MODULE.WORKFLOW,
+            'environment':'re8ch-agent-town','sub':'repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town',
+            'event_name':'workflow_dispatch'}
+        def token(value):
+            return 'fixture.'+base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip('=')+'.fixture'
+        self.assertTrue(all(MODULE.claim_checks(token(claims)).values()))
+        for field in claims:
+            bad={**claims,field:'wrong'}
+            evidence=MODULE.claim_checks(token(bad))
+            self.assertFalse(evidence[field])
+            self.assertEqual(sum(evidence.values()),len(claims)-1)
+        claims['sub']='repo:8iops/agent-gitops:environment:re8ch-agent-town'
+        self.assertFalse(MODULE.claim_checks(token(claims))['sub'])
     def test_claim_evidence_is_boolean_and_not_authorization(self):
         claims={'aud':MODULE.AUDIENCE,'sub':'fixture-unexpected-private-subject','environment':'re8ch-agent-town'}
         payload=base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip('=')
