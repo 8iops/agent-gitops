@@ -21,7 +21,7 @@ def canonical(value):
 
 
 def spec_digest(value):
-    return hashlib.sha256((canonical(value) + '\n').encode()).hexdigest()
+    return hashlib.sha256((json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False) + '\n').encode()).hexdigest()
 
 
 class API:

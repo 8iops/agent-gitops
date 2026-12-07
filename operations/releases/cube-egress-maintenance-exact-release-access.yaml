@@ -35,7 +35,7 @@
     "matchConditions": [
       {
         "name": "release-writer",
-        "expression": "'re8ch:release-executor:agent-runtime' in request.userInfo.groups && request.namespace == 'cube-trial' && !((request.resource.group == 'batch' && request.resource.resource == 'jobs' && object.metadata.name == 'cube-network-agent-activation-1a166319') || (request.resource.group == '' && request.resource.resource == 'configmaps' && object.metadata.name == 'cube-network-agent-activation-code-1a166319') || (request.resource.group == 'batch' && request.resource.resource == 'jobs' && object.metadata.name == 'cube-network-agent-activation-1a166319-r2') || (request.resource.group == '' && request.resource.resource == 'configmaps' && object.metadata.name == 'cube-network-agent-activation-code-1a166319-r2'))"
+        "expression": "'re8ch:release-executor:agent-runtime' in request.userInfo.groups && request.namespace == 'cube-trial' && !((request.resource.group == 'batch' && request.resource.resource == 'jobs' && object.metadata.name == 'cube-network-agent-activation-1a166319') || (request.resource.group == '' && request.resource.resource == 'configmaps' && object.metadata.name == 'cube-network-agent-activation-code-1a166319') || (request.resource.group == 'batch' && request.resource.resource == 'jobs' && object.metadata.name == 'cube-network-agent-activation-1a166319-r2') || (request.resource.group == '' && request.resource.resource == 'configmaps' && object.metadata.name == 'cube-network-agent-activation-code-1a166319-r2') || (request.resource.group == 'batch' && request.resource.resource == 'jobs' && object.metadata.name == 'cube-network-agent-activation-1a166319-r3') || (request.resource.group == '' && request.resource.resource == 'configmaps' && object.metadata.name == 'cube-network-agent-activation-code-1a166319-r3'))"
       }
     ],
     "validations": [
@@ -62,6 +62,7 @@
     ]
   }
 }
+
 ---
 {
   "apiVersion": "admissionregistration.k8s.io/v1",
@@ -76,6 +77,7 @@
     ]
   }
 }
+
 ---
 {
   "apiVersion": "v1",
@@ -89,6 +91,7 @@
     }
   }
 }
+
 ---
 {
   "apiVersion": "rbac.authorization.k8s.io/v1",
@@ -219,6 +222,7 @@
     }
   ]
 }
+
 ---
 {
   "apiVersion": "rbac.authorization.k8s.io/v1",
