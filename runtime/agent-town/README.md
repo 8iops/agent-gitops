@@ -55,11 +55,52 @@ these Pod controls; do not use this image as an unrestricted shared worker.
 Optional tenant tools use only `AGENT_TOWN_RE8CH_MCP_URL=http://127.0.0.1:8766/mcp`,
 a separate identity-scoped MCP proxy in the agent Pod. The proxy owns the agent's
 independent tenant session; the execution container receives no tenant tool token.
+Enabling it configures two required official MCP servers: `re8ch_admin` at `/mcp`
+for authorized platform work and `re8ch_tenant` at `/mcp-tenant` for ordinary
+RE8CH services and authorized task mail. Both use the same agent identity, but
+each transport session is bound to its fixed organization. A caller cannot move
+an MCP session identifier across those bindings or supply a third organization.
 A `RE8CH_TENANT_SESSION_TOKEN` in the execution container is rejected. This interface
-does not bootstrap a session, prove membership/grants, or allow an administrator
-identity as a substitute. The scoped model key is the only inference credential.
+does not bootstrap a session, prove membership/grants, or allow borrowed human/provider administrator
+credentials as a substitute. The scoped model key is the only inference credential.
 Discussion URLs are accepted as source evidence; installing GitHub App Discussion
 permissions and forwarding signed events remains an upstream intake responsibility.
+
+Run `python3 /app/mcp_proxy.py` in the separate session-owning container/process.
+Its listener and upstream are fixed: loopback port 8766 and the published RE8CH
+native MCP endpoint. It attaches only its agent's own normal UserHub bearer and
+the reviewed binding (`admin` or `re8ch`); callers cannot supply either header, an
+upstream URL, a different credential, or another proxy's MCP session identifier.
+Redirects and inherited HTTP proxies are disabled. Credential-bearing response
+headers and accidental bearer echoes are withheld; request bodies and headers
+are never logged.
+
+Supply `RE8CH_AGENT_SESSION_FILE` as a private absolute file owned by the proxy's
+UID with mode 0400 or 0600, plus exact `RE8CH_AGENT_USER_ID`,
+`RE8CH_AGENT_RUNTIME_UID` and `RE8CH_AGENT_CUSTODY_ORGANIZATION` bindings. The file
+uses the reviewed sealed custody envelope (`session`, `expiresAt`, `custodyRef`,
+`runtimeUID`, `organizationRef`, `userId`). The proxy checks that envelope and the
+normal bearer's subject, issuer, audience, role and expiry; the upstream remains
+responsible for signature, active membership, session revocation and each tool's
+authorization. The runtime custody organization stays `re8ch`; the proxy's
+configured admin binding stays `RE8CH_MCP_ORGANIZATION=admin`. These fixed
+transports do not rewrite ownership. Both memberships and the managed-agent
+authorization must still pass the server's current checks.
+
+Mount this file only into its proxy, never into the official executor, pump or
+another agent. A projected Secret must be copied by its reviewed private custody
+process to the owned file; symlinks and broader modes are rejected. Each request
+rereads the file so an atomic replacement from the authorized renewal process
+is observed. The proxy does not silently refresh beyond the custody lease,
+bootstrap a new identity, or fall back to a human/provider token. An expired
+session fails closed. A 24-hour deployment therefore also needs its reviewed
+renewal delivery and expiry/rotation acceptance, not just this transport.
+
+Before reporting tools available, use the real sealed agent session for MCP
+initialization, `tools/list`, an authorized read, and the expected denial. Verify
+the official model invokes those same tools and records its task result. Tests
+with a fixture upstream validate transport boundaries only; they are not a live
+RE8CH capability or production-deployment acceptance claim.
 
 ## Federation queue sidecar
 
@@ -99,3 +140,25 @@ recent successful authenticated bulletin/heartbeat cycle for its configured
 agent/channel; failed RPC/execution transport removes that private readiness
 signal. Model readiness and business acceptance are still proven by the real
 queued event/receipt, not this process/queue connectivity probe.
+
+### Static own-session capability probe
+
+`/opt/agent-tools/agent-tool-probe` uses the pinned official MCP Go SDK. It can run
+on an agent VM without a Python installation. The release exports the same
+static binary from the cached image build, provides its SHA-256 checksum and
+attests that binary separately. Verify that attestation and source before using
+the approved guest file sink; do not transport a binary as a large command
+argument or expose a provider key to download it.
+
+The probe requires the sealed file and exact `--user-id` / `--runtime-uid`
+bindings, with `--custody-organization re8ch` and the reviewed
+`--active-organization admin` only for an agent actually enrolled in that
+organization. It pins the native MCP endpoint, disables redirects and inherited
+HTTP proxies, lists tools, calls only `tenant_self_service_capabilities`, and
+verifies that a modified signature is denied. Its output contains tool names,
+read status, organization-match and denial checks, and any returned audit
+references. It never emits the access/refresh token, raw read response or MCP
+session identifier. It has no mutation command or caller-selected endpoint.
+A successful probe proves that normal agent credential's discovery/read path;
+model-driven tool use and an already-approved delivery plan remain separate
+acceptance checks.
