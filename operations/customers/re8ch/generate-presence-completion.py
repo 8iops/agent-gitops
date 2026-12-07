@@ -48,7 +48,10 @@ END $completion_preservation$;
  body=body.replace('SET LOCAL ROLE eighti_owner;\n','GRANT SELECT,INSERT ON _eighti_completion_rows,_eighti_completion_after TO eighti_owner;\nSET LOCAL ROLE eighti_owner;\nLOCK TABLE '+','.join('eighti.'+t for t in TABLES)+' IN SHARE MODE;\nINSERT INTO _eighti_completion_rows '+snapshot+';\n',1)
  body=body.replace('RESET ROLE;','INSERT INTO _eighti_completion_after '+snapshot+';\nRESET ROLE;',1)
  suffix=suffix.replace('('+snapshot+')','SELECT * FROM _eighti_completion_after')
- return prefix.lstrip()+body+suffix
+ # Catalog OID lookup does not require executor USAGE on the product schema.
+ # The owner role performs every data/DDL operation after the custody guard.
+ sql=prefix.lstrip()+body+suffix
+ return sql.replace("'eighti.agent_sessions'::regclass", "(SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='eighti' AND c.relname='agent_sessions' AND c.relkind='r')")
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('--check',action='store_true');a=p.parse_args();sql=render();target=HERE/'8i-presence-completion.sql'
  if a.check:
