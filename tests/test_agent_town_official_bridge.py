@@ -43,4 +43,6 @@ def test_new_inference_requires_reviewed_live_cutoff_and_honors_credit_stop(tmp_
 def test_payment_budget_errors_stop_but_tpm_is_not_misclassified():
     assert bridge.budget_error({'message':'HTTP status 402 Payment Required'})
     assert bridge.budget_error({'code':'budget_exceeded'})
+    assert bridge.budget_error({'type':'BudgetExceededError'})
+    assert bridge.budget_error({'message':'Max budget reached'})
     assert not bridge.budget_error({'message':'HTTP status 429 tokens per minute exceeded'})

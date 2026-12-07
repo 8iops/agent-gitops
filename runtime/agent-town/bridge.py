@@ -23,7 +23,7 @@ class ProviderBudgetExhausted(ValueError):
 
 def budget_error(value):
     text = json.dumps(value).lower()
-    return bool(re.search(r'(?:http|status(?:_code)?)[^0-9]{0,12}402|402 payment required|insufficient_quota|budget_exceeded|max_budget|payment_required|insufficient credits', text))
+    return bool(re.search(r'(?:http|status(?:_code)?)[^0-9]{0,12}402|402 payment required|insufficient_quota|budget(?:_?(?:exceeded|exhausted)| has been exceeded)|max[_ ]?budget|payment[_ ]required|insufficient (?:credits|balance)', text))
 
 def inference_window(home):
     raw = os.getenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT', '')
