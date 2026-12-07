@@ -2,10 +2,17 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "api/tenant/**", "api/agent/**", "api/ownership.json", "docs/DOMAIN-OWNERSHIP.md", ".github/workflows/pages.yml"]
+    paths: ["site/**", "modules/8i/components/**", "operations/modules/selection.py", "runtime/8i/openapi.json", "customers/**", "operations/customers/render_status.py", "api/tenant/**", "api/agent/**", "api/ownership.json", "docs/DOMAIN-OWNERSHIP.md", ".github/workflows/pages.yml"]
   workflow_dispatch:
+  workflow_run:
+    workflows: [customer-report]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '43 */6 * * *'
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 concurrency:
@@ -28,7 +35,17 @@ jobs:
           cp api/tenant/index.html api/tenant/openapi.json site/api/tenant/
           cp api/agent/index.html api/agent/openapi.json site/api/agent/
           cp api/ownership.json site/api/
+          mkdir -p site/api/product
+          cp runtime/8i/openapi.json site/api/product/
+          mkdir -p site/customer-status
+          cp customers/report.schema.json site/customer-status/
           cp api/tenant/docs/scalar-1.87.0.js api/tenant/docs/SCALAR-LICENSE site/api/tenant/docs/
+      - name: Publish validated opt-in customer observations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m pip install -r customers/requirements.txt
+          python3 operations/customers/render_status.py site/customer-status
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
           path: site
