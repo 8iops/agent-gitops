@@ -41,7 +41,7 @@ def inference_window(home):
         raise ProviderBudgetExhausted('provider credit/budget stop requires operator review')
 
 def selected_model():
-    model = os.getenv('AGENT_TOWN_MODEL', 'gpt-6.1-sol').removeprefix('ruiqi/')
+    model = os.getenv('AGENT_TOWN_MODEL', 'gpt-6.2-astra').removeprefix('ruiqi/')
     if model not in {'gpt-5.6-sol','gpt-6.1-sol','gpt-6.2-sol','gpt-6.2-astra'}:
         raise ValueError('selected organization model required')
     return model
@@ -54,9 +54,9 @@ def validate(value):
         raise ValueError('invalid event identity')
     if value.get('task_ref') and not re.fullmatch(r'[A-Za-z0-9_.:/-]{1,160}', value['task_ref']):
         raise ValueError('invalid task identity')
-    if value.get('source_repository') not in REPOSITORIES or not re.fullmatch(r'[a-f0-9]{40}', value.get('source_revision', '')):
+    if not ((os.getenv('AGENT_TOWN_ISOLATED_GUEST') == '1' and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}', str(value.get('source_repository', ''))) and value['source_repository'].split('/')[1] not in {'.', '..'}) or value.get('source_repository') in REPOSITORIES) or not re.fullmatch(r'[a-f0-9]{40}', value.get('source_revision', '')):
         raise ValueError('unreviewed source owner or revision')
-    if not re.fullmatch(r'https://github\.com/' + re.escape(value['source_repository']) + r'/(?:issues/[1-9][0-9]*(?:#issuecomment-[0-9]+)?|discussions/[1-9][0-9]*(?:#discussioncomment-[0-9]+)?)', value.get('source_url', '')):
+    if not re.fullmatch(r'https://github\.com/' + re.escape(value['source_repository']) + '/(?:issues/[1-9][0-9]*(?:#issuecomment-[0-9]+)?|pull/[1-9][0-9]*(?:#(?:issuecomment-[0-9]+|discussion_r[0-9]+|pullrequestreview-[0-9]+))?|discussions/[1-9][0-9]*(?:#discussioncomment-[0-9]+)?)', value.get('source_url', '')):
         raise ValueError('source issue differs from owner')
     if len(value.get('task_context', '').encode()) > 32768 or len(value.get('task_title', '')) > 240:
         raise ValueError('task exceeds boundary')
