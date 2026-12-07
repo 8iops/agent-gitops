@@ -33,7 +33,7 @@ spec:
   inventory:
     digest: sha256:f9139f0f88a21a1a21d0938bdacc0eeb6337805e1a9880d97611435aa6ca6be6
   lifecycle:
-    prune: false
+    prune: true
     healthTimeoutSeconds: 180
     protectedKinds:
     - Namespace
