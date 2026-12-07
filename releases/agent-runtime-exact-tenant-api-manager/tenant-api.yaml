@@ -66,6 +66,26 @@ spec:
           value: '6443'
         - name: KUBERNETES_SERVICE_PORT_HTTPS
           value: '6443'
+        - name: MANAGED_AGENT_NETWORK_WORKER
+          value: 'enabled'
+        - name: MANAGED_AGENT_MODEL_PROJECTION
+          value: 'enabled'
+        - name: AGENT_TOWN_MODEL_CUTOFF
+          value: '2026-12-07T15:50:00Z'
+        - name: MANAGED_AGENT_NETWORK_NODE_NAME
+          value: 'r640'
+        - name: MANAGED_AGENT_NETWORK_CUBELET_CONTAINER
+          value: 'cubelet'
+        - name: MANAGED_AGENT_NETWORK_NET_CONTAINER
+          value: 'network-agent'
+        - name: MANAGED_AGENT_NETWORK_CUBELET_IMAGE
+          value: 'cube-sandbox-int.tencentcloudcr.com/cube-sandbox/cubelet:v0.6.0@sha256:2554c459908bbf945599c065abac65bccab5eecaa4b144e8aeb1d6c7636ae35b'
+        - name: MANAGED_AGENT_NETWORK_IMAGE
+          value: 'ghcr.io/8iops/cubesandbox-network-agent@sha256:1a166319659aaa414116438de284d23f4a4ee00df52e06ff8e98b3eac03bd7fe'
+        - name: MANAGED_AGENT_NETWORK_PROXY_IMAGE
+          value: 'ghcr.io/woomou/cubesandbox-cube-egress@sha256:b6cf7a15312e2f69f4c0afc4f9c92013c93e6676936da86123c5ad4a826e306e'
+        - name: MANAGED_AGENT_NETWORK_HELPER_IMAGE
+          value: 'cube-sandbox-int.tencentcloudcr.com/cube-sandbox/cube-egress-net:v0.6.0@sha256:f9d87cbbaaf61a2cc26f8c24d352140549bdec3f61f89de4e074e0a6b718f5df'
         - name: MANAGED_ADMIN_AGENT_SERVICE_ROLE_KEY
           valueFrom:
             secretKeyRef:
@@ -230,7 +250,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:44ef21e0787021fc37ca13ba7b43cb7fbc3fd39148034aae6c4bf0da167a017c
+        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:5e3545b19259c8adb81b7c2e470cbf2db9bb981df9393ddfc95addd4b8dc7638
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
