@@ -40,11 +40,13 @@ def test_custody_targets_are_nonsecret_and_identical_in_exact_owner():
     targets = json.loads(actual['value'])
     assert {t['instance'] for t in targets} == {'centurion-' + n for n in
         ['aurora', 'eclipse', 'magnetar', 'nebula', 'pulsar', 'quasar',
-         'redshift', 'solaris', 'supernova', 'zenith']}
-    assert len(targets) == 10
-    assert len({t['target']['userId'] for t in targets}) == 10
-    assert len({t['target']['runtimeUID'] for t in targets}) == 10
-    assert len({t['target']['providerSandboxId'] for t in targets}) == 10
+         'redshift', 'solaris', 'supernova', 'zenith',
+         'folding', 'karstification', 'orogeny', 'sedimentation',
+         'seismicity', 'subduction', 'uplift', 'volcanism']}
+    assert len(targets) == 18
+    assert len({t['target']['userId'] for t in targets}) == 18
+    assert len({t['target']['runtimeUID'] for t in targets}) == 18
+    assert len({t['target']['providerSandboxId'] for t in targets}) == 18
     assert all(set(t['target']) == {'userId', 'expectedEmail', 'organizationRef',
         'runtimeUID', 'providerSandboxId', 'agentManaged'} for t in targets)
     assert all(t['target']['organizationRef'] == 're8ch' and t['target']['agentManaged'] for t in targets)
