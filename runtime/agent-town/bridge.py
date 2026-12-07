@@ -41,7 +41,7 @@ def inference_window(home):
         raise ProviderBudgetExhausted('provider credit/budget stop requires operator review')
 
 def selected_model():
-    model = os.getenv('AGENT_TOWN_MODEL', 'gpt-6.2-astra').removeprefix('ruiqi/')
+    model = os.getenv('AGENT_TOWN_MODEL', 'gpt-6.1-sol').removeprefix('ruiqi/')
     if model not in {'gpt-5.6-sol','gpt-6.1-sol','gpt-6.2-sol','gpt-6.2-astra'}:
         raise ValueError('selected organization model required')
     return model
