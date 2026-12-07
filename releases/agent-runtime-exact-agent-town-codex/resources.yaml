@@ -1,34 +1,4 @@
 apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: agent-town-codex-config
-  namespace: tenant-infrastructure
-data:
-  config.toml: 'model = "gpt-6.1-sol"
-
-    model_provider = "ruiqi"
-
-    [model_providers.ruiqi]
-
-    name = "RE8CH scoped model gateway"
-
-    base_url = "http://litellm.llm-gateway.svc:4000/v1"
-
-    env_key = "AGENT_TOWN_COLLEAGUE_API_KEY"
-
-    wire_api = "responses"
-
-    requires_openai_auth = false
-
-    supports_websockets = false
-
-    request_max_retries = 1
-
-    stream_max_retries = 1
-
-    '
----
-apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: agent-town-codex
@@ -96,7 +66,7 @@ spec:
           value: '10'
         - name: AGENT_TOWN_POLL_SECONDS
           value: '45'
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:77cff2d86573d72b80051bc6aa46105f8763a99868e204a2a56a938517476625
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:c45f84cd835d3925d3c60e87db275b758a0e22327d36767b1cc036bf1e00e55a
         imagePullPolicy: IfNotPresent
         name: supervisor
         resources:
@@ -144,7 +114,7 @@ spec:
         - name: NO_PROXY
           value: 127.0.0.1,localhost,.svc,.svc.cluster.local
         - name: AGENT_TOWN_TASK_REF
-          value: github:siren-observer/observability-gitops:230
+          value: ''
         securityContext:
           runAsUser: 10002
           runAsGroup: 10002
