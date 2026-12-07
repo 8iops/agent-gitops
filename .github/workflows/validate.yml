@@ -168,6 +168,8 @@ jobs:
     - run: bash operations/customers/re8ch/test-database.sh
     - run: python3 operations/customers/re8ch/generate-catalog-plan.py --check
     - run: bash operations/customers/re8ch/test-catalog.sh
+    - run: python3 operations/customers/re8ch/generate-presence-completion.py --check
+    - run: bash operations/customers/re8ch/test-presence-completion.sh
     - run: python api/product/stalwart/qa/contract.py
     - name: Preserve workflow failure evidence
       if: failure()
