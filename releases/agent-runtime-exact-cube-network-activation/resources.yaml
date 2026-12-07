@@ -45,7 +45,9 @@ data:
     \ if x['name'] == 'network-agent')\n    assert network['image'] in {OLD, NEW}\n\
     \    return oi, ci, ni\n\n\ndef plan(pod, baseline):\n    oi, ci, ni = inspect(pod,\
     \ baseline)\n    assert hashlib.sha256(canonical(pod['spec']).encode()).hexdigest()\
-    \ == baseline['podSpecSHA256']\n    assert pod['spec']['containers'][ni]['image']\
+    \ == baseline['podSpecSHA256']\n    network = next(x for x in pod['status']['containerStatuses']\
+    \ if x['name'] == 'network-agent')\n    assert network['containerID'] == baseline['networkContainerID']\
+    \ and network['imageID'] == OLD\n    assert pod['spec']['containers'][ni]['image']\
     \ == OLD\n    pairs = [('/metadata/uid', baseline['podUID']), ('/metadata/resourceVersion',\
     \ pod['metadata']['resourceVersion']),\n        (f'/metadata/ownerReferences/{oi}/uid',\
     \ baseline['ownerUID']),\n        (f'/metadata/ownerReferences/{oi}/kind', 'DaemonSet'),\

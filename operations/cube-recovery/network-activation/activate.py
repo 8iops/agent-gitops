@@ -66,6 +66,8 @@ def inspect(pod, baseline):
 def plan(pod, baseline):
     oi, ci, ni = inspect(pod, baseline)
     assert hashlib.sha256(canonical(pod['spec']).encode()).hexdigest() == baseline['podSpecSHA256']
+    network = next(x for x in pod['status']['containerStatuses'] if x['name'] == 'network-agent')
+    assert network['containerID'] == baseline['networkContainerID'] and network['imageID'] == OLD
     assert pod['spec']['containers'][ni]['image'] == OLD
     pairs = [('/metadata/uid', baseline['podUID']), ('/metadata/resourceVersion', pod['metadata']['resourceVersion']),
         (f'/metadata/ownerReferences/{oi}/uid', baseline['ownerUID']),
