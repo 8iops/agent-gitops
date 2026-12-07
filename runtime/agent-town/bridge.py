@@ -17,6 +17,7 @@ import time
 REPOSITORIES = {'re8ch/service-backend', 'strata-silica/storage-gitops', 'siren-observer/observability-gitops'}
 EXPIRES = dt.datetime(2026, 12, 9, 0, 38, tzinfo=dt.timezone.utc)
 LOCK = threading.Lock()
+SERVER = None
 
 def validate(value):
     allowed = {'event_id', 'source_repository', 'source_revision', 'source_url', 'task_title', 'task_context'}
@@ -102,6 +103,8 @@ class AppServer:
         self.write({'id': request_id, 'method': method, 'params': params})
         return self.receive(lambda value: value.get('id') == request_id)['result']
     def close(self):
+        if self.process.poll() is not None:
+            return
         self.process.terminate()
         try:
             self.process.wait(timeout=10)
@@ -116,6 +119,7 @@ def fixed_git(workspace, arguments):
     return result.stdout
 
 def run_event(envelope):
+    global SERVER
     value = validate(envelope)
     home = Path(os.environ['CODEX_HOME'])
     records = home / 'event-checkpoints'
@@ -139,13 +143,16 @@ def run_event(envelope):
         fixed_git(workspace, ['checkout', '--detach', 'FETCH_HEAD'])
     if fixed_git(workspace, ['rev-parse', 'HEAD']).strip() != value['source_revision']:
         raise ValueError('workspace source revision differs')
-    server = AppServer()
+    if SERVER is None or SERVER.process.poll() is not None:
+        SERVER = AppServer()
+    server = SERVER
     try:
         if checkpoint.get('thread_id'):
             server.request('thread/resume', {'threadId': checkpoint['thread_id']})
         else:
             started = server.request('thread/start', {'model': 'gpt-6.1-sol', 'modelProvider': 'ruiqi', 'cwd': str(workspace), 'approvalPolicy': 'never', 'sandbox': 'workspace-write', 'ephemeral': False})
             checkpoint['thread_id'] = started['thread']['id']
+        server.messages = []
         checkpoint['status'] = 'running'
         atomic(record, checkpoint)
         tenant_scope = (' First discover only this agent session active organization and granted Re8ch tool catalog. Use only tenant-granted read/test operations and an already-approved reviewed delivery plan through its published tool path. Never use another identity or bypass approval. Report unavailable permissions honestly.' if os.getenv('AGENT_TOWN_RE8CH_MCP_URL') else ' No Re8ch tenant tool session is configured; runtime tests and delivery remain unavailable.')
@@ -182,14 +189,17 @@ def run_event(envelope):
     except Exception:
         checkpoint['status'] = 'interrupted'
         atomic(record, checkpoint)
-        raise
-    finally:
         server.close()
+        SERVER = None
+        raise
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != '/healthz':
             self.send_error(404)
+            return
+        if SERVER is None or SERVER.process.poll() is not None:
+            self.send_error(503, 'official app server is unavailable')
             return
         self.send_response(200)
         self.end_headers()
@@ -222,4 +232,5 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 if __name__ == '__main__':
+    SERVER = AppServer()
     ThreadingHTTPServer(('127.0.0.1', 8765), Handler).serve_forever()
