@@ -31,8 +31,11 @@ reviewed source owners are supported. Handoff content is supplied directly as
 untrusted turn input; the model need not read a parent directory. Workspaces,
 reports, patches and durable checkpoints stay private under the agent home.
 Reports do not prove runtime acceptance. Patch receipts include untracked files,
-reject private material and remain unpublished. The colleague budget window is
-bounded at 2026-12-09T00:38Z; the upstream key also enforces its cumulative cap.
+reject private material and remain unpublished. New inference requires an explicit reviewed customer cutoff in
+`AGENT_TOWN_COLLEAGUE_EXPIRES_AT`; missing/expired configuration fails closed.
+A virtual-key expiry does not establish upstream credit validity. An upstream
+payment/credit/budget error persists a stop circuit and never switches provider
+or token automatically; the upstream key also enforces its cumulative cap.
 
 Validation evidence: the official Linux package completed a real LiteLLM
 Responses turn, was killed, then resumed the saved thread in a new process and
