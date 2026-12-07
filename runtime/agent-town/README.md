@@ -61,6 +61,40 @@ identity as a substitute. The scoped model key is the only inference credential.
 Discussion URLs are accepted as source evidence; installing GitHub App Discussion
 permissions and forwarding signed events remains an upstream intake responsibility.
 
+Run `python3 /app/mcp_proxy.py` in the separate session-owning container/process.
+Its listener and upstream are fixed: loopback port 8766 and the published RE8CH
+native MCP endpoint. It attaches only its agent's own normal UserHub bearer and
+the reviewed `RE8CH_MCP_ORGANIZATION`; callers cannot supply either header, an
+upstream URL, a different credential, or another proxy's MCP session identifier.
+Redirects and inherited HTTP proxies are disabled. Credential-bearing response
+headers and accidental bearer echoes are withheld; request bodies and headers
+are never logged.
+
+Supply `RE8CH_AGENT_SESSION_FILE` as a private absolute file owned by the proxy's
+UID with mode 0400 or 0600, plus exact `RE8CH_AGENT_USER_ID`,
+`RE8CH_AGENT_RUNTIME_UID` and `RE8CH_AGENT_CUSTODY_ORGANIZATION` bindings. The file
+uses the reviewed sealed custody envelope (`session`, `expiresAt`, `custodyRef`,
+`runtimeUID`, `organizationRef`, `userId`). The proxy checks that envelope and the
+normal bearer's subject, issuer, audience, role and expiry; the upstream remains
+responsible for signature, active membership, session revocation and each tool's
+authorization. The selected tool organization may differ from the original
+custody organization only when that same identity has the required membership.
+
+Mount this file only into its proxy, never into the official executor, pump or
+another agent. A projected Secret must be copied by its reviewed private custody
+process to the owned file; symlinks and broader modes are rejected. Each request
+rereads the file so an atomic replacement from the authorized renewal process
+is observed. The proxy does not silently refresh beyond the custody lease,
+bootstrap a new identity, or fall back to a human/provider token. An expired
+session fails closed. A 24-hour deployment therefore also needs its reviewed
+renewal delivery and expiry/rotation acceptance, not just this transport.
+
+Before reporting tools available, use the real sealed agent session for MCP
+initialization, `tools/list`, an authorized read, and the expected denial. Verify
+the official model invokes those same tools and records its task result. Tests
+with a fixture upstream validate transport boundaries only; they are not a live
+RE8CH capability or production-deployment acceptance claim.
+
 ## Federation queue sidecar
 
 `python3 /app/event_pump.py` runs as a **separate container/UID 10002**, with

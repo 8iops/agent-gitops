@@ -7,5 +7,6 @@ RUN curl -fsSL --retry 3 https://github.com/openai/codex/releases/download/rust-
 ENV PATH="/opt/agent-checks/bin:/opt/codex/bin:/opt/codex/codex-path:/usr/bin:/bin" CODEX_HOME="/state/aurora" PYTHONDONTWRITEBYTECODE=1
 COPY runtime/agent-town/bridge.py /app/bridge.py
 COPY runtime/agent-town/event_pump.py /app/event_pump.py
+COPY runtime/agent-town/mcp_proxy.py /app/mcp_proxy.py
 WORKDIR /state
 ENTRYPOINT ["python3", "/app/bridge.py"]
