@@ -53,6 +53,7 @@ spec:
     allowClusterScoped: false
     requireExisting: true
     forceConflictObjects:
+    - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/agent-session-custody
     - apps/DaemonSet/tenant-infrastructure/tenant-runtime-image-cache
     - apps/Deployment/tenant-infrastructure/admin-api
     - apps/Deployment/tenant-infrastructure/tenant-api
