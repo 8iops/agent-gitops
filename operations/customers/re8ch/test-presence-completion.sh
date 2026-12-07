@@ -40,6 +40,21 @@ SET ROLE eighti_owner;
 ALTER TABLE eighti.agent_sessions DROP COLUMN reported_state;
 GRANT USAGE ON SCHEMA eighti TO PUBLIC;
 SQL
+# Reproduce production: executor has role administration but no schema USAGE.
+sql postgres <<'SQL'
+REVOKE USAGE ON SCHEMA eighti FROM PUBLIC;
+SQL
+{ echo BEGIN\;; cat 8i-presence-completion.sql; echo ROLLBACK\;; } | sql
+# The rollback must leave both columns absent and role memberships intact.
+sql <<'SQL'
+DO $$ BEGIN
+ IF EXISTS(SELECT FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='eighti' AND c.relname='agent_sessions' AND a.attname IN ('reported_state','status_started_at') AND NOT a.attisdropped) THEN RAISE EXCEPTION 'rehearsal did not roll back'; END IF;
+END $$;
+SQL
+sql postgres <<'SQL'
+SET ROLE eighti_owner;
+GRANT USAGE ON SCHEMA eighti TO PUBLIC;
+SQL
 # An existing unrelated PUBLIC USAGE ACL is preserved, not silently repaired.
 { echo BEGIN\;; cat 8i-presence-completion.sql; echo COMMIT\;; } | sql
 reject
