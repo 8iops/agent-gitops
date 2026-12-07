@@ -428,13 +428,13 @@ def test_workload_requires_complete_rollout(status, expected_reason):
 def test_http_route_requires_accepted_parent_with_resolved_references():
     item = {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
             "metadata": {"name": "public", "namespace": "demo"}}
-    ready = {"status": {"parents": [{"conditions": [
-        {"type": "Accepted", "status": "True", "reason": "Accepted"},
-        {"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs"},
+    ready = {"metadata": {"generation": 2}, "status": {"parents": [{"conditions": [
+        {"type": "Accepted", "status": "True", "reason": "Accepted", "observedGeneration": 2},
+        {"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs", "observedGeneration": 2},
     ]}]}}
     rejected = {"status": {"parents": [{"conditions": [
         {"type": "Accepted", "status": "False", "reason": "NoMatchingParent"},
-        {"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs"},
+        {"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs", "observedGeneration": 2},
     ]}]}}
     assert executor.Executor(runner=Runner(live=ready)).healthy(item) == (
         True, "HTTPRoute accepted with resolved references")
@@ -745,3 +745,26 @@ def test_repeated_ssa_receipts_cannot_replace_bound_uid():
     with pytest.raises(executor.Rejected,match="server object identity"):
         instance.apply([item],"reviewed",False)
     assert item["metadata"]["uid"]=="first"
+
+
+@pytest.mark.parametrize("condition,observed", [
+    ("Accepted", 1), ("ResolvedRefs", 1), ("Accepted", None),
+    ("ResolvedRefs", "2"), ("Accepted", True),
+])
+def test_http_route_rejects_stale_or_invalid_condition_generation(condition, observed):
+    item = {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+            "metadata": {"name": "public", "namespace": "demo"}}
+    conditions = [{"type": kind, "status": "True", "observedGeneration":
+                   observed if kind == condition else 2} for kind in ("Accepted", "ResolvedRefs")]
+    live = {"metadata": {"generation": 2}, "status": {"parents": [{"conditions": conditions}]}}
+    assert executor.Executor(runner=Runner(live=live)).healthy(item)[0] is False
+
+
+@pytest.mark.parametrize("generation", [None, 0, "2", True])
+def test_http_route_requires_valid_live_generation(generation):
+    item = {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+            "metadata": {"name": "public", "namespace": "demo"}}
+    live = {"metadata": {"generation": generation}, "status": {"parents": [{"conditions": [
+        {"type": kind, "status": "True", "observedGeneration": 2}
+        for kind in ("Accepted", "ResolvedRefs")]}]}}
+    assert executor.Executor(runner=Runner(live=live)).healthy(item)[0] is False
