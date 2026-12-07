@@ -125,7 +125,7 @@ jobs:
         env: {COPILOT_PROVIDER_API_KEY: ''}
         run: |
           git diff --check
-          python -m pip install --disable-pip-version-check 'pytest>=8.3,<10' 'PyYAML>=6.0.2,<7' 'jsonschema>=4.23,<5'
+          python -m pip install --disable-pip-version-check 'pytest>=8.3,<10' 'PyYAML>=6.0.2,<7' 'jsonschema>=4.23,<5' 'schemathesis==4.29.1' 'cryptography==50.0.2' 'sentry-sdk==2.76.0' 'prometheus-client==0.26.0'
           timeout 120s python -m pytest -q tests
 
       - name: Retain exact bounded patch and source receipt
