@@ -20,6 +20,10 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'))
 
 
+def spec_digest(value):
+    return hashlib.sha256((canonical(value) + '\n').encode()).hexdigest()
+
+
 class API:
     def __init__(self):
         root = Path('/var/run/secrets/kubernetes.io/serviceaccount')
@@ -65,7 +69,7 @@ def inspect(pod, baseline):
 
 def plan(pod, baseline):
     oi, ci, ni = inspect(pod, baseline)
-    assert hashlib.sha256(canonical(pod['spec']).encode()).hexdigest() == baseline['podSpecSHA256']
+    assert spec_digest(pod['spec']) == baseline['podSpecSHA256']
     network = next(x for x in pod['status']['containerStatuses'] if x['name'] == 'network-agent')
     assert network['containerID'] == baseline['networkContainerID'] and network['imageID'] == OLD
     assert pod['spec']['containers'][ni]['image'] == OLD
@@ -93,11 +97,11 @@ def observe(api, baseline, spec_sha):
         pod = api.call('pods', POD)
         _, _, ni = inspect(pod, baseline)
         if pod['spec']['containers'][ni]['image'] == OLD:
-            assert hashlib.sha256(canonical(pod['spec']).encode()).hexdigest() == baseline['podSpecSHA256']
+            assert spec_digest(pod['spec']) == baseline['podSpecSHA256']
             assert time.monotonic() < deadline, 'unknown application: old image remains; never redispatch'
             time.sleep(2)
             continue
-        assert hashlib.sha256(canonical(pod['spec']).encode()).hexdigest() == spec_sha
+        assert spec_digest(pod['spec']) == spec_sha
         network = next(x for x in pod['status']['containerStatuses'] if x['name'] == 'network-agent')
         if (network.get('ready') and network.get('containerID') and network['containerID'] != baseline['networkContainerID']
                 and network.get('imageID') == NEW and 'running' in network.get('state', {})):
@@ -128,7 +132,7 @@ def run(api):
     assert preview['spec'] == expected, 'dry-run changed fields outside network-agent image'
     state = transition(api, state, 'intent', {'targetImage': NEW, 'patch': canonical(patch),
         'patchSHA256': hashlib.sha256(canonical(patch).encode()).hexdigest(),
-        'specSHA256': hashlib.sha256(canonical(expected).encode()).hexdigest()})
+        'specSHA256': spec_digest(expected)})
     state = transition(api, state, 'applying')
     try:
         applied = api.call('pods', POD, patch)

@@ -18,7 +18,7 @@ def pod():
         'status':{'containerStatuses':[{'name':'cubelet','containerID':BASE['cubeletID'],'restartCount':0,'ready':True},
             {'name':'network-agent','containerID':BASE['networkContainerID'],'ready':True,'imageID':module.OLD,'state':{'running':{}}}]}}
 
-BASE['podSpecSHA256']=module.hashlib.sha256(module.canonical(pod()['spec']).encode()).hexdigest()
+BASE['podSpecSHA256']=module.spec_digest(pod()['spec'])
 
 
 class Fake:
@@ -59,7 +59,7 @@ def test_unknown_uncommitted_response_never_redispatches(monkeypatch):
     ticks=iter([0,101]);monkeypatch.setattr(module.time,'monotonic',lambda:next(ticks))
     api=Fake();api.state['data'].update(phase='applying',targetImage=module.NEW)
     expected=copy.deepcopy(api.pod['spec']);expected['containers'][1]['image']=module.NEW
-    api.state['data']['specSHA256']=module.hashlib.sha256(module.canonical(expected).encode()).hexdigest()
+    api.state['data']['specSHA256']=module.spec_digest(expected)
     with pytest.raises(AssertionError,match='never redispatch'):module.run(api)
     assert not api.patches
 
@@ -77,7 +77,7 @@ def test_terminating_pod_is_denied_and_optimized_python_fails_before_credentials
 def test_stale_ready_or_wrong_image_never_completes(changed,monkeypatch):
     api=Fake();api.pod['spec']['containers'][1]['image']=module.NEW
     api.pod['status']['containerStatuses'][1].update(changed)
-    api.state['data'].update(phase='applying',targetImage=module.NEW,specSHA256=module.hashlib.sha256(module.canonical(api.pod['spec']).encode()).hexdigest())
+    api.state['data'].update(phase='applying',targetImage=module.NEW,specSHA256=module.spec_digest(api.pod['spec']))
     ticks=iter([0,101]);monkeypatch.setattr(module.time,'monotonic',lambda:next(ticks))
     with pytest.raises(AssertionError,match='health'):module.run(api)
     assert not api.patches and api.state['data']['phase']=='applying'
