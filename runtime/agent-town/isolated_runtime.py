@@ -88,6 +88,8 @@ def net_child():
     command = ['/usr/bin/setpriv','--bounding-set=-all,+setpcap,+setuid,+setgid,+dac_read_search','--no-new-privs',
         '/usr/bin/python3','-s',str(CODE/'bridge.py')]
     process = subprocess.Popen(command, env=child_environment(event_fd), pass_fds=(event_fd,), cwd=HOME, start_new_session=True)
+    signal.signal(signal.SIGTERM, lambda *_: process.terminate())
+    signal.signal(signal.SIGINT, lambda *_: process.terminate())
     try: return process.wait()
     finally:
         try: os.killpg(process.pid, signal.SIGTERM)
@@ -120,8 +122,14 @@ def main():
     env['AGENT_TOWN_PARENT_NETNS'] = os.readlink('/proc/self/ns/net')
     env['AGENT_TOWN_EVENT_SOCKET_FD'] = str(event.fileno())
     with event:
-        return subprocess.call(['/usr/bin/unshare','--net','/usr/bin/python3','-s',str(Path(__file__).resolve()),'--net-child'],
+        process = subprocess.Popen(['/usr/bin/unshare','--net','/usr/bin/python3','-s',str(Path(__file__).resolve()),'--net-child'],
             env=env, pass_fds=(event.fileno(),lock))
+        signal.signal(signal.SIGTERM, lambda *_: process.terminate())
+        signal.signal(signal.SIGINT, lambda *_: process.terminate())
+        try: return process.wait()
+        finally:
+            if process.poll() is None:
+                process.terminate(); process.wait(timeout=10)
 
 
 if __name__ == '__main__':

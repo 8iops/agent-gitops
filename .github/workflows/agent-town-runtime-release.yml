@@ -31,6 +31,17 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "$image@$digest" >> "$GITHUB_STEP_SUMMARY"
           python3 -c 'import json,os,sys; print(json.dumps({"image":"ghcr.io/8iops/agent-town-runtime@"+sys.argv[1],"sourceCommit":os.environ["GITHUB_SHA"],"officialPackageVersion":"0.174.0","officialPackageSHA256":"506db37aa1abaeb3ef44abadb4f9971e2b54fd692acc5792f4fd77971d7c2eb2","runtimeAcceptance":"not-performed-by-build"}))' "$digest" > "$RUNNER_TEMP/runtime-image.json"
+          python3 - "$RUNNER_TEMP/runtime-image.json" <<'PY'
+          import hashlib, json, pathlib, sys
+          target = pathlib.Path(sys.argv[1])
+          value = json.loads(target.read_text())
+          root = pathlib.Path('runtime/agent-town')
+          names = ('bridge.py', 'mcp_proxy.py', 'controlled_endpoint.py', 'model_relay.py',
+                   'private_relay.py', 'isolated_runtime.py', 'event_transport.py',
+                   'guest_launcher.py', 'event_pump.py')
+          value['runtimeCodeSHA256'] = {name: hashlib.sha256((root/name).read_bytes()).hexdigest() for name in names}
+          target.write_text(json.dumps(value, sort_keys=True) + '\n')
+          PY
       - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
         with:
           subject-name: ghcr.io/8iops/agent-town-runtime

@@ -143,6 +143,30 @@ def execute(envelope):
 def managed_credentials():
     key = os.environ.get('IDENTITY_SERVICE_KEY','')
     custody = os.environ.get('AGENT_TOWN_CUSTODY_SERVICE_TOKEN','')
+    if not custody and os.getenv('AGENT_TOWN_CUSTODY_TOKEN_SOURCE') == 'projected-service-account':
+        # This token is mounted only into the trusted pump, never the old
+        # supervisor, a guest or an official model process. RBAC grants GET on
+        # exactly this existing Secret and no list/watch/write operations.
+        root = Path('/var/run/secrets/agent-town-pump')
+        service_token = (root / 'token').read_text().strip()
+        if not service_token or len(service_token) > 16384:
+            raise ValueError('projected pump identity unavailable')
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                raise ValueError('fixed custody lookup redirects forbidden')
+        request = urllib.request.Request('https://kubernetes.default.svc/api/v1/namespaces/credential-broker/secrets/agent-session-custody-service',
+            headers={'Authorization': 'Bearer ' + service_token, 'Accept': 'application/json'})
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
+            urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(root / 'ca.crt'))))
+        with opener.open(request, timeout=15) as response:
+            raw = response.read(65537)
+        if len(raw) > 65536:
+            raise ValueError('fixed custody lookup exceeds boundary')
+        secret = json.loads(raw)
+        if (secret.get('kind') != 'Secret' or secret.get('metadata', {}).get('namespace') != 'credential-broker'
+                or secret.get('metadata', {}).get('name') != 'agent-session-custody-service'):
+            raise ValueError('fixed custody lookup identity differs')
+        custody = base64.b64decode(secret['data']['token'], validate=True).decode()
     if not key or not custody or max(len(key), len(custody)) > 16384:
         raise ValueError('trusted pump dual service credential binding required')
     return key, custody
@@ -260,7 +284,8 @@ def execute_managed(task, checkpoint, checkpoint_path, admitted):
 def result_action(task, result):
     # Source assessment cannot complete a broad runtime incident or delivery task.
     source_only = 'scope:source-review' in (task.get('labels') or [])
-    return 'complete' if source_only and result.get('status') == 'completed' and result.get('task_result') in {'READY', 'NO_ACTION'} else 'block'
+    own_tools = not managed_transport() or bool(re.fullmatch(r'own-mcp-read:[a-f0-9]{64}', str(result.get('runtime_acceptance', ''))))
+    return 'complete' if source_only and own_tools and result.get('status') == 'completed' and result.get('task_result') in {'READY', 'NO_ACTION'} else 'block'
 
 def cycle():
     if not CHANNEL or AGENT not in CANONICAL_AGENTS:

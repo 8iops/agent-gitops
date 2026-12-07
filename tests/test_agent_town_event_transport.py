@@ -122,6 +122,8 @@ class PrivateEvent(unittest.TestCase):
   report=b'RESULT: READY\n';patch=b''
   self.write(records/(self.key+'.report.md'),report);self.write(records/(self.key+'.patch'),patch)
   row=dict(event_id=self.event,task_ref=self.m['taskRef'],source_repository=self.e['source_repository'],source_revision=self.e['source_revision'],source_url=self.e['source_url'],fingerprint=t.sha(json.dumps(self.e,sort_keys=True).encode()),status='completed',task_result='READY',report_sha256=t.sha(report),patch_sha256=t.sha(patch),access_token='must-not-return',token_usage={'total':{'inputTokens':2}})
+  proof={**t.proof_binding(self.m),'manifestSHA256':t.sha((self.dir/'manifest.json').read_bytes()),'capturedProbe':{'readStatus':'succeeded','organizationMatched':True,'negativeAuthRejected':True}}
+  self.write(self.dir/'tool-probe.json',json.dumps(proof).encode())
   self.write(records/(self.key+'.json'),json.dumps(row).encode());t.action(self.key,'result')
   result=json.loads((self.dir/'transport-receipt.json').read_text())
   self.assertEqual(result['state'],'completed');self.assertNotIn('access_token',result['receipt']);self.assertNotIn('must-not-return',json.dumps(result));self.assertEqual(result['claimRevision'],7)
