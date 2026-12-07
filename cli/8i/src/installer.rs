@@ -631,11 +631,16 @@ impl Installer {
         );
         let mut record = self.record().await?;
         let mut state = self.state(&record)?;
+        // The invoking revoke package is not evidence of the installed artifact.
+        let prior_receipt = state["runtimeReceipt"].clone();
         if action == "install" && state["phase"] == "Revoked" {
             archive_revocation(&mut state)?;
         }
-        state["componentOwners"] = self.package["installation"]["componentOwners"].clone();
-        state["retainedReferences"] = self.package["installation"]["retainedReferences"].clone();
+        if action != "revoke" {
+            state["componentOwners"] = self.package["installation"]["componentOwners"].clone();
+            state["retainedReferences"] =
+                self.package["installation"]["retainedReferences"].clone();
+        }
         let objects = self.objects()?.clone();
         for mut obj in objects {
             let kind = text(&obj, "kind")?.to_string();
@@ -846,7 +851,9 @@ impl Installer {
         } else {
             "Applied"
         });
-        state["objectsDigest"] = self.package["installation"]["objectsDigest"].clone();
+        if action != "revoke" {
+            state["objectsDigest"] = self.package["installation"]["objectsDigest"].clone();
+        }
         if action == "revoke" {
             archive_revocation(&mut state)?;
         }
@@ -855,8 +862,8 @@ impl Installer {
         let mut receipt = json!({"schemaVersion":1,"action":action,
             "outcome":if action=="revoke" {"revoked"} else {"applied"},
             "verification":"not_inferred", "installer":crate::build_info::build_info(),
-            "runtimeArtifact":self.lock["runtimeArtifact"],
-            "installationProfile":self.package["installation"]["installationProfile"].as_str().unwrap_or("legacy"),
+            "runtimeArtifact":if action=="revoke" {prior_receipt["runtimeArtifact"].clone()} else {self.lock["runtimeArtifact"].clone()},
+            "installationProfile":if action=="revoke" {prior_receipt["installationProfile"].as_str().unwrap_or("legacy")} else {self.package["installation"]["installationProfile"].as_str().unwrap_or("legacy")},
             "packageDigest":commitment(&self.package), "objectsDigest":state["objectsDigest"],
             "observedUnixHour":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs()/3600});
         if let Some(digest) = &self.target.grant_digest {
