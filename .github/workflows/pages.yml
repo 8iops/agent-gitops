@@ -2,11 +2,11 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "modules/8i/components/**", "operations/modules/selection.py", "runtime/8i/openapi.json", "customers/**", "operations/customers/render_status.py", "api/tenant/**", "api/agent/**", "api/ownership.json", "docs/DOMAIN-OWNERSHIP.md", ".github/workflows/pages.yml"]
+    paths: ["site/**", "operations/agent-town/**", "modules/8i/components/**", "operations/modules/selection.py", "runtime/8i/openapi.json", "customers/**", "operations/customers/render_status.py", "api/tenant/**", "api/agent/**", "api/ownership.json", "docs/DOMAIN-OWNERSHIP.md", ".github/workflows/pages.yml"]
   workflow_dispatch:
   workflow_run:
-    workflows: [customer-report]
-    types: [completed]
+    workflows: [customer-report, AgentTown task]
+    types: [requested, in_progress, completed]
     branches: [main]
   schedule:
     - cron: '43 */6 * * *'
@@ -46,6 +46,10 @@ jobs:
         run: |
           python3 -m pip install -r customers/requirements.txt
           python3 operations/customers/render_status.py site/customer-status
+      - name: Publish sanitized AgentTown task metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 operations/agent-town/render_tasks.py site/agent-town/tasks.json
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
           path: site

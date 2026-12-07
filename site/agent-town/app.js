@@ -17,11 +17,17 @@ function render() {
 }
 async function refresh() {
   $("refresh").disabled=true;
-  const results=await Promise.allSettled(sources.map(async source=> {const response=await fetch(`https://api.github.com/repos/${source.repo}/actions/workflows/${source.workflow}/runs?per_page=100`,{headers:{Accept:"application/vnd.github+json"}});if(!response.ok)throw Error(`${source.repo}: HTTP ${response.status}`);return (await response.json()).workflow_runs.filter(r=>/AgentTown|agenttown-/i.test(r.display_title));}));
-  const errors=results.filter(r=>r.status==="rejected");
-  if(results.some(r=>r.status==="fulfilled")) {runs=results.flatMap(r=>r.status==="fulfilled"?r.value:[]).sort((a,b)=>b.id-a.id);render();}
-  $("freshness").textContent=errors.length?`数据不完整：${errors.map(r=>r.reason.message).join("；")}。请查看任务调度页。`:`已读取 GitHub 实时任务状态 · 本地刷新 ${new Date().toLocaleTimeString()}`;
-  $("refresh").disabled=false;
+  try {
+    const response=await fetch("tasks.json",{cache:"no-store"});
+    if(!response.ok)throw Error(`HTTP ${response.status}`);
+    const snapshot=await response.json();
+    if(snapshot.schemaVersion!==1 || !Array.isArray(snapshot.runs) || !Array.isArray(snapshot.errors) || !Number.isFinite(Date.parse(snapshot.generatedAt)))throw Error("快照格式无效");
+    runs=snapshot.runs;render();
+    const age=Math.max(0,Math.floor((Date.now()-Date.parse(snapshot.generatedAt))/60000));
+    $("freshness").textContent=`任务快照 ${age} 分钟前生成${age>10?" · 数据可能已过时":""}${snapshot.errors.length?" · 数据不完整："+snapshot.errors.join("；"):""}。实时阶段请查看运行链接。`;
+  } catch(error) {
+    $("freshness").textContent=`任务快照暂不可读（${error.message}）；当前列表未刷新，请查看任务调度页。`;
+  } finally {$("refresh").disabled=false;}
 }
 for(const a of agents) {const option=node("option",a);option.value=a;$("agent").append(option);}
 const params=new URLSearchParams(location.search);for(const field of ["agent","state"]){if([...$(field).options].some(o=>o.value===params.get(field)))$(field).value=params.get(field);$(field).addEventListener("change",render);}
