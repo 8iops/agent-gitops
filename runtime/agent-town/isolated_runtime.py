@@ -18,6 +18,13 @@ CODE = Path('/opt/agent-town')
 HOME = Path('/state/aurora')
 
 
+def no_ipv4_routes(text):
+    # The guest kernel can expose an entirely empty table before loopback is
+    # raised; other kernels include only the conventional header.
+    rows = [line.split() for line in text.splitlines() if line.strip()]
+    return not rows or (len(rows) == 1 and rows[0][:2] == ['Iface', 'Destination'])
+
+
 def check_socket(path):
     info = os.lstat(path)
     if not stat.S_ISSOCK(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600:
@@ -69,7 +76,7 @@ def net_child():
         raise ValueError('model must not share the envd network namespace')
     # A fresh netns has no external interface or route. Raise only loopback.
     interfaces = {line.split(':')[0].strip() for line in Path('/proc/net/dev').read_text().splitlines()[2:]}
-    if not interfaces <= {'lo', 'sit0'} or len(Path('/proc/net/route').read_text().splitlines()) != 1:
+    if not interfaces <= {'lo', 'sit0'} or not no_ipv4_routes(Path('/proc/net/route').read_text()):
         raise ValueError('isolated loopback-only namespace required')
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as control:
         value = fcntl.ioctl(control, 0x8913, struct.pack('16sH14x', b'lo', 0))
