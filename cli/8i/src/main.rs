@@ -45,6 +45,16 @@ async fn main() -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&result)?);
         return Ok(());
     }
+    if action == "delivery" {
+        let result = eighti::delivery::cli(&flags).await?;
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        ensure!(
+            flags.get("--action").is_none_or(|a| a != "wait")
+                || result["state"] != "WorkflowFailed",
+            "workflow failed; application and business results remain unverified"
+        );
+        return Ok(());
+    }
     if action == "api" {
         let service = required("--service")?;
         if flags.contains_key("--list") {

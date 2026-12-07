@@ -12,6 +12,10 @@ on:
         type: string
         required: true
         default: contracts/agent-runtime-domain-ai-operations.yaml
+      expected_source_commit:
+        description: Optional approved main SHA; native delivery always binds this before publication
+        type: string
+        default: ''
       reuse_digest:
         description: Reuse a signed digest from this exact release repository after a rejected first attempt
         type: string
@@ -72,6 +76,13 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+      - name: Enforce approved main source before publication
+        env: {EXPECTED_SOURCE_COMMIT: '${{ inputs.expected_source_commit }}'}
+        run: |
+          set -euo pipefail
+          if [[ -n "$EXPECTED_SOURCE_COMMIT" ]]; then
+            [[ "$EXPECTED_SOURCE_COMMIT" =~ ^[a-f0-9]{40}$ && "$EXPECTED_SOURCE_COMMIT" == "$GITHUB_SHA" ]] || exit 1
+          fi
       - name: Validate exact force selection
         env: {CONTRACT: '${{ inputs.contract }}', FORCE_TAKEOVER: '${{ inputs.force_takeover }}'}
         run: |

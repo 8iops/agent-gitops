@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 #[cfg(unix)]
-fn read_bearer(path: &Path) -> Result<String> {
+pub(crate) fn read_bearer(path: &Path) -> Result<String> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -34,7 +34,7 @@ fn read_bearer(path: &Path) -> Result<String> {
     Ok(token.trim().into())
 }
 #[cfg(not(unix))]
-fn read_bearer(_: &Path) -> Result<String> {
+pub(crate) fn read_bearer(_: &Path) -> Result<String> {
     anyhow::bail!("protected token files require a supported owner/ACL verifier")
 }
 
