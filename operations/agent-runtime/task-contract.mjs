@@ -10,7 +10,7 @@ export function validateTask(input){
  if(!repositories.has(repository)||!agents.has(input.agent))throw Error('unreviewed task owner');
  if(!/^[a-f0-9]{40}$/.test(revision||''))throw Error('immutable source revision required');
  if(repository!=='re8ch/service-backend'&&!input.revision)throw Error('foreign source revision required');
- const mode=input.mode||'assess';if(!['assess','patch'].includes(mode))throw Error('unsupported task mode');
+ const mode=input.mode||'auto';if(!['auto','assess','patch'].includes(mode))throw Error('unsupported task mode');
  const context=input.context||'';if(Buffer.byteLength(context)>32768||context.includes('\0'))throw Error('task context exceeds boundary');
  const url=new URL(input.sourceUrl);if(url.protocol!=='https:'||url.hostname!=='github.com'||url.username||url.password||url.search)throw Error('source must belong to exact repository');
  if(!new RegExp('^/'+repository.replaceAll('.','\\.')+'/(?:issues|pull|discussions)/[1-9][0-9]*$').test(url.pathname)|| (url.hash&&!/^#(?:issuecomment-|discussioncomment-|discussion_r)[0-9]+$/.test(url.hash)))throw Error('unsupported task source URL');
