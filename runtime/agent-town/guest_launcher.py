@@ -4,6 +4,7 @@ The Federation pump stays outside the guest. This process owns no queue or
 provider credential and never starts an inference timer.
 """
 import datetime as dt
+import argparse
 import fcntl
 import json
 import os
@@ -40,6 +41,11 @@ def configuration():
     if len(raw) > 8192:
         raise ValueError('launcher configuration exceeds boundary')
     value = json.loads(raw)
+    validate(value)
+    return value
+
+
+def validate(value):
     if (set(value) != {'agentRef', 'runtimeUID', 'userId', 'model', 'cutoff'}
             or not re.fullmatch(r'centurion-[a-z]+', str(value['agentRef']))
             or not UUID.fullmatch(str(value['runtimeUID'])) or not UUID.fullmatch(str(value['userId']))
@@ -55,7 +61,31 @@ def configuration():
         info = (CODE / name).lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) & 0o022:
             raise ValueError('trusted installed runtime file differs')
-    return value
+
+
+def configure(arguments):
+    parser = argparse.ArgumentParser()
+    for name in ('agent-ref', 'runtime-uid', 'user-id', 'model', 'cutoff'):
+        parser.add_argument('--' + name, required=True)
+    args = parser.parse_args(arguments)
+    value = {'agentRef': args.agent_ref, 'runtimeUID': args.runtime_uid,
+             'userId': args.user_id, 'model': args.model, 'cutoff': args.cutoff}
+    private(ROOT, True); validate(value)
+    if os.path.lexists(CONFIG):
+        old = configuration()
+        if any(old[k] != value[k] for k in ('agentRef', 'runtimeUID', 'userId')):
+            raise ValueError('existing launcher identity differs')
+    os.environ.clear(); os.environ.update(environment(value))
+    from mcp_proxy import sealed_session
+    sealed_session()
+    temporary = ROOT / ('runtime-launcher-' + os.urandom(8).hex() + '.pending')
+    fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'w') as stream:
+        json.dump(value, stream, sort_keys=True); stream.flush(); os.fsync(stream.fileno())
+    os.replace(temporary, CONFIG)
+    fd = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try: os.fsync(fd)
+    finally: os.close(fd)
 
 
 def environment(value):
@@ -136,7 +166,11 @@ def ensure():
 
 
 def main():
-    if os.geteuid() != 0 or sys.argv[1:] not in ([], ['--ensure']):
+    if os.geteuid() != 0:
+        raise ValueError('fixed trusted guest launcher required')
+    if sys.argv[1:2] == ['--configure']:
+        configure(sys.argv[2:]); return
+    if sys.argv[1:] not in ([], ['--ensure']):
         raise ValueError('fixed trusted guest launcher required')
     if sys.argv[1:] == ['--ensure']:
         ensure(); return
