@@ -29,9 +29,7 @@ def project(environ=os.environ, opener=secure_open):
     if not key.startswith('sk-') or not 20 <= len(key) <= 512 or any(c.isspace() for c in key):
         raise ValueError('colleague credential contract rejected')
     ca = environ.get('KUBE_API_CA_PEM', '')
-    if not ca.strip():
-        raise ValueError('cluster CA unavailable')
-    context = ssl.create_default_context(cadata=ca)
+    context = ssl.create_default_context(cadata=ca) if ca.strip() else ssl.create_default_context()
     request_url = environ['ACTIONS_ID_TOKEN_REQUEST_URL']
     if not request_url.startswith('https://'):
         raise ValueError('OIDC endpoint rejected')

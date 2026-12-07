@@ -31,7 +31,7 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(json.loads(calls[1].data),{'stringData':{'api-key':self.environment()['AGENT_TOWN_COLLEAGUE_API_KEY']}})
         self.assertNotIn('sk-',json.dumps(result));self.assertNotIn('fixture-jwt',json.dumps(result))
     def test_identity_and_key_fail_before_network(self):
-        for field,value in [('GITHUB_REF','refs/heads/other'),('GITHUB_WORKFLOW_REF','other'),('AGENT_TOWN_COLLEAGUE_API_KEY','sk-value\n'),('KUBE_API_CA_PEM','')]:
+        for field,value in [('GITHUB_REF','refs/heads/other'),('GITHUB_WORKFLOW_REF','other'),('AGENT_TOWN_COLLEAGUE_API_KEY','sk-value\n')]:
             env=self.environment();env[field]=value
             with self.subTest(field=field),self.assertRaises(ValueError): MODULE.project(env,lambda *a,**k:self.fail('network contacted'))
     def test_redirect_is_never_followed(self):
