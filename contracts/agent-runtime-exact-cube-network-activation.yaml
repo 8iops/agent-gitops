@@ -26,12 +26,12 @@ spec:
     - core/ConfigMap
     - batch/Job
     objectNames:
-    - cube-network-agent-activation-code-1a166319-r2
-    - cube-network-agent-activation-1a166319-r2
+    - cube-network-agent-activation-code-1a166319-r3
+    - cube-network-agent-activation-1a166319-r3
     allowClusterScoped: false
     requireExisting: false
   inventory:
-    digest: sha256:4480353dd37326e88641df78e1f7cc4bb568e9c515d7db958aa6e9cd68baf011
+    digest: sha256:0f9d5b7fc03c3610f233bba227822c89fa5c808df208eb3daa04f6e1a1c1c069
   lifecycle:
     prune: false
     healthTimeoutSeconds: 180
