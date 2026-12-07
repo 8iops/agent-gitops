@@ -13,7 +13,7 @@ def envelope():
 
 def test_exact_owner_and_context_boundaries():
     assert bridge.validate(envelope())['event_id'] == 'github-delivery-740'
-    for changed in ({'source_repository':'unreviewed/owner'}, {'source_revision':'main'}, {'source_url':'https://github.com/re8ch/service-backend/issues/78'}, {'event_id':'../state'}, {'task_context':'中'*12000}):
+    for changed in ({'sandbox_policy':'danger-full-access'}, {'source_repository':'unreviewed/owner'}, {'source_revision':'main'}, {'source_url':'https://github.com/re8ch/service-backend/issues/78'}, {'event_id':'../state'}, {'task_context':'中'*12000}):
         with pytest.raises(ValueError):
             bridge.validate({**envelope(), **changed})
 

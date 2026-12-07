@@ -18,7 +18,7 @@ workspace on redelivery. External lease recovery must be verified separately.
 
 Each tenant agent receives its own persistent `CODEX_HOME` and
 `AGENT_TOWN_AGENT_REF`. Only its scoped colleague model key is inherited by the
-app server; no GitHub, identity service-role, SSH or cluster credential belongs
+app server; no GitHub, identity service-role, tenant tool token, SSH or cluster credential belongs
 in this workload. Supply a reviewed `config.toml` with a custom `ruiqi` provider,
 Responses wire API, scoped `AGENT_TOWN_COLLEAGUE_API_KEY` environment reference,
 `requires_openai_auth=false`, `supports_websockets=false`, `approval_policy=never`
@@ -40,12 +40,20 @@ completed another turn retaining the prior marker. This validates official
 thread persistence, not a production webhook, tenant tool grant, worker lease
 recovery or sandbox business acceptance. Those remain separate deployment gates.
 
-Optional tenant MCP attachment is explicit per identity:
-`AGENT_TOWN_RE8CH_MCP_URL` supplies the reviewed HTTPS endpoint and
-`RE8CH_TENANT_SESSION_TOKEN` supplies that agent's own machine session. Both are
-required together. The adapter passes the token by environment reference to the
-official MCP client, requires the server to connect, and does not inherit model
-or MCP credentials into shell commands. This interface does not bootstrap a
-session, prove membership/grants, or accept an administrator token as a substitute.
+
+The first deployment explicitly uses official `ExternalSandbox`, with restricted
+network access, because the reviewed outer Pod supplies isolation: non-root,
+dropped capabilities, no service-account token, no host paths/network, read-only
+root, a dedicated agent home/workspace volume and an egress allowlist. This is an
+explicit deployment contract, never an automatic fallback after sandbox failure.
+The caller cannot override sandbox/network policy. Before activation verify all
+these Pod controls; do not use this image as an unrestricted shared worker.
+
+Optional tenant tools use only `AGENT_TOWN_RE8CH_MCP_URL=http://127.0.0.1:8766/mcp`,
+a separate identity-scoped MCP proxy in the agent Pod. The proxy owns the agent's
+independent tenant session; the execution container receives no tenant tool token.
+A `RE8CH_TENANT_SESSION_TOKEN` in the execution container is rejected. This interface
+does not bootstrap a session, prove membership/grants, or allow an administrator
+identity as a substitute. The scoped model key is the only inference credential.
 Discussion URLs are accepted as source evidence; installing GitHub App Discussion
 permissions and forwarding signed events remains an upstream intake responsibility.
