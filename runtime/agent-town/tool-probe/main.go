@@ -27,7 +27,6 @@ const endpoint = "https://tools.service.re8ch.com/tenant-native/mcp"
 const issuer = "https://db-rw.re8ch.com/auth/v1"
 
 var uuid = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
-var org = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 type binding struct{ File, User, Runtime, CustodyOrganization, ActiveOrganization string }
 type sealed struct {
@@ -42,7 +41,7 @@ type sealed struct {
 }
 
 func load(b binding) (string, error) {
-	if !uuid.MatchString(b.User) || !uuid.MatchString(b.Runtime) || !org.MatchString(b.CustodyOrganization) || !org.MatchString(b.ActiveOrganization) || !strings.HasPrefix(b.File, "/") {
+	if !uuid.MatchString(b.User) || !uuid.MatchString(b.Runtime) || b.CustodyOrganization != "re8ch" || (b.ActiveOrganization != "admin" && b.ActiveOrganization != "re8ch") || !strings.HasPrefix(b.File, "/") {
 		return "", errors.New("exact agent custody binding required")
 	}
 	fd, e := syscall.Open(b.File, syscall.O_RDONLY|syscall.O_NOFOLLOW, 0)

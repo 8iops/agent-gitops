@@ -152,6 +152,27 @@ def test_real_transport_attaches_only_own_bearer_and_pins_organization(custody, 
         assert len(Upstream.calls) == before
 
 
+def test_fixed_tenant_binding_uses_same_identity_but_never_admin_transport_session(custody, servers):
+    url, _ = servers
+    with call(url) as result: assert result.status == 200
+    tenant = url.replace('/mcp', '/mcp-tenant')
+    before = len(Upstream.calls)
+    with pytest.raises(urllib.error.HTTPError) as rejected:
+        call(tenant, {'Mcp-Session-Id': 'own-agent-session'})
+    assert rejected.value.code == 404
+    assert len(Upstream.calls) == before
+    with call(tenant) as result: assert result.status == 200
+    assert Upstream.calls[-1]['headers']['X-RE8CH-Tenant'] == 're8ch'
+    assert Upstream.calls[-1]['headers']['Authorization'] == 'Bearer ' + custody[1]['session']['access_token']
+    with call(url, {'Mcp-Session-Id': 'own-agent-session'}) as result: assert result.status == 200
+    assert Upstream.calls[-1]['headers']['X-RE8CH-Tenant'] == 'admin'
+    for target, headers in [(tenant, {'X-RE8CH-Tenant': 'admin'}), (url + '?tenant=foreign', {})]:
+        before = len(Upstream.calls)
+        with pytest.raises(urllib.error.HTTPError) as rejected: call(target, headers)
+        assert rejected.value.code == 403
+        assert len(Upstream.calls) == before
+
+
 def test_redirects_denials_and_accidental_bearer_echo_do_not_expose_credentials(custody, servers):
     url, _ = servers
     Upstream.mode = 'echo'
@@ -196,7 +217,7 @@ def test_expired_and_abandoned_transport_sessions_do_not_exhaust_proxy(servers):
         with pytest.raises(urllib.error.HTTPError) as rejected:
             call(url, {'Mcp-Session-Id': 'own-agent-session'})
         assert rejected.value.code == 404
-        assert 'own-agent-session' not in scoped.sessions
+        assert ('admin', 'own-agent-session') not in scoped.sessions
     scoped.sessions.update({f'abandoned-{n}': time.monotonic() - 901 for n in range(128)})
     Upstream.mode = 'ok'
     with call(url) as result: assert result.status == 200

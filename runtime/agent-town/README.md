@@ -55,16 +55,21 @@ these Pod controls; do not use this image as an unrestricted shared worker.
 Optional tenant tools use only `AGENT_TOWN_RE8CH_MCP_URL=http://127.0.0.1:8766/mcp`,
 a separate identity-scoped MCP proxy in the agent Pod. The proxy owns the agent's
 independent tenant session; the execution container receives no tenant tool token.
+Enabling it configures two required official MCP servers: `re8ch_admin` at `/mcp`
+for authorized platform work and `re8ch_tenant` at `/mcp-tenant` for ordinary
+RE8CH services and authorized task mail. Both use the same agent identity, but
+each transport session is bound to its fixed organization. A caller cannot move
+an MCP session identifier across those bindings or supply a third organization.
 A `RE8CH_TENANT_SESSION_TOKEN` in the execution container is rejected. This interface
-does not bootstrap a session, prove membership/grants, or allow an administrator
-identity as a substitute. The scoped model key is the only inference credential.
+does not bootstrap a session, prove membership/grants, or allow borrowed human/provider administrator
+credentials as a substitute. The scoped model key is the only inference credential.
 Discussion URLs are accepted as source evidence; installing GitHub App Discussion
 permissions and forwarding signed events remains an upstream intake responsibility.
 
 Run `python3 /app/mcp_proxy.py` in the separate session-owning container/process.
 Its listener and upstream are fixed: loopback port 8766 and the published RE8CH
 native MCP endpoint. It attaches only its agent's own normal UserHub bearer and
-the reviewed `RE8CH_MCP_ORGANIZATION`; callers cannot supply either header, an
+the reviewed binding (`admin` or `re8ch`); callers cannot supply either header, an
 upstream URL, a different credential, or another proxy's MCP session identifier.
 Redirects and inherited HTTP proxies are disabled. Credential-bearing response
 headers and accidental bearer echoes are withheld; request bodies and headers
@@ -77,8 +82,10 @@ uses the reviewed sealed custody envelope (`session`, `expiresAt`, `custodyRef`,
 `runtimeUID`, `organizationRef`, `userId`). The proxy checks that envelope and the
 normal bearer's subject, issuer, audience, role and expiry; the upstream remains
 responsible for signature, active membership, session revocation and each tool's
-authorization. The selected tool organization may differ from the original
-custody organization only when that same identity has the required membership.
+authorization. The runtime custody organization stays `re8ch`; the proxy's
+configured admin binding stays `RE8CH_MCP_ORGANIZATION=admin`. These fixed
+transports do not rewrite ownership. Both memberships and the managed-agent
+authorization must still pass the server's current checks.
 
 Mount this file only into its proxy, never into the official executor, pump or
 another agent. A projected Secret must be copied by its reviewed private custody

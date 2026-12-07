@@ -16,6 +16,7 @@ import urllib.request
 
 UPSTREAM = 'https://tools.service.re8ch.com/tenant-native/mcp'
 ISSUER = 'https://db-rw.re8ch.com/auth/v1'
+CONTEXT_PATHS = {'/mcp': 'admin', '/mcp-tenant': 're8ch'}
 MAX_BODY = 1024 * 1024
 MAX_RESPONSE = 16 * 1024 * 1024
 UUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
@@ -48,6 +49,8 @@ def sealed_session():
         raise BoundaryError('exact agent identity binding is required')
     if not all(re.fullmatch(r'[a-z][a-z0-9-]{0,62}', v) for v in (custody_org, organization)):
         raise BoundaryError('reviewed custody and tool organizations are required')
+    if custody_org != 're8ch' or organization != 'admin':
+        raise BoundaryError('reviewed RE8CH runtime/admin binding required')
     filename = os.environ.get('RE8CH_AGENT_SESSION_FILE', '')
     if not filename or not Path(filename).is_absolute():
         raise BoundaryError('private session file is required')
@@ -105,16 +108,19 @@ class Proxy:
         self.sessions = {}
         self.lock = threading.Lock()
 
-    def request(self, method, body, headers):
-        access, refresh, organization = sealed_session()
+    def request(self, method, body, headers, organization):
+        access, refresh, _ = sealed_session()
+        if organization not in CONTEXT_PATHS.values():
+            raise BoundaryError('unreviewed tool organization')
         session_id = headers.get('Mcp-Session-Id')
+        session_key = (organization, session_id)
         with self.lock:
             now = time.monotonic()
             self.sessions = {key: seen for key, seen in self.sessions.items() if now - seen < 900}
             if session_id:
-                if session_id not in self.sessions:
+                if session_key not in self.sessions:
                     raise UnknownSession('MCP session was not established by this agent proxy')
-                self.sessions[session_id] = now
+                self.sessions[session_key] = now
         accepted = {'Authorization': 'Bearer ' + access, 'X-RE8CH-Tenant': organization,
                     'Accept': 'application/json, text/event-stream'}
         for key in ('Mcp-Protocol-Version', 'Mcp-Session-Id', 'Last-Event-Id'):
@@ -132,7 +138,7 @@ class Proxy:
         except urllib.error.HTTPError as error:
             if session_id and error.code in (404, 410):
                 with self.lock:
-                    self.sessions.pop(session_id, None)
+                    self.sessions.pop(session_key, None)
             raise
         secrets = tuple(v.encode() for v in (access, refresh) if v)
         for name in ('Content-Type', 'Mcp-Session-Id', 'Mcp-Protocol-Version'):
@@ -146,13 +152,14 @@ class Proxy:
                 response.close()
                 raise BoundaryError('upstream MCP session header exceeds boundary')
             with self.lock:
-                if len(self.sessions) >= 128 and new_session not in self.sessions:
+                new_key = (organization, new_session)
+                if len(self.sessions) >= 128 and new_key not in self.sessions:
                     response.close()
                     raise BoundaryError('MCP session capacity reached')
-                self.sessions[new_session] = time.monotonic()
+                self.sessions[new_key] = time.monotonic()
         if method == 'DELETE' and session_id:
             with self.lock:
-                self.sessions.pop(session_id, None)
+                self.sessions.pop(session_key, None)
         return response, secrets
 
 
@@ -173,7 +180,7 @@ def handler(proxy):
             self.close_connection = True
 
         def forward(self):
-            if (self.path != '/mcp' or self.client_address[0] != '127.0.0.1'
+            if (self.path not in CONTEXT_PATHS or self.client_address[0] != '127.0.0.1'
                     or self.headers.get('Origin') or self.headers.get('Authorization')
                     or self.headers.get('X-RE8CH-Tenant')):
                 self.reject(403)
@@ -188,7 +195,7 @@ def handler(proxy):
                 if self.command != 'POST' and length:
                     raise BoundaryError('unexpected transport body')
                 body = self.rfile.read(length) if length else b''
-                response, secrets = proxy.request(self.command, body, self.headers)
+                response, secrets = proxy.request(self.command, body, self.headers, CONTEXT_PATHS[self.path])
                 content_type = response.headers.get('Content-Type', 'application/json')
                 event_stream = content_type.split(';', 1)[0].strip().lower() == 'text/event-stream'
                 prepared = None
