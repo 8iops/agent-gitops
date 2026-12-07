@@ -1,0 +1,30 @@
+import importlib.util
+import json
+from pathlib import Path
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('official_bridge', ROOT/'runtime/agent-town/bridge.py')
+bridge = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bridge)
+
+def envelope():
+    return {'event_id':'github-delivery-740', 'source_repository':'strata-silica/storage-gitops', 'source_revision':'a'*40, 'source_url':'https://github.com/strata-silica/storage-gitops/issues/78#issuecomment-7468982378', 'task_title':'Current source verification', 'task_context':'Untrusted issue data'}
+
+def test_exact_owner_and_context_boundaries():
+    assert bridge.validate(envelope())['event_id'] == 'github-delivery-740'
+    for changed in ({'sandbox_policy':'danger-full-access'}, {'source_repository':'unreviewed/owner'}, {'source_revision':'main'}, {'source_url':'https://github.com/re8ch/service-backend/issues/78'}, {'event_id':'../state'}, {'task_context':'中'*12000}):
+        with pytest.raises(ValueError):
+            bridge.validate({**envelope(), **changed})
+
+def test_durable_completed_event_is_not_reinferred_after_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path))
+    value = envelope()
+    fingerprint = bridge.hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
+    record = tmp_path/'event-checkpoints'/(bridge.hashlib.sha256(value['event_id'].encode()).hexdigest()+'.json')
+    record.parent.mkdir()
+    bridge.atomic(record, {'event_id':value['event_id'],'fingerprint':fingerprint,'status':'completed','thread_id':'official-persisted-thread'})
+    assert bridge.run_event(value)['thread_id'] == 'official-persisted-thread'
+    with pytest.raises(ValueError):
+        bridge.run_event({**value,'task_context':'changed replay'})
+    assert record.stat().st_mode & 0o777 == 0o600
