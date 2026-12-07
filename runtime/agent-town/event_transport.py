@@ -138,6 +138,36 @@ def usage(value,depth=0):
  need(isinstance(value,dict) and len(value)<=32)
  return {k:usage(v,depth+1) for k,v in value.items() if re.fullmatch('[A-Za-z][A-Za-z0-9_]{0,63}',k)}
 
+def proof_binding(m):
+ return {k:m[k] for k in ('eventId','eventSHA','envelopeSHA','authorizationId','runtimeUID','userId','taskRef','sourceRepository','sourceRevision')}
+
+def owned_probe(fd,m,fingerprint):
+ binding=proof_binding(m);binding['manifestSHA256']=fingerprint
+ if exists(fd,'tool-probe.json'):
+  proof=json.loads(read_at(fd,'tool-probe.json',64000));need(all(proof.get(k)==v for k,v in binding.items()));return
+ binary=Path('/opt/agent-tools/agent-tool-probe');s=binary.lstat()
+ need(stat.S_ISREG(s.st_mode) and s.st_uid==0 and not stat.S_IMODE(s.st_mode)&0o022)
+ args=[str(binary),'--runtime-uid',m['runtimeUID'],'--user-id',m['userId'],'--custody-organization','re8ch',
+  '--active-organization','admin','--session-file',str(ROOT/'session.json'),'--endpoint-file',str(ROOT/'tools-endpoint.json')]
+ cp=subprocess.run(args,env={'PATH':'/usr/bin:/bin','HOME':'/root'},cwd='/',stdin=subprocess.DEVNULL,
+  stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=125)
+ need(cp.returncode==0 and len(cp.stdout)<=48000)
+ result=json.loads(cp.stdout);need(result.get('readStatus')=='succeeded' and result.get('organizationMatched') is True and result.get('negativeAuthRejected') is True)
+ atomic(fd,'tool-probe.json',{**binding,'capturedProbe':result})
+
+def probe_commitment(root,m):
+ events=directory('events',dir_fd=root)
+ try:
+  event=directory(m['eventSHA'],dir_fd=events)
+  try:
+   raw=read_at(event,'tool-probe.json',64000);proof=json.loads(raw)
+   need(all(proof.get(k)==v for k,v in proof_binding(m).items()))
+   manifest=read_at(event,'manifest.json',16000);need(proof.get('manifestSHA256')==sha(manifest))
+   result=proof['capturedProbe'];need(result.get('readStatus')=='succeeded' and result.get('organizationMatched') is True and result.get('negativeAuthRejected') is True)
+   return 'own-mcp-read:'+sha(raw)
+  finally:os.close(event)
+ finally:os.close(events)
+
 def checkpoint(root,m,e):
  if not exists(root,'driver'):return None
  driver=directory('driver',dir_fd=root)
@@ -157,6 +187,7 @@ def checkpoint(root,m,e):
    if 'token_usage' in r:clean['token_usage']=usage(r['token_usage'])
    if r.get('status') in {'completed','failed'} and all(HEX.fullmatch(str(r.get(k,''))) for k in ('report_sha256','patch_sha256')):
     for suffix,k in (('.report.md','report_sha256'),('.patch','patch_sha256')):need(sha(read_at(records,m['eventSHA']+suffix,512*1024))==r[k])
+    clean['runtime_acceptance']=probe_commitment(root,m)
     out=base_reply(m,'completed',True);out.update(receipt=clean,reportSHA256=r['report_sha256'],patchSHA256=r['patch_sha256']);return out
    out=base_reply(m,'running' if r.get('status')=='running' else 'unknown',True);out['receipt']=clean;return out
   finally:os.close(records)
@@ -273,6 +304,12 @@ def execute_worker(event,global_lock,event_lock):
   for f,parent,name in ((global_lock,root,'event-agent.lock'),(event_lock,fd,'run.lock')):
    info=os.fstat(f);expected=os.stat(name,dir_fd=parent,follow_symlinks=False);need(info.st_ino==expected.st_ino and info.st_dev==expected.st_dev and info.st_uid==0 and stat.S_IMODE(info.st_mode)==0o600)
   session(root,m,True)
+  if exists(fd,'dispatch.json'):
+   prior=checkpoint(root,m,e);atomic(fd,'transport-receipt.json',prior or base_reply(m,'unknown',exists(fd,'source-ready.json')));return
+  if not exists(fd,'source-ready.json'):
+   prepare_source(fd,m);atomic(fd,'source-ready.json',{'manifestSHA256':fingerprint,'revision':m['sourceRevision']})
+  else:need(json.loads(read_at(fd,'source-ready.json',4096))=={'manifestSHA256':fingerprint,'revision':m['sourceRevision']})
+  session(root,m,True)
   # The fixed trusted launcher validates this same own identity and fresh
   # private endpoint/model leases before opening the existing root event UDS.
   launcher=Path('/opt/agent-town/guest_launcher.py');code=launcher.lstat()
@@ -283,12 +320,7 @@ def execute_worker(event,global_lock,event_lock):
     env={'PATH':'/usr/bin:/bin','HOME':'/root'},cwd='/',stdin=subprocess.DEVNULL,
     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=35)
   need(started.returncode==0)
-  if exists(fd,'dispatch.json'):
-   prior=checkpoint(root,m,e);atomic(fd,'transport-receipt.json',prior or base_reply(m,'unknown',exists(fd,'source-ready.json')));return
-  if not exists(fd,'source-ready.json'):
-   prepare_source(fd,m);atomic(fd,'source-ready.json',{'manifestSHA256':fingerprint,'revision':m['sourceRevision']})
-  else:need(json.loads(read_at(fd,'source-ready.json',4096))=={'manifestSHA256':fingerprint,'revision':m['sourceRevision']})
-  session(root,m,True)
+  owned_probe(fd,m,fingerprint)
   atomic(fd,'dispatch.json',{'manifestSHA256':fingerprint,'requestSHA256':m['envelopeSHA']})
   atomic(fd,'transport-receipt.json',base_reply(m,'running',True))
   private_uds(e)
