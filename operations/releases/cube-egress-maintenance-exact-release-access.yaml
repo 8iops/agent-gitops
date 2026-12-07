@@ -28,7 +28,7 @@ spec:
       && request.namespace == ''cube-trial'''
   validations:
   - expression: object.metadata.name in ['cube-egress-maintenance','cube-egress-maintenance-v1','ssa-state-agent-runtime-exact-cube-egress-maintenance']
-      || object.kind not in ['Job','CronJob','ServiceAccount','Role','RoleBinding']
+      || !(object.kind in ['Job','CronJob','ServiceAccount','Role','RoleBinding'])
     message: maintenance resource names are exact reviewed inventory
   - expression: object.kind != 'Role' || (object.metadata.name == 'cube-egress-maintenance'
       && object.rules == [{"apiGroups":[""],"resources":["pods"],"resourceNames":["cube-recovery-node-27fls"],"verbs":["get"]},{"apiGroups":[""],"resources":["pods/exec"],"resourceNames":["cube-recovery-node-27fls"],"verbs":["create"]}])
