@@ -104,11 +104,20 @@ def validate_message(body):
 class Proxy:
     def __init__(self):
         # Do not send a login token through an inherited HTTP proxy.
-        self.transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        endpoint_file = os.getenv('RE8CH_TOOLS_ENDPOINT_FILE', '')
+        handlers = [urllib.request.ProxyHandler({}), NoRedirect()]
+        if endpoint_file:
+            from controlled_endpoint import FixedHTTPSHandler
+            handlers.append(FixedHTTPSHandler('tools.service.re8ch.com', endpoint_file))
+        self.transport = urllib.request.build_opener(*handlers)
+        self.endpoint_file = endpoint_file
         self.sessions = {}
         self.lock = threading.Lock()
 
     def request(self, method, body, headers, organization):
+        if self.endpoint_file:
+            from controlled_endpoint import lease
+            lease(self.endpoint_file, 'tools.service.re8ch.com')
         access, refresh, _ = sealed_session()
         if organization not in CONTEXT_PATHS.values():
             raise BoundaryError('unreviewed tool organization')

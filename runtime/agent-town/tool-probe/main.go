@@ -227,11 +227,13 @@ func verify(ctx context.Context, b binding, upstream string, base http.RoundTrip
 
 func main() {
 	b := binding{}
+	var endpointFile string
 	flag.StringVar(&b.File, "session-file", "/root/.re8ch/session.json", "private sealed session file")
 	flag.StringVar(&b.User, "user-id", "", "expected canonical agent user UUID")
 	flag.StringVar(&b.Runtime, "runtime-uid", "", "expected canonical runtime UUID")
 	flag.StringVar(&b.CustodyOrganization, "custody-organization", "re8ch", "reviewed runtime owner organization")
 	flag.StringVar(&b.ActiveOrganization, "active-organization", "admin", "reviewed active tool organization")
+	flag.StringVar(&endpointFile, "endpoint-file", "", "private native tools resolution metadata (restricted Sandbox)")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "unrecognized probe arguments")
@@ -241,7 +243,16 @@ func main() {
 	defer cancel()
 	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, ForceAttemptHTTP2: true}
 	defer transport.CloseIdleConnections()
-	result, e := verify(ctx, b, endpoint, transport)
+	var base http.RoundTripper = transport
+	if endpointFile != "" {
+		controlled := &endpointTransport{File: endpointFile, Base: transport}
+		transport.TLSClientConfig.ServerName = toolsHost
+		transport.DialContext = controlled.dial
+		transport.ForceAttemptHTTP2 = false
+		transport.DisableKeepAlives = true
+		base = controlled
+	}
+	result, e := verify(ctx, b, endpoint, base)
 	if e != nil {
 		fmt.Fprintln(os.Stderr, e.Error())
 		os.Exit(1)

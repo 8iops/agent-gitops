@@ -162,3 +162,41 @@ session identifier. It has no mutation command or caller-selected endpoint.
 A successful probe proves that normal agent credential's discovery/read path;
 model-driven tool use and an already-approved delivery plan remain separate
 acceptance checks.
+
+### Restricted Cube guest endpoints
+
+A restricted guest does not receive DNS or ordinary internet access. Its trusted
+native network worker refreshes the exact tools/mail/model HTTPS policy and
+atomically installs private endpoint metadata with the original native deadline
+(at most 120 seconds). It checks the active standing authorization and canonical
+runtime/provider identities before and after the update. A missing, expired or
+unrecognized endpoint stops admission; consumers never extend the lease locally.
+
+For the root-only MCP proxy set `RE8CH_TOOLS_ENDPOINT_FILE` to the protected
+`tools-endpoint.json`. For a root-run static probe add `--endpoint-file` with the
+same path. TCP dials use only its bounded public addresses while TLS SNI and
+certificate verification retain `tools.service.re8ch.com`. No hosts-file,
+resolver, proxy-environment or insecure TLS fallback is used.
+
+The root-only `model_relay.py` binds `127.0.0.1:8767/v1/responses` and forwards
+only to the selected LiteLLM HTTPS endpoint. Configure
+`RE8CH_MODEL_ENDPOINT_FILE`, `RE8CH_MODEL_CREDENTIAL_FILE`,
+`RE8CH_AGENT_SESSION_FILE`, the canonical user/runtime identity and the required
+`AGENT_TOWN_COLLEAGUE_EXPIRES_AT` inference cutoff. The private model credential
+contains `apiKey`, `expiresAt`, `authorizationId`, `runtimeUID`, `userId`,
+`organizationRef: re8ch`, and `custodyRef: credential://agent-model/<runtimeUID>`.
+Its expiry cannot exceed the configured upstream cutoff or the standing grant
+(the trusted projector enforces the latter). Every admission requires the same
+immutable authorization and active private session metadata; normal session
+version changes do not require model-key redistribution. A 402 stops new relay
+admissions without key fallback.
+
+Run the official model process as UID/GID 10001 with cleared groups,
+`no-new-privs`, an independent private home and no access to the root custody
+paths. It receives the loopback model base URL and a non-secret placeholder key;
+`AGENT_TOWN_MODEL` must name the selected `ruiqi/` route. Only the two root
+proxies read the real credentials. Shell subprocesses retain the existing
+`inherit=none` environment policy. No service-role or network-admin credential
+is installed in the guest or model process. Software installation, isolated
+process startup and live own-identity/model verification remain separate
+acceptance steps; source qualification does not perform them.

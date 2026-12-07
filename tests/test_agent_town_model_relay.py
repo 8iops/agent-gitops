@@ -1,0 +1,108 @@
+import datetime as dt
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import urllib.error
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'runtime/agent-town'))
+SPEC = importlib.util.spec_from_file_location('model_relay', ROOT / 'runtime/agent-town/model_relay.py')
+module = importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(module)
+USER = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+RUNTIME = '11111111-2222-3333-4444-555555555555'
+AUTH = '22222222-3333-4444-5555-666666666666'
+
+
+def custody(tmp_path, monkeypatch):
+    monkeypatch.setattr(module, 'credential', lambda: module._credential(owner_uid=os.geteuid()))
+    now = dt.datetime.now(dt.timezone.utc)
+    value = {'apiKey': 'scoped-test-credential-never-print', 'expiresAt': (now + dt.timedelta(hours=1)).isoformat(),
+             'runtimeUID': RUNTIME, 'userId': USER, 'organizationRef': 're8ch',
+             'custodyRef': 'credential://agent-model/' + RUNTIME, 'authorizationId': AUTH}
+    model = tmp_path / 'model.json'; model.write_text(json.dumps(value)); model.chmod(0o600)
+    meta = {'runtimeUID': RUNTIME, 'userId': USER, 'organizationRef': 're8ch',
+            'custodyRef': 'credential://agent-session/' + RUNTIME, 'expiresAt': (now + dt.timedelta(minutes=30)).isoformat(),
+            'managedScope': {'authorizationId': AUTH, 'runtimeUID': RUNTIME, 'userId': USER, 'version': 3}}
+    session = tmp_path / 'session.json'; session.write_text(json.dumps(meta)); session.chmod(0o600)
+    for key, val in {'RE8CH_AGENT_RUNTIME_UID': RUNTIME, 'RE8CH_AGENT_USER_ID': USER,
+                     'RE8CH_MODEL_CREDENTIAL_FILE': str(model), 'RE8CH_AGENT_SESSION_FILE': str(session),
+                     'AGENT_TOWN_COLLEAGUE_EXPIRES_AT': (now + dt.timedelta(hours=2)).isoformat()}.items():
+        monkeypatch.setenv(key, val)
+    return model, value, session, meta
+
+
+def test_model_admission_uses_same_grant_and_live_session_metadata(tmp_path, monkeypatch):
+    model, value, session, meta = custody(tmp_path, monkeypatch)
+    assert module.credential()[0] == value['apiKey']
+    meta['managedScope']['version'] = 8; session.write_text(json.dumps(meta))
+    assert module.credential()[0] == value['apiKey']
+    meta['managedScope']['authorizationId'] = RUNTIME; session.write_text(json.dumps(meta))
+    with pytest.raises(ValueError): module.credential()
+    meta['managedScope']['authorizationId'] = AUTH
+    meta['expiresAt'] = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)).isoformat(); session.write_text(json.dumps(meta))
+    with pytest.raises(ValueError): module.credential()
+    session.unlink()
+    with pytest.raises(OSError): module.credential()
+
+
+def test_model_credential_cannot_extend_cutoff_or_weaken_private_file(tmp_path, monkeypatch):
+    model, value, _, _ = custody(tmp_path, monkeypatch)
+    value['expiresAt'] = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=3)).isoformat(); model.write_text(json.dumps(value))
+    with pytest.raises(ValueError): module.credential()
+    model, value, _, _ = custody(tmp_path, monkeypatch); model.chmod(0o644)
+    with pytest.raises(ValueError): module.credential()
+    model.chmod(0o600); alias = tmp_path / 'alias'; alias.symlink_to(model); monkeypatch.setenv('RE8CH_MODEL_CREDENTIAL_FILE', str(alias))
+    with pytest.raises(OSError): module.credential()
+
+
+def test_model_402_stops_new_admissions_without_retry_or_key_fallback(monkeypatch):
+    monkeypatch.setenv('RE8CH_MODEL_ENDPOINT_FILE', '/private/model-endpoint.json')
+    monkeypatch.setattr(module, 'lease', lambda *a: ({}, dt.datetime.now(dt.timezone.utc)+dt.timedelta(seconds=90)))
+    monkeypatch.setattr(module, 'credential', lambda: ('scoped-test-credential-never-print', dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=30), AUTH))
+    relay = module.Relay(); calls = []
+    class Transport:
+        def open(self, request, **kwargs):
+            calls.append(request)
+            raise urllib.error.HTTPError(module.UPSTREAM, 402, 'budget', {}, io.BytesIO(b''))
+    relay.transport = Transport()
+    body = json.dumps({'model': relay.model, 'store': False, 'input': 'bounded task'}).encode()
+    with pytest.raises(urllib.error.HTTPError): relay.request(body)
+    with pytest.raises(ValueError): relay.request(body)
+    assert len(calls) == 1 and calls[0].full_url == module.UPSTREAM
+    assert calls[0].get_header('Authorization') == 'Bearer scoped-test-credential-never-print'
+
+
+@pytest.mark.parametrize('value', [{'model': 'other', 'store': False}, {'model': 'ruiqi/gpt-6.1-sol', 'store': True}])
+def test_model_relay_rejects_unselected_route_or_response_storage(monkeypatch, value):
+    monkeypatch.setenv('RE8CH_MODEL_ENDPOINT_FILE', '/private/model-endpoint.json')
+    monkeypatch.setattr(module, 'lease', lambda *a: ({}, dt.datetime.now(dt.timezone.utc)+dt.timedelta(seconds=90))); monkeypatch.setattr(module, 'credential', lambda: ('synthetic', dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=30), AUTH))
+    with pytest.raises(ValueError): module.Relay().request(json.dumps(value).encode())
+
+
+def test_model_authority_rejects_nonroot_launch():
+    if os.geteuid() != 0:
+        with pytest.raises(ValueError): module.credential()
+
+
+def test_model_request_captures_original_grant_and_native_dial_deadline(monkeypatch):
+    from email.message import Message
+    now = dt.datetime.now(dt.timezone.utc); grant = now + dt.timedelta(seconds=40); dial = now + dt.timedelta(seconds=15)
+    monkeypatch.setenv('RE8CH_MODEL_ENDPOINT_FILE', '/private/model-endpoint.json')
+    monkeypatch.setattr(module, 'lease', lambda *a: ({}, now + dt.timedelta(seconds=90)))
+    monkeypatch.setattr(module, 'credential', lambda: ('synthetic-model-key', grant, AUTH))
+    relay = module.Relay(); seen = []
+    class Response:
+        controlled_expires_at = dial
+        headers = Message()
+        headers['Content-Type'] = 'application/json'
+    class Transport:
+        def open(self, request, **kwargs): seen.append(request); return Response()
+    relay.transport = Transport()
+    _, _, deadline, authorization = relay.request(json.dumps({'model': relay.model}).encode())
+    assert seen[0].controlled_admission_deadline == grant and deadline == dial and authorization == AUTH
+    assert json.loads(seen[0].data)['store'] is False
