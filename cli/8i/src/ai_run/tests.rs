@@ -74,6 +74,7 @@ async fn fixture(mode: &'static str) -> Fixture {
                 };
                 let head = String::from_utf8_lossy(&bytes[..end]);
                 let path = head.split_whitespace().nth(1).unwrap().to_owned();
+                let is_model = path == "/v1/chat/completions" || path == "/v1/responses";
                 let auth = head
                     .lines()
                     .find_map(|line| {
@@ -82,7 +83,7 @@ async fn fixture(mode: &'static str) -> Fixture {
                             .map(|(_, v)| v.trim())
                     })
                     .unwrap_or("");
-                let expected = if path == "/v1/chat/completions" {
+                let expected = if is_model {
                     "Bearer model-canary-secret"
                 } else {
                     "Bearer product-canary-secret"
@@ -109,7 +110,7 @@ async fn fixture(mode: &'static str) -> Fixture {
                     let mut c = saved.lock().unwrap();
                     let prior = c
                         .iter()
-                        .filter(|(p, _)| p == "/v1/chat/completions")
+                        .filter(|(p, _)| p == "/v1/chat/completions" || p == "/v1/responses")
                         .count();
                     c.push((path.clone(), body.clone()));
                     prior
@@ -126,18 +127,22 @@ async fn fixture(mode: &'static str) -> Fixture {
                         json!({"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":format!("call{prior}"),"type":"function","function":{"name":if mode=="unapproved"{"admin_delete"}else{"tool0"},"arguments":if mode=="badargs"{"{\"extra\":true}"}else{"{\"query\":\"local\"}"}}}]}}]})
                     }
                     _ => {
-                        assert!(body["messages"]
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .any(|v| v["role"] == "tool"));
+                        assert!(body[if path == "/v1/responses" {
+                            "input"
+                        } else {
+                            "messages"
+                        }]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|v| v["role"] == "tool" || v["type"] == "function_call_output"));
                         json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"Verified product-canary-secret model-canary-secret"}}]})
                     }
                 };
-                if mode == "oversizetranscript" && path == "/v1/chat/completions" {
+                if mode == "oversizetranscript" && is_model {
                     result["choices"][0]["message"]["content"] = json!("x".repeat(MAX_TRANSCRIPT));
                 }
-                if mode == "mixedbatch" && path == "/v1/chat/completions" {
+                if mode == "mixedbatch" && is_model {
                     result["choices"][0]["message"]["tool_calls"].as_array_mut().unwrap().push(json!({"id":"other","type":"function","function":{"name":"notapproved","arguments":"{}"}}));
                 }
                 if mode == "toolerror" && path == "/v1/catalog/invoke" {
@@ -150,20 +155,61 @@ async fn fixture(mode: &'static str) -> Fixture {
                     result["result"]["items"][0]["inputSchema"] =
                         json!({"$dynamicRef":"https://evil.invalid/schema"})
                 }
-                if path == "/v1/chat/completions" {
+                if is_model {
                     result["id"] = json!("chatcmpl-canary");
                 }
-                if mode == "rotate_invalid_json" && path == "/v1/chat/completions" {
+                if mode == "rotate_invalid_json" && is_model {
                     private(&model_token_path, "rotated-model-token");
                 }
-                let (status, body) = if path == "/v1/chat/completions" && mode == "http_failure" {
+                if path == "/v1/responses" {
+                    assert_eq!(body["store"], false);
+                    assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
+                    if prior > 0 {
+                        assert!(body["input"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|v| v["type"] == "reasoning"
+                                && v["encrypted_content"] == "opaque-reasoning"));
+                    }
+                    let message = &result["choices"][0]["message"];
+                    let mut output = vec![
+                        json!({"type":"reasoning","id":"reasoning-one","summary":[],"encrypted_content":"opaque-reasoning"}),
+                    ];
+                    if let Some(calls) = message["tool_calls"].as_array() {
+                        output.extend(calls.iter().map(|c| json!({"type":"function_call","call_id":c["id"],"name":c["function"]["name"],"arguments":c["function"]["arguments"]})));
+                    } else {
+                        output.push(json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":message["content"]}]}));
+                    }
+                    if mode == "responses_item_incomplete" {
+                        output[1]["status"] = json!("incomplete");
+                    }
+                    if mode == "responses_reasoning_missing" {
+                        output[0]
+                            .as_object_mut()
+                            .unwrap()
+                            .remove("encrypted_content");
+                    }
+                    if mode == "responses_message_incomplete" {
+                        output.push(json!({"type":"message","role":"assistant","status":"incomplete","content":[]}));
+                    }
+                    assert_eq!(body["tools"][0]["strict"], false);
+                    result = json!({"id":format!("resp_{}", "a".repeat(404)),"status":if mode=="responses_incomplete"{"incomplete"}else{"completed"},"output":output});
+                }
+                let (status, body) = if path == "/v1/chat/completions"
+                    && (body.get("max_tokens").is_none()
+                        || body.get("max_completion_tokens").is_some())
+                {
+                    (
+                        "400 Bad Request",
+                        r#"{"error":{"message":"Legacy chat requires max_tokens"}}"#.to_owned(),
+                    )
+                } else if is_model && mode == "http_failure" {
                     (
                         "500 Internal Server Error",
                         "model-canary-secret".to_owned(),
                     )
-                } else if path == "/v1/chat/completions"
-                    && matches!(mode, "invalid_json" | "rotate_invalid_json")
-                {
+                } else if is_model && matches!(mode, "invalid_json" | "rotate_invalid_json") {
                     ("200 OK", "invalid JSON model-canary-secret".to_owned())
                 } else if mode == "redirect" {
                     ("302 Found", "ignored".to_owned())
@@ -172,7 +218,7 @@ async fn fixture(mode: &'static str) -> Fixture {
                 } else {
                     ("200 OK", serde_json::to_string(&result).unwrap())
                 };
-                let id = if path == "/v1/chat/completions" {
+                let id = if is_model {
                     if mode == "rotate_invalid_json" {
                         "x-litellm-call-id: model-canary-secret\r\nllm_provider-x-request-id: provider-one\r\n"
                     } else if mode == "gateway_only" {
@@ -331,7 +377,7 @@ async fn tool_error_stops_with_known_operation_receipt() {
             .lock()
             .unwrap()
             .iter()
-            .filter(|(p, _)| p == "/v1/chat/completions")
+            .filter(|(p, _)| p == "/v1/chat/completions" || p == "/v1/responses")
             .count(),
         1
     );
@@ -429,4 +475,55 @@ async fn stopped_redacts_header_identifier_matching_token_before_rotation() {
     );
     assert!(!receipt.to_string().contains("model-canary-secret"));
     assert!(!receipt.to_string().contains("rotated-model-token"));
+}
+
+#[tokio::test]
+async fn responses_reasoning_tool_loop_and_incomplete_output_boundary() {
+    let f = fixture("ok").await;
+    let mut p = profile(&f);
+    p.model_api = ModelApi::Responses;
+    let out = AiRun::new(p).unwrap().run("read canary").await.unwrap();
+    assert_eq!(out["toolCalls"], 1);
+    assert_eq!(out["modelRounds"], 2);
+    assert_eq!(out["answer"], "Verified [REDACTED] [REDACTED]");
+    assert_eq!(
+        f.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(path, _)| path == "/v1/responses")
+            .count(),
+        2
+    );
+    assert_eq!(
+        out["modelCalls"][0]["completionId"]["source"],
+        "response.body.id"
+    );
+    assert_eq!(
+        out["modelCalls"][0]["completionId"]["value"]
+            .as_str()
+            .unwrap()
+            .len(),
+        409
+    );
+    for mode in [
+        "responses_incomplete",
+        "responses_item_incomplete",
+        "responses_reasoning_missing",
+        "responses_message_incomplete",
+        "unapproved",
+        "badargs",
+        "mixedbatch",
+    ] {
+        let f = fixture(mode).await;
+        let mut p = profile(&f);
+        p.model_api = ModelApi::Responses;
+        assert!(AiRun::new(p).unwrap().run("canary").await.is_err());
+        assert!(!f
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(path, _)| path == "/v1/catalog/invoke"));
+    }
 }
