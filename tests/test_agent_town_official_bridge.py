@@ -28,3 +28,21 @@ def test_durable_completed_event_is_not_reinferred_after_restart(tmp_path, monke
     with pytest.raises(ValueError):
         bridge.run_event({**value,'task_context':'changed replay'})
     assert record.stat().st_mode & 0o777 == 0o600
+
+
+def test_new_inference_requires_reviewed_live_cutoff_and_honors_credit_stop(tmp_path, monkeypatch):
+    monkeypatch.delenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT',raising=False)
+    with pytest.raises(ValueError):bridge.inference_window(tmp_path)
+    monkeypatch.setenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT','2000-01-01T00:00:00Z')
+    with pytest.raises(ValueError):bridge.inference_window(tmp_path)
+    monkeypatch.setenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT','2099-01-01T00:00:00Z')
+    bridge.inference_window(tmp_path)
+    bridge.atomic(tmp_path/'provider-stop.json',{'reason':'upstream-credit-or-budget'})
+    with pytest.raises(bridge.ProviderBudgetExhausted):bridge.inference_window(tmp_path)
+
+def test_payment_budget_errors_stop_but_tpm_is_not_misclassified():
+    assert bridge.budget_error({'message':'HTTP status 402 Payment Required'})
+    assert bridge.budget_error({'code':'budget_exceeded'})
+    assert bridge.budget_error({'type':'BudgetExceededError'})
+    assert bridge.budget_error({'message':'Max budget reached'})
+    assert not bridge.budget_error({'message':'HTTP status 429 tokens per minute exceeded'})

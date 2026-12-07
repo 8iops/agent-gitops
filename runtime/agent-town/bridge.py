@@ -15,9 +15,25 @@ import threading
 import time
 
 REPOSITORIES = {'re8ch/service-backend', 'strata-silica/storage-gitops', 'siren-observer/observability-gitops'}
-EXPIRES = dt.datetime(2026, 12, 9, 0, 38, tzinfo=dt.timezone.utc)
 LOCK = threading.Lock()
 SERVER = None
+
+class ProviderBudgetExhausted(ValueError):
+    pass
+
+def budget_error(value):
+    text = json.dumps(value).lower()
+    return bool(re.search(r'(?:http|status(?:_code)?)[^0-9]{0,12}402|402 payment required|insufficient_quota|budget(?:_?(?:exceeded|exhausted)| has been exceeded)|max[_ ]?budget|payment[_ ]required|insufficient (?:credits|balance)', text))
+
+def inference_window(home):
+    raw = os.getenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT', '')
+    if not raw:
+        raise ValueError('reviewed customer inference cutoff is required')
+    deadline = dt.datetime.fromisoformat(raw.replace('Z', '+00:00'))
+    if deadline.tzinfo is None or dt.datetime.now(dt.timezone.utc) >= deadline:
+        raise ValueError('reviewed customer inference window expired')
+    if (home / 'provider-stop.json').exists():
+        raise ProviderBudgetExhausted('provider credit/budget stop requires operator review')
 
 def validate(value):
     allowed = {'event_id', 'source_repository', 'source_revision', 'source_url', 'task_title', 'task_context', 'task_ref'}
@@ -100,6 +116,8 @@ class AppServer:
                     self.messages.append(value['params']['delta'])
                 if predicate(value):
                     if 'error' in value:
+                        if budget_error(value['error']):
+                            raise ProviderBudgetExhausted('provider credit/budget exhausted')
                         raise RuntimeError('official protocol request rejected')
                     return value
             raise TimeoutError('bounded app-server operation expired')
@@ -145,8 +163,7 @@ def run_event(envelope):
         raise ValueError('event replay changed accepted envelope')
     if checkpoint.get('status') == 'completed':
         return checkpoint
-    if dt.datetime.now(dt.timezone.utc) >= EXPIRES:
-        raise ValueError('scoped colleague budget window expired')
+    inference_window(home)
     workspace = home / 'workspaces' / event_hash
     if not workspace.exists():
         workspace.mkdir(parents=True)
@@ -174,6 +191,9 @@ def run_event(envelope):
         server.request('turn/start', {'threadId': checkpoint['thread_id'], 'input': [{'type': 'text', 'text': prompt}], 'sandboxPolicy': {'type': 'externalSandbox', 'networkAccess': 'restricted'}})
         completed = server.receive(lambda event: event.get('method') == 'turn/completed', timeout=480)
         turn = completed['params']['turn']
+        provider_stopped = budget_error(turn.get('error')) if turn.get('error') else False
+        if provider_stopped:
+            atomic(home / 'provider-stop.json', {'state': 'stopped', 'reason': 'upstream-credit-or-budget', 'automatic_provider_or_token_switch': False})
         report = ''.join(server.messages)
         report_path = records / (event_hash + '.report.md')
         report_path.write_text(report)
@@ -197,10 +217,12 @@ def run_event(envelope):
         patch_path.chmod(0o600)
         markers = re.findall(r'(?m)^RESULT:\s*(READY|BLOCKED|NO_ACTION)\b', report)
         task_result = markers[-1] if markers else 'UNKNOWN'
-        checkpoint.update(token_usage=server.token_usage, task_result=task_result, fixed_checks='git-diff-check-only', sandbox_boundary='reviewed-external-pod', status='completed' if turn['status'] == 'completed' else 'failed', turn_status=turn['status'], report_sha256=hashlib.sha256(report.encode()).hexdigest(), patch_sha256=hashlib.sha256(patch.encode()).hexdigest(), has_changes=bool(patch), publication='not-published', runtime_acceptance='not-performed')
+        checkpoint.update(provider_budget_stopped=provider_stopped, token_usage=server.token_usage, task_result=task_result, fixed_checks='git-diff-check-only', sandbox_boundary='reviewed-external-pod', status='completed' if turn['status'] == 'completed' else 'failed', turn_status=turn['status'], report_sha256=hashlib.sha256(report.encode()).hexdigest(), patch_sha256=hashlib.sha256(patch.encode()).hexdigest(), has_changes=bool(patch), publication='not-published', runtime_acceptance='not-performed')
         atomic(record, checkpoint)
         return checkpoint
-    except Exception:
+    except Exception as error:
+        if isinstance(error, ProviderBudgetExhausted):
+            atomic(home / 'provider-stop.json', {'state': 'stopped', 'reason': 'upstream-credit-or-budget', 'automatic_provider_or_token_switch': False})
         checkpoint['status'] = 'interrupted'
         atomic(record, checkpoint)
         server.close()
