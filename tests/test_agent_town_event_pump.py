@@ -1,0 +1,78 @@
+import importlib.util
+from pathlib import Path
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('event_pump', ROOT/'runtime/agent-town/event_pump.py')
+pump = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pump)
+
+def task(**changes):
+    value = {'taskRef':'pilot:storage:78', 'sourceRepo':'strata-silica/storage-gitops', 'sourceUrl':'https://github.com/strata-silica/storage-gitops/issues/78#issuecomment-7468982378', 'sourceUpdatedAt':'2026-12-07T00:00:00Z', 'title':'Review current evaluator', 'summary':'Queued summary', 'labels':['scope:source-review'], 'state':'open', 'claimRevision':0}
+    return {**value, **changes}
+
+def test_comment_context_is_exact_and_cannot_borrow_another_issue(monkeypatch):
+    value = task()
+    def github(path):
+        if '/commits/' in path:
+            return {'sha':'a'*40}
+        return {'issue_url':'https://api.github.com/repos/strata-silica/storage-gitops/issues/78', 'html_url':value['sourceUrl'], 'body':'Exact comment body; not the issue body'}
+    monkeypatch.setattr(pump, 'public_github', github)
+    envelope = pump.source_envelope(value)
+    assert 'Exact comment body; not the issue body' in envelope['task_context']
+    assert envelope['source_revision'] == 'a'*40
+    monkeypatch.setattr(pump, 'public_github', lambda path: {'issue_url':'https://api.github.com/repos/strata-silica/storage-gitops/issues/79','html_url':value['sourceUrl']})
+    with pytest.raises(ValueError):
+        pump.source_envelope(value)
+
+def test_source_assessment_cannot_complete_runtime_incident():
+    receipt = {'status':'completed','task_result':'NO_ACTION'}
+    assert pump.result_action(task(), receipt) == 'complete'
+    assert pump.result_action(task(labels=[]), receipt) == 'block'
+    assert pump.result_action(task(), {'status':'completed','task_result':'UNKNOWN'}) == 'block'
+
+def test_foreign_lease_never_invokes_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(pump,'CHANNEL','pilot')
+    monkeypatch.setattr(pump,'STATE',tmp_path)
+    claimed = task(state='in_progress',claimedBy='centurion-pulsar',claimExpiresAt='2099-01-01T00:00:00Z')
+    calls=[]
+    monkeypatch.setattr(pump,'rpc',lambda name,payload: calls.append(name) or ([claimed] if name=='agent_bulletin_for_agent' else {}))
+    monkeypatch.setattr(pump,'execute',lambda envelope: pytest.fail('foreign lease reached model'))
+    assert pump.cycle() is False
+    assert 'claim_agent_channel_task' not in calls
+
+def test_result_cas_failure_retains_accepted_event_for_recovery(tmp_path, monkeypatch):
+    monkeypatch.setattr(pump,'CHANNEL','pilot')
+    monkeypatch.setattr(pump,'STATE',tmp_path)
+    original=task()
+    calls=[]
+    def rpc(name,payload):
+        calls.append((name,payload))
+        if name=='agent_bulletin_for_agent': return [dict(original)]
+        if name=='claim_agent_channel_task': return {'state':'claimed','claimedBy':pump.AGENT,'claimRevision':1}
+        if name=='transition_agent_channel_task':
+            assert payload['p_expected_revision'] in (1,2)
+            if payload['p_action']=='start':return {'state':'in_progress','claimRevision':2}
+            raise RuntimeError('revision changed: another holder won')
+        return {}
+    monkeypatch.setattr(pump,'rpc',rpc)
+    envelope={'event_id':pump.event_id(pump.AGENT,original['taskRef'],original['sourceUpdatedAt']),'task_ref':original['taskRef'],'source_revision':'a'*40}
+    monkeypatch.setattr(pump,'source_envelope',lambda task: dict(envelope))
+    monkeypatch.setattr(pump,'execute',lambda event: {'event_id':event['event_id'],'source_revision':event['source_revision'],'status':'completed','task_result':'NO_ACTION','thread_id':'official-thread','report_sha256':'b'*64})
+    with pytest.raises(RuntimeError):pump.cycle()
+    import json
+    checkpoint=json.loads(next(tmp_path.glob('*.json')).read_text())
+    assert checkpoint['envelope']==envelope and checkpoint['receipt']['thread_id']=='official-thread'
+    assert not checkpoint.get('result_applied')
+    assert not any(name in {'register_agent_child_run','claim_agent_child_dispatch'} for name,_ in calls)
+
+
+def test_duplicate_worker_requires_exclusive_state_ownership(tmp_path, monkeypatch):
+    monkeypatch.setattr(pump,'STATE',tmp_path)
+    first=pump.worker_lock()
+    try:
+        with pytest.raises(BlockingIOError):pump.worker_lock()
+    finally:
+        first.close()
+    recovered=pump.worker_lock()
+    recovered.close()

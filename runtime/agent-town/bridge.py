@@ -20,11 +20,13 @@ LOCK = threading.Lock()
 SERVER = None
 
 def validate(value):
-    allowed = {'event_id', 'source_repository', 'source_revision', 'source_url', 'task_title', 'task_context'}
+    allowed = {'event_id', 'source_repository', 'source_revision', 'source_url', 'task_title', 'task_context', 'task_ref'}
     if not isinstance(value, dict) or set(value) - allowed:
         raise ValueError('caller may not override execution or network policy')
     if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', value.get('event_id', '')):
         raise ValueError('invalid event identity')
+    if value.get('task_ref') and not re.fullmatch(r'[A-Za-z0-9_.:/-]{1,160}', value['task_ref']):
+        raise ValueError('invalid task identity')
     if value.get('source_repository') not in REPOSITORIES or not re.fullmatch(r'[a-f0-9]{40}', value.get('source_revision', '')):
         raise ValueError('unreviewed source owner or revision')
     if not re.fullmatch(r'https://github\.com/' + re.escape(value['source_repository']) + r'/(?:issues/[1-9][0-9]*(?:#issuecomment-[0-9]+)?|discussions/[1-9][0-9]*(?:#discussioncomment-[0-9]+)?)', value.get('source_url', '')):
@@ -49,6 +51,8 @@ def atomic(path, value):
 class AppServer:
     def __init__(self):
         command = [os.getenv('CODEX_APP_SERVER', '/opt/codex/bin/codex-app-server'), '--listen', 'stdio://', '-c', 'shell_environment_policy.inherit="none"', '-c', 'shell_environment_policy.set.PATH="/opt/agent-checks/bin:/opt/codex/bin:/opt/codex/codex-path:/usr/bin:/bin"']
+        if any(os.getenv(name) for name in ('IDENTITY_SERVICE_KEY', 'GITHUB_TOKEN', 'GH_TOKEN', 'KUBECONFIG')) or Path('/var/run/secrets/kubernetes.io/serviceaccount/token').exists():
+            raise ValueError('administrator, publication and Kubernetes credentials do not belong in the executor')
         url = os.getenv('AGENT_TOWN_RE8CH_MCP_URL', '')
         if os.getenv('RE8CH_TENANT_SESSION_TOKEN'):
             raise ValueError('tenant tool credentials belong only in the separate MCP proxy')
@@ -60,6 +64,7 @@ class AppServer:
         self.buffer = b''
         self.seq = 0
         self.messages = []
+        self.token_usage = None
         self.request('initialize', {'clientInfo': {'name': 'agenttown-event-adapter', 'version': '1.0.0'}, 'capabilities': {'experimentalApi': True}})
         self.write({'method': 'initialized', 'params': {}})
     def write(self, value):
@@ -88,6 +93,9 @@ class AppServer:
                 if 'id' in value and 'method' in value:
                     # Managed human checkpoints remain denied; never auto-approve.
                     self.write({'id': value['id'], 'error': {'code': -32601, 'message': 'No human approval delegated'}})
+                if value.get('method') == 'thread/tokenUsage/updated':
+                    usage = value['params'].get('tokenUsage') or {}
+                    self.token_usage = {group: {key: number for key, number in usage.get(group, {}).items() if key in {'totalTokens', 'inputTokens', 'cachedInputTokens', 'cacheWriteInputTokens', 'outputTokens', 'reasoningOutputTokens'} and isinstance(number, int) and not isinstance(number, bool)} for group in ('total', 'last')}
                 if value.get('method') == 'item/agentMessage/delta':
                     self.messages.append(value['params']['delta'])
                 if predicate(value):
@@ -132,7 +140,7 @@ def run_event(envelope):
     event_hash = hashlib.sha256(value['event_id'].encode()).hexdigest()
     record = records / (event_hash + '.json')
     fingerprint = hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
-    checkpoint = json.loads(record.read_text()) if record.exists() else {'event_id': value['event_id'], 'fingerprint': fingerprint}
+    checkpoint = json.loads(record.read_text()) if record.exists() else {'event_id': value['event_id'], 'task_ref': value.get('task_ref') or value['event_id'], 'source_repository': value['source_repository'], 'source_revision': value['source_revision'], 'source_url': value['source_url'], 'model': 'gpt-6.1-sol', 'official_runtime': '0.174.0', 'fingerprint': fingerprint}
     if checkpoint['fingerprint'] != fingerprint:
         raise ValueError('event replay changed accepted envelope')
     if checkpoint.get('status') == 'completed':
@@ -158,6 +166,7 @@ def run_event(envelope):
             started = server.request('thread/start', {'model': 'gpt-6.1-sol', 'modelProvider': 'ruiqi', 'cwd': str(workspace), 'approvalPolicy': 'never', 'sandbox': 'workspace-write', 'ephemeral': False})
             checkpoint['thread_id'] = started['thread']['id']
         server.messages = []
+        server.token_usage = None
         checkpoint['status'] = 'running'
         atomic(record, checkpoint)
         tenant_scope = (' First discover only this agent session active organization and granted Re8ch tool catalog. Use only tenant-granted read/test operations and an already-approved reviewed delivery plan through its published tool path. Never use another identity or bypass approval. Report unavailable permissions honestly.' if os.getenv('AGENT_TOWN_RE8CH_MCP_URL') else ' No Re8ch tenant tool session is configured; runtime tests and delivery remain unavailable.')
@@ -188,7 +197,7 @@ def run_event(envelope):
         patch_path.chmod(0o600)
         markers = re.findall(r'(?m)^RESULT:\s*(READY|BLOCKED|NO_ACTION)\b', report)
         task_result = markers[-1] if markers else 'UNKNOWN'
-        checkpoint.update(task_result=task_result, fixed_checks='git-diff-check-only', sandbox_boundary='reviewed-external-pod', status='completed' if turn['status'] == 'completed' else 'failed', turn_status=turn['status'], report_sha256=hashlib.sha256(report.encode()).hexdigest(), patch_sha256=hashlib.sha256(patch.encode()).hexdigest(), has_changes=bool(patch), publication='not-published', runtime_acceptance='not-performed')
+        checkpoint.update(token_usage=server.token_usage, task_result=task_result, fixed_checks='git-diff-check-only', sandbox_boundary='reviewed-external-pod', status='completed' if turn['status'] == 'completed' else 'failed', turn_status=turn['status'], report_sha256=hashlib.sha256(report.encode()).hexdigest(), patch_sha256=hashlib.sha256(patch.encode()).hexdigest(), has_changes=bool(patch), publication='not-published', runtime_acceptance='not-performed')
         atomic(record, checkpoint)
         return checkpoint
     except Exception:

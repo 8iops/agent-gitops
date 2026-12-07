@@ -57,3 +57,33 @@ does not bootstrap a session, prove membership/grants, or allow an administrator
 identity as a substitute. The scoped model key is the only inference credential.
 Discussion URLs are accepted as source evidence; installing GitHub App Discussion
 permissions and forwarding signed events remains an upstream intake responsibility.
+
+## Federation queue sidecar
+
+`python3 /app/event_pump.py` runs as a **separate container/UID 10002**, with
+`IDENTITY_REST_URL` and the existing controller's `IDENTITY_SERVICE_KEY` reference
+only in that container. Do not share the process namespace or secret mounts with
+the Codex container. Its private writable `PUMP_STATE=/pump-state` must be a
+separate agent-specific volume/subPath; it does not read Codex report/patch files.
+An exclusive state lock prevents duplicate workers for the same agent volume.
+
+Set `AGENT_TOWN_AGENT_REF`, an explicit `AGENT_TOWN_CHANNEL_REF`, and optionally
+a fixed `AGENT_TOWN_TASK_REF` for first acceptance. The pump consumes the existing
+Federation bulletin, claim and revision-CAS transition RPCs. It pins public
+source main once per accepted source event, fetches the exact Issue/comment body
+without GitHub credentials, and saves the accepted envelope before inference.
+It renews the held task lease while awaiting the loopback execution receipt,
+then records its source/model/thread/token-usage metadata and applies the result
+with the latest held task revision. Completed receipt replay does not reinfer.
+An assessment completes only an explicit `scope:source-review` task; a broad
+runtime incident remains blocked awaiting real runtime acceptance.
+
+The pilot is **task-only**: no child run is registered and no ARC/Cube identity is
+invented. The legacy dispatch claimant currently also claims interactive-agent
+runs and its updater lacks revision protection, so child integration requires a
+separate reviewed fix. Before activating the pilot, prevent the old supervisor
+from controlling the same agent/channel. Fifteen-second polling dequeues an
+existing persistent task queue; it does not scan Issues or trigger timed LLM
+calls. Discussion intake and full event replay/lease recovery in production remain
+separate gates. The adapter's metadata receipt distinguishes model completion,
+source task result and unperformed runtime acceptance.
