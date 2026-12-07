@@ -96,7 +96,7 @@ spec:
           value: '10'
         - name: AGENT_TOWN_POLL_SECONDS
           value: '45'
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:6e45caabada2e7c213a3bb70e09fb1392a7c4dad7369d5e2bdc1a5f4f124d341
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:c45f84cd835d3925d3c60e87db275b758a0e22327d36767b1cc036bf1e00e55a
         imagePullPolicy: IfNotPresent
         name: supervisor
         resources:
