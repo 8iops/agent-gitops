@@ -155,3 +155,13 @@ def test_external_observation_does_not_require_or_manufacture_product_record():
     plan = resolver.resolve(value, state)
     assert plan['modules'] == plan['retainedRevokeCandidates'] == []
     assert_no_effect(plan)
+
+
+def test_actual_cli_rejects_private_invalid_input_without_echo(tmp_path):
+    value = selection('atlantic')
+    private = 'synthetic-private-value-not-for-logs'
+    value['components'][0].update(mode='external', externalRef={'endpoint': 'https://host/mcp', 'authorizationRef': private})
+    source = tmp_path / 'invalid.json'; source.write_text(json.dumps(value))
+    response = subprocess.run([sys.executable, str(ROOT / 'operations/modules/selection.py'), str(source)], capture_output=True, text=True)
+    assert response.returncode != 0 and response.stdout == ''
+    assert private not in response.stderr and 'private input suppressed' in response.stderr

@@ -58,12 +58,16 @@ def resolve(selection, installed=None):
                'inventory': [], 'permissionRequests': []}
         if mode == 'external':
             endpoint = choice['externalRef']['endpoint']
-            uri = urlsplit(endpoint)
+            try:
+                uri = urlsplit(endpoint)
+                port = uri.port
+            except ValueError:
+                raise ValueError('external endpoint is invalid') from None
             if (uri.scheme != 'https' or not uri.hostname or uri.username is not None
                     or uri.password is not None or uri.query or uri.fragment
                     or any(ord(c) < 33 for c in endpoint) or '\\' in endpoint):
                 raise ValueError('external reference must be a credential-free HTTPS endpoint')
-            if uri.port == 0:
+            if port == 0:
                 raise ValueError('external endpoint port is invalid')
             row.update(status='external-reference-only', externalRef=choice['externalRef'])
         else:
@@ -103,16 +107,22 @@ def main():
     parser.add_argument('--installed', type=Path)
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
-    result = resolve(json.loads(args.selection.read_text()),
-                     json.loads(args.installed.read_text()) if args.installed else None)
+    try:
+        result = resolve(json.loads(args.selection.read_text()),
+                         json.loads(args.installed.read_text()) if args.installed else None)
+    except (OSError, ValueError, jsonschema.ValidationError):
+        raise SystemExit('component selection input rejected; private input suppressed') from None
     data = json.dumps(result, indent=2) + '\n'
     if args.output:
         # Plans may contain private prior resource identities. Never overwrite
         # an existing receipt and never make it group/world readable.
         import os
-        fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, 'w') as stream:
-            stream.write(data)
+        try:
+            fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, 'w') as stream:
+                stream.write(data)
+        except OSError:
+            raise SystemExit('selection output unavailable; existing receipt is never overwritten') from None
     else:
         print(data, end='')
 
