@@ -62,12 +62,12 @@ def child_environment(event_fd):
     env = {k: v for k, v in os.environ.items() if k in allowed}
     if not env.get('AGENT_TOWN_COLLEAGUE_EXPIRES_AT'):
         raise ValueError('bounded inference cutoff required')
-    env.update({'PATH':'/opt/codex/bin:/opt/codex/codex-path:/usr/bin:/bin', 'HOME':str(HOME),
+    env.update({'PATH':'/opt/codex-cli-0.174.0/bin:/opt/codex-cli-0.174.0/codex-path:/usr/bin:/bin', 'HOME':str(HOME),
         'CODEX_HOME':str(HOME), 'PYTHONDONTWRITEBYTECODE':'1', 'PYTHONNOUSERSITE':'1',
         'AGENT_TOWN_ISOLATED_GUEST':'1','AGENT_TOWN_DRIVER_HOME':'/root/.re8ch/driver', 'AGENT_TOWN_EVENT_SOCKET_FD':str(event_fd),
         'AGENT_TOWN_RE8CH_MCP_URL':'http://127.0.0.1:8766/mcp',
         'OPENAI_BASE_URL':'http://127.0.0.1:8767/v1', 'OPENAI_API_KEY':'local-relay-placeholder',
-        'CODEX_APP_SERVER':'/opt/codex/bin/codex-app-server'})
+        'CODEX_APP_SERVER':'/opt/codex-cli-0.174.0/bin/codex', 'AGENT_TOWN_OFFICIAL_ENTRYPOINT':'npm-cli'})
     return env
 
 

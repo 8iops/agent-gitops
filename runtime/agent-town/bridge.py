@@ -92,7 +92,16 @@ def model_environment():
 
 class AppServer:
     def __init__(self):
-        command = [os.getenv('CODEX_APP_SERVER', '/opt/codex/bin/codex-app-server'), '--listen', 'stdio://', '-c', 'shell_environment_policy.inherit="none"', '-c', 'shell_environment_policy.set.PATH="/opt/agent-checks/bin:/opt/codex/bin:/opt/codex/codex-path:/usr/bin:/bin"']
+        entry = os.getenv('AGENT_TOWN_OFFICIAL_ENTRYPOINT', 'standalone-app-server')
+        if entry == 'npm-cli':
+            if os.getenv('AGENT_TOWN_ISOLATED_GUEST') != '1' or os.getenv('CODEX_APP_SERVER') != '/opt/codex-cli-0.174.0/bin/codex':
+                raise ValueError('official CLI requires its reviewed isolated guest binding')
+            command = ['/opt/codex-cli-0.174.0/bin/codex', 'app-server']
+        elif entry == 'standalone-app-server':
+            command = [os.getenv('CODEX_APP_SERVER', '/opt/codex/bin/codex-app-server')]
+        else:
+            raise ValueError('unreviewed official runtime entrypoint')
+        command += ['--listen', 'stdio://', '-c', 'shell_environment_policy.inherit="none"', '-c', 'shell_environment_policy.set.PATH="/opt/agent-checks/bin:/opt/codex-cli-0.174.0/bin:/opt/codex-cli-0.174.0/codex-path:/opt/codex/bin:/opt/codex/codex-path:/usr/bin:/bin"']
         if os.getenv('AGENT_TOWN_ISOLATED_GUEST') == '1':
             # The provider is explicit: OPENAI_BASE_URL does not override a
             # named provider loaded from the model-writable Codex home.
@@ -189,7 +198,7 @@ def run_event(envelope):
     value = validate(envelope)
     home = Path(os.environ.get('AGENT_TOWN_DRIVER_HOME', os.environ['CODEX_HOME']))
     records = home / 'event-checkpoints'
-    records.mkdir(parents=True, exist_ok=True)
+    records.mkdir(mode=0o700, parents=True, exist_ok=True)
     event_hash = hashlib.sha256(value['event_id'].encode()).hexdigest()
     record = records / (event_hash + '.json')
     fingerprint = hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
