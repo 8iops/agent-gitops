@@ -32,6 +32,29 @@ def test_isolated_provider_overrides_model_writable_home(monkeypatch):
         assert 'model_providers.ruiqi.' + setting in arguments
     assert '--reuid=10001' in arguments
 
+
+def test_explicit_official_cli_entry_uses_qualified_guest_binary(monkeypatch):
+    monkeypatch.setenv('AGENT_TOWN_OFFICIAL_ENTRYPOINT', 'npm-cli')
+    monkeypatch.setenv('CODEX_APP_SERVER', '/opt/codex-cli-0.174.0/bin/codex')
+    monkeypatch.setenv('AGENT_TOWN_ISOLATED_GUEST', '1')
+    monkeypatch.setattr(bridge.os,'geteuid',lambda:0)
+    monkeypatch.setattr(bridge.Path,'exists',lambda _:False)
+    for name in ('IDENTITY_SERVICE_KEY','GITHUB_TOKEN','GH_TOKEN','KUBECONFIG','RE8CH_TENANT_SESSION_TOKEN'):
+        monkeypatch.delenv(name,raising=False)
+    seen=[]
+    class Process:
+        stdin=object();stdout=object()
+    monkeypatch.setattr(bridge.subprocess,'Popen',lambda argv,**kw:seen.extend(argv) or Process())
+    monkeypatch.setattr(bridge.AppServer,'request',lambda *args:{})
+    monkeypatch.setattr(bridge.AppServer,'write',lambda *args:None)
+    bridge.AppServer()
+    i=seen.index('/opt/codex-cli-0.174.0/bin/codex')
+    assert seen[i:i+4]==['/opt/codex-cli-0.174.0/bin/codex','app-server','--listen','stdio://']
+    monkeypatch.setenv('CODEX_APP_SERVER','/tmp/unreviewed')
+    with pytest.raises(ValueError):bridge.AppServer()
+    monkeypatch.setenv('AGENT_TOWN_ISOLATED_GUEST','0')
+    with pytest.raises(ValueError):bridge.AppServer()
+
 def test_exact_owner_and_context_boundaries():
     assert bridge.validate(envelope())['event_id'] == 'github-delivery-740'
     for changed in ({'sandbox_policy':'danger-full-access'}, {'source_repository':'unreviewed/owner'}, {'source_revision':'main'}, {'source_url':'https://github.com/re8ch/service-backend/issues/78'}, {'event_id':'../state'}, {'task_context':'中'*12000}):

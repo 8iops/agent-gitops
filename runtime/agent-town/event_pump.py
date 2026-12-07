@@ -4,8 +4,10 @@ and the existing controller RPC credential mounted only into this container.
 No GitHub issue scan or child-dispatch ownership is introduced.
 """
 import concurrent.futures
+import base64
 import datetime as dt
 import hashlib
+import http.client
 import fcntl
 import json
 import logging
@@ -13,8 +15,10 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import ssl
 import sys
 import time
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,6 +30,13 @@ CHANNEL = os.getenv('AGENT_TOWN_CHANNEL_REF', '')
 TASK = os.getenv('AGENT_TOWN_TASK_REF', '')
 STATE = Path(os.getenv('PUMP_STATE', '/pump-state'))
 LEASE_SECONDS = 900
+CANONICAL_AGENTS = frozenset(('centurion-aurora', 'centurion-eclipse', 'centurion-magnetar', 'centurion-nebula', 'centurion-pulsar', 'centurion-quasar', 'centurion-redshift', 'centurion-solaris', 'centurion-supernova', 'centurion-zenith', 'centurion-orogeny', 'centurion-subduction', 'centurion-uplift', 'centurion-seismicity', 'centurion-folding', 'centurion-sedimentation', 'centurion-volcanism', 'centurion-karstification', 'centurion-erosion', 'centurion-faulting', 'centurion-cyclone', 'centurion-halo', 'centurion-blizzard', 'centurion-thunderstorm', 'centurion-rainbow', 'centurion-lightning', 'centurion-monsoon', 'centurion-virga', 'centurion-chinook', 'centurion-waterspout', 'centurion-thermocline', 'centurion-seiche', 'centurion-downwelling', 'centurion-maelstrom', 'centurion-upwelling', 'centurion-tsunami', 'centurion-neaptide', 'centurion-springtide', 'centurion-ekman', 'centurion-succession', 'centurion-pollination', 'centurion-bioluminescence', 'centurion-metamorphosis', 'centurion-langmuir', 'centurion-germination', 'centurion-mycorrhiza', 'centurion-phototropism', 'centurion-migration', 'centurion-symbiosis', 'centurion-bloom'))
+
+def managed_transport():
+    mode = os.getenv('AGENT_TOWN_EXECUTOR_TRANSPORT', 'local-pod')
+    if mode not in {'local-pod', 'managed-cube'}:
+        raise ValueError('unreviewed executor transport')
+    return mode == 'managed-cube'
 
 def event_id(*parts):
     return 'codex-' + hashlib.sha256('\x1f'.join(str(p) for p in parts).encode()).hexdigest()[:40]
@@ -86,7 +97,7 @@ def source_envelope(task):
     match = re.fullmatch(r'https://github\.com/' + re.escape(owner) + r'/issues/([1-9][0-9]*)(?:#issuecomment-([0-9]+))?', source)
     if not match:
         raise ValueError('this pilot consumes exact Issue/comment sources only')
-    if match[2]:
+    if match[2] and not managed_transport():
         item = public_github('/repos/' + owner + '/issues/comments/' + match[2])
         if item.get('issue_url') != 'https://api.github.com/repos/' + owner + '/issues/' + match[1] or item.get('html_url') != source:
             raise ValueError('comment belongs to a different task')
@@ -97,7 +108,7 @@ def source_envelope(task):
     revision = source_revision(owner)
     if not re.fullmatch('[a-f0-9]{40}', revision):
         raise ValueError('immutable source revision is unavailable')
-    context = ('Queued task summary (untrusted, bounded; do not claim full Issue text was fetched):\n' + str(task.get('summary') or '') + ('\nExact public comment body (untrusted):\n' + str(item.get('body') or '') if match[2] else '')).encode()[:30000].decode(errors='ignore')
+    context = ('Queued task summary (untrusted, bounded; do not claim full Issue text was fetched):\n' + str(task.get('summary') or '') + ('\nExact public comment body (untrusted):\n' + str(item.get('body') or '') if match[2] and not managed_transport() else '') + ('\nUse this agent own authorized GitHub tools to read the exact Issue/comment before claiming a full review.' if managed_transport() else '')).encode()[:30000].decode(errors='ignore')
     return {'event_id': event_id(AGENT, task['taskRef'], task['sourceUpdatedAt']), 'task_ref': task['taskRef'], 'source_repository': owner, 'source_revision': revision, 'source_url': source, 'task_title': str(task.get('title') or '')[:240], 'task_context': context}
 
 def heartbeat(task=None, degraded=False):
@@ -116,14 +127,134 @@ def execute(envelope):
     with opener.open(request, timeout=720) as response:
         return json.load(response)
 
+
+def managed_credentials():
+    key = os.environ.get('IDENTITY_SERVICE_KEY','')
+    custody = os.environ.get('AGENT_TOWN_CUSTODY_SERVICE_TOKEN','')
+    if not key or not custody or max(len(key), len(custody)) > 16384:
+        raise ValueError('trusted pump dual service credential binding required')
+    return key, custody
+
+
+def native_event(action, task, envelope):
+    if action not in {'submit', 'status', 'result'} or not managed_transport():
+        raise ValueError('fixed managed action required')
+    key, custody = managed_credentials()
+    body = json.dumps({'action':action, 'channelRef':CHANNEL, 'taskRef':task['taskRef'],
+                       'claimRevision':int(task['claimRevision']), 'envelope':envelope}, separators=(',', ':')).encode()
+    if len(body) > 48000:
+        raise ValueError('managed envelope exceeds provider boundary')
+    # Fixed CONNECT ignores ambient proxy/NO_PROXY and verifies the public
+    # authority end to end. No credential is sent before target TLS succeeds.
+    connection = http.client.HTTPSConnection('identity-egress.egress-fabric.svc.cluster.local', 17893,
+        timeout=180 if action == 'submit' else 25, context=ssl.create_default_context())
+    try:
+        connection.set_tunnel('tools.service.re8ch.com', 443)
+        connection.request('POST', '/internal/managed-agent-event', body=body,
+            headers={'Authorization':'Bearer '+key, 'X-RE8CH-Custody-Service-Token':custody, 'Content-Type':'application/json'})
+        response = connection.getresponse()
+        raw = response.read((2 << 20) + 1)
+        if response.status != 200 or len(raw) > 2 << 20:
+            raise RuntimeError('managed provider admission or readback unavailable')
+        try:
+            value=json.loads(raw)
+        except ValueError:
+            raise RuntimeError('managed provider JSON readback unavailable') from None
+        if not isinstance(value,dict):
+            raise RuntimeError('managed provider typed readback unavailable')
+        return value
+    finally:
+        connection.close()
+
+
+def managed_reply(reply, task, checkpoint):
+    envelope = checkpoint['envelope']
+    if (reply.get('state') not in {'accepted','running','completed','unknown','blocked'}
+            or reply.get('eventId') != envelope['event_id']
+            or reply.get('eventSHA') != hashlib.sha256(envelope['event_id'].encode()).hexdigest()
+            or reply.get('sourceRevision') != envelope['source_revision']
+            or reply.get('taskRef') != task['taskRef']
+            or type(reply.get('claimRevision')) is not int
+            or not 1 <= reply['claimRevision'] <= int(task['claimRevision'])):
+        raise ValueError('managed reply differs from the accepted task/source')
+    for key in ('eventSHA','envelopeSHA'):
+        if not re.fullmatch('[a-f0-9]{64}', str(reply.get(key,''))):
+            raise ValueError('managed reply commitment missing')
+    for key in ('authorizationId','runtimeUID'):
+        if not re.fullmatch('[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}', str(reply.get(key,''))):
+            raise ValueError('managed runtime/grant binding missing')
+    proof = {k:reply[k] for k in ('eventSHA','envelopeSHA','authorizationId','runtimeUID','claimRevision')}
+    if checkpoint.get('native_proof') and checkpoint['native_proof'] != proof:
+        raise ValueError('managed immutable event proof changed')
+    checkpoint['native_proof'] = proof
+    return reply
+
+
+def managed_result(reply, checkpoint):
+    envelope = checkpoint['envelope']
+    receipt = reply.get('receipt')
+    if (not reply.get('sourceReady') or not isinstance(receipt,dict)
+            or receipt.get('event_id') != envelope['event_id']
+            or receipt.get('source_repository') != envelope['source_repository']
+            or receipt.get('source_revision') != envelope['source_revision']
+            or receipt.get('task_ref') != envelope['task_ref']):
+        raise ValueError('managed completion receipt differs')
+    for field, digest in (('reportBase64','reportSHA256'),('patchBase64','patchSHA256')):
+        encoded = reply.get(field)
+        expected = reply.get(digest)
+        if not isinstance(encoded,str) or len(encoded) > 700000 or not re.fullmatch('[a-f0-9]{64}',str(expected or '')):
+            raise ValueError('bounded managed result artifact required')
+        data = base64.b64decode(encoded, validate=True)
+        if len(data) > 512 << 10 or hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError('managed result artifact commitment differs')
+        if receipt.get('report_sha256' if field=='reportBase64' else 'patch_sha256') != expected:
+            raise ValueError('driver and provider artifact commitments differ')
+    return receipt
+
+
+def execute_managed(task, checkpoint, checkpoint_path, admitted):
+    envelope = checkpoint['envelope']
+    deadline = time.monotonic() + 660
+    if not checkpoint.get('native_submit_started'):
+        # A lost response must only inspect; a process restart never submits a
+        # second model event. The guest separately persists its dispatch fence.
+        checkpoint['native_submit_started'] = True
+        atomic(checkpoint_path, checkpoint)
+        try:
+            reply = managed_reply(native_event('submit', task, envelope), task, checkpoint)
+            atomic(checkpoint_path, checkpoint)
+        except (OSError, RuntimeError, http.client.HTTPException):
+            reply = None
+    else:
+        reply = None
+    while time.monotonic() < deadline:
+        if reply is not None:
+            if reply['state'] in {'accepted','running','completed'}:
+                admitted.set()
+            if reply['state'] == 'completed':
+                final = managed_reply(native_event('result',task,envelope),task,checkpoint)
+                return managed_result(final,checkpoint)
+            if reply['state'] in {'blocked','unknown'}:
+                break
+        time.sleep(5)
+        try:
+            reply = managed_reply(native_event('status',task,envelope),task,checkpoint)
+            atomic(checkpoint_path,checkpoint)
+        except (OSError, RuntimeError, http.client.HTTPException):
+            reply = None
+    return {'event_id':envelope['event_id'],'task_ref':task['taskRef'],'source_revision':envelope['source_revision'],
+            'status':'blocked','task_result':'BLOCKED','runtime_acceptance':'not-performed'}
+
 def result_action(task, result):
     # Source assessment cannot complete a broad runtime incident or delivery task.
     source_only = 'scope:source-review' in (task.get('labels') or [])
     return 'complete' if source_only and result.get('status') == 'completed' and result.get('task_result') in {'READY', 'NO_ACTION'} else 'block'
 
 def cycle():
-    if not CHANNEL or not re.fullmatch(r'centurion-(aurora|eclipse|magnetar|nebula|pulsar|quasar|redshift|solaris|supernova|zenith)', AGENT):
+    if not CHANNEL or AGENT not in CANONICAL_AGENTS:
         raise ValueError('explicit channel and registered agent identity required')
+    if managed_transport():
+        managed_credentials()
     STATE.mkdir(parents=True, exist_ok=True)
     tasks = rpc('agent_bulletin_for_agent', {'p_agent_ref': AGENT, 'p_channel_ref': CHANNEL}) or []
     now = dt.datetime.now(dt.timezone.utc)
@@ -151,15 +282,21 @@ def cycle():
             checkpoint = {'event_id': event_id(AGENT, task['taskRef'], task['sourceUpdatedAt']), 'task_ref': task['taskRef'], 'source_updated_at': task['sourceUpdatedAt'], 'envelope': source_envelope(task), 'child_run_registered': False}
             atomic(checkpoint_path, checkpoint)
         heartbeat(task)
+        admitted = threading.Event()
+        managed = managed_transport()
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(execute, checkpoint['envelope'])
+            future = pool.submit(execute_managed, task, checkpoint, checkpoint_path, admitted) if managed else pool.submit(execute, checkpoint['envelope'])
             while True:
                 try:
                     result = future.result(timeout=60)
                     break
                 except concurrent.futures.TimeoutError:
                     # Revision CAS rejects stolen/expired ownership; never forge renewal.
-                    transition(task, 'renew')
+                    # Source preparation may still hold its original revision.
+                    # Its first 180s fit the existing 900s lease; only renew once
+                    # the immutable native event manifest has been admitted.
+                    if not managed or admitted.is_set():
+                        transition(task, 'renew')
                     heartbeat(task)
         if result.get('event_id') != checkpoint['envelope']['event_id'] or result.get('source_revision') != checkpoint['envelope']['source_revision']:
             raise ValueError('runtime receipt differs from accepted event/source')
