@@ -13,7 +13,7 @@ def workflow():
 def test_product_source_and_builder_are_immutable_references():
     lock = json.loads((ROOT / 'operations/cube-recovery/restricted-egress/qualification-source.json').read_text())
     assert lock['repository'] == 'Woomou/CubeSandbox'
-    assert lock['revision'] == '79919b11493660dc599194e762dc4ec6bd56c9b8'
+    assert lock['revision'] == '1a6331f024cfbad16a47abe29f0286c09c42e163'
     assert lock['builder'] == 'ghcr.io/tencentcloud/cubesandbox-builder@sha256:a1d575ace2cc75671828aeeedd2d284ca8479e678015da66d76c9176e0c9e920'
     assert not (ROOT / 'network-agent').exists()
 
