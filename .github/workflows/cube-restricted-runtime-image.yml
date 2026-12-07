@@ -20,7 +20,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - name: Read fixed product source
@@ -34,7 +34,7 @@ jobs:
           assert re.fullmatch('ghcr.io/tencentcloud/cubesandbox-builder@sha256:[a-f0-9]{64}',v['builder'])
           for k,value in v.items(): print(k+'='+value)
           PY
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: ${{ steps.source.outputs.repository }}
           ref: ${{ steps.source.outputs.revision }}
@@ -65,10 +65,21 @@ jobs:
              'runId':os.environ['GITHUB_RUN_ID'],'linuxBPF':True,'reconciliation':True,'tlsPolicy':True,'nativeRollback':True}
           open('cube-qualification.json','w').write(json.dumps(v,sort_keys=True))
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: cube-qualification
           path: cube-qualification.json
+          if-no-files-found: error
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: |
+          python3 -c 'import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))' > "$RUNNER_TEMP/workflow-failure.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
           if-no-files-found: error
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
@@ -81,10 +92,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: cube-qualification
           run-id: ${{ inputs.qualification_run_id }}
@@ -111,14 +122,14 @@ jobs:
           assert source['repository']=='Woomou/CubeSandbox'
           for k,value in source.items():print(k+'='+value)
           PY
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: ${{ steps.source.outputs.repository }}
           ref: ${{ steps.source.outputs.revision }}
           path: product
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -135,12 +146,12 @@ jobs:
             CUBE_BUILDER_IMAGE=${{ steps.source.outputs.builder }}
             CUBE_COMMIT=${{ steps.source.outputs.revision }}
             CUBE_VERSION=v0.6-re8ch-restricted-model
-      - uses: sigstore/cosign-installer@v3
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
       - name: Sign exact artifact
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "ghcr.io/8iops/cubesandbox-network-agent@$DIGEST"
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
         with:
           subject-name: ghcr.io/8iops/cubesandbox-network-agent
           subject-digest: ${{ steps.build.outputs.digest }}
@@ -151,8 +162,19 @@ jobs:
           SOURCE: ${{ steps.source.outputs.revision }}
         run: |
           jq -n --arg image "ghcr.io/8iops/cubesandbox-network-agent@$DIGEST" --arg source "$SOURCE" '{image:$image,repository:"Woomou/CubeSandbox",sourceCommit:$source,runtimeAcceptance:"not-performed-by-build"}' > cube-runtime-image.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: cube-runtime-image
           path: cube-runtime-image.json
+          if-no-files-found: error
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: |
+          python3 -c 'import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))' > "$RUNNER_TEMP/workflow-failure.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
           if-no-files-found: error

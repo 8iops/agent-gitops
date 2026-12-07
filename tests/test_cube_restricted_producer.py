@@ -37,4 +37,4 @@ def test_publish_requires_main_protected_environment_and_same_qualification_byte
     for guard in ("run['repository']['full_name']", "run['conclusion']=='success'", "run['path']==workflow", "v['sourceLockSHA256']", "v['workflowSHA256']"):
         assert guard in proof
     assert not any('go test' in s.get('run', '') for s in job['steps'])
-    assert any(s.get('uses') == 'actions/attest-build-provenance@v2' for s in job['steps'])
+    assert any(s.get('uses', '').startswith('actions/attest-build-provenance@') for s in job['steps'])
