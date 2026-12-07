@@ -90,9 +90,22 @@ def test_connection_restores_io_timeout_and_captures_absolute_lease_deadline(mon
     def connect(self): self.sock = Socket()
     monkeypatch.setattr(module.http.client.HTTPSConnection, 'connect', connect)
     monkeypatch.setattr(module.threading, 'Timer', Timer)
+    monkeypatch.setattr(module, '_deadline_socket', lambda sock: sock)
     conn = module.connection(module.TOOLS_HOST, '/unused', grant, ({'addresses': ['1.1.1.1']}, native))(module.TOOLS_HOST, 443, timeout=120)
     conn.connect()
     assert conn.controlled_expires_at == grant
     assert 10 < observed[0][1] <= 20 and observed[1][0] == 'deadline' and observed[1][1] <= 20
     conn.admission_timer.callback()
     assert observed[-2:] == [('shutdown', module.socket.SHUT_RDWR), ('close',)]
+
+
+def test_deadline_shutdown_survives_original_socket_owner_close():
+    first, peer = module.socket.socketpair()
+    abort = module._deadline_socket(first)
+    try:
+        first.close()
+        abort.shutdown(module.socket.SHUT_RDWR)
+        peer.settimeout(1)
+        assert peer.recv(1) == b''
+    finally:
+        abort.close(); peer.close()

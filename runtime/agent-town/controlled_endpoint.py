@@ -56,6 +56,13 @@ def _lease(filename, host, now=None, owner_uid=0):
     return value, expiry
 
 
+def _deadline_socket(sock):
+    # urllib closes its original socket owner after creating the response file.
+    # An independent descriptor can still shutdown the live connection at the
+    # original admission deadline while that response file is being consumed.
+    return socket.socket(fileno=os.dup(sock.fileno()))
+
+
 def connection(host, filename, admission=None, snapshot=None):
     class FixedTLS(http.client.HTTPSConnection):
         def connect(self):
@@ -87,11 +94,12 @@ def connection(host, filename, admission=None, snapshot=None):
                     self.close(); raise ValueError('native admission expired')
                 io_timeout = self.timeout if isinstance(self.timeout, (int, float)) else 120
                 self.sock.settimeout(min(io_timeout, remaining))
-                sock = self.sock
+                abort = _deadline_socket(self.sock)
                 def expire():
-                    try: sock.shutdown(socket.SHUT_RDWR)
+                    try: abort.shutdown(socket.SHUT_RDWR)
                     except OSError: pass
-                    sock.close()
+                    abort.close()
+                self.admission_abort = abort
                 self.admission_timer = threading.Timer(remaining, expire)
                 self.admission_timer.daemon = True
                 self.admission_timer.start()
@@ -103,6 +111,8 @@ def connection(host, filename, admission=None, snapshot=None):
             timer = getattr(self, 'admission_timer', None)
             def finish():
                 if timer: timer.cancel()
+                abort = getattr(self, 'admission_abort', None)
+                if abort: abort.close()
                 close()
             response.close = finish
             return response
