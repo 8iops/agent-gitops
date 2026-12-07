@@ -88,38 +88,53 @@ spec:
           type: RuntimeDefault
       initContainers:
       - name: prepare-home
-        image: ghcr.io/8iops/agent-town-runtime@sha256:f9537f4994e9c390d0878917821f404ae66a82765a56a1dee1424166a40ce369
+        image: ghcr.io/8iops/agent-town-runtime@sha256:514e199c64c28bd555ee4d2682cf39a2f68e6d49d03693c73bacfe89bb00b019
         command:
         - python3
         - -c
         - from pathlib import Path; import shutil; p=Path("/state/aurora"); p.mkdir(exist_ok=True);
-          shutil.copyfile("/config/config.toml",p/"config.toml")
-        securityContext: &id001
+          p.chmod(0o700); shutil.copyfile("/config/config.toml",p/"config.toml")
+        securityContext: &id003
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
-          capabilities:
+          capabilities: &id001
             drop:
             - ALL
         volumeMounts:
-        - &id002
-          name: state
+        - name: state
           mountPath: /state
-        - &id003
-          name: tmp
+        - name: tmp
           mountPath: /tmp
         - name: config
           mountPath: /config
           readOnly: true
-        resources:
+        resources: &id002
           requests:
             cpu: 10m
             memory: 32Mi
           limits:
             cpu: 100m
             memory: 64Mi
+      - name: prepare-pump-state
+        image: ghcr.io/8iops/agent-town-runtime@sha256:514e199c64c28bd555ee4d2682cf39a2f68e6d49d03693c73bacfe89bb00b019
+        command:
+        - python3
+        - -c
+        - from pathlib import Path; p=Path("/state/pump-aurora"); p.mkdir(exist_ok=True);
+          p.chmod(0o700)
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: *id001
+          runAsUser: 10002
+          runAsGroup: 10002
+        volumeMounts:
+        - name: state
+          mountPath: /state
+        resources: *id002
       containers:
       - name: official-codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:f9537f4994e9c390d0878917821f404ae66a82765a56a1dee1424166a40ce369
+        image: ghcr.io/8iops/agent-town-runtime@sha256:514e199c64c28bd555ee4d2682cf39a2f68e6d49d03693c73bacfe89bb00b019
         env:
         - name: CODEX_HOME
           value: /state/aurora
@@ -132,16 +147,22 @@ spec:
             secretKeyRef:
               name: agent-town-codex-aurora
               key: api-key
-        - name: HTTP_PROXY
+        - &id005
+          name: HTTP_PROXY
           value: http://identity-egress-gitops-headless.egress-fabric.svc.cluster.local:17893
-        - name: HTTPS_PROXY
+        - &id006
+          name: HTTPS_PROXY
           value: http://identity-egress-gitops-headless.egress-fabric.svc.cluster.local:17893
-        - name: NO_PROXY
+        - &id007
+          name: NO_PROXY
           value: 127.0.0.1,localhost,.svc,.svc.cluster.local,.cluster.local
-        securityContext: *id001
+        securityContext: *id003
         volumeMounts:
-        - *id002
-        - *id003
+        - name: state
+          mountPath: /state/aurora
+          subPath: aurora
+        - name: tmp
+          mountPath: /tmp
         resources:
           requests:
             cpu: '1'
@@ -168,6 +189,63 @@ spec:
           periodSeconds: 30
           timeoutSeconds: 3
           failureThreshold: 3
+      - name: event-pump
+        image: ghcr.io/8iops/agent-town-runtime@sha256:514e199c64c28bd555ee4d2682cf39a2f68e6d49d03693c73bacfe89bb00b019
+        command:
+        - python3
+        - /app/event_pump.py
+        env:
+        - name: IDENTITY_REST_URL
+          value: http://supabase-identity-rest.supabase-identity.svc:3000
+        - name: IDENTITY_SERVICE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: tenant-provider-identity
+              key: service-role-key
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-aurora
+        - name: AGENT_TOWN_CHANNEL_REF
+          value: re8ch-github-enterprise
+        - name: AGENT_TOWN_TASK_REF
+          value: github:re8ch/service-backend:4339
+        - name: PUMP_STATE
+          value: /pump-state
+        - *id005
+        - *id006
+        - *id007
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: *id001
+          runAsUser: 10002
+          runAsGroup: 10002
+        volumeMounts:
+        - name: state
+          mountPath: /pump-state
+          subPath: pump-aurora
+        - name: pump-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        readinessProbe:
+          exec: &id008
+            command:
+            - python3
+            - /app/event_pump.py
+            - --health
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        startupProbe:
+          exec: *id008
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 30
       volumes:
       - name: state
         persistentVolumeClaim:
@@ -178,6 +256,10 @@ spec:
       - name: tmp
         emptyDir:
           sizeLimit: 1Gi
+      - name: pump-tmp
+        emptyDir:
+          sizeLimit: 64Mi
+      shareProcessNamespace: false
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -221,4 +303,14 @@ spec:
           app.kubernetes.io/name: identity-egress
     ports:
     - port: 17893
+      protocol: TCP
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: supabase-identity
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: rest
+    ports:
+    - port: 3000
       protocol: TCP
