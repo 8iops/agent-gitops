@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('agent_mcp_proxy', ROOT / 'runtime/agent-town/mcp_proxy.py')
 proxy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(proxy)
-USER = 'a5881e3d-c8ca-4662-9d0f-bd41b3e79dcd'
+USER = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 RUNTIME = '11111111-2222-3333-4444-555555555555'
 
 
