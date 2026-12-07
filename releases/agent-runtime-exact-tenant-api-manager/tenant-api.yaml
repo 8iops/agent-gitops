@@ -252,7 +252,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:82c4076b1973e8ada97272f27a4b9b2168b2adb36148b73ad3eadd65a340aedc
+        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:2ae224593565f9160324878a0767a96198c5e99824c844e7c36bb80476eaa2be
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
