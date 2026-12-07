@@ -6,8 +6,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       id-token: write
@@ -16,6 +16,15 @@ jobs:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
         persist-credentials: false
+    - name: Verify native runner architecture
+      env:
+        EXPECTED_OS: ${{ matrix.os }}
+        EXPECTED_ARCH: ${{ matrix.arch }}
+      run: 'test "$(uname -s)" = "$EXPECTED_OS"
+
+        test "$(uname -m)" = "$EXPECTED_ARCH"
+
+        '
     - name: Verify CLI contracts match executable producers
       run: python3 operations/product/check_contracts.py
     - name: Install declared toolchain
@@ -28,53 +37,117 @@ jobs:
 
         '
     - name: Package commit-addressed CLI
-      run: 'install -d dist
+      env:
+        PLATFORM: ${{ matrix.platform }}
+      run: 'test ! -e dist
 
-        install -m755 cli/8i/target/release/eighti dist/eighti-linux-amd64
+        mkdir dist
 
-        cd dist
+        install -m755 cli/8i/target/release/eighti "dist/eighti-$PLATFORM"
 
-        sha256sum eighti-linux-amd64 > eighti-linux-amd64.sha256
+        python3 - <<''PYHASH''
+
+        import hashlib,os
+
+        from pathlib import Path
+
+        name=''eighti-''+os.environ[''PLATFORM'']
+
+        p=Path(''dist'')/name
+
+        p.with_name(name+''.sha256'').write_text(hashlib.sha256(p.read_bytes()).hexdigest()+''  ''+name+''\n'')
+
+        PYHASH
+
+        python3 operations/product/check_cli_distribution.py --binary "dist/eighti-$PLATFORM" --platform "$PLATFORM"
+
+        '
+    - name: Execute staged native CLI
+      env:
+        PLATFORM: ${{ matrix.platform }}
+      run: '"./dist/eighti-$PLATFORM" api --service agent --list > "$RUNNER_TEMP/staged-agent-operations.json"
+
+        "./dist/eighti-$PLATFORM" api --service stalwart --list > "$RUNNER_TEMP/staged-stalwart-operations.json"
 
         '
     - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
       with:
-        subject-path: dist/eighti-linux-amd64
+        subject-path: dist/eighti-${{ matrix.platform }}
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
-        name: eighti-cli-${{ github.sha }}
-        path: dist/*
+        name: eighti-cli-${{ github.sha }}-${{ matrix.platform }}
+        path: 'dist/eighti-${{ matrix.platform }}
+
+          dist/eighti-${{ matrix.platform }}.sha256'
         if-no-files-found: error
     - name: Preserve workflow failure evidence
       if: failure()
-      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+      run: 'python3 -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow
+        step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
 
         '
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: failure()
       with:
-        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        name: workflow-failure-${{ github.job }}-${{ strategy.job-index }}-${{ matrix.platform }}-${{ github.run_id
+          }}-${{ github.run_attempt }}
         path: ${{ runner.temp }}/workflow-failure.json
         retention-days: 30
         if-no-files-found: error
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - runner: ubuntu-24.04
+          platform: linux-amd64
+          os: Linux
+          arch: x86_64
+        - runner: ubuntu-24.04-arm
+          platform: linux-arm64
+          os: Linux
+          arch: aarch64
+        - runner: macos-15
+          platform: macos-arm64
+          os: Darwin
+          arch: arm64
   publish:
     needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
-        name: eighti-cli-${{ github.sha }}
         path: dist
+        pattern: eighti-cli-${{ github.sha }}-*
+        merge-multiple: true
+    - name: Verify complete native asset set
+      run: 'python3 operations/product/check_cli_distribution.py --directory dist
+
+        '
     - name: Publish immutable source-addressed assets
       env:
         GH_TOKEN: ${{ github.token }}
         TAG: eighti-cli-${{ github.sha }}
-      run: "set -euo pipefail\nif gh release view \"$TAG\" --repo \"$GITHUB_REPOSITORY\" >/dev/null 2>&1; then\n  mkdir remote\n  gh release download \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --dir remote\n  diff -r dist remote\nelse\n  gh release create \"$TAG\" dist/* --repo \"$GITHUB_REPOSITORY\" --target \"$GITHUB_SHA\" --title \"$TAG\" --notes \"Native 8i customer CLI from $GITHUB_SHA; verify provenance and checksums before execution.\"\nfi\n"
+      run: "set -euo pipefail\n# Both lightweight and annotated tags must resolve to this reviewed source.\ncheck_tag()\
+        \ {\n  local refs commit\n  refs=$(git ls-remote origin \"refs/tags/$TAG\" \"refs/tags/$TAG^{}\")\n  if\
+        \ [ -n \"$refs\" ]; then\n    commit=$(printf '%s\\n' \"$refs\" | awk '$2 ~ /\\^\\{\\}$/ {print $1}')\n\
+        \    if [ -z \"$commit\" ]; then commit=$(printf '%s\\n' \"$refs\" | awk 'NR==1 {print $1}'); fi\n    test\
+        \ \"$commit\" = \"$GITHUB_SHA\"\n  elif [ \"${1:-optional}\" = required ]; then\n    return 1\n  fi\n}\n\
+        check_tag\nif gh release view \"$TAG\" --repo \"$GITHUB_REPOSITORY\" >/dev/null 2>&1; then\n  mkdir remote\n\
+        \  gh release download \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --dir remote\n  diff -r dist remote\nelse\n\
+        \  gh release create \"$TAG\" dist/* --repo \"$GITHUB_REPOSITORY\" --target \"$GITHUB_SHA\" --title \"$TAG\"\
+        \ --notes \"Native 8i customer CLI from $GITHUB_SHA; verify provenance and checksums before execution.\"\
+        \nfi\ncheck_tag required\ntest \"$(gh release view \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --json isDraft\
+        \ --jq .isDraft)\" = false\n"
     - name: Preserve workflow failure evidence
       if: failure()
-      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+      run: 'python3 -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow
+        step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
 
         '
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -84,5 +157,76 @@ jobs:
         path: ${{ runner.temp }}/workflow-failure.json
         retention-days: 30
         if-no-files-found: error
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+  verify-platforms:
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - runner: ubuntu-24.04-arm
+          platform: linux-arm64
+          os: Linux
+          arch: aarch64
+        - runner: macos-15
+          platform: macos-arm64
+          os: Darwin
+          arch: arm64
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - name: Verify native runner architecture
+      env:
+        EXPECTED_OS: ${{ matrix.os }}
+        EXPECTED_ARCH: ${{ matrix.arch }}
+      run: 'test "$(uname -s)" = "$EXPECTED_OS"
+
+        test "$(uname -m)" = "$EXPECTED_ARCH"
+
+        '
+    - name: Verify CLI contracts match executable producers
+      run: python3 operations/product/check_contracts.py
+    - name: Install declared toolchain
+      run: rustup toolchain install 1.91.1 --profile minimal
+    - name: Test and execute native CLI
+      working-directory: cli/8i
+      run: 'cargo +1.91.1 test --locked
+
+        cargo +1.91.1 build --locked --release
+
+        ./target/release/eighti api --service agent --list > "$RUNNER_TEMP/agent-operations.json"
+
+        ./target/release/eighti api --service stalwart --list > "$RUNNER_TEMP/stalwart-operations.json"
+
+        '
+    - name: Verify built native executable header
+      run: python3 operations/product/check_cli_distribution.py --binary cli/8i/target/release/eighti --platform
+        "${{ matrix.platform }}"
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python3 -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow
+        step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ strategy.job-index }}-${{ matrix.platform }}-${{ github.run_id
+          }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error
 'on':
   workflow_dispatch: null
+  pull_request:
+    paths:
+    - .github/workflows/8i-cli-release.yml
+    - cli/8i/**
+    - operations/product/check_contracts.py
+    - operations/product/check_cli_distribution.py
+    - tests/test_8i_cli_distribution.py
