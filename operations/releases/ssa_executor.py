@@ -499,7 +499,13 @@ class Executor:
             for parent in live.get("status", {}).get("parents", []):
                 conditions = {condition.get("type"): condition for condition in parent.get("conditions", [])}
                 if all(conditions.get(name, {}).get("status") == "True" for name in ("Accepted", "ResolvedRefs")):
-                    return True, "HTTPRoute accepted with resolved references"
+                    generation = live.get("metadata", {}).get("generation")
+                    if type(generation) is int and generation > 0 and all(
+                        type(conditions[name].get("observedGeneration")) is int and
+                        conditions[name]["observedGeneration"] >= generation
+                        for name in ("Accepted", "ResolvedRefs")
+                    ):
+                        return True, "HTTPRoute accepted with resolved references"
             reasons = sorted({condition.get("reason", "Unknown") for parent in live.get("status", {}).get("parents", [])
                               for condition in parent.get("conditions", [])
                               if condition.get("type") in {"Accepted", "ResolvedRefs"} and condition.get("status") != "True"})
