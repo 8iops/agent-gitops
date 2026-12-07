@@ -6,6 +6,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+if not __debug__:
+    raise RuntimeError('optimized Python is forbidden for the guarded activation')
+
 NAMESPACE = 'cube-trial'
 POD = 'cube-recovery-node-27fls'
 STATE = 'agent-runtime-cube-network-activation-state'
@@ -45,6 +48,7 @@ class API:
 def inspect(pod, baseline):
     meta, spec = pod['metadata'], pod['spec']
     assert meta['namespace'] == NAMESPACE and meta['name'] == POD
+    assert not meta.get('deletionTimestamp'), 'terminating Pod cannot be activated'
     assert meta['uid'] == baseline['podUID'] and not spec.get('hostNetwork', False)
     owners = meta['ownerReferences']
     oi, owner = next((i, x) for i, x in enumerate(owners) if x.get('controller'))
@@ -86,10 +90,15 @@ def observe(api, baseline, spec_sha):
     while True:
         pod = api.call('pods', POD)
         _, _, ni = inspect(pod, baseline)
+        if pod['spec']['containers'][ni]['image'] == OLD:
+            assert hashlib.sha256(canonical(pod['spec']).encode()).hexdigest() == baseline['podSpecSHA256']
+            assert time.monotonic() < deadline, 'unknown application: old image remains; never redispatch'
+            time.sleep(2)
+            continue
         assert hashlib.sha256(canonical(pod['spec']).encode()).hexdigest() == spec_sha
-        assert pod['spec']['containers'][ni]['image'] == NEW, 'unknown application: old image remains; never redispatch'
         network = next(x for x in pod['status']['containerStatuses'] if x['name'] == 'network-agent')
-        if network.get('ready') and network.get('imageID') and 'running' in network.get('state', {}):
+        if (network.get('ready') and network.get('containerID') and network['containerID'] != baseline['networkContainerID']
+                and network.get('imageID') == NEW and 'running' in network.get('state', {})):
             return
         assert time.monotonic() < deadline, 'new network-agent health remains unverified'
         time.sleep(2)
@@ -98,7 +107,7 @@ def observe(api, baseline, spec_sha):
 def run(api):
     state = api.call('configmaps', STATE)
     baseline = json.loads(state['data']['baseline'])
-    assert set(baseline) == {'podUID', 'ownerUID', 'cubeletID', 'cubeletRestarts', 'cubeletImage', 'podSpecSHA256'}
+    assert set(baseline) == {'podUID', 'ownerUID', 'cubeletID', 'cubeletRestarts', 'cubeletImage', 'podSpecSHA256', 'networkContainerID'}
     assert all(baseline[x] for x in baseline if x != 'cubeletRestarts') and type(baseline['cubeletRestarts']) is int and baseline['cubeletRestarts'] >= 0
     phase = state['data']['phase']
     assert phase in {'pending', 'intent', 'applying', 'completed'}
@@ -119,8 +128,14 @@ def run(api):
         'patchSHA256': hashlib.sha256(canonical(patch).encode()).hexdigest(),
         'specSHA256': hashlib.sha256(canonical(expected).encode()).hexdigest()})
     state = transition(api, state, 'applying')
-    applied = api.call('pods', POD, patch)
-    assert applied['spec'] == expected
+    try:
+        applied = api.call('pods', POD, patch)
+    except Exception:
+        # Even with Job retries disabled, a lost response gets one bounded
+        # read-only reconciliation here. Never issue a second Pod patch.
+        observe(api, baseline, state['data']['specSHA256'])
+    else:
+        assert applied['spec'] == expected
     observe(api, baseline, state['data']['specSHA256'])
     transition(api, state, 'completed')
 

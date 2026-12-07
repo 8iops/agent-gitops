@@ -8,7 +8,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('network_activate', ROOT/'operations/cube-recovery/network-activation/activate.py')
 module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
-BASE = {'podUID':'pod-one','ownerUID':'owner-one','cubeletID':'containerd://old-cubelet','cubeletRestarts':0,'cubeletImage':'fixed-cubelet'}
+BASE = {'podUID':'pod-one','ownerUID':'owner-one','cubeletID':'containerd://old-cubelet','cubeletRestarts':0,'cubeletImage':'fixed-cubelet','networkContainerID':'containerd://old-network'}
 
 
 def pod():
@@ -16,7 +16,7 @@ def pod():
         'ownerReferences':[{'controller':True,'kind':'DaemonSet','name':'cube-recovery-node','uid':BASE['ownerUID']}]},
         'spec':{'containers':[{'name':'cubelet','image':BASE['cubeletImage']},{'name':'network-agent','image':module.OLD}]},
         'status':{'containerStatuses':[{'name':'cubelet','containerID':BASE['cubeletID'],'restartCount':0,'ready':True},
-            {'name':'network-agent','ready':True,'imageID':'sha256:qualified','state':{'running':{}}}]}}
+            {'name':'network-agent','containerID':BASE['networkContainerID'],'ready':True,'imageID':module.OLD,'state':{'running':{}}}]}}
 
 BASE['podSpecSHA256']=module.hashlib.sha256(module.canonical(pod()['spec']).encode()).hexdigest()
 
@@ -36,6 +36,7 @@ class Fake:
         if patch:
             result=copy.deepcopy(self.pod);result['spec']['containers'][1]['image']=module.NEW
             if dry:return result
+            result['status']['containerStatuses'][1].update(imageID=module.NEW,containerID='containerd://new-network')
             self.patches.append(copy.deepcopy(patch));self.pod=result
             if self.lost:raise TimeoutError('response lost')
         return copy.deepcopy(self.pod)
@@ -50,17 +51,36 @@ def test_once_apply_and_completed_replay_never_patches_again():
 
 def test_unknown_committed_response_only_inspects_and_recovers():
     api=Fake(lost=True)
-    with pytest.raises(TimeoutError):module.run(api)
-    assert api.state['data']['phase']=='applying'
     module.run(api)
     assert len(api.patches)==1 and api.state['data']['phase']=='completed'
 
 
-def test_unknown_uncommitted_response_never_redispatches():
+def test_unknown_uncommitted_response_never_redispatches(monkeypatch):
+    ticks=iter([0,101]);monkeypatch.setattr(module.time,'monotonic',lambda:next(ticks))
     api=Fake();api.state['data'].update(phase='applying',targetImage=module.NEW)
-    api.state['data']['specSHA256']=BASE['podSpecSHA256']
+    expected=copy.deepcopy(api.pod['spec']);expected['containers'][1]['image']=module.NEW
+    api.state['data']['specSHA256']=module.hashlib.sha256(module.canonical(expected).encode()).hexdigest()
     with pytest.raises(AssertionError,match='never redispatch'):module.run(api)
     assert not api.patches
+
+
+def test_terminating_pod_is_denied_and_optimized_python_fails_before_credentials():
+    import subprocess,sys
+    api=Fake();api.pod['metadata']['deletionTimestamp']='2026-12-07T00:00:00Z'
+    with pytest.raises(AssertionError,match='terminating'):module.run(api)
+    assert not api.patches
+    result=subprocess.run([sys.executable,'-O',str(ROOT/'operations/cube-recovery/network-activation/activate.py')],capture_output=True,text=True)
+    assert result.returncode!=0 and 'optimized Python is forbidden' in result.stderr
+
+
+@pytest.mark.parametrize('changed',[{}, {'containerID':'containerd://replacement','imageID':'wrong-image'}])
+def test_stale_ready_or_wrong_image_never_completes(changed,monkeypatch):
+    api=Fake();api.pod['spec']['containers'][1]['image']=module.NEW
+    api.pod['status']['containerStatuses'][1].update(changed)
+    api.state['data'].update(phase='applying',targetImage=module.NEW,specSHA256=module.hashlib.sha256(module.canonical(api.pod['spec']).encode()).hexdigest())
+    ticks=iter([0,101]);monkeypatch.setattr(module.time,'monotonic',lambda:next(ticks))
+    with pytest.raises(AssertionError,match='health'):module.run(api)
+    assert not api.patches and api.state['data']['phase']=='applying'
 
 
 @pytest.mark.parametrize('mutation',[lambda p:p['metadata'].update(uid='other'),lambda p:p['metadata']['ownerReferences'][0].update(uid='other'),lambda p:p['status']['containerStatuses'][0].update(restartCount=1),lambda p:p['status']['containerStatuses'][0].update(containerID='new'),lambda p:p['spec']['containers'][1].update(image='arbitrary'),lambda p:p['spec'].update(hostNetwork=True)])
