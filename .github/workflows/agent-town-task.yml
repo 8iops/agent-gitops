@@ -12,6 +12,12 @@ on:
       source_repository: {description: Reviewed owning repository, required: false, type: string, default: ''}
       source_revision: {description: Exact owning main commit, required: false, type: string, default: ''}
       task_context: {description: Bounded handoff data, required: false, type: string, default: ''}
+      model:
+        description: Reviewed economical colleague model
+        required: false
+        type: choice
+        options: [ruiqi/gpt-6.1-sol, ruiqi/gpt-5.6-sol]
+        default: ruiqi/gpt-6.1-sol
       task_mode:
         description: Bounded checkout operation
         required: false
@@ -36,11 +42,11 @@ jobs:
       COPILOT_PROVIDER_BASE_URL: https://litellm.service.re8ch.com/v1
       COPILOT_PROVIDER_TYPE: openai
       COPILOT_PROVIDER_WIRE_API: responses
-      COPILOT_PROVIDER_MODEL_ID: ${{ inputs.task_mode != 'assess' && 'gpt-6.2-astra' || 'gpt-6.2-sol' }}
-      COPILOT_PROVIDER_WIRE_MODEL: ${{ inputs.task_mode != 'assess' && 'gpt-6.2-astra' || 'gpt-6.2-sol' }}
+      COPILOT_PROVIDER_MODEL_ID: ${{ (inputs.task_mode == 'assess' || inputs.model == 'ruiqi/gpt-5.6-sol') && 'ruiqi/gpt-5.6-sol' || 'ruiqi/gpt-6.1-sol' }}
+      COPILOT_PROVIDER_WIRE_MODEL: ${{ (inputs.task_mode == 'assess' || inputs.model == 'ruiqi/gpt-5.6-sol') && 'ruiqi/gpt-5.6-sol' || 'ruiqi/gpt-6.1-sol' }}
       COPILOT_PROVIDER_MAX_PROMPT_TOKENS: ${{ inputs.task_mode == 'assess' && '32000' || '96000' }}
       COPILOT_PROVIDER_MAX_OUTPUT_TOKENS: ${{ inputs.task_mode == 'assess' && '4096' || '16000' }}
-      COPILOT_MODEL: ${{ inputs.task_mode != 'assess' && 'gpt-6.2-astra' || 'gpt-6.2-sol' }}
+      COPILOT_MODEL: ${{ (inputs.task_mode == 'assess' || inputs.model == 'ruiqi/gpt-5.6-sol') && 'ruiqi/gpt-5.6-sol' || 'ruiqi/gpt-6.1-sol' }}
       COPILOT_OFFLINE: "true"
       COPILOT_AUTO_UPDATE: "false"
       AGENT_TOWN_COLLEAGUE_EXPIRES_AT: "2026-12-09T00:38:00Z"
@@ -54,6 +60,7 @@ jobs:
       AGENT_SOURCE_REVISION: ${{ inputs.source_revision }}
       AGENT_TASK_CONTEXT: ${{ inputs.task_context }}
       AGENT_TASK_MODE: ${{ inputs.task_mode }}
+      AGENT_TASK_MODEL: ${{ inputs.model }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {persist-credentials: false}
