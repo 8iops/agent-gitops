@@ -1301,7 +1301,6 @@ rules:
   resources:
   - httproutes
   resourceNames:
-  - agent-session-custody
   - tenant-billing-auth-center
   - tenant-billing-read
   - tenant-credential-redemption
