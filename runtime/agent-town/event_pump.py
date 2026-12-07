@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -102,6 +103,7 @@ def source_envelope(task):
 def heartbeat(task=None, degraded=False):
     observed = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0).isoformat().replace('+00:00', 'Z')
     rpc('record_agent_heartbeat', {'p_agent_ref': AGENT, 'p_event_id': event_id('heartbeat', AGENT, observed, task.get('taskRef') if task else 'idle', degraded), 'p_reported_state': 'degraded' if degraded else 'working' if task else 'idle', 'p_activity_category': 'coordination' if task else 'none', 'p_sandbox_state': 'unknown', 'p_observed_at': observed, 'p_public_status_url': task.get('sourceUrl') if task else None, 'p_public_work_url': task.get('sourceUrl') if task else None})
+    atomic(STATE / 'queue-ready.json', {'observed_at': int(time.time()), 'agent': AGENT, 'channel': CHANNEL})
 
 def transition(task, action, evidence=None):
     result = rpc('transition_agent_channel_task', {'p_agent_ref': AGENT, 'p_task_ref': task['taskRef'], 'p_event_id': event_id(action, task['taskRef'], task['claimRevision']), 'p_action': action, 'p_expected_revision': int(task['claimRevision']), 'p_evidence_refs': evidence or []})
@@ -186,6 +188,13 @@ def worker_lock():
         raise
     return lock
 
+def healthy():
+    try:
+        ready = json.loads((STATE / 'queue-ready.json').read_text())
+        return ready['agent'] == AGENT and ready['channel'] == CHANNEL and 0 <= time.time() - ready['observed_at'] <= 180
+    except (OSError, ValueError, KeyError):
+        return False
+
 def main():
     # A second process sharing this agent state cannot bypass agent-level SQL leases.
     lock = worker_lock()
@@ -194,11 +203,15 @@ def main():
         try:
             cycle()
         except urllib.error.HTTPError as error:
+            (STATE / 'queue-ready.json').unlink(missing_ok=True)
             LOG.warning('fixed transport returned HTTP %s; task retained for recovery', error.code)
         except Exception:
+            (STATE / 'queue-ready.json').unlink(missing_ok=True)
             LOG.warning('task interrupted; retained lease/checkpoint requires reconciliation')
         # This is bounded queue consumption, not a GitHub Issue scan or LLM timer.
         time.sleep(15)
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--health']:
+        raise SystemExit(0 if healthy() else 1)
     main()

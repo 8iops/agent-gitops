@@ -85,3 +85,14 @@ def test_issue_intake_uses_persisted_event_without_anonymous_rest_dependency(mon
     envelope=pump.source_envelope(task(sourceUrl='https://github.com/strata-silica/storage-gitops/issues/78'))
     assert 'Queued summary' in envelope['task_context']
     assert 'do not claim full Issue text' in envelope['task_context']
+
+
+def test_queue_health_requires_recent_success_for_this_agent_and_channel(tmp_path, monkeypatch):
+    monkeypatch.setattr(pump,'STATE',tmp_path)
+    monkeypatch.setattr(pump,'CHANNEL','pilot')
+    monkeypatch.setattr(pump.time,'time',lambda:1000)
+    assert not pump.healthy()
+    pump.atomic(tmp_path/'queue-ready.json',{'observed_at':999,'agent':pump.AGENT,'channel':'pilot'})
+    assert pump.healthy()
+    monkeypatch.setattr(pump.time,'time',lambda:1200)
+    assert not pump.healthy()

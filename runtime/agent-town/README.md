@@ -90,3 +90,9 @@ existing persistent task queue; it does not scan Issues or trigger timed LLM
 calls. Discussion intake and full event replay/lease recovery in production remain
 separate gates. The adapter's metadata receipt distinguishes model completion,
 source task result and unperformed runtime acceptance.
+
+The pump readiness command is `python3 /app/event_pump.py --health`. It requires a
+recent successful authenticated bulletin/heartbeat cycle for its configured
+agent/channel; failed RPC/execution transport removes that private readiness
+signal. Model readiness and business acceptance are still proven by the real
+queued event/receipt, not this process/queue connectivity probe.
