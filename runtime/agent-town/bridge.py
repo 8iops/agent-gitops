@@ -93,6 +93,15 @@ def model_environment():
 class AppServer:
     def __init__(self):
         command = [os.getenv('CODEX_APP_SERVER', '/opt/codex/bin/codex-app-server'), '--listen', 'stdio://', '-c', 'shell_environment_policy.inherit="none"', '-c', 'shell_environment_policy.set.PATH="/opt/agent-checks/bin:/opt/codex/bin:/opt/codex/codex-path:/usr/bin:/bin"']
+        if os.getenv('AGENT_TOWN_ISOLATED_GUEST') == '1':
+            # The provider is explicit: OPENAI_BASE_URL does not override a
+            # named provider loaded from the model-writable Codex home.
+            for setting in ('name="RE8CH isolated model relay"',
+                            'base_url="http://127.0.0.1:8767/v1"',
+                            'env_key="OPENAI_API_KEY"', 'wire_api="responses"',
+                            'requires_openai_auth=false', 'supports_websockets=false',
+                            'request_max_retries=0', 'stream_max_retries=0'):
+                command += ['-c', 'model_providers.ruiqi.' + setting]
         if any(os.getenv(name) for name in ('IDENTITY_SERVICE_KEY', 'GITHUB_TOKEN', 'GH_TOKEN', 'KUBECONFIG')) or Path('/var/run/secrets/kubernetes.io/serviceaccount/token').exists():
             raise ValueError('administrator, publication and Kubernetes credentials do not belong in the executor')
         url = os.getenv('AGENT_TOWN_RE8CH_MCP_URL', '')
