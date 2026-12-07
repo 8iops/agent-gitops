@@ -11,10 +11,12 @@ export function validateTask(input){
  if(!/^[a-f0-9]{40}$/.test(revision||''))throw Error('immutable source revision required');
  if(repository!=='re8ch/service-backend'&&!input.revision)throw Error('foreign source revision required');
  const mode=input.mode||'auto';if(!['auto','assess','patch'].includes(mode))throw Error('unsupported task mode');
+ const choice=input.model||'ruiqi/gpt-6.1-sol';if(!['ruiqi/gpt-6.1-sol','ruiqi/gpt-5.6-sol'].includes(choice))throw Error('unreviewed task model');
+ const model=mode==='assess'?'ruiqi/gpt-5.6-sol':choice;
  const context=input.context||'';if(Buffer.byteLength(context)>32768||context.includes('\0'))throw Error('task context exceeds boundary');
  const url=new URL(input.sourceUrl);if(url.protocol!=='https:'||url.hostname!=='github.com'||url.username||url.password||url.search)throw Error('source must belong to exact repository');
  if(!new RegExp('^/'+repository.replaceAll('.','\\.')+'/(?:issues|pull|discussions)/[1-9][0-9]*$').test(url.pathname)|| (url.hash&&!/^#(?:issuecomment-|discussioncomment-|discussion_r)[0-9]+$/.test(url.hash)))throw Error('unsupported task source URL');
- return {repository,revision,agent:input.agent,mode,sourceUrl:url.href,contextSHA256:createHash('sha256').update(context).digest('hex')};
+ return {repository,revision,agent:input.agent,mode,model,sourceUrl:url.href,contextSHA256:createHash('sha256').update(context).digest('hex')};
 }
 function git(root,args){const p=spawnSync('git',['-C',root,...args],{encoding:'utf8',maxBuffer:2*1024*1024});if(p.status!==0)throw Error('fixed source check failed');return p.stdout;}
 function collectCandidate(root){
@@ -34,7 +36,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
  const action=process.argv[2];
  if(action==='prepare'){
   const context=process.env.AGENT_TASK_CONTEXT||'';
-  const value=validateTask({repository:process.env.AGENT_SOURCE_REPOSITORY,revision:process.env.AGENT_SOURCE_REVISION,callerRevision:process.env.GITHUB_SHA,agent:process.env.FEDERATION_AGENT_REF,mode:process.env.AGENT_TASK_MODE,sourceUrl:process.env.FEDERATION_SOURCE_URL,context});
+  const value=validateTask({repository:process.env.AGENT_SOURCE_REPOSITORY,revision:process.env.AGENT_SOURCE_REVISION,callerRevision:process.env.GITHUB_SHA,agent:process.env.FEDERATION_AGENT_REF,mode:process.env.AGENT_TASK_MODE,model:process.env.AGENT_TASK_MODEL,sourceUrl:process.env.FEDERATION_SOURCE_URL,context});
   writeFileSync('agent-task-context.md',context,{mode:0o600});writeFileSync('agent-task-source.json',JSON.stringify(value,null,2));
   if(process.env.GITHUB_OUTPUT)writeFileSync(process.env.GITHUB_OUTPUT,`repository=${value.repository}\nrevision=${value.revision}\nmode=${value.mode}\n`,{flag:'a'});
  }else if(action==='collect'){
