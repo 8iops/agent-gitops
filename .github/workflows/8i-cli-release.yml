@@ -62,6 +62,14 @@ jobs:
         python3 operations/product/check_cli_distribution.py --binary "dist/eighti-$PLATFORM" --platform "$PLATFORM"
 
         '
+    - name: Execute staged native CLI
+      env:
+        PLATFORM: ${{ matrix.platform }}
+      run: '"./dist/eighti-$PLATFORM" api --service agent --list > "$RUNNER_TEMP/staged-agent-operations.json"
+
+        "./dist/eighti-$PLATFORM" api --service stalwart --list > "$RUNNER_TEMP/staged-stalwart-operations.json"
+
+        '
     - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
       with:
         subject-path: dist/eighti-${{ matrix.platform }}
@@ -129,12 +137,13 @@ jobs:
         \ {\n  local refs commit\n  refs=$(git ls-remote origin \"refs/tags/$TAG\" \"refs/tags/$TAG^{}\")\n  if\
         \ [ -n \"$refs\" ]; then\n    commit=$(printf '%s\\n' \"$refs\" | awk '$2 ~ /\\^\\{\\}$/ {print $1}')\n\
         \    if [ -z \"$commit\" ]; then commit=$(printf '%s\\n' \"$refs\" | awk 'NR==1 {print $1}'); fi\n    test\
-        \ \"$commit\" = \"$GITHUB_SHA\"\n  fi\n}\ncheck_tag\nif gh release view \"$TAG\" --repo \"$GITHUB_REPOSITORY\"\
-        \ >/dev/null 2>&1; then\n  mkdir remote\n  gh release download \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --dir\
-        \ remote\n  diff -r dist remote\nelse\n  gh release create \"$TAG\" dist/* --repo \"$GITHUB_REPOSITORY\"\
-        \ --target \"$GITHUB_SHA\" --title \"$TAG\" --notes \"Native 8i customer CLI from $GITHUB_SHA; verify provenance\
-        \ and checksums before execution.\"\nfi\ncheck_tag\ntest \"$(gh release view \"$TAG\" --repo \"$GITHUB_REPOSITORY\"\
-        \ --json isDraft --jq .isDraft)\" = false\n"
+        \ \"$commit\" = \"$GITHUB_SHA\"\n  elif [ \"${1:-optional}\" = required ]; then\n    return 1\n  fi\n}\n\
+        check_tag\nif gh release view \"$TAG\" --repo \"$GITHUB_REPOSITORY\" >/dev/null 2>&1; then\n  mkdir remote\n\
+        \  gh release download \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --dir remote\n  diff -r dist remote\nelse\n\
+        \  gh release create \"$TAG\" dist/* --repo \"$GITHUB_REPOSITORY\" --target \"$GITHUB_SHA\" --title \"$TAG\"\
+        \ --notes \"Native 8i customer CLI from $GITHUB_SHA; verify provenance and checksums before execution.\"\
+        \nfi\ncheck_tag required\ntest \"$(gh release view \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --json isDraft\
+        \ --jq .isDraft)\" = false\n"
     - name: Preserve workflow failure evidence
       if: failure()
       run: 'python3 -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow
