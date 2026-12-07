@@ -1,0 +1,30 @@
+# Synthetic opt-in example. Customer admin supplies exact names and subject.
+# No nodes, Pods, Secrets, discovery lists, writes or impersonation are granted.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: eighti-customer-report-reader
+  namespace: customer-8i
+rules:
+  - apiGroups: ['']
+    resources: [configmaps]
+    resourceNames: [eighti-installation]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [i8-example]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: eighti-customer-report-reader
+  namespace: customer-8i
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: eighti-customer-report-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: customer-reporting-subject

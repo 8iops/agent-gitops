@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "customers": [
+    {
+      "id": "re8ch",
+      "name": "RE8CH",
+      "relationship": "customer",
+      "reporting": {
+        "enabled": true,
+        "environment": "customer-report-re8ch",
+        "staleAfterHours": 24,
+        "collectionEnabled": false
+      },
+      "selectionRef": "modules/8i/components/customers/re8ch.json"
+    },
+    {
+      "id": "atlantic",
+      "name": "Atlantic",
+      "relationship": "customer",
+      "selectionRef": "modules/8i/components/customers/atlantic.json",
+      "reporting": {
+        "enabled": false,
+        "environment": "customer-report-atlantic",
+        "staleAfterHours": 24,
+        "collectionEnabled": false
+      }
+    }
+  ]
+}

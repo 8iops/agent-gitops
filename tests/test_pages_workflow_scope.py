@@ -1,4 +1,5 @@
 from pathlib import Path
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,7 +10,12 @@ def test_pages_uses_verified_deploy_action_and_static_scope():
     workflow = (ROOT / ".github/workflows/pages.yml").read_text()
 
     assert f"actions/deploy-pages@{DEPLOY_PAGES_SHA}" in workflow
-    assert 'paths: ["site/**", "api/tenant/**", "api/agent/**", "api/ownership.json", "docs/DOMAIN-OWNERSHIP.md", ".github/workflows/pages.yml"]' in workflow
+    value=yaml.safe_load(workflow)
+    events=value.get('on',value.get(True))
+    assert set(events['push']['paths'])=={'site/**','api/tenant/**','api/agent/**','api/ownership.json','docs/DOMAIN-OWNERSHIP.md','.github/workflows/pages.yml','modules/8i/components/**','operations/modules/selection.py','runtime/8i/openapi.json','customers/**','operations/customers/render_status.py'}
+    assert events['workflow_run']['workflows']==['customer-report']
+    assert value['permissions']['actions']=='read'
+    assert 'python3 operations/customers/render_status.py site/customer-status' in workflow
     assert 'python api/tenant/generate.py --check' in workflow
 
 
