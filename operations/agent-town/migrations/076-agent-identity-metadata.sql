@@ -88,5 +88,5 @@ BEGIN
     RAISE EXCEPTION 'original queue identity rows changed; aborting the entire seed';
   END IF;
   RAISE NOTICE 'Approved logical queue identities registered: %, existing rows retained; runtime presence is not asserted',inserted_count;
-END
+END;
 $seed$;
