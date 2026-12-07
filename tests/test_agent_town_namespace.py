@@ -11,6 +11,13 @@ SPEC=importlib.util.spec_from_file_location('isolated_runtime',ROOT/'runtime/age
 module=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(module)
 
 
+def test_empty_guest_route_table_and_header_only_are_both_route_free():
+    assert module.no_ipv4_routes('')
+    assert module.no_ipv4_routes('Iface\tDestination\tGateway\tFlags\n')
+    assert not module.no_ipv4_routes('Iface\tDestination\tGateway\tFlags\nlo\t00000000\t00000000\t0001\n')
+    assert not module.no_ipv4_routes('eth0\t00000000\t0100000A\t0003\n')
+
+
 def test_only_fixed_relay_ports_and_private_root_sockets_are_exposed():
     assert set(module.PORTS)=={8766,8767}
     assert set(module.PORTS.values())=={'/root/.re8ch/relay/mcp.sock','/root/.re8ch/relay/model.sock'}
