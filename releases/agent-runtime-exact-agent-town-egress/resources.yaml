@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: identity-egress-agent-town-codex
+  namespace: egress-fabric
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: identity-egress
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: agent-town-supervisor
+    ports:
+    - protocol: TCP
+      port: 17893
