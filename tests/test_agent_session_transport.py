@@ -14,7 +14,8 @@ def test_custody_route_and_cube_ingress_are_exact():
         'namespace': 'kube-system', 'sectionName': 'service-wildcard-https'}]
     assert route['spec']['rules'] == [{'matches': [{'path': {'type': 'Exact',
         'value': '/internal/agent-session-custody'}}, {'path': {'type': 'Exact',
-        'value': '/internal/managed-agent-session-custody'}}],
+        'value': '/internal/managed-agent-session-custody'}}, {'path': {'type': 'Exact',
+        'value': '/internal/managed-agent-event'}, 'method': 'POST'}],
         'backendRefs': [{'name': 'tenant-api', 'port': 80}]}]
     for policy, component, port in zip(policies, ['api', 'cube-proxy'], [3000, 80]):
         assert policy['metadata']['namespace'] == 'cube-trial'
