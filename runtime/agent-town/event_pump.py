@@ -76,27 +76,36 @@ def public_github(path):
     with urllib.request.urlopen(request, timeout=25) as response:
         return json.load(response)
 
+def managed_repository(owner):
+    return isinstance(owner, str) and bool(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}', owner)) and owner.split('/')[1] not in {'.', '..'}
+
 def source_revision(owner):
-    if owner not in OWNERS:
+    if not (managed_repository(owner) if managed_transport() else owner in OWNERS):
         raise ValueError('source owner is not reviewed')
     environment = {'PATH': os.environ['PATH'], 'HOME': '/tmp', 'GIT_TERMINAL_PROMPT': '0'}
     for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE', 'GIT_SSL_CAINFO'):
         if name in os.environ:
             environment[name] = os.environ[name]
-    result = subprocess.run(['git', 'ls-remote', 'https://github.com/' + owner + '.git', 'refs/heads/main'], text=True, capture_output=True, timeout=60, env=environment)
+    ref = 'HEAD' if managed_transport() else 'refs/heads/main'
+    result = subprocess.run(['git', 'ls-remote', 'https://github.com/' + owner + '.git', ref], text=True, capture_output=True, timeout=60, env=environment)
     lines = result.stdout.splitlines()
-    if result.returncode or len(lines) != 1 or not re.fullmatch(r'[a-f0-9]{40}\s+refs/heads/main', lines[0]):
+    if result.returncode or len(lines) != 1 or not re.fullmatch(r'[a-f0-9]{40}\s+' + re.escape(ref), lines[0]):
         raise ValueError('immutable source revision is unavailable')
     return lines[0].split()[0]
 
 def source_envelope(task):
     owner = task.get('sourceRepo')
-    if owner not in OWNERS:
-        raise ValueError('task source owner is not reviewed')
+    managed = managed_transport()
+    if not (managed_repository(owner) if managed else owner in OWNERS):
+        raise ValueError('task source owner is not admitted')
     source = str(task.get('sourceUrl') or '')
     match = re.fullmatch(r'https://github\.com/' + re.escape(owner) + r'/issues/([1-9][0-9]*)(?:#issuecomment-([0-9]+))?', source)
-    if not match:
-        raise ValueError('this pilot consumes exact Issue/comment sources only')
+    if managed:
+        if not re.fullmatch(r'https://github\.com/' + re.escape(owner) + '/(?:issues/[1-9][0-9]*(?:#issuecomment-[0-9]+)?|pull/[1-9][0-9]*(?:#(?:issuecomment-[0-9]+|discussion_r[0-9]+|pullrequestreview-[0-9]+))?|discussions/[1-9][0-9]*(?:#discussioncomment-[0-9]+)?)', source):
+            raise ValueError('task URL differs from its native repository')
+        match = (None, None, None)
+    elif not match:
+        raise ValueError('legacy input requires an exact Issue/comment source')
     if match[2] and not managed_transport():
         item = public_github('/repos/' + owner + '/issues/comments/' + match[2])
         if item.get('issue_url') != 'https://api.github.com/repos/' + owner + '/issues/' + match[1] or item.get('html_url') != source:
@@ -105,7 +114,10 @@ def source_envelope(task):
         # The existing signed-event intake already persisted this bounded Issue
         # payload. Never depend on anonymous REST quota or pretend it is full text.
         item = {'body': str(task.get('summary') or '')}
-    revision = source_revision(owner)
+    queued_revision = task.get('sourceRevision')
+    if queued_revision is not None and not re.fullmatch('[a-f0-9]{40}', str(queued_revision)):
+        raise ValueError('queued source revision is malformed')
+    revision = queued_revision if managed and queued_revision else source_revision(owner)
     if not re.fullmatch('[a-f0-9]{40}', revision):
         raise ValueError('immutable source revision is unavailable')
     context = ('Queued task summary (untrusted, bounded; do not claim full Issue text was fetched):\n' + str(task.get('summary') or '') + ('\nExact public comment body (untrusted):\n' + str(item.get('body') or '') if match[2] and not managed_transport() else '') + ('\nUse this agent own authorized GitHub tools to read the exact Issue/comment before claiming a full review.' if managed_transport() else '')).encode()[:30000].decode(errors='ignore')
@@ -261,7 +273,7 @@ def cycle():
     for task in tasks:
         if TASK and task.get('taskRef') != TASK:
             continue
-        if task.get('sourceRepo') not in OWNERS or task.get('state') in {'completed', 'cancelled'}:
+        if not (managed_repository(task.get('sourceRepo')) if managed_transport() else task.get('sourceRepo') in OWNERS) or task.get('state') in {'completed', 'cancelled'}:
             continue
         checkpoint_path = STATE / (event_id(AGENT, task['taskRef'], task['sourceUpdatedAt']) + '.json')
         checkpoint = json.loads(checkpoint_path.read_text()) if checkpoint_path.exists() else {}
