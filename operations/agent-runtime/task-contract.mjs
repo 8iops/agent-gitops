@@ -3,8 +3,8 @@ import {readFileSync,writeFileSync,lstatSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-const repositories=new Set(['re8ch/service-backend','strata-silica/storage-gitops','siren-observer/observability-gitops']);
-const agents=new Set('aurora eclipse magnetar nebula pulsar quasar redshift solaris supernova zenith'.split(' ').map(x=>'centurion-'+x));
+const repositories=new Set(["re8ch/service-backend","strata-silica/storage-gitops","siren-observer/observability-gitops","lizhang-ledger/ledger","lizhang-ledger/ledger-dashboard","lizhang-ledger/ledger-website","lizhang-ledger/product-prd","lizhang-ledger/product-assets","baozou-ppt-studio/baozou-ppt-studio","baozou-ppt-studio/director-engines","baozou-ppt-studio/product-prd","baozou-ppt-studio/product-assets","compocv/compocv","compocv/product-prd","compocv/product-assets","garageband-mcp/garageband-mcp","garageband-mcp/garageband-mcp-site","garageband-mcp/product-prd","garageband-mcp/product-assets","anysiteonearth/anysiteonearth","anysiteonearth/anysiteonearth-website","anysiteonearth/product-prd","anysiteonearth/product-assets","rover-apps/Rover","rover-apps/product-prd","rover-apps/product-assets"]);
+const agents=new Set(["centurion-aurora","centurion-eclipse","centurion-magnetar","centurion-nebula","centurion-pulsar","centurion-quasar","centurion-redshift","centurion-solaris","centurion-supernova","centurion-zenith","centurion-orogeny","centurion-subduction","centurion-volcanism","centurion-seismicity","centurion-faulting","centurion-uplift","centurion-folding","centurion-karstification","centurion-erosion","centurion-sedimentation","centurion-cyclone","centurion-monsoon","centurion-blizzard","centurion-lightning","centurion-thunderstorm","centurion-rainbow","centurion-halo","centurion-virga","centurion-chinook","centurion-waterspout","centurion-upwelling","centurion-downwelling","centurion-springtide","centurion-neaptide","centurion-tsunami","centurion-thermocline","centurion-maelstrom","centurion-seiche","centurion-langmuir","centurion-ekman","centurion-bloom","centurion-succession","centurion-migration","centurion-germination","centurion-pollination","centurion-metamorphosis","centurion-symbiosis","centurion-bioluminescence","centurion-phototropism","centurion-mycorrhiza"]);
 export function validateTask(input){
  const repository=input.repository||'re8ch/service-backend', revision=input.revision||input.callerRevision;
  if(!repositories.has(repository)||!agents.has(input.agent))throw Error('unreviewed task owner');
@@ -12,8 +12,8 @@ export function validateTask(input){
  if(repository!=='re8ch/service-backend'&&!input.revision)throw Error('foreign source revision required');
  const mode=input.mode||'assess';if(!['assess','patch'].includes(mode))throw Error('unsupported task mode');
  const context=input.context||'';if(Buffer.byteLength(context)>32768||context.includes('\0'))throw Error('task context exceeds boundary');
- const url=new URL(input.sourceUrl);if(url.protocol!=='https:'||url.hostname!=='github.com'||url.username||url.password||url.search||!url.pathname.startsWith('/'+repository+'/issues/'))throw Error('source issue must belong to exact repository');
- if(!new RegExp('^/'+repository.replaceAll('.','\\.')+'/issues/[1-9][0-9]*$').test(url.pathname)|| (url.hash&&!/^#issuecomment-[0-9]+$/.test(url.hash)))throw Error('unsupported source issue URL');
+ const url=new URL(input.sourceUrl);if(url.protocol!=='https:'||url.hostname!=='github.com'||url.username||url.password||url.search)throw Error('source must belong to exact repository');
+ if(!new RegExp('^/'+repository.replaceAll('.','\\.')+'/(?:issues|pull|discussions)/[1-9][0-9]*$').test(url.pathname)|| (url.hash&&!/^#(?:issuecomment-|discussioncomment-|discussion_r)[0-9]+$/.test(url.hash)))throw Error('unsupported task source URL');
  return {repository,revision,agent:input.agent,mode,sourceUrl:url.href,contextSHA256:createHash('sha256').update(context).digest('hex')};
 }
 function git(root,args){const p=spawnSync('git',['-C',root,...args],{encoding:'utf8',maxBuffer:2*1024*1024});if(p.status!==0)throw Error('fixed source check failed');return p.stdout;}
