@@ -42,6 +42,7 @@ struct State {
     lose: bool,
     token: String,
     product_mode: u8,
+    reject_final: bool,
 }
 struct Fixture {
     state: Arc<Mutex<State>>,
@@ -85,6 +86,7 @@ async fn fixture() -> Fixture {
         lose: false,
         token: "fixture-customer-token".into(),
         product_mode: 0,
+        reject_final: false,
     }));
     let shared = state.clone();
     let task = tokio::spawn(async move {
@@ -195,7 +197,14 @@ async fn fixture() -> Fixture {
                         json!({})
                     } else if method == "PUT" {
                         let old = s.objects.get(&path).cloned().unwrap();
-                        if old["metadata"]["resourceVersion"] != body["metadata"]["resourceVersion"]
+                        if (s.reject_final
+                            && path.ends_with("/configmaps/installation")
+                            && body["data"]["installation.json"]
+                                .as_str()
+                                .and_then(|v| serde_json::from_str::<Value>(v).ok())
+                                .is_some_and(|v| v["phase"] == "Applied"))
+                            || old["metadata"]["resourceVersion"]
+                                != body["metadata"]["resourceVersion"]
                         {
                             code = 409;
                             json!({})
@@ -848,4 +857,52 @@ async fn core_profile_v2_install_is_independent_from_optional_feature_acceptance
     .unwrap();
     assert!(c.plan("reconcile").await.is_err());
     assert_eq!(writes, f.state.lock().await.writes.len());
+}
+
+#[tokio::test]
+async fn native_receipts_bind_artifact_and_do_not_refresh_on_status_or_failure() {
+    let f = fixture().await;
+    let mut i = installer(&f);
+    i.target.grant_digest = Some(format!("sha256:{}", "a".repeat(64)));
+    let plan = i.plan("install").await.unwrap();
+    let installed = i.execute("install", &commitment(&plan)).await.unwrap();
+    let receipt = installed["runtimeReceipt"].clone();
+    assert_eq!(receipt["outcome"], "applied");
+    assert_eq!(receipt["verification"], "not_inferred");
+    assert_eq!(receipt["runtimeArtifact"], i.lock["runtimeArtifact"]);
+    assert_eq!(receipt["installer"], eighti::build_info::build_info());
+    assert_eq!(
+        receipt["grantDigest"],
+        i.target.grant_digest.clone().unwrap()
+    );
+    assert!(receipt["observedUnixHour"].as_u64().unwrap() > 0);
+    assert_eq!(i.status().await.unwrap()["runtimeReceipt"], receipt);
+    // Fail final CAS after all effects. Only Applying with the previous receipt is committed.
+    let plan = i.plan("reconcile").await.unwrap();
+    f.state.lock().await.reject_final = true;
+    assert!(i.execute("reconcile", &commitment(&plan)).await.is_err());
+    let state: Value = serde_json::from_str(
+        f.state.lock().await.objects["/api/v1/namespaces/customer-a-8i/configmaps/installation"]
+            ["data"]["installation.json"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(state["phase"], "Applying");
+    assert_eq!(state["runtimeReceipt"], receipt);
+    f.state.lock().await.reject_final = false;
+    // Explicit fixture customer recovery releases the failed writer's Lease;
+    // the product never steals or automatically retries it.
+    f.state
+        .lock()
+        .await
+        .objects
+        .get_mut("/apis/coordination.k8s.io/v1/namespaces/customer-a-8i/leases/product-lock")
+        .unwrap()["spec"]["holderIdentity"] = json!("");
+    let mut i = installer(&f);
+    let plan = i.plan("revoke").await.unwrap();
+    let revoked = i.execute("revoke", &commitment(&plan)).await.unwrap();
+    assert_eq!(revoked["runtimeReceipt"]["outcome"], "revoked");
+    assert_eq!(revoked["runtimeReceipt"]["action"], "revoke");
+    assert!(revoked["runtimeReceipt"].get("grantDigest").is_none());
 }

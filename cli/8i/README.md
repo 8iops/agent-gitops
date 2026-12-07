@@ -27,3 +27,16 @@ Local verification includes real TLS API fixtures and an opt-in independent Kind
 Profile-v2 reads the selected core installation qualification independently from global feature gaps. Core accepts exactly its Deployment and Service; optional Stalwart/Agenttown profiles stay closed. Applied and status never imply authenticated customer acceptance. Legacy v1 lock semantics remain supported for previously qualified packages.
 
 The v2 artifactVerification object records reviewed release-time provenance evidence. Install checks that record against the locked image/source; it performs no online OCI attestation verification. Delivery must verify publisher evidence before approving lock updates.
+
+Native final record CAS now persists `runtimeReceipt`: action/outcome, the
+executable's compiled version/source/dirty marker, applied runtime artifact,
+profile, package/object commitments and successful UTC Unix hour. It is not a
+readiness or business-success assertion. `status` reads the existing receipt
+without refreshing it. Failed final CAS leaves the prior receipt and current
+Applying/unknown phase visible. A failed writer's Lease still requires explicit
+customer recovery; reporting never retries or repairs installation.
+
+An optional `grantDigest: "sha256:<64 lowercase hex>"` in the private identity
+file commits to a reviewed customer invitation. It neither contains credentials
+nor establishes RBAC permission. See
+[the customer-native boundary](../../docs/CUSTOMER-NATIVE-BOUNDARY.md).

@@ -1,4 +1,5 @@
 pub mod ai_run;
+pub mod build_info;
 pub mod client;
 pub mod installer;
 pub mod kube;
