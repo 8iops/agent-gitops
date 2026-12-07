@@ -55,11 +55,14 @@ def test_contract_has_one_existing_deployment_same_manager_and_no_force():
 
 def test_generated_domain_excludes_only_controller_and_keeps_other_objects():
     path = "releases/agent-runtime-domain-tenant-infrastructure/resources.yaml"
-    # Approved non-controller projection with custody and POST-only event routes; no history fetch
-    # dependency in shallow CI. Other runtime bytes must remain exactly equal.
+    # Reinsert the separately owned route to retain the original approved byte commitment.
+    # Only ownership moves; every object payload must remain exactly equal.
     remaining = docs(path)
     assert not any(x["kind"] == "Deployment" and x["metadata"]["name"] == "tenant-control-controller" for x in remaining)
-    raw = json.dumps(remaining, sort_keys=True, separators=(",", ":")).encode()
+    route, = docs("releases/agent-runtime-exact-agent-custody-route/resources.yaml")
+    assert not any(x["kind"] == "HTTPRoute" and x["metadata"]["name"] == "agent-session-custody" for x in remaining)
+    original = sorted(remaining + [route], key=lambda x: "/".join([x["apiVersion"].split("/")[0] if "/" in x["apiVersion"] else "core", x["kind"], x["metadata"].get("namespace", "_"), x["metadata"]["name"]]))
+    raw = json.dumps(original, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(raw).hexdigest() == "015331ce940fffa1b416265dd1de9028ca68805658ebce8fae6d6e19df2c7c2c"
     domain, = docs("contracts/agent-runtime-domain-tenant-infrastructure.yaml")
     assert IDENTITY not in domain["spec"]["authorization"]["forceConflictObjects"]
