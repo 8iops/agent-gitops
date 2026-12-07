@@ -21,6 +21,7 @@ RUN curl -fsSL --retry 3 https://github.com/openai/codex/releases/download/rust-
 ENV PATH="/opt/agent-checks/bin:/opt/codex/bin:/opt/codex/codex-path:/usr/bin:/bin" CODEX_HOME="/state/aurora" PYTHONDONTWRITEBYTECODE=1
 COPY runtime/agent-town/bridge.py /app/bridge.py
 COPY runtime/agent-town/event_pump.py /app/event_pump.py
+COPY runtime/agent-town/guest_launcher.py /app/guest_launcher.py
 COPY runtime/agent-town/mcp_proxy.py runtime/agent-town/controlled_endpoint.py runtime/agent-town/model_relay.py runtime/agent-town/private_relay.py runtime/agent-town/isolated_runtime.py runtime/agent-town/event_transport.py runtime/agent-town/official-cli.json /app/
 COPY --from=tool-probe-build /agent-tool-probe /opt/agent-tools/agent-tool-probe
 COPY --from=cube-python-packages /opt/guest-python-packages/ /opt/guest-python-packages/

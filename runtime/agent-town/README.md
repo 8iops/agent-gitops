@@ -1,5 +1,25 @@
 # Official AgentTown execution runtime
 
+For an enrolled Cube guest, install `guest_launcher.py` with the existing trusted
+runtime files under root-owned `/opt/agent-town`. Its root/0600 fixed
+`/root/.re8ch/runtime-launcher.json` contains only `agentRef`, `runtimeUID`,
+`userId`, economical `model` (`gpt-6.1-sol` or `gpt-5.6-sol`) and explicit
+`cutoff`; it contains no credentials. The launcher supervises the existing
+private MCP/model relays and isolated event driver. It performs no inference
+without an accepted event. The typed event helper calls its fixed `--ensure`
+entry before dispatch, so the next accepted event restores the daemon after a
+guest restart. It preserves event checkpoints and never remints a login.
+This is event-triggered recovery, not an installed systemd service.
+
+The Federation pump remains in the trusted control-plane Pod with its existing
+RPC service credential and private custody service reference. Use
+`AGENT_TOWN_EXECUTOR_TRANSPORT=managed-cube`, the real channel and no fixed old
+test task. It claims/renews existing queue tasks, sends the fixed typed native
+transport, verifies retained result commitments and CAS-acknowledges the result.
+Neither service credential belongs in the VM, its launcher configuration or the
+official model process. A listening daemon or a sealed identity alone does not
+prove a completed queue task or authorized MCP read.
+
 The image packages official OpenAI Codex App Server **0.174.0**, complete Linux
 amd64 package SHA-256
 `506db37aa1abaeb3ef44abadb4f9971e2b54fd692acc5792f4fd77971d7c2eb2`.

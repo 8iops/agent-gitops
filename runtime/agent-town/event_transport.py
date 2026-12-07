@@ -273,6 +273,16 @@ def execute_worker(event,global_lock,event_lock):
   for f,parent,name in ((global_lock,root,'event-agent.lock'),(event_lock,fd,'run.lock')):
    info=os.fstat(f);expected=os.stat(name,dir_fd=parent,follow_symlinks=False);need(info.st_ino==expected.st_ino and info.st_dev==expected.st_dev and info.st_uid==0 and stat.S_IMODE(info.st_mode)==0o600)
   session(root,m,True)
+  # The fixed trusted launcher validates this same own identity and fresh
+  # private endpoint/model leases before opening the existing root event UDS.
+  launcher=Path('/opt/agent-town/guest_launcher.py');code=launcher.lstat()
+  need(stat.S_ISREG(code.st_mode) and code.st_uid==0 and not stat.S_IMODE(code.st_mode)&0o022)
+  config=json.loads(read_at(root,'runtime-launcher.json',8192))
+  need(config.get('runtimeUID')==m['runtimeUID'] and config.get('userId')==m['userId'] and config.get('model') in {'gpt-6.1-sol','gpt-5.6-sol'})
+  started=subprocess.run(['/usr/bin/python3','-s','-B',str(launcher),'--ensure'],
+    env={'PATH':'/usr/bin:/bin','HOME':'/root'},cwd='/',stdin=subprocess.DEVNULL,
+    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=35)
+  need(started.returncode==0)
   if exists(fd,'dispatch.json'):
    prior=checkpoint(root,m,e);atomic(fd,'transport-receipt.json',prior or base_reply(m,'unknown',exists(fd,'source-ready.json')));return
   if not exists(fd,'source-ready.json'):
