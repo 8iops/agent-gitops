@@ -33,7 +33,7 @@ def claim_checks(token):
         'repository_visibility': 'public', 'ref': 'refs/heads/main',
         'workflow_ref': WORKFLOW, 'runner_environment': 'github-hosted',
         'environment': 're8ch-agent-town',
-        'sub': 'repo:8iops/agent-gitops:environment:re8ch-agent-town',
+        'sub': 'repo:8iops@334604670/agent-gitops@1435935941:environment:re8ch-agent-town',
         'event_name': 'workflow_dispatch',
     }
     try:
