@@ -53,7 +53,6 @@ spec:
     allowClusterScoped: false
     requireExisting: true
     forceConflictObjects:
-    - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/agent-session-custody
     - apps/DaemonSet/tenant-infrastructure/tenant-runtime-image-cache
     - apps/Deployment/tenant-infrastructure/admin-api
     - apps/Deployment/tenant-infrastructure/tenant-api
@@ -73,6 +72,7 @@ spec:
     - core/ServiceAccount/tenant-infrastructure/tenant-control-controller
     - core/ServiceAccount/tenant-infrastructure/postgresql-provider
     - core/ServiceAccount/tenant-infrastructure/tenant-provider-reconciler
+    - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/agent-session-custody
     - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-billing-auth-center
     - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-billing-read
     - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-credential-redemption
