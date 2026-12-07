@@ -11,6 +11,27 @@ spec.loader.exec_module(bridge)
 def envelope():
     return {'event_id':'github-delivery-740', 'source_repository':'strata-silica/storage-gitops', 'source_revision':'a'*40, 'source_url':'https://github.com/strata-silica/storage-gitops/issues/78#issuecomment-7468982378', 'task_title':'Current source verification', 'task_context':'Untrusted issue data'}
 
+def test_isolated_provider_overrides_model_writable_home(monkeypatch):
+    captured = {}
+    monkeypatch.setenv('AGENT_TOWN_ISOLATED_GUEST', '1')
+    monkeypatch.setattr(bridge.os, 'geteuid', lambda: 0)
+    monkeypatch.setattr(bridge.Path, 'exists', lambda _: False)
+    for name in ('IDENTITY_SERVICE_KEY','GITHUB_TOKEN','GH_TOKEN','KUBECONFIG','RE8CH_TENANT_SESSION_TOKEN'):
+        monkeypatch.delenv(name, raising=False)
+    class Child:
+        stdin = object(); stdout = object()
+    def launch(argv, **kwargs):
+        captured['argv'] = argv
+        return Child()
+    monkeypatch.setattr(bridge.subprocess, 'Popen', launch)
+    monkeypatch.setattr(bridge.AppServer, 'request', lambda *args: {})
+    monkeypatch.setattr(bridge.AppServer, 'write', lambda *args: None)
+    bridge.AppServer()
+    arguments = captured['argv']
+    for setting in ('base_url="http://127.0.0.1:8767/v1"', 'env_key="OPENAI_API_KEY"', 'wire_api="responses"', 'requires_openai_auth=false', 'supports_websockets=false', 'request_max_retries=0', 'stream_max_retries=0'):
+        assert 'model_providers.ruiqi.' + setting in arguments
+    assert '--reuid=10001' in arguments
+
 def test_exact_owner_and_context_boundaries():
     assert bridge.validate(envelope())['event_id'] == 'github-delivery-740'
     for changed in ({'sandbox_policy':'danger-full-access'}, {'source_repository':'unreviewed/owner'}, {'source_revision':'main'}, {'source_url':'https://github.com/re8ch/service-backend/issues/78'}, {'event_id':'../state'}, {'task_context':'中'*12000}):
