@@ -1,0 +1,224 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-town-codex-config
+  namespace: tenant-infrastructure
+data:
+  config.toml: 'model = "gpt-6.1-sol"
+
+    model_provider = "ruiqi"
+
+    [model_providers.ruiqi]
+
+    name = "RE8CH scoped model gateway"
+
+    base_url = "http://litellm.llm-gateway.svc:4000/v1"
+
+    env_key = "AGENT_TOWN_COLLEAGUE_API_KEY"
+
+    wire_api = "responses"
+
+    requires_openai_auth = false
+
+    supports_websockets = false
+
+    request_max_retries = 1
+
+    stream_max_retries = 1
+
+    '
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-town-codex
+  namespace: tenant-infrastructure
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agent-town-codex-home
+  namespace: tenant-infrastructure
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: rbd-r640
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-town-supervisor
+  namespace: tenant-infrastructure
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: agent-town-supervisor
+  template:
+    metadata:
+      labels:
+        app: agent-town-supervisor
+        agent-town.re8ch.com/agent: centurion-aurora
+    spec:
+      serviceAccountName: agent-town-codex
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      nodeSelector:
+        kubernetes.io/hostname: r640
+        kubernetes.io/arch: amd64
+      tolerations:
+      - operator: Exists
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+      - name: prepare-home
+        image: ghcr.io/8iops/agent-town-runtime@sha256:f9537f4994e9c390d0878917821f404ae66a82765a56a1dee1424166a40ce369
+        command:
+        - python3
+        - -c
+        - from pathlib import Path; import shutil; p=Path("/state/aurora"); p.mkdir(exist_ok=True);
+          shutil.copyfile("/config/config.toml",p/"config.toml")
+        securityContext: &id001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - &id002
+          name: state
+          mountPath: /state
+        - &id003
+          name: tmp
+          mountPath: /tmp
+        - name: config
+          mountPath: /config
+          readOnly: true
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+      containers:
+      - name: official-codex
+        image: ghcr.io/8iops/agent-town-runtime@sha256:f9537f4994e9c390d0878917821f404ae66a82765a56a1dee1424166a40ce369
+        env:
+        - name: CODEX_HOME
+          value: /state/aurora
+        - name: HOME
+          value: /state/aurora
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-aurora
+        - name: AGENT_TOWN_COLLEAGUE_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: agent-town-codex-aurora
+              key: api-key
+        - name: HTTP_PROXY
+          value: http://identity-egress-gitops-headless.egress-fabric.svc.cluster.local:17893
+        - name: HTTPS_PROXY
+          value: http://identity-egress-gitops-headless.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: 127.0.0.1,localhost,.svc,.svc.cluster.local,.cluster.local
+        securityContext: *id001
+        volumeMounts:
+        - *id002
+        - *id003
+        resources:
+          requests:
+            cpu: '1'
+            memory: 2Gi
+          limits:
+            cpu: '4'
+            memory: 8Gi
+        startupProbe:
+          exec: &id004
+            command:
+            - python3
+            - -c
+            - import urllib.request;urllib.request.urlopen("http://127.0.0.1:8765/healthz",timeout=2).read()
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 30
+        readinessProbe:
+          exec: *id004
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          exec: *id004
+          periodSeconds: 30
+          timeoutSeconds: 3
+          failureThreshold: 3
+      volumes:
+      - name: state
+        persistentVolumeClaim:
+          claimName: agent-town-codex-home
+      - name: config
+        configMap:
+          name: agent-town-codex-config
+      - name: tmp
+        emptyDir:
+          sizeLimit: 1Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-town-supervisor
+  namespace: tenant-infrastructure
+spec:
+  podSelector:
+    matchLabels:
+      app: agent-town-supervisor
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress: []
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: llm-gateway
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: litellm
+    ports:
+    - port: 4000
+      protocol: TCP
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: egress-fabric
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: identity-egress
+    ports:
+    - port: 17893
+      protocol: TCP
