@@ -1,0 +1,131 @@
+name: agent-mail-task-release
+'on':
+  workflow_dispatch: null
+  pull_request:
+    paths:
+    - operations/agent-town/mail-task/**
+    - .github/workflows/agent-mail-task-release.yml
+  push:
+    branches:
+    - main
+    paths:
+    - operations/agent-town/mail-task/**
+    - .github/workflows/agent-mail-task-release.yml
+permissions:
+  contents: read
+concurrency:
+  group: agent-mail-task-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+      with:
+        go-version-file: operations/agent-town/mail-task/go.mod
+        cache: false
+    - run: go test -C operations/agent-town/mail-task ./...
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow
+        step failed; inspect this run before trusting older accepted state"}}))''
+        > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt
+          }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error
+  build:
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+      with:
+        go-version-file: operations/agent-town/mail-task/go.mod
+        cache: false
+    - name: Build immutable guest task executable
+      run: 'mkdir dist
+
+        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C operations/agent-town/mail-task
+        build -trimpath -ldflags=''-s -w -buildid='' -o "$GITHUB_WORKSPACE/dist/agent-mail-task-linux-amd64"
+        .
+
+        cd dist
+
+        sha256sum agent-mail-task-linux-amd64 > agent-mail-task-linux-amd64.sha256
+
+        '
+    - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+      with:
+        subject-path: dist/agent-mail-task-linux-amd64
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: agent-mail-task-${{ github.sha }}
+        path: dist/*
+        if-no-files-found: error
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow
+        step failed; inspect this run before trusting older accepted state"}}))''
+        > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt
+          }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: agent-mail-task-${{ github.sha }}
+        path: dist
+    - name: Publish source-addressed task assets
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: agent-mail-task-${{ github.sha }}
+      run: "set -euo pipefail\nif gh release view \"$TAG\" --repo \"$GITHUB_REPOSITORY\"\
+        \ >/dev/null 2>&1; then\n  mkdir remote\n  gh release download \"$TAG\" --repo\
+        \ \"$GITHUB_REPOSITORY\" --dir remote\n  diff -r dist remote\nelse\n  gh release\
+        \ create \"$TAG\" dist/* --repo \"$GITHUB_REPOSITORY\" --target \"$GITHUB_SHA\"\
+        \ --title \"$TAG\" --notes \"Bounded Agent guest mail task from $GITHUB_SHA.\
+        \ Verify provenance and checksum before execution.\"\nfi\n"
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow
+        step failed; inspect this run before trusting older accepted state"}}))''
+        > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt
+          }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error

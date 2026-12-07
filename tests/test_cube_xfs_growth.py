@@ -12,12 +12,12 @@ SPEC.loader.exec_module(growth)
 def state():
     return dict(regularFile=True, backingFile=str(growth.BACKING), mountSource=growth.LOOP,
                 filesystem='xfs', fileBytes=growth.OLD, loopBytes=growth.OLD,
-                filesystemBytes=growth.OLD, parentAvailableBytes=48 * growth.GIB)
+                filesystemBytes=growth.OLD, parentAvailableBytes=growth.PARENT_FLOOR + growth.TARGET - growth.OLD)
 
 
 def test_growth_keeps_parent_floor_and_exact_target():
     result = growth.plan(state())
-    assert result['growBytes'] == 16 * growth.GIB
+    assert result['growBytes'] == 11 * growth.GIB
     assert result['parentAvailableAfterBytes'] == growth.PARENT_FLOOR
 
 
@@ -25,7 +25,7 @@ def test_growth_keeps_parent_floor_and_exact_target():
     ('regularFile', False), ('backingFile', '/data/some-other-image'),
     ('mountSource', '/dev/sda2'), ('filesystem', 'ext4'),
     ('fileBytes', growth.OLD - 1), ('loopBytes', growth.TARGET),
-    ('filesystemBytes', growth.TARGET), ('parentAvailableBytes', 48 * growth.GIB - 1),
+    ('filesystemBytes', growth.TARGET), ('parentAvailableBytes', growth.PARENT_FLOOR + growth.TARGET - growth.OLD - 1),
 ])
 def test_unexpected_authority_partial_growth_or_insufficient_space_is_rejected(field, value):
     observed = state()

@@ -3,9 +3,10 @@
 - Use signed commits and pull requests for every desired-state change.
 - Never commit credentials or decrypted SOPS material.
 - Pin images and OCI/Helm artifacts by digest.
-- The production root is `clusters/re8ch`.
+- `clusters/re8ch` is the RE8CH customer desired-state root. The 8i product runtime, API, CLI and independent installation protocol are owned here.
 - Keep product runtime Deployments excluded when their authority is `product-publisher` or `control-plane-direct`.
-- GitHub Actions and the bounded cloud SSA executor are the sole delivery path.
+- Legacy RE8CH delivery contracts use their bounded cloud SSA writer. A separately reviewed customer-native invitation may authorize the independent 8i company to install/reconcile/revoke its exact inventory in RE8CH using customer-issued scoped credentials; this does not authorize reuse of legacy release credentials or bypass RBAC. Follow [the customer-native boundary](docs/CUSTOMER-NATIVE-BOUNDARY.md). Other customer environments follow their own explicit authorization policy.
+- Pillars-infra is an optional infrastructure provider consumed through explicit customer bindings and standard interfaces. Do not require Pillars or tenant-mcp to run or qualify the 8i product.
 
 - Before using RE8CH self-service or platform tools, read [docs/RE8CH-TOOLS.md](docs/RE8CH-TOOLS.md) and discover the current authenticated catalog.
 

@@ -1,0 +1,184 @@
+"""Single-agent loopback Responses relay; model credentials stay root-private."""
+import datetime as dt
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import threading
+import urllib.error
+import urllib.request
+
+from controlled_endpoint import FixedHTTPSHandler, MODEL_HOST, lease
+
+UPSTREAM = 'https://litellm.service.re8ch.com/v1/responses'
+MAX_BODY = 8 * 1024 * 1024
+MAX_EVENT = 16 * 1024 * 1024
+UUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
+
+
+def credential():
+    if os.geteuid() != 0:
+        raise ValueError('root model authority required')
+    return _credential(owner_uid=0)
+
+
+def _credential(owner_uid=0):
+    uid, user = os.getenv('RE8CH_AGENT_RUNTIME_UID', ''), os.getenv('RE8CH_AGENT_USER_ID', '')
+    if not UUID.fullmatch(uid) or not UUID.fullmatch(user):
+        raise ValueError('exact model custody identity required')
+    path = os.getenv('RE8CH_MODEL_CREDENTIAL_FILE', '')
+    if not Path(path).is_absolute():
+        raise ValueError('private model custody file required')
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, 'rb') as file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != owner_uid or stat.S_IMODE(info.st_mode) not in (0o400, 0o600):
+            raise ValueError('private model custody owner or mode differs')
+        raw = file.read(32769)
+    if len(raw) > 32768:
+        raise ValueError('model custody exceeds boundary')
+    v = json.loads(raw)
+    if set(v) != {'apiKey', 'expiresAt', 'runtimeUID', 'userId', 'organizationRef', 'custodyRef', 'authorizationId'} or v['runtimeUID'] != uid or v['userId'] != user or v['organizationRef'] != 're8ch' or v['custodyRef'] != 'credential://agent-model/' + uid:
+        raise ValueError('model custody binding differs')
+    if not isinstance(v['authorizationId'], str) or not UUID.fullmatch(v['authorizationId']):
+        raise ValueError('immutable model authorization required')
+    session_file = os.getenv('RE8CH_AGENT_SESSION_FILE', '/root/.re8ch/session.json')
+    if not Path(session_file).is_absolute():
+        raise ValueError('fixed private session metadata required')
+    fd = os.open(session_file, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, 'rb') as file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != owner_uid or stat.S_IMODE(info.st_mode) not in (0o400, 0o600):
+            raise ValueError('session metadata custody differs')
+        session_raw = file.read(32769)
+    if len(session_raw) > 32768:
+        raise ValueError('session metadata exceeds boundary')
+    metadata = json.loads(session_raw)
+    scope = metadata.get('managedScope') or {}
+    session_expiry = dt.datetime.fromisoformat(metadata['expiresAt'].replace('Z', '+00:00'))
+    if (metadata.get('runtimeUID') != uid or metadata.get('userId') != user
+            or metadata.get('organizationRef') != 're8ch' or metadata.get('custodyRef') != 'credential://agent-session/' + uid
+            or scope.get('authorizationId') != v['authorizationId'] or scope.get('runtimeUID') != uid or scope.get('userId') != user
+            or session_expiry.tzinfo is None or session_expiry <= dt.datetime.now(dt.timezone.utc)):
+        raise ValueError('active own session metadata required for model admission')
+    # Never access the UserHub session/token field or forward it to the model.
+    key = v['apiKey']
+    if not isinstance(key, str) or not 16 <= len(key) <= 16384 or any(c.isspace() for c in key):
+        raise ValueError('scoped model credential required')
+    expiry = dt.datetime.fromisoformat(v['expiresAt'].replace('Z', '+00:00'))
+    cutoff = dt.datetime.fromisoformat(os.environ['AGENT_TOWN_COLLEAGUE_EXPIRES_AT'].replace('Z', '+00:00'))
+    now = dt.datetime.now(dt.timezone.utc)
+    if expiry.tzinfo is None or cutoff.tzinfo is None or expiry > cutoff or min(expiry, cutoff) <= now:
+        raise ValueError('model grant expired or exceeds inference cutoff')
+    return key, min(expiry, session_expiry, cutoff), v['authorizationId']
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class Relay:
+    def __init__(self):
+        self.endpoint_file = os.environ['RE8CH_MODEL_ENDPOINT_FILE']
+        self.model = os.environ.get('AGENT_TOWN_MODEL_ROUTE', os.environ.get('AGENT_TOWN_MODEL', 'ruiqi/gpt-6.1-sol'))
+        if self.model not in {'ruiqi/gpt-5.6-sol', 'ruiqi/gpt-6.1-sol', 'ruiqi/gpt-6.2-sol', 'ruiqi/gpt-6.2-astra'}:
+            raise ValueError('selected organization model route required')
+        self.transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(), FixedHTTPSHandler(MODEL_HOST, self.endpoint_file))
+        self.exhausted = threading.Event()
+
+    def request(self, body):
+        if self.exhausted.is_set():
+            raise ValueError('model budget admission stopped')
+        _, native_expiry = lease(self.endpoint_file, MODEL_HOST)
+        key, credential_expiry, authorization = credential()
+        admission = min(native_expiry, credential_expiry)
+        value = json.loads(body)
+        if not isinstance(value, dict) or value.get('model') not in (self.model, self.model.removeprefix('ruiqi/')) or ('store' in value and value['store'] is not False):
+            raise ValueError('selected Responses model and store:false required')
+        value['model'] = self.model
+        value['store'] = False
+        body = json.dumps(value, separators=(',', ':')).encode()
+        request = urllib.request.Request(UPSTREAM, data=body, method='POST', headers={
+            'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json',
+            'Accept': 'application/json, text/event-stream', 'Accept-Encoding': 'identity'})
+        request.controlled_admission_deadline = admission
+        try:
+            response = self.transport.open(request, timeout=120)
+        except urllib.error.HTTPError as e:
+            if e.code == 402:
+                self.exhausted.set()
+            e.close()
+            raise
+        if response.headers.get_content_type() not in ('application/json', 'text/event-stream'):
+            response.close(); raise ValueError('unsupported model response')
+        return response, key, min(admission, getattr(response, 'controlled_expires_at', admission)), authorization
+
+
+def handler(relay):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def error(self, status):
+            body = json.dumps({'error': {'message': 'model relay admission unavailable', 'type': 'model_relay_boundary'}}).encode()
+            self.send_response(status); self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+
+        def do_POST(self):
+            response = None
+            try:
+                if self.path != '/v1/responses' or self.headers.get('Transfer-Encoding') or self.headers.get_content_type() != 'application/json':
+                    self.error(400); return
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= MAX_BODY:
+                    self.error(413); return
+                body = self.rfile.read(size)
+                if len(body) != size:
+                    self.error(400); return
+                response, key, deadline, authorization = relay.request(body)
+            except urllib.error.HTTPError as e:
+                self.error(e.code if e.code in (400, 401, 403, 402, 429) else 502); return
+            except Exception:
+                self.error(503); return
+            try:
+                is_sse = response.headers.get_content_type() == 'text/event-stream'
+                self.send_response(response.status)
+                self.send_header('Content-Type', response.headers.get('Content-Type'))
+                self.send_header('Connection', 'close'); self.end_headers(); self.close_connection = True
+                if not is_sse:
+                    raw = response.read(MAX_EVENT + 1)
+                    lease(relay.endpoint_file, MODEL_HOST)
+                    _, _, current_authorization = credential()
+                    if dt.datetime.now(dt.timezone.utc) >= deadline or current_authorization != authorization: raise ValueError('original model admission ended')
+                    if len(raw) > MAX_EVENT: raise ValueError('model response exceeds boundary')
+                    self.wfile.write(raw.replace(key.encode(), b'[credential withheld]')); return
+                event = bytearray()
+                while True:
+                    line = response.readline(MAX_EVENT + 1)
+                    if not line:
+                        if event: raise ValueError('incomplete model event')
+                        break
+                    event.extend(line)
+                    if len(event) > MAX_EVENT: raise ValueError('model event exceeds boundary')
+                    if line in (b'\n', b'\r\n'):
+                        lease(relay.endpoint_file, MODEL_HOST)
+                        _, _, current_authorization = credential()
+                        if dt.datetime.now(dt.timezone.utc) >= deadline or current_authorization != authorization: raise ValueError('original model admission ended')
+                        self.wfile.write(bytes(event).replace(key.encode(), b'[credential withheld]'))
+                        self.wfile.flush(); event.clear()
+            except Exception:
+                self.close_connection = True
+            finally:
+                response.close()
+    return Handler
+
+
+if __name__ == '__main__':
+    if os.getenv('RE8CH_RELAY_UNIX') == '1':
+        from private_relay import serve_root
+        serve_root('model', handler(Relay()))
+    else:
+        ThreadingHTTPServer(('127.0.0.1', 8767), handler(Relay())).serve_forever()

@@ -158,6 +158,9 @@ class Runner:
         self.calls.append((argv, kwargs.get("input")))
         if self.conflict and "--dry-run=server" in argv and "--force-conflicts" not in argv:
             return subprocess.CompletedProcess(argv, 1, "", "field manager conflict")
+        if argv[:2] == ["kubectl", "apply"]:
+            body=json.loads(kwargs["input"]);body["metadata"].setdefault("uid","fixture-uid")
+            return subprocess.CompletedProcess(argv,0,json.dumps(body),"")
         if argv[:2] == ["kubectl", "get"]:
             body = self.live or {"metadata": {"generation": 2}, "spec": {"replicas": 1},
                                  "status": {"observedGeneration": 2, "updatedReplicas": 1,
@@ -169,7 +172,7 @@ class Runner:
         return subprocess.CompletedProcess(argv, 0, "ok", "")
 
 
-def test_prune_deletes_toolhive_consumers_before_providers():
+def test_prune_deletes_toolhive_consumers_before_providers(monkeypatch):
     identities = [
         "toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/issuer",
         "toolhive.stacklok.dev/MCPGroup/toolhive-system/group",
@@ -194,12 +197,12 @@ def test_prune_deletes_toolhive_consumers_before_providers():
     }
     value = contract(deletion=identities)
     runner = Runner()
+    bound = []
+    monkeypatch.setattr(executor.Executor, "delete_bound", lambda self, ref: bound.append(ref))
 
     executor.Executor(runner=runner).prune(previous, set(), value, "re8ch-release/demo")
 
-    deleted_kinds = [json.loads(stdin)["kind"] for argv, stdin in runner.calls if argv[:2] == ["kubectl", "delete"]]
-    delete_commands = [argv for argv, _ in runner.calls if argv[:2] == ["kubectl", "delete"]]
-    assert all("--ignore-not-found=true" in argv for argv in delete_commands)
+    deleted_kinds = [ref["kind"] for ref in bound]
     assert deleted_kinds == [
         "VirtualMCPServer",
         "MCPServerEntry",
@@ -210,7 +213,7 @@ def test_prune_deletes_toolhive_consumers_before_providers():
     ]
 
 
-def test_prune_keeps_unknown_kinds_deterministic_after_known_consumers():
+def test_prune_keeps_unknown_kinds_deterministic_after_known_consumers(monkeypatch):
     identities = [
         "example.com/Zeta/demo/zeta",
         "toolhive.stacklok.dev/VirtualMCPServer/demo/publication",
@@ -230,15 +233,16 @@ def test_prune_keeps_unknown_kinds_deterministic_after_known_consumers():
     }
     value = contract(deletion=identities)
     runner = Runner()
+    bound = []
+    monkeypatch.setattr(executor.Executor, "delete_bound", lambda self, ref: bound.append(ref))
 
     executor.Executor(runner=runner).prune(previous, set(), value, "re8ch-release/demo")
 
-    deleted = [(json.loads(stdin)["kind"], json.loads(stdin)["metadata"]["name"])
-               for argv, stdin in runner.calls if argv[:2] == ["kubectl", "delete"]]
+    deleted = [(ref["kind"], ref["name"]) for ref in bound]
     assert deleted == [("VirtualMCPServer", "publication"), ("Alpha", "alpha"), ("Zeta", "zeta")]
 
 
-def test_prune_requires_two_exact_authorizations_for_protected_resource():
+def test_prune_requires_two_exact_authorizations_for_protected_resource(monkeypatch):
     identity = "core/PersistentVolumeClaim/demo/legacy"
     previous = {
         "inventory": [identity],
@@ -252,12 +256,14 @@ def test_prune_requires_two_exact_authorizations_for_protected_resource():
             previous, set(), contract(deletion=[identity]), "re8ch-release/demo")
 
     runner = Runner()
+    bound = []
+    monkeypatch.setattr(executor.Executor, "delete_bound", lambda self, ref: bound.append(ref))
     executor.Executor(runner=runner).prune(
         previous, set(), contract(deletion=[identity], protected_deletion=[identity]), "re8ch-release/demo")
-    deleted = [json.loads(stdin) for argv, stdin in runner.calls if argv[:2] == ["kubectl", "delete"]]
+    deleted = bound
     assert deleted == [{
         "apiVersion": "v1", "kind": "PersistentVolumeClaim",
-        "metadata": {"name": "legacy", "namespace": "demo"},
+        "name": "legacy", "namespace": "demo",
     }]
 
 
@@ -284,6 +290,7 @@ def test_reconcile_dry_runs_applies_persists_and_is_idempotent(tmp_path):
     assert "--field-manager=re8ch-release/demo" in apply_calls[1][0]
     persisted = json.loads((tmp_path / "state/state/demo.json").read_text())
     assert persisted["inventory"] == ["apps/Deployment/demo/demo"]
+    assert persisted["objectRefs"][0]["uid"] == "fixture-uid"
     assert persisted["bundleReference"] == "oci://registry.example/releases/demo"
     assert persisted["payloadDigest"] == operation["bundle"]["payloadDigest"]
     count = len(runner.calls)
@@ -421,13 +428,13 @@ def test_workload_requires_complete_rollout(status, expected_reason):
 def test_http_route_requires_accepted_parent_with_resolved_references():
     item = {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
             "metadata": {"name": "public", "namespace": "demo"}}
-    ready = {"status": {"parents": [{"conditions": [
-        {"type": "Accepted", "status": "True", "reason": "Accepted"},
-        {"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs"},
+    ready = {"metadata": {"generation": 2}, "status": {"parents": [{"conditions": [
+        {"type": "Accepted", "status": "True", "reason": "Accepted", "observedGeneration": 2},
+        {"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs", "observedGeneration": 2},
     ]}]}}
     rejected = {"status": {"parents": [{"conditions": [
         {"type": "Accepted", "status": "False", "reason": "NoMatchingParent"},
-        {"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs"},
+        {"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs", "observedGeneration": 2},
     ]}]}}
     assert executor.Executor(runner=Runner(live=ready)).healthy(item) == (
         True, "HTTPRoute accepted with resolved references")
@@ -724,3 +731,40 @@ def test_blocked_reset_resolves_accepted_bundle_after_inventory_change(tmp_path)
     contract_path.write_text(yaml.safe_dump(value))
     assert materialize.accepted_bundle(cm_path, contract_path, allow_blocked=True) == {
         "reference": state["bundleReference"], "digest": state["appliedDigest"]}
+
+def test_repeated_ssa_receipts_cannot_replace_bound_uid():
+    item={"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"demo","namespace":"demo"}}
+    calls=[]
+    def run(argv,**kwargs):
+        obj=json.loads(kwargs["input"]);obj["metadata"]["uid"]="first" if not calls else "replacement"
+        calls.append(obj)
+        return subprocess.CompletedProcess(argv,0,json.dumps(obj),"")
+    instance=executor.Executor(runner=run)
+    instance.apply([item],"reviewed",False)
+    assert executor.object_ref(item)["uid"]=="first"
+    with pytest.raises(executor.Rejected,match="server object identity"):
+        instance.apply([item],"reviewed",False)
+    assert item["metadata"]["uid"]=="first"
+
+
+@pytest.mark.parametrize("condition,observed", [
+    ("Accepted", 1), ("ResolvedRefs", 1), ("Accepted", None),
+    ("ResolvedRefs", "2"), ("Accepted", True),
+])
+def test_http_route_rejects_stale_or_invalid_condition_generation(condition, observed):
+    item = {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+            "metadata": {"name": "public", "namespace": "demo"}}
+    conditions = [{"type": kind, "status": "True", "observedGeneration":
+                   observed if kind == condition else 2} for kind in ("Accepted", "ResolvedRefs")]
+    live = {"metadata": {"generation": 2}, "status": {"parents": [{"conditions": conditions}]}}
+    assert executor.Executor(runner=Runner(live=live)).healthy(item)[0] is False
+
+
+@pytest.mark.parametrize("generation", [None, 0, "2", True])
+def test_http_route_requires_valid_live_generation(generation):
+    item = {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+            "metadata": {"name": "public", "namespace": "demo"}}
+    live = {"metadata": {"generation": generation}, "status": {"parents": [{"conditions": [
+        {"type": kind, "status": "True", "observedGeneration": 2}
+        for kind in ("Accepted", "ResolvedRefs")]}]}}
+    assert executor.Executor(runner=Runner(live=live)).healthy(item)[0] is False

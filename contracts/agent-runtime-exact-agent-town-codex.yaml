@@ -1,0 +1,48 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-agent-town-codex
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-agent-town-codex
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-exact-agent-town-codex
+    resources:
+    - apps/Deployment
+    - core/PersistentVolumeClaim
+    - core/ServiceAccount
+    - networking.k8s.io/NetworkPolicy
+    objectNames:
+    - agent-town-codex
+    - agent-town-codex-home
+    - agent-town-supervisor
+    allowClusterScoped: false
+    requireExisting: true
+    forceConflictObjects:
+    - apps/Deployment/tenant-infrastructure/agent-town-supervisor
+    - networking.k8s.io/NetworkPolicy/tenant-infrastructure/agent-town-supervisor
+  inventory:
+    digest: sha256:22db9542f2479103a843f072e09b6c4799ba823c51278bccb78961d9612fac1e
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

@@ -1,0 +1,151 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "customer": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "phase": {
+      "enum": [
+        "New",
+        "Applied",
+        "Applying",
+        "Pending",
+        "OutcomeUnknown",
+        "Revoked"
+      ]
+    },
+    "receipt": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "enum": [
+                "install",
+                "reconcile",
+                "revoke"
+              ]
+            },
+            "outcome": {
+              "enum": [
+                "applied",
+                "revoked"
+              ]
+            },
+            "installer": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "pattern": "^[0-9A-Za-z.+-]{1,40}$"
+                },
+                "sourceRevision": {
+                  "type": "string",
+                  "pattern": "^(unknown|[0-9a-f]{40})$"
+                },
+                "dirty": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "version",
+                "sourceRevision",
+                "dirty"
+              ]
+            },
+            "runtimeArtifact": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "image": {
+                      "type": "string",
+                      "pattern": "^ghcr\\.io/8iops/8i-runtime@sha256:[0-9a-f]{64}$"
+                    },
+                    "producerRepository": {
+                      "const": "8iops/agent-gitops"
+                    },
+                    "sourceRevision": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{40}$"
+                    }
+                  },
+                  "required": [
+                    "image",
+                    "producerRepository",
+                    "sourceRevision"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "installationProfile": {
+              "enum": [
+                "core",
+                "legacy"
+              ]
+            },
+            "observedHour": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:00Z$"
+            }
+          },
+          "required": [
+            "action",
+            "outcome",
+            "installer",
+            "runtimeArtifact",
+            "installationProfile",
+            "observedHour"
+          ]
+        }
+      ]
+    },
+    "workloadReadiness": {
+      "enum": [
+        "ready",
+        "pending",
+        "unknown",
+        "not_applicable"
+      ]
+    },
+    "businessVerification": {
+      "const": "not_verified"
+    },
+    "usage": {
+      "const": "not_reporting"
+    },
+    "observedHour": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:00Z$"
+    },
+    "scope": {
+      "const": "8i-core"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "customer",
+    "phase",
+    "receipt",
+    "workloadReadiness",
+    "businessVerification",
+    "usage",
+    "observedHour",
+    "scope"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

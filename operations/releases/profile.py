@@ -91,7 +91,7 @@ def validate_contract(path: Path) -> dict[str, str]:
             and authorization.get("allowClusterScoped") is False
             and bool(authorization.get("resources"))
             and bool(authorization.get("objectNames"))
-            and spec.get("lifecycle", {}).get("prune") is True
+            and (spec.get("lifecycle", {}).get("prune") is True or (source_path == "releases/agent-runtime-exact-cube-network-activation" and spec.get("lifecycle", {}).get("prune") is False))
             and source_path.startswith("releases/agent-runtime-exact-")
         )
         if source.get("renderer") != "kustomize" or not (source_path.startswith(generated_prefix) or exact_crd_authority or exact_object_authority or exact_job_authority or exact_object_create_authority):

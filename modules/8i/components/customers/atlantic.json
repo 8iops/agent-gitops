@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "customerId": "atlantic",
+  "installationId": "atlantic-tools",
+  "components": [
+    {
+      "component": "stalwart",
+      "mode": "managed"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "repository": "re8ch/service-backend",
+  "revision": "f74f0d886326a7e40073d37d8217077568deaa9d",
+  "sources": {
+    "platform/apps/tenant-mcp/tenant_tools.json": "f5ec78de223f5063fa392b8355d9a035848417e575387fc8af33b501a51a18d7",
+    "platform/apps/tenant-mcp/github_source_credentials.go": "ace9988c643c80aabb527ad623cb76ef0fab4b87f12a0350657754dcabe71ff8"
+  },
+  "credentialSchemaSHA256": "1d95e2e386bdbcf04788777376e5cdf9d5f50ec76af083d961839b07b7212ad5"
+}

@@ -44,7 +44,7 @@ class PvcRunner:
         self.patches += 1
         if self.fault == 'conflict':
             return subprocess.CompletedProcess(argv, 1, '', 'error: Operation cannot be fulfilled on persistentvolumeclaims "state": the object has been modified; please apply your changes to the latest version and try again')
-        return subprocess.CompletedProcess(argv, 0, '', '')
+        return subprocess.CompletedProcess(argv, 0, json.dumps(self.live), '')
 
 
 def apply(runner, item, dry_run=False, **kwargs):
@@ -56,6 +56,7 @@ def test_expansion_dry_run_and_write_only_patch_capacity_and_audit():
     runner = PvcRunner()
     item = pvc()
     apply(runner, item, dry_run=True)
+    assert "uid" not in item["metadata"]
     apply(runner, item)
     patches = [(args, json.loads(data)) for args, data in runner.calls if args[:2] == ['kubectl', 'patch']]
     assert len(patches) == 2
@@ -64,7 +65,7 @@ def test_expansion_dry_run_and_write_only_patch_capacity_and_audit():
     assert patches[0][1] == patches[1][1] == {
         'metadata': {'uid': 'original', 'resourceVersion': '17', 'annotations': {key: value for key, value in item['metadata']['annotations'].items() if key.startswith('delivery.re8ch.com/')}},
         'spec': {'resources': {'requests': {'storage': '4Gi'}}}}
-    assert 'uid' not in item['metadata']
+    assert item['metadata']['uid']=='original'
 
 
 @pytest.mark.parametrize('storage', ['1Gi', '1024Mi', '1073741824'])

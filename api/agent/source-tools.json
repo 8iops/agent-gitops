@@ -1,0 +1,147 @@
+[
+  {
+    "_meta": {
+      "re8ch.com/input-schema-sha256": "51da7ceec6376f5f1caac4b422cfa832718adde8bb2de8fda7940d2aff2b043f"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List agents visible in the active organization with their liveness and public activity status. Returns no private runtime details.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "agent_directory_list"
+  },
+  {
+    "_meta": {
+      "re8ch.com/input-schema-sha256": "6491f01b35cbb5b3f9c737ece35269e4f2d929e8f2448d7e14e4d0220aea901f"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Describe this temporary MCP session to coworkers using only a public display name and coarse activity category. Tool calls already create the temporary Agent automatically.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "activityCategory": {
+          "description": "Coarse public activity: coordination, research, planning, implementation, review, testing, security, release, operations, reporting, or waiting_approval",
+          "type": "string"
+        },
+        "displayName": {
+          "description": "Short public name for this temporary Agent session",
+          "type": "string"
+        }
+      },
+      "required": [
+        "displayName",
+        "activityCategory"
+      ],
+      "type": "object"
+    },
+    "name": "agent_session_describe"
+  },
+  {
+    "_meta": {
+      "re8ch.com/input-schema-sha256": "652e2b24b0e9c5de4bbf0074d436586ca10303a341321528d62654b9d2136a34"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Read a published workflow for a natural-language task. The current Agent interprets it using its existing tools and approvals.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "instruction": {
+          "description": "The user's current task in natural language",
+          "type": "string"
+        },
+        "skillRef": {
+          "description": "Published dynamic skill reference returned by dynamic_skill_search",
+          "type": "string"
+        }
+      },
+      "required": [
+        "skillRef",
+        "instruction"
+      ],
+      "type": "object"
+    },
+    "name": "dynamic_skill_load"
+  },
+  {
+    "_meta": {
+      "re8ch.com/input-schema-sha256": "d5bfabf87ee6448b945d28058052d031c252a4cd7bd6215e0b059b403bca6f21"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Search reviewed internal and tenant-specific workflows visible to the authenticated active organization. Use tenant_self_service_capabilities first for supported resource operations; use this search to find procedures and integrations not represented by static tools.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "description": "Search phrase describing the capability needed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "name": "dynamic_skill_search"
+  },
+  {
+    "_meta": {
+      "re8ch.com/input-schema-sha256": "68a5f069481193096c90ca2a5703b0d151bda6964303e9988b4f2bb419b14b9a"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Submit a tenant workflow draft for platform review. Drafts cannot be loaded or executed.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "description": "What this tenant-specific workflow does",
+          "type": "string"
+        },
+        "name": {
+          "description": "Stable lowercase skill name",
+          "type": "string"
+        },
+        "visibility": {
+          "description": "Use personal to make the reviewed workflow visible only to this authenticated user; default is tenant",
+          "type": "string"
+        },
+        "workflow": {
+          "description": "Instructions for the current Agent to follow after review",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "workflow"
+      ],
+      "type": "object"
+    },
+    "name": "dynamic_skill_submit"
+  }
+]

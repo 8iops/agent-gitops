@@ -1,0 +1,24 @@
+{
+  "repository": "re8ch/service-backend",
+  "revision": "fb0e6a2f9fcef6cd33613c2c547a49cead559a9a",
+  "exportMethod": "real Go SDK initialized tools/list from server.skillMCP; selected existing five names",
+  "sdk": {
+    "module": "github.com/modelcontextprotocol/go-sdk",
+    "version": "v1.7.0"
+  },
+  "sources": {
+    "platform/apps/tenant-mcp/go.mod": "17adcd45cc2314236711a032c7fd4adc03df1d4188f20d992557c790e8746c21",
+    "platform/apps/tenant-mcp/go.sum": "d56063d4240ae4874883cb1d2a182ca32e2aa27e86aafae32894677e82150a22",
+    "platform/apps/tenant-mcp/main.go": "7a525c789a2b8a1393ebb985009c07ddb19f1f93902a476ea1c2b750d6fb2e0c",
+    "platform/apps/tenant-mcp/skills.go": "ac328334408888cdea3624f44e9fa4c6f71bb1e788bb0ef3c828b592bc5bf301",
+    "platform/apps/tenant-mcp/agent_directory.go": "28ca56107362b2727fa2069c76be998ec3a773fcfddded1dacf97df0808965e9",
+    "platform/apps/tenant-mcp/auth.go": "fedbbe1f8d10c4c7a9b277b87cf6a283f38801c77fc36e787a768c5cb744098e",
+    "platform/apps/tenant-mcp/organization_context.go": "6acde56d55f4f91ffe7c97ed3057568c73861f13c11bc026c73ffa4999d655a4",
+    "platform/apps/tenant-mcp/agent_presence_observer.go": "ce621f77b73fa46c768e81face77a5e13c586efd0383d7e999af2836899459e6",
+    "platform/apps/tenant-mcp/main_test.go": "841fa3fb22754d60a8b5a5b6a4a8c2dd94d15e55f0386e85da9b7590ac513dd0",
+    "platform/apps/tenant-mcp/http_test.go": "b933960a9b11889d7ccea05214e6c15c986eb9eb04e1e4a06890453c165e418c",
+    "platform/apps/tenant-mcp/agent_directory_test.go": "6d711d608944e2e34930d7263c285e4114bcec2dd0d79aad9c334a28c1a763da",
+    "platform/apps/tenant-mcp/agent_presence_observer_test.go": "c3802c095174d299a761e305b4cd5971ac67c251ba19c00ca34e392e2d46e9c6"
+  },
+  "exportSHA256": "0ff9cf5343eee7ef9ea05c12169270ceeda12d86a2be255f4875e48ce17b74ad"
+}

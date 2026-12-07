@@ -36,6 +36,8 @@ class RestrictedRunner:
         if argv[:2]==['kubectl','apply']:
             assert VALUE in kwargs['input'] and '"sops"' not in kwargs['input']
             if self.fail=='apply':return subprocess.CompletedProcess(argv,1,VALUE,VALUE)
+            applied=json.loads(kwargs['input']);applied['metadata']['uid']='fixture-restricted-uid'
+            return subprocess.CompletedProcess(argv,0,json.dumps(applied),'')
         return subprocess.CompletedProcess(argv,0,'','')
 
 def request_fixture(tmp_path):

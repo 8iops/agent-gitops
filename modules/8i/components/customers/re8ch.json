@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "customerId": "re8ch",
+  "installationId": "re8ch-agent",
+  "components": [
+    {
+      "component": "litellm",
+      "mode": "managed"
+    },
+    {
+      "component": "agent-town",
+      "mode": "managed"
+    },
+    {
+      "component": "sandbox",
+      "mode": "managed"
+    },
+    {
+      "component": "connectool",
+      "mode": "managed"
+    },
+    {
+      "component": "toolhive",
+      "mode": "managed"
+    }
+  ],
+  "preset": "agent-environment"
+}

@@ -1,0 +1,277 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-town-codex
+  namespace: tenant-infrastructure
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agent-town-codex-home
+  namespace: tenant-infrastructure
+spec:
+  accessModes:
+  - ReadWriteOnce
+  storageClassName: rbd-r640
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-town-supervisor
+  namespace: tenant-infrastructure
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: agent-town-supervisor
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: agent-town-supervisor
+        saas.re8ch.com/tenant: platform
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                - r640
+      automountServiceAccountToken: false
+      containers:
+      - command:
+        - python
+        - /app/agent_town_supervisor.py
+        env:
+        - name: IDENTITY_REST_URL
+          value: http://supabase-identity-rest.supabase-identity.svc:3000
+        - name: IDENTITY_SERVICE_KEY
+          valueFrom:
+            secretKeyRef:
+              key: service-role-key
+              name: tenant-provider-identity
+        - name: AGENT_FEDERATION_CHANNEL_REF
+          value: re8ch-github-enterprise
+        - name: AGENT_TOWN_MAX_ACTIVE
+          value: '10'
+        - name: AGENT_TOWN_POLL_SECONDS
+          value: '45'
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:c45f84cd835d3925d3c60e87db275b758a0e22327d36767b1cc036bf1e00e55a
+        imagePullPolicy: IfNotPresent
+        name: supervisor
+        resources:
+          limits:
+            cpu: 100m
+            memory: 96Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      - name: event-pump
+        image: ghcr.io/8iops/agent-town-runtime@sha256:5f2ecb2e3b734812aa51560b2271a6257bf89802a31b3eed51fbd00c5345d5a3
+        command:
+        - python3
+        - /app/event_pump.py
+        env:
+        - name: IDENTITY_REST_URL
+          value: http://supabase-identity-rest.supabase-identity.svc:3000
+        - name: IDENTITY_SERVICE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: tenant-provider-identity
+              key: service-role-key
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-aurora
+        - name: AGENT_TOWN_CHANNEL_REF
+          value: re8ch-github-enterprise
+        - name: AGENT_TOWN_EXECUTOR_TRANSPORT
+          value: managed-cube
+        - name: AGENT_TOWN_CUSTODY_TOKEN_SOURCE
+          value: projected-service-account
+        - name: PUMP_STATE
+          value: /pump-state
+        - name: HTTP_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: HTTPS_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: 127.0.0.1,localhost,.svc,.svc.cluster.local
+        - name: AGENT_TOWN_TASK_REF
+          value: ''
+        securityContext:
+          runAsUser: 10002
+          runAsGroup: 10002
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        volumeMounts:
+        - name: pump-state
+          mountPath: /pump-state
+          subPath: pump-cube-aurora
+        - name: pump-tmp
+          mountPath: /tmp
+        - name: pump-sa
+          mountPath: /var/run/secrets/agent-town-pump
+          readOnly: true
+        startupProbe:
+          exec:
+            command:
+            - python3
+            - /app/event_pump.py
+            - --health
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 60
+        readinessProbe:
+          exec:
+            command:
+            - python3
+            - /app/event_pump.py
+            - --health
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          exec:
+            command:
+            - python3
+            - /app/event_pump.py
+            - --health
+          periodSeconds: 30
+          timeoutSeconds: 3
+          failureThreshold: 6
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: harbor-registry-pull
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
+      tolerations:
+      - operator: Exists
+      shareProcessNamespace: false
+      serviceAccountName: agent-town-pump
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      enableServiceLinks: false
+      initContainers:
+      - name: prepare-pump-state
+        image: ghcr.io/8iops/agent-town-runtime@sha256:5f2ecb2e3b734812aa51560b2271a6257bf89802a31b3eed51fbd00c5345d5a3
+        command:
+        - python3
+        - -c
+        - "import os,stat\np='/pump-volume/pump-cube-aurora'\ntry:\n os.mkdir(p,0o700);os.chown(p,10002,10002)\n\
+          except FileExistsError:\n s=os.lstat(p)\n if not stat.S_ISDIR(s.st_mode)\
+          \ or s.st_uid!=10002 or stat.S_IMODE(s.st_mode)!=0o700:raise RuntimeError('existing\
+          \ private pump state differs')"
+        securityContext:
+          runAsUser: 0
+          runAsGroup: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+            add:
+            - CHOWN
+        volumeMounts:
+        - name: pump-state
+          mountPath: /pump-volume
+      volumes:
+      - name: pump-state
+        persistentVolumeClaim:
+          claimName: agent-town-codex-home
+      - name: pump-tmp
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: pump-sa
+        projected:
+          defaultMode: 292
+          sources:
+          - serviceAccountToken:
+              path: token
+              expirationSeconds: 600
+          - configMap:
+              name: kube-root-ca.crt
+              items:
+              - key: ca.crt
+                path: ca.crt
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-town-supervisor
+  namespace: tenant-infrastructure
+spec:
+  podSelector:
+    matchLabels:
+      app: agent-town-supervisor
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: supabase-identity
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: rest
+    ports:
+    - port: 3000
+      protocol: TCP
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: advanced-fabric-doh
+    - ipBlock:
+        cidr: 10.43.0.10/32
+    ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: egress-fabric
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: identity-egress
+    ports:
+    - port: 17893
+      protocol: TCP

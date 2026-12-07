@@ -1,0 +1,219 @@
+"""Supervise the existing private relays and isolated official event driver.
+
+The Federation pump stays outside the guest. This process owns no queue or
+provider credential and never starts an inference timer.
+"""
+import datetime as dt
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import time
+
+CODE = Path('/opt/agent-town')
+ROOT = Path('/root/.re8ch')
+CONFIG = ROOT / 'runtime-launcher.json'
+UUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
+FILES = ('mcp_proxy.py', 'controlled_endpoint.py', 'model_relay.py',
+         'private_relay.py', 'isolated_runtime.py', 'bridge.py', 'event_transport.py')
+STOP = False
+
+
+def private(path, directory=False):
+    info = path.lstat()
+    if (info.st_uid != 0 or not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
+            or stat.S_IMODE(info.st_mode) != (0o700 if directory else 0o600)):
+        raise ValueError('private launcher custody differs')
+
+
+def configuration():
+    private(ROOT, True); private(CONFIG)
+    fd = os.open(CONFIG, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, 'rb') as stream:
+        raw = stream.read(8193)
+    if len(raw) > 8192:
+        raise ValueError('launcher configuration exceeds boundary')
+    value = json.loads(raw)
+    validate(value)
+    return value
+
+
+def validate(value):
+    if (set(value) != {'agentRef', 'runtimeUID', 'userId', 'model', 'cutoff'}
+            or not re.fullmatch(r'centurion-[a-z]+', str(value['agentRef']))
+            or not UUID.fullmatch(str(value['runtimeUID'])) or not UUID.fullmatch(str(value['userId']))
+            or value['model'] not in {'gpt-6.1-sol', 'gpt-5.6-sol'}):
+        raise ValueError('exact economical managed runtime configuration required')
+    expiry = dt.datetime.fromisoformat(value['cutoff'].replace('Z', '+00:00'))
+    if expiry.tzinfo is None:
+        raise ValueError('explicit inference cutoff required')
+    info = CODE.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) & 0o022:
+        raise ValueError('trusted installed runtime required')
+    for name in FILES:
+        info = (CODE / name).lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) & 0o022:
+            raise ValueError('trusted installed runtime file differs')
+
+
+def configure(arguments):
+    parser = argparse.ArgumentParser()
+    for name in ('agent-ref', 'runtime-uid', 'user-id', 'model', 'cutoff'):
+        parser.add_argument('--' + name, required=True)
+    args = parser.parse_args(arguments)
+    value = {'agentRef': args.agent_ref, 'runtimeUID': args.runtime_uid,
+             'userId': args.user_id, 'model': args.model, 'cutoff': args.cutoff}
+    private(ROOT, True); validate(value)
+    if os.path.lexists(CONFIG):
+        old = configuration()
+        if any(old[k] != value[k] for k in ('agentRef', 'runtimeUID', 'userId')):
+            raise ValueError('existing launcher identity differs')
+    os.environ.clear(); os.environ.update(environment(value))
+    from mcp_proxy import sealed_session
+    sealed_session()
+    temporary = ROOT / ('runtime-launcher-' + os.urandom(8).hex() + '.pending')
+    fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'w') as stream:
+        json.dump(value, stream, sort_keys=True); stream.flush(); os.fsync(stream.fileno())
+    os.replace(temporary, CONFIG)
+    fd = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try: os.fsync(fd)
+    finally: os.close(fd)
+
+
+def environment(value):
+    # No inherited model, GitHub, identity-service, proxy or shell credentials.
+    return {'PATH': '/usr/bin:/bin', 'HOME': '/root', 'PYTHONDONTWRITEBYTECODE': '1',
+            'PYTHONNOUSERSITE': '1', 'RE8CH_RELAY_UNIX': '1',
+            'RE8CH_AGENT_USER_ID': value['userId'], 'RE8CH_AGENT_RUNTIME_UID': value['runtimeUID'],
+            'RE8CH_AGENT_CUSTODY_ORGANIZATION': 're8ch', 'RE8CH_MCP_ORGANIZATION': 'admin',
+            'RE8CH_AGENT_SESSION_FILE': str(ROOT / 'session.json'),
+            'RE8CH_TOOLS_ENDPOINT_FILE': str(ROOT / 'tools-endpoint.json'),
+            'RE8CH_MODEL_CREDENTIAL_FILE': str(ROOT / 'model-credential.json'),
+            'RE8CH_MODEL_ENDPOINT_FILE': str(ROOT / 'model-endpoint.json'),
+            'AGENT_TOWN_AGENT_REF': value['agentRef'], 'AGENT_TOWN_MODEL': value['model'],
+            'AGENT_TOWN_MODEL_ROUTE': 'ruiqi/' + value['model'],
+            'AGENT_TOWN_COLLEAGUE_EXPIRES_AT': value['cutoff']}
+
+
+def snapshot(value, state, children):
+    path = ROOT / 'runtime-launcher-status.json'
+    temporary = ROOT / 'runtime-launcher-status.pending'
+    fd = os.open(temporary, os.O_CREAT | os.O_TRUNC | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'w') as stream:
+        json.dump({'agentRef': value['agentRef'], 'runtimeUID': value['runtimeUID'],
+                   'model': value['model'], 'state': state,
+                   'observedAt': dt.datetime.now(dt.timezone.utc).isoformat(),
+                   'children': {name: {'pid': child.pid, 'running': child.poll() is None}
+                                for name, child in children.items()}}, stream)
+        stream.flush(); os.fsync(stream.fileno())
+    os.replace(temporary, path)
+
+
+def terminate(children):
+    # Stop the isolated driver before its relays; preserve all checkpoints.
+    for name in ('isolated_runtime.py', 'model_relay.py', 'mcp_proxy.py'):
+        child = children.get(name)
+        if child and child.poll() is None:
+            child.terminate()
+            try: child.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                child.kill(); child.wait(timeout=3)
+
+
+def ensure():
+    value = configuration()
+    # Only custody-owning processes validate these files; no credential is
+    # returned to the provider, event envelope or model environment.
+    os.environ.clear(); os.environ.update(environment(value))
+    from controlled_endpoint import lease, MODEL_HOST, TOOLS_HOST
+    from mcp_proxy import sealed_session
+    from model_relay import credential
+    sealed_session(); lease(str(ROOT / 'tools-endpoint.json'), TOOLS_HOST)
+    lease(str(ROOT / 'model-endpoint.json'), MODEL_HOST); credential()
+    fd = os.open(ROOT / 'runtime-launcher.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    info = os.fstat(fd)
+    if info.st_uid != 0 or not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600:
+        raise ValueError('launcher lock custody differs')
+    try:
+        try: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError: pass
+        else:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            subprocess.Popen(['/usr/bin/python3', '-s', '-B', str(CODE / 'guest_launcher.py')],
+                env={'PATH': '/usr/bin:/bin', 'HOME': '/root'}, cwd='/', close_fds=True,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True)
+    finally: os.close(fd)
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        try:
+            path = ROOT / 'relay/event.sock'; info = path.lstat()
+            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600:
+                raise ValueError('private event listener differs')
+            with socket.socket(socket.AF_UNIX) as connection:
+                connection.settimeout(1); connection.connect(str(path))
+            return
+        except (OSError, ValueError): time.sleep(.25)
+    raise ValueError('private event driver startup unavailable')
+
+
+def main():
+    if os.geteuid() != 0:
+        raise ValueError('fixed trusted guest launcher required')
+    if sys.argv[1:2] == ['--configure']:
+        configure(sys.argv[2:]); return
+    if sys.argv[1:] not in ([], ['--ensure']):
+        raise ValueError('fixed trusted guest launcher required')
+    if sys.argv[1:] == ['--ensure']:
+        ensure(); return
+    value = configuration(); env = environment(value)
+    fd = os.open(ROOT / 'runtime-launcher.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    info = os.fstat(fd)
+    if info.st_uid != 0 or not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600:
+        raise ValueError('launcher lock custody differs')
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    def stop(*_):
+        global STOP
+        STOP = True
+    signal.signal(signal.SIGTERM, stop); signal.signal(signal.SIGINT, stop)
+    delay = 2
+    while not STOP:
+        children = {}
+        try:
+            for name in ('mcp_proxy.py', 'model_relay.py', 'isolated_runtime.py'):
+                if name == 'isolated_runtime.py':
+                    deadline = time.monotonic() + 15
+                    while time.monotonic() < deadline and not STOP:
+                        if any(p.poll() is not None for p in children.values()):
+                            raise ValueError('private relay unavailable')
+                        if all((ROOT / 'relay' / (x + '.sock')).is_socket() for x in ('mcp', 'model')):
+                            break
+                        time.sleep(.25)
+                    else: raise ValueError('private relay startup unavailable')
+                children[name] = subprocess.Popen(['/usr/bin/python3', '-s', '-B', str(CODE / name)],
+                    env=env, cwd='/', stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, close_fds=True)
+            snapshot(value, 'listening', children)
+            while not STOP and all(p.poll() is None for p in children.values()):
+                snapshot(value, 'listening', children); time.sleep(5)
+        except Exception:
+            snapshot(value, 'waiting-for-owned-custody', children)
+        finally:
+            terminate(children)
+        if not STOP:
+            time.sleep(delay); delay = min(delay * 2, 60)
+    snapshot(value, 'stopped', {})
+
+
+if __name__ == '__main__':
+    try: main()
+    except Exception:
+        print('managed guest launcher unavailable', file=sys.stderr); sys.exit(1)

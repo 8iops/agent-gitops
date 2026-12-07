@@ -93,14 +93,14 @@ master and does not alter host networking or other platform services.
 
 ## Online growth of the dedicated XFS pool
 
-The reviewed node pool is 41 GiB. For an existing 25 GiB pool, use
+The reviewed node pool is 52 GiB. For an existing 41 GiB pool, use
 `grow_node_xfs.py` on its owning host through the bounded operator SSH path.
 First run without `--apply` and record the backing file, loop capacity, XFS
 geometry and parent-filesystem bytes in the Issue. Confirm project quota has no
 separate hard limit (`xfs_quota -x -c 'report -h -p' /data/cube-recovery/cubelet`).
 
 The one-shot guard accepts only the exact existing backing file, `/dev/loop0`
-mount and 25→41 GiB transition, leaving at least 32 GiB available on the parent
+mount and 41→52 GiB transition, leaving at least 32 GiB available on the parent
 filesystem. `--apply` allocates only the new tail, refreshes the loop device and
 runs online `xfs_growfs`; it never truncates, reformats, unmounts or removes data.
 Capture the returned before/after sizes and `df`/`xfs_info` readback. An unexpected

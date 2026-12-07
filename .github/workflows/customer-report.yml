@@ -1,0 +1,151 @@
+name: customer-report
+permissions:
+  contents: read
+concurrency:
+  group: customer-report
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+    - run: python3 -m pip install -r customers/requirements.txt
+    - id: plan
+      run: 'python3 - >> "$GITHUB_OUTPUT" <<''PY''
+
+        import json,sys
+
+        sys.path.insert(0,''customers'')
+
+        import customer_registry
+
+        items=customer_registry.targets(customer_registry.load())
+
+        print(''matrix=''+json.dumps({''include'':items}))
+
+        print(''count=''+str(len(items)))
+
+        PY'
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python3 - <<''PYFAIL''
+
+        import datetime as dt,json,os
+
+        value={''schemaVersion'':1,''outcome'':''failed'',''observedHour'':dt.datetime.now(dt.timezone.utc).strftime(''%Y-%m-%dT%H:00Z''),''runId'':os.environ.get(''GITHUB_RUN_ID''),''job'':os.environ.get(''GITHUB_JOB''),''health'':{''status'':''unknown'',''reason'':''observation
+        failed; previous successful report is not refreshed''}}
+
+        with open(os.environ[''RUNNER_TEMP'']+''/workflow-failure.json'',''w'') as f:json.dump(value,f)
+
+        PYFAIL'
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 7
+        if-no-files-found: error
+  observe:
+    needs: plan
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: ${{ matrix.environment }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CUSTOMER_ID: ${{ matrix.id }}
+      CUSTOMER_KUBE_API_SERVER: ${{ secrets.CUSTOMER_KUBE_API_SERVER }}
+      CUSTOMER_API_CA_PEM: ${{ secrets.CUSTOMER_API_CA_PEM }}
+      CUSTOMER_REPORT_BINDING: ${{ secrets.CUSTOMER_REPORT_BINDING }}
+      CUSTOMER_REPORT_AUDIENCE: ${{ secrets.CUSTOMER_REPORT_AUDIENCE }}
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+    - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
+      with:
+        version: v1.33.1
+    - run: python3 -m pip install -r customers/requirements.txt
+    - name: Acquire dedicated customer report identity
+      run: 'python3 - <<''PY''
+
+        import json,os,urllib.request,urllib.parse
+
+        audience=os.environ[''CUSTOMER_REPORT_AUDIENCE'']
+
+        if not audience:raise SystemExit(''customer reporting identity not configured'')
+
+        url=os.environ[''ACTIONS_ID_TOKEN_REQUEST_URL'']+''&''+urllib.parse.urlencode({''audience'':audience})
+
+        req=urllib.request.Request(url,headers={''Authorization'':''Bearer ''+os.environ[''ACTIONS_ID_TOKEN_REQUEST_TOKEN'']})
+
+        with urllib.request.urlopen(req,timeout=20) as response:token=json.load(response)[''value'']
+
+        if not token or any(c in token for c in ''\r\n\x00''):raise SystemExit(''invalid report identity'')
+
+        print(''::add-mask::''+token)
+
+        os.chmod(os.environ[''GITHUB_ENV''],0o600)
+
+        with open(os.environ[''GITHUB_ENV''],''a'') as f:f.write(''CUSTOMER_REPORT_TOKEN=''+token+''\n'')
+
+        PY
+
+        '
+    - name: Prepare private transport
+      run: python3 customers/transport.py
+    - name: Probe scoped reads and denied writes
+      shell: bash
+      run: "set -euo pipefail\nreadarray -t scope < <(python3 - <<'PY'\nimport json,os\nb=json.loads(os.environ['CUSTOMER_REPORT_BINDING'])\n\
+        for k in ('namespace','recordName','deploymentName'):print(b[k])\nPY\n)\nns=\"${scope[0]}\"; record=\"${scope[1]}\"\
+        ; deployment=\"${scope[2]}\"\ntest \"$(kubectl auth can-i get \"configmap/$record\" -n \"$ns\" 2>/dev/null)\"\
+        \ = yes\ntest \"$(kubectl auth can-i get \"deployment/$deployment\" -n \"$ns\" 2>/dev/null)\" = yes\nfor\
+        \ request in 'list nodes' 'list pods' 'list configmaps' 'get secrets' 'impersonate users'; do\n  read -r\
+        \ -a parts <<< \"$request\"\n  test \"$(kubectl auth can-i \"${parts[@]}\" -n \"$ns\" 2>/dev/null)\" = no\n\
+        done\nfor verb in create update patch delete deletecollection; do\n  test \"$(kubectl auth can-i \"$verb\"\
+        \ \"configmap/$record\" -n \"$ns\" 2>/dev/null)\" = no\n  test \"$(kubectl auth can-i \"$verb\" \"deployment/$deployment\"\
+        \ -n \"$ns\" 2>/dev/null)\" = no\ndone\ntest \"$(kubectl auth can-i get configmap/unrelated-report-probe\
+        \ -n \"$ns\" 2>/dev/null)\" = no\ntest \"$(kubectl auth can-i get deployment/unrelated-report-probe -n \"\
+        $ns\" 2>/dev/null)\" = no\n"
+    - name: Collect allowlisted product observation
+      run: 'mkdir -m700 "$RUNNER_TEMP/customer-report"
+
+        python3 customers/collect.py "$RUNNER_TEMP/customer-report/report.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: customer-report-${{ matrix.id }}
+        path: ${{ runner.temp }}/customer-report/report.json
+        retention-days: 7
+        if-no-files-found: error
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python3 - <<''PYFAIL''
+
+        import datetime as dt,json,os
+
+        value={''schemaVersion'':1,''outcome'':''failed'',''observedHour'':dt.datetime.now(dt.timezone.utc).strftime(''%Y-%m-%dT%H:00Z''),''runId'':os.environ.get(''GITHUB_RUN_ID''),''job'':os.environ.get(''GITHUB_JOB''),''health'':{''status'':''unknown'',''reason'':''observation
+        failed; previous successful report is not refreshed''}}
+
+        with open(os.environ[''RUNNER_TEMP'']+''/workflow-failure.json'',''w'') as f:json.dump(value,f)
+
+        PYFAIL'
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt
+          }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 7
+        if-no-files-found: error
+'on':
+  schedule:
+  - cron: 17 */6 * * *
+  workflow_dispatch: null
