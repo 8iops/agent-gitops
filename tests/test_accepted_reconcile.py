@@ -36,7 +36,7 @@ def test_replay_requires_exact_healthy_acceptance(tmp_path,monkeypatch,fault):
 def test_matrix_and_workflow_have_no_publishing_inputs(monkeypatch):
     monkeypatch.chdir(ROOT)
     matrix=replay_matrix()
-    assert len(matrix)==28
+    assert len(matrix)==29
     assert sum(p['release-id']=='agent-runtime-exact-cube-network-activation' for p in matrix)==1
     assert any(item["release-id"] == "agent-runtime-exact-cube-egress-maintenance" for item in matrix)
     assert sum(p["release-id"] == "agent-runtime-exact-eighti-runtime" for p in matrix) == 1
