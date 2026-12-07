@@ -5,7 +5,7 @@
 - Pin images and OCI/Helm artifacts by digest.
 - `clusters/re8ch` is the RE8CH customer desired-state root. The 8i product runtime, API, CLI and independent installation protocol are owned here.
 - Keep product runtime Deployments excluded when their authority is `product-publisher` or `control-plane-direct`.
-- For RE8CH production, GitHub Actions and the bounded cloud SSA executor remain the sole delivery path. Independent customer environments may use the native Rust installer with explicit customer credentials and scoped ownership; follow that customer environment policy.
+- Legacy RE8CH delivery contracts use their bounded cloud SSA writer. A separately reviewed customer-native invitation may authorize the independent 8i company to install/reconcile/revoke its exact inventory in RE8CH using customer-issued scoped credentials; this does not authorize reuse of legacy release credentials or bypass RBAC. Follow [the customer-native boundary](docs/CUSTOMER-NATIVE-BOUNDARY.md). Other customer environments follow their own explicit authorization policy.
 - Pillars-infra is an optional infrastructure provider consumed through explicit customer bindings and standard interfaces. Do not require Pillars or tenant-mcp to run or qualify the 8i product.
 
 - Before using RE8CH self-service or platform tools, read [docs/RE8CH-TOOLS.md](docs/RE8CH-TOOLS.md) and discover the current authenticated catalog.

@@ -37,6 +37,9 @@ pub struct Target {
     #[serde(rename = "leaseUID")]
     pub lease_uid: String,
     pub installation_id: String,
+    /// Optional customer invitation commitment; never a substitute for API authorization.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_digest: Option<String>,
 }
 pub struct Installer {
     pub api: Kube,
@@ -338,6 +341,14 @@ impl Installer {
             self.lock["runtimeArtifact"] == install["runtimeArtifact"],
             "runtime artifact lock mismatch"
         );
+        if let Some(digest) = &self.target.grant_digest {
+            ensure!(
+                digest.strip_prefix("sha256:").is_some_and(|v| v.len() == 64
+                    && v.bytes()
+                        .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))),
+                "invalid customer grant commitment"
+            );
+        }
         let image = text(&self.lock["runtimeArtifact"], "image")?;
         ensure!(
             image.contains("@sha256:") && !image.contains("tenant-mcp"),
@@ -474,7 +485,7 @@ impl Installer {
             found.push(json!({"resource":key,"status":status,"workloadStatus":live.as_ref().map(|v|&v["status"])}));
         }
         Ok(
-            json!({"phase":state["phase"],"observations":found,"businessVerified":false,"mutated":false}),
+            json!({"phase":state["phase"],"runtimeReceipt":state["runtimeReceipt"],"observations":found,"businessVerified":false,"mutated":false}),
         )
     }
     pub async fn plan(&self, action: &str) -> Result<Value> {
@@ -620,11 +631,16 @@ impl Installer {
         );
         let mut record = self.record().await?;
         let mut state = self.state(&record)?;
+        // The invoking revoke package is not evidence of the installed artifact.
+        let prior_receipt = state["runtimeReceipt"].clone();
         if action == "install" && state["phase"] == "Revoked" {
             archive_revocation(&mut state)?;
         }
-        state["componentOwners"] = self.package["installation"]["componentOwners"].clone();
-        state["retainedReferences"] = self.package["installation"]["retainedReferences"].clone();
+        if action != "revoke" {
+            state["componentOwners"] = self.package["installation"]["componentOwners"].clone();
+            state["retainedReferences"] =
+                self.package["installation"]["retainedReferences"].clone();
+        }
         let objects = self.objects()?.clone();
         for mut obj in objects {
             let kind = text(&obj, "kind")?.to_string();
@@ -835,10 +851,25 @@ impl Installer {
         } else {
             "Applied"
         });
-        state["objectsDigest"] = self.package["installation"]["objectsDigest"].clone();
+        if action != "revoke" {
+            state["objectsDigest"] = self.package["installation"]["objectsDigest"].clone();
+        }
         if action == "revoke" {
             archive_revocation(&mut state)?;
         }
+        // A failed final CAS never publishes a fresh successful receipt. Keep the
+        // prior receipt throughout Applying/OutcomeUnknown and GET-only status.
+        let mut receipt = json!({"schemaVersion":1,"action":action,
+            "outcome":if action=="revoke" {"revoked"} else {"applied"},
+            "verification":"not_inferred", "installer":crate::build_info::build_info(),
+            "runtimeArtifact":if action=="revoke" {prior_receipt["runtimeArtifact"].clone()} else {self.lock["runtimeArtifact"].clone()},
+            "installationProfile":if action=="revoke" {prior_receipt["installationProfile"].as_str().unwrap_or("legacy")} else {self.package["installation"]["installationProfile"].as_str().unwrap_or("legacy")},
+            "packageDigest":commitment(&self.package), "objectsDigest":state["objectsDigest"],
+            "observedUnixHour":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs()/3600});
+        if let Some(digest) = &self.target.grant_digest {
+            receipt["grantDigest"] = json!(digest);
+        }
+        state["runtimeReceipt"] = receipt;
         self.save(&mut record, &state).await?;
         self.fence().await?;
         let mut lease = self
