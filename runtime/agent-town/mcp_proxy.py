@@ -6,7 +6,9 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import stat
+import struct
 import threading
 import time
 import urllib.error
@@ -26,6 +28,9 @@ class BoundaryError(ValueError):
     pass
 
 class UnknownSession(BoundaryError):
+    pass
+
+class ResponseBoundaryError(BoundaryError):
     pass
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -97,16 +102,19 @@ class Proxy:
     def __init__(self):
         # Do not send a login token through an inherited HTTP proxy.
         self.transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-        self.sessions = set()
+        self.sessions = {}
         self.lock = threading.Lock()
 
     def request(self, method, body, headers):
         access, refresh, organization = sealed_session()
         session_id = headers.get('Mcp-Session-Id')
-        if session_id:
-            with self.lock:
+        with self.lock:
+            now = time.monotonic()
+            self.sessions = {key: seen for key, seen in self.sessions.items() if now - seen < 900}
+            if session_id:
                 if session_id not in self.sessions:
                     raise UnknownSession('MCP session was not established by this agent proxy')
+                self.sessions[session_id] = now
         accepted = {'Authorization': 'Bearer ' + access, 'X-RE8CH-Tenant': organization,
                     'Accept': 'application/json, text/event-stream'}
         for key in ('Mcp-Protocol-Version', 'Mcp-Session-Id', 'Last-Event-Id'):
@@ -119,7 +127,19 @@ class Proxy:
             validate_message(body)
             accepted['Content-Type'] = 'application/json'
         request = urllib.request.Request(UPSTREAM, data=body if method == 'POST' else None, headers=accepted, method=method)
-        response = self.transport.open(request, timeout=180)
+        try:
+            response = self.transport.open(request, timeout=180)
+        except urllib.error.HTTPError as error:
+            if session_id and error.code in (404, 410):
+                with self.lock:
+                    self.sessions.pop(session_id, None)
+            raise
+        secrets = tuple(v.encode() for v in (access, refresh) if v)
+        for name in ('Content-Type', 'Mcp-Session-Id', 'Mcp-Protocol-Version'):
+            value = response.headers.get(name, '')
+            if len(value) > 1024 or '\r' in value or '\n' in value or any(secret in value.encode() for secret in secrets):
+                response.close()
+                raise BoundaryError('unsafe upstream transport header')
         new_session = response.headers.get('Mcp-Session-Id')
         if new_session:
             if len(new_session) > 1024:
@@ -129,11 +149,11 @@ class Proxy:
                 if len(self.sessions) >= 128 and new_session not in self.sessions:
                     response.close()
                     raise BoundaryError('MCP session capacity reached')
-                self.sessions.add(new_session)
+                self.sessions[new_session] = time.monotonic()
         if method == 'DELETE' and session_id:
             with self.lock:
-                self.sessions.discard(session_id)
-        return response, tuple(v.encode() for v in (access, refresh) if v)
+                self.sessions.pop(session_id, None)
+        return response, secrets
 
 
 def handler(proxy):
@@ -143,8 +163,10 @@ def handler(proxy):
         def log_message(self, *_):
             pass  # Never log request bodies, transport headers or credentials.
 
-        def reject(self, status):
+        def reject(self, status, allow=None):
             self.send_response(status)
+            if allow:
+                self.send_header('Allow', allow)
             self.send_header('Content-Length', '0')
             self.send_header('Connection', 'close')
             self.end_headers()
@@ -167,12 +189,29 @@ def handler(proxy):
                     raise BoundaryError('unexpected transport body')
                 body = self.rfile.read(length) if length else b''
                 response, secrets = proxy.request(self.command, body, self.headers)
+                content_type = response.headers.get('Content-Type', 'application/json')
+                event_stream = content_type.split(';', 1)[0].strip().lower() == 'text/event-stream'
+                prepared = None
+                if not event_stream:
+                    try:
+                        prepared = response.read(MAX_RESPONSE + 1)
+                        if len(prepared) > MAX_RESPONSE:
+                            raise ResponseBoundaryError('MCP response exceeds boundary')
+                    finally:
+                        response.close()
             except urllib.error.HTTPError as error:
+                allow = None
+                if error.code == 405:
+                    values = {v.strip() for v in error.headers.get('Allow', '').split(',')}
+                    allow = ', '.join(sorted(values & {'GET', 'POST', 'DELETE'})) or 'POST'
                 error.close()
-                self.reject(error.code if error.code in {400, 401, 403, 404, 409, 410, 429} else 502)
+                self.reject(error.code if error.code in {400, 401, 403, 404, 405, 409, 410, 429} else 502, allow)
                 return
             except UnknownSession:
                 self.reject(404)
+                return
+            except ResponseBoundaryError:
+                self.reject(502)
                 return
             except (BoundaryError, KeyError, ValueError, OSError):
                 self.reject(503)
@@ -182,7 +221,6 @@ def handler(proxy):
                 return
             try:
                 self.send_response(response.status)
-                content_type = response.headers.get('Content-Type', 'application/json')
                 self.send_header('Content-Type', content_type)
                 for name in ('Mcp-Session-Id', 'Mcp-Protocol-Version'):
                     if response.headers.get(name):
@@ -190,18 +228,33 @@ def handler(proxy):
                 self.send_header('Connection', 'close')
                 self.end_headers()
                 self.close_connection = True
-                total = 0
+                if prepared is not None:
+                    for secret in secrets:
+                        prepared = prepared.replace(secret, b'[credential withheld]')
+                    self.wfile.write(prepared)
+                    return
+                event = bytearray()
                 while True:
                     line = response.readline(MAX_RESPONSE + 1)
                     if not line:
+                        if event:
+                            raise ResponseBoundaryError('incomplete upstream MCP event')
                         break
-                    total += len(line)
-                    if total > MAX_RESPONSE:
-                        break
-                    for secret in secrets:
-                        line = line.replace(secret, b'[credential withheld]')
-                    self.wfile.write(line)
-                    self.wfile.flush()
+                    event.extend(line)
+                    if len(event) > MAX_RESPONSE:
+                        raise ResponseBoundaryError('MCP event exceeds boundary')
+                    if line in (b'\n', b'\r\n'):
+                        raw = bytes(event)
+                        for secret in secrets:
+                            raw = raw.replace(secret, b'[credential withheld]')
+                        self.wfile.write(raw)
+                        self.wfile.flush()
+                        event.clear()
+            except ResponseBoundaryError:
+                # Success headers may already exist for SSE. Reset the transport
+                # rather than report an incomplete JSON-RPC event as normal EOF.
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+                self.connection.close()
             except (BrokenPipeError, OSError):
                 pass
             finally:

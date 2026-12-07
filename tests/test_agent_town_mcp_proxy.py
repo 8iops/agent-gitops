@@ -3,6 +3,7 @@ import datetime as dt
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
+import http.client
 import os
 from pathlib import Path
 import threading
@@ -74,6 +75,11 @@ class Upstream(BaseHTTPRequestHandler):
 
     def log_message(self, *_): pass
 
+    def do_GET(self):
+        self.send_response(405)
+        self.send_header('Allow', 'POST')
+        self.end_headers()
+
     def do_POST(self):
         raw = self.rfile.read(int(self.headers['Content-Length']))
         self.calls.append({'path': self.path, 'headers': self.headers, 'body': json.loads(raw)})
@@ -87,11 +93,21 @@ class Upstream(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b'not forwarded credential diagnostics')
             return
+        if self.mode == 'gone':
+            self.send_response(404)
+            self.end_headers()
+            return
         self.send_response(200)
-        self.send_header('Mcp-Session-Id', 'own-agent-session')
-        self.send_header('Content-Type', 'application/json')
+        self.send_header('Mcp-Session-Id', self.headers['Authorization'] if self.mode == 'header-echo' else 'own-agent-session')
+        self.send_header('Content-Type', 'text/event-stream' if self.mode == 'large-sse' else 'application/json')
         self.send_header('Set-Cookie', 'never-forward=this')
         self.end_headers()
+        if self.mode == 'large-json':
+            self.wfile.write(b'{"result":"' + b'x' * 2048 + b'"}')
+            return
+        if self.mode == 'large-sse':
+            self.wfile.write(b'data: {"result":"' + b'x' * 2048 + b'"}\n\n')
+            return
         result = {'jsonrpc': '2.0', 'id': 1, 'result': {'tools': [{'name': 'tenant_self_service_capabilities'}]}}
         if self.mode == 'echo':
             result['result']['diagnostic'] = self.headers['Authorization']
@@ -159,3 +175,51 @@ def test_transport_reloads_atomic_session_replacement_and_rejects_expiry(custody
     with pytest.raises(urllib.error.HTTPError) as rejected: call(url)
     assert rejected.value.code == 503
     assert len(Upstream.calls) == before
+
+
+def test_sse_method_negotiation_preserves_405_and_post_still_works(servers):
+    url, _ = servers
+    with pytest.raises(urllib.error.HTTPError) as rejected:
+        urllib.request.urlopen(url, timeout=3)
+    assert rejected.value.code == 405
+    assert rejected.value.headers['Allow'] == 'POST'
+    with call(url) as result:
+        assert result.status == 200
+
+
+def test_expired_and_abandoned_transport_sessions_do_not_exhaust_proxy(servers):
+    url, scoped = servers
+    for _ in range(3):
+        Upstream.mode = 'ok'
+        with call(url) as result: assert result.status == 200
+        Upstream.mode = 'gone'
+        with pytest.raises(urllib.error.HTTPError) as rejected:
+            call(url, {'Mcp-Session-Id': 'own-agent-session'})
+        assert rejected.value.code == 404
+        assert 'own-agent-session' not in scoped.sessions
+    scoped.sessions.update({f'abandoned-{n}': time.monotonic() - 901 for n in range(128)})
+    Upstream.mode = 'ok'
+    with call(url) as result: assert result.status == 200
+    assert len(scoped.sessions) == 1
+
+
+def test_contaminated_headers_and_oversized_json_never_commit_success(servers, monkeypatch):
+    url, scoped = servers
+    Upstream.mode = 'header-echo'
+    with pytest.raises(urllib.error.HTTPError) as rejected: call(url)
+    assert rejected.value.code == 503
+    assert not scoped.sessions
+    Upstream.mode = 'large-json'
+    monkeypatch.setattr(proxy, 'MAX_RESPONSE', 1024)
+    with pytest.raises(urllib.error.HTTPError) as rejected: call(url)
+    assert rejected.value.code == 502
+    assert rejected.value.read() == b''
+
+
+def test_oversized_sse_event_interrupts_transport_instead_of_normal_eof(servers, monkeypatch):
+    url, _ = servers
+    Upstream.mode = 'large-sse'
+    monkeypatch.setattr(proxy, 'MAX_RESPONSE', 1024)
+    with pytest.raises((ConnectionResetError, http.client.IncompleteRead)):
+        with call(url) as result:
+            result.read()
