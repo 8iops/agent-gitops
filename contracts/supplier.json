@@ -1,0 +1,23 @@
+{
+  "apiVersion": "gitops.suppliers/v1alpha1",
+  "kind": "SupplierBoundary",
+  "supplier": "8i",
+  "sourceRepository": "8iops/agent-gitops",
+  "interfacePath": "modules/8i/installation.schema.json",
+  "migration": {
+    "state": "independent-repository"
+  },
+  "consumerProfiles": {
+    "re8ch": "modules/8i/components/customers/re8ch.json",
+    "re8ch-atlantic": "modules/8i/components/customers/atlantic.json"
+  },
+  "configurationCustody": "legacy-customer-profiles-pending-reviewed-extraction",
+  "customerDataOwner": "customer",
+  "publicSourcePolicy": [
+    "product-code",
+    "schemas",
+    "synthetic-fixtures",
+    "reviewed-logical-references"
+  ],
+  "runtimeActivation": "requires-customer-scoped-binding-and-explicit-writer-handoff"
+}
