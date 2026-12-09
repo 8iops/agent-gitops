@@ -12,6 +12,10 @@ on:
         type: string
         required: true
         default: contracts/agent-runtime-domain-ai-operations.yaml
+      expected_source_commit:
+        description: Optional approved main SHA; native delivery always binds this before publication
+        type: string
+        default: ''
       reuse_digest:
         description: Reuse a signed digest from this exact release repository after a rejected first attempt
         type: string
@@ -29,13 +33,29 @@ on:
         type: boolean
         default: false
       force_takeover:
-        description: Force only the reviewed Helm ownership conflicts during one-time takeover
+        description: Force only reviewed legacy ownership conflicts within the existing contract allowlist
+        type: boolean
+        default: false
+      force_object:
+        description: Legacy exact single object; blank both selectors retains the whole contract force allowlist
+        type: string
+        default: ''
+      force_objects:
+        description: Optional nonempty JSON array of exact allowlisted objects; exclusive with force_object
+        type: string
+        default: ''
+      inspect_native_auth:
+        description: Read-only fixed native ToolHive auth diagnosis with redacted output
         type: boolean
         default: false
       reset_blocked:
         description: Clear a blocked accepted release without applying runtime objects
         type: boolean
         default: false
+env:
+  CLOUD_SSA_WRITER_PROTOCOL: ${{ vars.CLOUD_SSA_WRITER_PROTOCOL }}
+  REVIEWED_FORCE_OBJECT: ${{ inputs.force_object }}
+  REVIEWED_FORCE_OBJECTS: ${{ inputs.force_objects }}
 concurrency:
   group: agent-runtime-static-release-${{ inputs.contract }}
   cancel-in-progress: false
@@ -56,6 +76,31 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+      - name: Enforce approved main source before publication
+        env: {EXPECTED_SOURCE_COMMIT: '${{ inputs.expected_source_commit }}'}
+        run: |
+          set -euo pipefail
+          if [[ -n "$EXPECTED_SOURCE_COMMIT" ]]; then
+            [[ "$EXPECTED_SOURCE_COMMIT" =~ ^[a-f0-9]{40}$ && "$EXPECTED_SOURCE_COMMIT" == "$GITHUB_SHA" ]] || exit 1
+          fi
+      - name: Validate exact force selection
+        env: {CONTRACT: '${{ inputs.contract }}', FORCE_TAKEOVER: '${{ inputs.force_takeover }}'}
+        run: |
+          python operations/releases/force_selection.py --contract "$CONTRACT" --enabled "$FORCE_TAKEOVER" > /dev/null
+      - name: Validate read-only native inspection
+        env:
+          INSPECT: '${{ inputs.inspect_native_auth }}'
+          CONTRACT: '${{ inputs.contract }}'
+          EXECUTE: '${{ inputs.execute }}'
+          DRY_RUN: '${{ inputs.dry_run }}'
+          FORCE: '${{ inputs.force_takeover }}'
+        run: |
+          python - <<'PYINSPECT'
+          import os
+          if os.environ["INSPECT"] == "true":
+              if os.environ["CONTRACT"] != "contracts/agent-runtime-domain-toolhive-system.yaml" or any(os.environ[k] == "true" for k in ["EXECUTE", "DRY_RUN", "FORCE"]):
+                  raise SystemExit("native inspection is fixed-scope and read-only")
+          PYINSPECT
       - id: profile
         env: {CONTRACT: '${{ inputs.contract }}'}
         run: python operations/releases/profile.py --contract "$CONTRACT" --github-output "$GITHUB_OUTPUT"
@@ -71,7 +116,7 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   compile-sign:
-    if: github.ref == 'refs/heads/main' && inputs.mode != 'reconcile'
+    if: github.ref == 'refs/heads/main' && inputs.mode != 'reconcile' && !inputs.inspect_native_auth
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -90,8 +135,7 @@ jobs:
         with: {fetch-depth: 0}
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
         with: {version: v1.33.1}
-      - uses: fluxcd/flux2/action@dede56a8fdcd1e0edca28630a979a51415bb56f8
-        with: {version: '2.9.5'}
+      - uses: ./.github/actions/setup-gitops-cli
       - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
         with: {install-dir: '${{ runner.temp }}/cosign'}
       - name: Isolate Docker credentials
@@ -137,7 +181,7 @@ jobs:
               --output "$RUNNER_TEMP/release.bundle" > "$RUNNER_TEMP/bundle-metadata.json"
             install -d "$RUNNER_TEMP/oci"
             cp "$RUNNER_TEMP/release.bundle" "$RUNNER_TEMP/bundle-metadata.json" "$RUNNER_TEMP/oci/"
-            flux push artifact "${reference}:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
+            gitops artifact push "${reference}:run-${GITHUB_RUN_ID}" --path "$RUNNER_TEMP/oci" --reproducible \
               --source "https://github.com/${GITHUB_REPOSITORY}" --revision "main@sha1:${GITHUB_SHA}" \
               --annotations "delivery.re8ch.com/release-id=${fields[2]}" \
               --annotations "delivery.re8ch.com/mode=shadow" \
@@ -183,8 +227,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
         with: {version: v1.33.1}
-      - uses: fluxcd/flux2/action@dede56a8fdcd1e0edca28630a979a51415bb56f8
-        with: {version: '2.9.5'}
+      - uses: ./.github/actions/setup-gitops-cli
       - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
         with: {install-dir: '${{ runner.temp }}/cosign'}
       - name: Isolate Docker credentials
@@ -203,29 +246,32 @@ jobs:
           echo "620a9d7e3352ababeca6908cea24a6e8b14ce89a448ddbd3f94f1ef3398f470a  $RUNNER_TEMP/sops" | sha256sum --check
           chmod +x "$RUNNER_TEMP/sops"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Select next SOPS key for the exact Doubao contract
+        if: inputs.contract == 'contracts/agent-runtime-exact-doubao-auth.yaml'
+        env: {SELECTED_SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY_NEXT }}'}
+        run: |
+          test -n "$SELECTED_SOPS_AGE_KEY"
+          printf 'SOPS_AGE_KEY<<SOPS_KEY_EOF\n%s\nSOPS_KEY_EOF\n' "$SELECTED_SOPS_AGE_KEY" >> "$GITHUB_ENV"
+      - name: Select current SOPS key for other contracts
+        if: inputs.contract != 'contracts/agent-runtime-exact-doubao-auth.yaml'
+        env: {SELECTED_SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY }}'}
+        run: |
+          test -n "$SELECTED_SOPS_AGE_KEY"
+          printf 'SOPS_AGE_KEY<<SOPS_KEY_EOF\n%s\nSOPS_KEY_EOF\n' "$SELECTED_SOPS_AGE_KEY" >> "$GITHUB_ENV"
       - name: Acquire exact OIDC identity
         env:
           EXECUTOR_AUDIENCE: '${{ needs.validate.outputs.audience }}'
           TARGET_CLUSTER: '${{ needs.validate.outputs.cluster }}'
-          KUBE_API_CA: '${{ secrets.KUBE_API_CA_PEM }}'
+          KUBE_API_CA_PEM: '${{ secrets.KUBE_API_CA_PEM }}'
         run: |
           set -euo pipefail
-          printf '%s' "$KUBE_API_CA" > "$RUNNER_TEMP/re8ch-ca.crt"
           curl -fsS --get -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" --data-urlencode "audience=$EXECUTOR_AUDIENCE" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL" > "$RUNNER_TEMP/oidc.json"
           token="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["value"])' "$RUNNER_TEMP/oidc.json")"
           echo "::add-mask::$token"
           kubeconfig="$RUNNER_TEMP/executor.kubeconfig"
-          case "$TARGET_CLUSTER" in
-            re8ch) api_server=https://kube-api.service.re8ch.com ;;
-            re8ch-atlantic) api_server=https://2.29.219.31:6443 ;;
-            *) echo "unsupported target cluster: $TARGET_CLUSTER" >&2; exit 1 ;;
-          esac
-          kubectl config --kubeconfig "$kubeconfig" set-cluster "$TARGET_CLUSTER" --server="$api_server" \
-            --certificate-authority="$RUNNER_TEMP/re8ch-ca.crt" --embed-certs=true
-          kubectl config --kubeconfig "$kubeconfig" set-credentials release-executor --token="$token"
-          kubectl config --kubeconfig "$kubeconfig" set-context release-executor --cluster="$TARGET_CLUSTER" --user=release-executor
-          kubectl config --kubeconfig "$kubeconfig" use-context release-executor
+          export KUBECONFIG="$kubeconfig"
+          EXECUTOR_TOKEN="$token" python operations/releases/kube_endpoint.py
           echo "KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
           echo "EXECUTOR_AUDIENCE=$EXECUTOR_AUDIENCE" >> "$GITHUB_ENV"
       - name: Inspect tenant executor authorization
@@ -242,7 +288,6 @@ jobs:
       - name: Verify signed artifact and perform bounded server-side preflight
         env:
           CONTRACT: '${{ inputs.contract }}'
-          SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY }}'
           OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference }}'
           OCI_DIGEST: '${{ needs.compile-sign.outputs.digest }}'
           RELEASE_ID: '${{ needs.validate.outputs.release-id }}'
@@ -263,18 +308,14 @@ jobs:
             --insecure-ignore-tlog "$immutable" >/dev/null || \
           cosign verify --certificate-identity '${{ needs.validate.outputs.signer }}' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com "$immutable" >/dev/null
-          flux pull artifact "${OCI_REFERENCE}@${OCI_DIGEST}" --output "$RUNNER_TEMP/pulled"
+          gitops artifact pull "${OCI_REFERENCE}@${OCI_DIGEST}" --output "$RUNNER_TEMP/pulled"
           python operations/releases/operation_materialize.py hydrate --configmap "$RUNNER_TEMP/state-cm.json" --state-dir "$root" --release-id "$RELEASE_ID"
           request_args=(request --contract "$CONTRACT" --metadata "$RUNNER_TEMP/pulled/bundle-metadata.json" \
             --state-dir "$root" --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/operation.json")
           if [[ '${{ inputs.force_takeover }}' == true ]]; then
             request_args+=(--action force-reconcile)
-            while IFS= read -r object; do request_args+=(--force-object "$object"); done < <(
-              python - "$CONTRACT" <<'PY'
-          import sys,yaml
-          for value in yaml.safe_load(open(sys.argv[1]))["spec"]["authorization"].get("forceConflictObjects", []): print(value)
-          PY
-            )
+            python operations/releases/force_selection.py --contract "$CONTRACT" --enabled true > "$RUNNER_TEMP/force-objects.txt"
+            while IFS= read -r object; do request_args+=(--force-object "$object"); done < "$RUNNER_TEMP/force-objects.txt"
           fi
           python operations/releases/operation_materialize.py "${request_args[@]}"
           python operations/releases/ssa_preflight.py --contract "$CONTRACT" --operation "$RUNNER_TEMP/operation.json" \
@@ -308,8 +349,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415 # v4
         with: {version: v1.33.1}
-      - uses: fluxcd/flux2/action@dede56a8fdcd1e0edca28630a979a51415bb56f8
-        with: {version: '2.9.5'}
+      - uses: ./.github/actions/setup-gitops-cli
       - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
         with: {install-dir: '${{ runner.temp }}/cosign'}
       - name: Isolate Docker credentials
@@ -328,40 +368,44 @@ jobs:
           echo "620a9d7e3352ababeca6908cea24a6e8b14ce89a448ddbd3f94f1ef3398f470a  $RUNNER_TEMP/sops" | sha256sum --check
           chmod +x "$RUNNER_TEMP/sops"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Select next SOPS key for the exact Doubao contract
+        if: inputs.contract == 'contracts/agent-runtime-exact-doubao-auth.yaml'
+        env: {SELECTED_SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY_NEXT }}'}
+        run: |
+          test -n "$SELECTED_SOPS_AGE_KEY"
+          printf 'SOPS_AGE_KEY<<SOPS_KEY_EOF\n%s\nSOPS_KEY_EOF\n' "$SELECTED_SOPS_AGE_KEY" >> "$GITHUB_ENV"
+      - name: Select current SOPS key for other contracts
+        if: inputs.contract != 'contracts/agent-runtime-exact-doubao-auth.yaml'
+        env: {SELECTED_SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY }}'}
+        run: |
+          test -n "$SELECTED_SOPS_AGE_KEY"
+          printf 'SOPS_AGE_KEY<<SOPS_KEY_EOF\n%s\nSOPS_KEY_EOF\n' "$SELECTED_SOPS_AGE_KEY" >> "$GITHUB_ENV"
       - name: Acquire exact OIDC identity
         env:
           EXECUTOR_AUDIENCE: '${{ needs.validate.outputs.audience }}'
           TARGET_CLUSTER: '${{ needs.validate.outputs.cluster }}'
-          KUBE_API_CA: '${{ secrets.KUBE_API_CA_PEM }}'
+          KUBE_API_CA_PEM: '${{ secrets.KUBE_API_CA_PEM }}'
         run: |
           set -euo pipefail
-          printf '%s' "$KUBE_API_CA" > "$RUNNER_TEMP/re8ch-ca.crt"
           curl -fsS --get -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" --data-urlencode "audience=$EXECUTOR_AUDIENCE" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL" > "$RUNNER_TEMP/oidc.json"
           token="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["value"])' "$RUNNER_TEMP/oidc.json")"
           echo "::add-mask::$token"
           kubeconfig="$RUNNER_TEMP/executor.kubeconfig"
-          case "$TARGET_CLUSTER" in
-            re8ch) api_server=https://kube-api.service.re8ch.com ;;
-            re8ch-atlantic) api_server=https://2.29.219.31:6443 ;;
-            *) echo "unsupported target cluster: $TARGET_CLUSTER" >&2; exit 1 ;;
-          esac
-          kubectl config --kubeconfig "$kubeconfig" set-cluster "$TARGET_CLUSTER" --server="$api_server" \
-            --certificate-authority="$RUNNER_TEMP/re8ch-ca.crt" --embed-certs=true
-          kubectl config --kubeconfig "$kubeconfig" set-credentials release-executor --token="$token"
-          kubectl config --kubeconfig "$kubeconfig" set-context release-executor --cluster="$TARGET_CLUSTER" --user=release-executor
-          kubectl config --kubeconfig "$kubeconfig" use-context release-executor
+          export KUBECONFIG="$kubeconfig"
+          EXECUTOR_TOKEN="$token" python operations/releases/kube_endpoint.py
           echo "KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
           echo "EXECUTOR_AUDIENCE=$EXECUTOR_AUDIENCE" >> "$GITHUB_ENV"
       - name: Pull signed digest, resume durable state and reconcile
+        id: reconcile
         env:
           CONTRACT: '${{ inputs.contract }}'
-          SOPS_AGE_KEY: '${{ secrets.SOPS_AGE_KEY }}'
           OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference }}'
           OCI_DIGEST: '${{ needs.compile-sign.outputs.digest }}'
           RELEASE_ID: '${{ needs.validate.outputs.release-id }}'
           TARGET_NAMESPACE: '${{ needs.validate.outputs.namespace }}'
         run: |
+          cat > "$RUNNER_TEMP/shared-writer-body.sh" <<'RE8CH_WRITER_BODY'
           set -euo pipefail
           root="$RUNNER_TEMP/executor-state"
           install -d "$RUNNER_TEMP/pulled" "$root/state" "$root/results/$RELEASE_ID"
@@ -382,7 +426,7 @@ jobs:
             --insecure-ignore-tlog "$immutable" >/dev/null || \
           cosign verify --certificate-identity '${{ needs.validate.outputs.signer }}' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com "$immutable" >/dev/null
-          flux pull artifact "${OCI_REFERENCE}@${OCI_DIGEST}" --output "$RUNNER_TEMP/pulled"
+          gitops artifact pull "${OCI_REFERENCE}@${OCI_DIGEST}" --output "$RUNNER_TEMP/pulled"
           python operations/releases/operation_materialize.py hydrate --configmap "$RUNNER_TEMP/state-cm.json" --state-dir "$root" --release-id "$RELEASE_ID"
           request_args=(request --contract "$CONTRACT" --metadata "$RUNNER_TEMP/pulled/bundle-metadata.json" \
             --state-dir "$root" --reference "$OCI_REFERENCE" --digest "$OCI_DIGEST" --output "$RUNNER_TEMP/operation.json")
@@ -390,12 +434,8 @@ jobs:
             request_args+=(--action reset)
           elif [[ '${{ inputs.force_takeover }}' == true ]]; then
             request_args+=(--action force-reconcile)
-            while IFS= read -r object; do request_args+=(--force-object "$object"); done < <(
-              python - "$CONTRACT" <<'PY'
-          import sys,yaml
-          for value in yaml.safe_load(open(sys.argv[1]))["spec"]["authorization"].get("forceConflictObjects", []): print(value)
-          PY
-            )
+            python operations/releases/force_selection.py --contract "$CONTRACT" --enabled true > "$RUNNER_TEMP/force-objects.txt"
+            while IFS= read -r object; do request_args+=(--force-object "$object"); done < "$RUNNER_TEMP/force-objects.txt"
           fi
           python operations/releases/operation_materialize.py "${request_args[@]}"
           executor_status=0
@@ -408,11 +448,32 @@ jobs:
             python operations/releases/refresh_kubeconfig.py
             kubectl patch configmap "$state_name" -n "$TARGET_NAMESPACE" --type merge --patch-file "$RUNNER_TEMP/state-patch.json"
           fi
+          cp "$RUNNER_TEMP/result.json" "$RUNNER_TEMP/apply-result.json"
           cp "$RUNNER_TEMP/result.json" static-release-result.json
           exit "$executor_status"
+          RE8CH_WRITER_BODY
+          python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
       - name: Observe runtime health (read-only)
         if: always()
-        run: python operations/releases/observe_runtime.py
+        env:
+          RECONCILE_SUCCEEDED: ${{ steps.reconcile.outcome == 'success' && 'true' || 'false' }}
+        run: |
+          args=()
+          if [[ "$RECONCILE_SUCCEEDED" == true && -f "$RUNNER_TEMP/operation.json" ]]; then
+            args+=(--require-healthy)
+          fi
+          python operations/releases/observe_runtime.py "${args[@]}"
+      - name: Persist final observed receipt through bounded writer
+        if: always() && steps.reconcile.outcome == 'success'
+        env:
+          CONTRACT: '${{ inputs.contract }}'
+        run: |
+          cat > "$RUNNER_TEMP/persist-observed.sh" <<'RE8CH_OBSERVED_BODY'
+          set -euo pipefail
+          python operations/releases/refresh_kubeconfig.py
+          python operations/releases/persist_observed_result.py --root "$RUNNER_TEMP" --contract "$CONTRACT"
+          RE8CH_OBSERVED_BODY
+          python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/persist-observed.sh"
       - name: Preserve independent observation
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -435,3 +496,50 @@ jobs:
           path: '${{ runner.temp }}/workflow-failure.json'
           retention-days: 30
           if-no-files-found: error
+  inspect-native-auth:
+    if: github.ref == 'refs/heads/main' && inputs.inspect_native_auth && needs.validate.result == 'success'
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: ${{ needs.validate.outputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+    - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
+      with:
+        version: v1.33.1
+    - run: python -m pip install --disable-pip-version-check 'PyYAML>=6.0.2' 'jsonschema>=4.23'
+    - name: Acquire exact OIDC identity
+      env:
+        EXECUTOR_AUDIENCE: ${{ needs.validate.outputs.audience }}
+        TARGET_CLUSTER: ${{ needs.validate.outputs.cluster }}
+        KUBE_API_CA_PEM: ${{ secrets.KUBE_API_CA_PEM }}
+      run: "set -euo pipefail\ncurl -fsS --get -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" --data-urlencode\
+        \ \"audience=$EXECUTOR_AUDIENCE\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL\" > \"$RUNNER_TEMP/oidc.json\"\ntoken=\"$(python\
+        \ -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"value\"])' \"$RUNNER_TEMP/oidc.json\")\"\necho \"::add-mask::$token\"\
+        \nkubeconfig=\"$RUNNER_TEMP/executor.kubeconfig\"\nexport KUBECONFIG=\"$kubeconfig\"\nEXECUTOR_TOKEN=\"$token\" python\
+        \ operations/releases/kube_endpoint.py\necho \"KUBECONFIG=$kubeconfig\" >> \"$GITHUB_ENV\"\necho \"EXECUTOR_AUDIENCE=$EXECUTOR_AUDIENCE\"\
+        \ >> \"$GITHUB_ENV\"\n"
+    - name: Read fixed native auth evidence without raw logs
+      run: python operations/releases/inspect_native_auth.py --output "$RUNNER_TEMP/native-auth-summary.json"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: native-auth-summary-${{ github.run_id }}
+        path: ${{ runner.temp }}/native-auth-summary.json
+        retention-days: 7
+        if-no-files-found: error
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow
+        step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error

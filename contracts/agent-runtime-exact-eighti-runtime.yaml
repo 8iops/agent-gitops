@@ -1,0 +1,47 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-eighti-runtime
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-eighti-runtime
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-exact-eighti-runtime
+    resources:
+    - apps/Deployment
+    - core/Service
+    - core/ServiceAccount
+    - gateway.networking.k8s.io/HTTPRoute
+    objectNames:
+    - eighti-runtime
+    allowClusterScoped: false
+    requireExisting: false
+  inventory:
+    digest: sha256:849f6e0dc86a8a54ff0ebddd5243d8ec891b7ab29a53d30af8425a52e39f25c2
+  lifecycle:
+    prune: true
+    healthTimeoutSeconds: 180
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist:
+    - apps/Deployment/tenant-infrastructure/eighti-runtime
+    - core/Service/tenant-infrastructure/eighti-runtime
+    - core/ServiceAccount/tenant-infrastructure/eighti-runtime
+    - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/eighti-runtime

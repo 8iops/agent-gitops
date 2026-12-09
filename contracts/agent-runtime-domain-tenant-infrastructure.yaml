@@ -27,15 +27,17 @@ spec:
     - apps/Deployment
     - cilium.io/CiliumNetworkPolicy
     - core/ConfigMap
-    - core/PersistentVolumeClaim
     - core/Service
     - core/ServiceAccount
     - gateway.networking.k8s.io/HTTPRoute
     - networking.k8s.io/NetworkPolicy
     - policy/PodDisruptionBudget
+    - tenancy.re8ch.com/TenantServiceInstance
     objectNames:
     - admin-api
+    - mcp-catalog-runtime
     - postgresql-provider
+    - postgresql-provider-egress
     - tenant-api
     - tenant-api-gateway
     - tenant-billing-auth-center
@@ -43,9 +45,7 @@ spec:
     - tenant-control-controller
     - tenant-credential-redemption
     - tenant-infrastructure
-    - tenant-native-mcp
     - tenant-platform-modules
-    - tenant-platform-state
     - tenant-provider-reconciler
     - tenant-runtime-image-cache
     - tenant-self-service-capabilities
@@ -55,11 +55,12 @@ spec:
     - apps/DaemonSet/tenant-infrastructure/tenant-runtime-image-cache
     - apps/Deployment/tenant-infrastructure/admin-api
     - apps/Deployment/tenant-infrastructure/tenant-api
-    - apps/Deployment/tenant-infrastructure/tenant-control-controller
     - apps/Deployment/tenant-infrastructure/postgresql-provider
     - apps/Deployment/tenant-infrastructure/tenant-provider-reconciler
     - cilium.io/CiliumNetworkPolicy/tenant-infrastructure/tenant-api-gateway
+    - cilium.io/CiliumNetworkPolicy/tenant-infrastructure/postgresql-provider-egress
     - core/ConfigMap/tenant-infrastructure/tenant-platform-modules
+    - core/Secret/tenant-infrastructure/mcp-catalog-database
     - core/Service/tenant-infrastructure/admin-api
     - core/Service/tenant-infrastructure/tenant-api
     - core/Service/tenant-infrastructure/tenant-control-controller
@@ -70,6 +71,7 @@ spec:
     - core/ServiceAccount/tenant-infrastructure/tenant-control-controller
     - core/ServiceAccount/tenant-infrastructure/postgresql-provider
     - core/ServiceAccount/tenant-infrastructure/tenant-provider-reconciler
+    - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/agent-session-custody
     - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-billing-auth-center
     - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-billing-read
     - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-credential-redemption
@@ -80,8 +82,9 @@ spec:
     - networking.k8s.io/NetworkPolicy/tenant-infrastructure/tenant-control-controller
     - networking.k8s.io/NetworkPolicy/tenant-infrastructure/postgresql-provider
     - policy/PodDisruptionBudget/tenant-infrastructure/tenant-control-controller
+    - tenancy.re8ch.com/TenantServiceInstance/tenant-infrastructure/mcp-catalog-runtime
   inventory:
-    digest: sha256:c61fb07c85cfc93e6e1469af0b21491f9ef9ffe1f82859cd0708283968b85426
+    digest: sha256:f70825f8640a563bf824fd22cf6ecd5b04b5e610e6b00a3cdd875726967b0de1
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

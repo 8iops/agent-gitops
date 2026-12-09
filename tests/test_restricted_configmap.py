@@ -36,6 +36,8 @@ class RestrictedRunner:
         if argv[:2]==['kubectl','apply']:
             assert VALUE in kwargs['input'] and '"sops"' not in kwargs['input']
             if self.fail=='apply':return subprocess.CompletedProcess(argv,1,VALUE,VALUE)
+            applied=json.loads(kwargs['input']);applied['metadata']['uid']='fixture-restricted-uid'
+            return subprocess.CompletedProcess(argv,0,json.dumps(applied),'')
         return subprocess.CompletedProcess(argv,0,'','')
 
 def request_fixture(tmp_path):
@@ -100,9 +102,16 @@ def test_publish_never_receives_age_key_and_runtime_steps_are_protected():
     for name in ['execute','runtime-dry-run']:
         job=jobs[name]
         assert job['environment']=='${{ needs.validate.outputs.environment }}'
-        secret_steps=[s for s in job['steps'] if 'SOPS_AGE_KEY' in s.get('env',{})]
-        assert len(secret_steps)==1
-        assert 'cosign verify' in secret_steps[0]['run']
+        secret_steps=[s for s in job['steps'] if 'SELECTED_SOPS_AGE_KEY' in s.get('env',{})]
+        assert len(secret_steps)==2
+        assert {step['if'] for step in secret_steps} == {
+            "inputs.contract == 'contracts/agent-runtime-exact-doubao-auth.yaml'",
+            "inputs.contract != 'contracts/agent-runtime-exact-doubao-auth.yaml'",
+        }
+        assert all('test -n "$SELECTED_SOPS_AGE_KEY"' in step['run'] for step in secret_steps)
+        assert all('SOPS_AGE_KEY<<SOPS_KEY_EOF' in step['run'] for step in secret_steps)
+        runtime_step=next(step for step in job['steps'] if 'cosign verify' in step.get('run',''))
+        assert 'SOPS_AGE_KEY' not in runtime_step.get('env',{})
 
 
 def test_first_rejected_operation_does_not_overwrite_bootstrap_state(tmp_path):

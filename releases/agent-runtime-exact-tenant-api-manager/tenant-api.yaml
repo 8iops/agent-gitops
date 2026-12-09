@@ -15,6 +15,8 @@ spec:
     type: Recreate
   template:
     metadata:
+      annotations:
+        re8ch.com/platform-modules-sha256: 5f1415d45bafad5005e714bfe43933771a4a403e86379b2db3ba3892d4902d67
       labels:
         ai.connectool.io/mcp-backend: 'true'
         app: tenant-api
@@ -39,10 +41,84 @@ spec:
       automountServiceAccountToken: true
       containers:
       - env:
+        - name: DOUBAO_TOKEN_ENCRYPTION_KEY
+          valueFrom:
+            secretKeyRef:
+              key: token-encryption-key
+              name: tenant-doubao-auth
+              optional: false
+        - name: DOUBAO_APP_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: app-secret
+              name: tenant-doubao-auth
+              optional: false
+        - name: DOUBAO_APP_ID
+          value: db_app_9kIh7uE
+        - name: NATIVE_SERVICE_MCP_ENABLED
+          value: 'true'
+        - name: KUBERNETES_SERVICE_HOST
+          valueFrom:
+            fieldRef:
+              apiVersion: v1
+              fieldPath: status.hostIP
+        - name: KUBERNETES_SERVICE_PORT
+          value: '6443'
+        - name: KUBERNETES_SERVICE_PORT_HTTPS
+          value: '6443'
+        - name: MANAGED_AGENT_NETWORK_WORKER
+          value: 'enabled'
+        - name: MANAGED_AGENT_EVENT_TRANSPORT
+          value: 'enabled'
+        - name: MANAGED_AGENT_MODEL_PROJECTION
+          value: 'enabled'
+        - name: AGENT_TOWN_MODEL_CUTOFF
+          value: '2026-12-07T15:50:00Z'
+        - name: MANAGED_AGENT_NETWORK_NODE_NAME
+          value: 'r640'
+        - name: MANAGED_AGENT_NETWORK_CUBELET_CONTAINER
+          value: 'cubelet'
+        - name: MANAGED_AGENT_NETWORK_NET_CONTAINER
+          value: 'network-agent'
+        - name: MANAGED_AGENT_NETWORK_CUBELET_IMAGE
+          value: 'cube-sandbox-int.tencentcloudcr.com/cube-sandbox/cubelet:v0.6.0@sha256:2554c459908bbf945599c065abac65bccab5eecaa4b144e8aeb1d6c7636ae35b'
+        - name: MANAGED_AGENT_NETWORK_IMAGE
+          value: 'ghcr.io/8iops/cubesandbox-network-agent@sha256:1a166319659aaa414116438de284d23f4a4ee00df52e06ff8e98b3eac03bd7fe'
+        - name: MANAGED_AGENT_NETWORK_PROXY_IMAGE
+          value: 'ghcr.io/woomou/cubesandbox-cube-egress@sha256:b6cf7a15312e2f69f4c0afc4f9c92013c93e6676936da86123c5ad4a826e306e'
+        - name: MANAGED_AGENT_NETWORK_HELPER_IMAGE
+          value: 'cube-sandbox-int.tencentcloudcr.com/cube-sandbox/cube-egress-net:v0.6.0@sha256:f9d87cbbaaf61a2cc26f8c24d352140549bdec3f61f89de4e074e0a6b718f5df'
+        - name: MANAGED_ADMIN_AGENT_SERVICE_ROLE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: tenant-provider-identity
+              key: service-role-key
+        - name: AGENT_SESSION_CUSTODY_TARGETS
+          value: '[{"instance":"centurion-aurora","mailboxInstance":"centurion-aurora-mail","target":{"userId":"a5881e3d-c8ca-4662-9d0f-bd41b3e79dcd","expectedEmail":"aurora@re8ch.com","organizationRef":"re8ch","runtimeUID":"43aafdd3-a1aa-4e90-9f65-9b0ae08eb436","providerSandboxId":"1ec5b2aff241444abfa0540eff315be1","agentManaged":true}},{"instance":"centurion-eclipse","mailboxInstance":"centurion-eclipse-mail","target":{"userId":"789281c2-4061-4e77-b9fd-39d7cec19a86","expectedEmail":"eclipse@re8ch.com","organizationRef":"re8ch","runtimeUID":"60f6d9f9-df2a-4154-873f-f4ffe5f65b82","providerSandboxId":"7064d90f5c6b4c79a54171a7abac52c5","agentManaged":true}},{"instance":"centurion-magnetar","mailboxInstance":"centurion-magnetar-mail","target":{"userId":"01c1f48a-4dbb-41c3-b40f-91eaf95601d3","expectedEmail":"magnetar@re8ch.com","organizationRef":"re8ch","runtimeUID":"8dd4d6ec-c251-4454-8144-17aef42a29bf","providerSandboxId":"6096dc1123dc4d97993f20d5346bf28a","agentManaged":true}},{"instance":"centurion-nebula","mailboxInstance":"centurion-nebula-mail","target":{"userId":"684ba73e-9b76-4304-a596-b1b79369503c","expectedEmail":"nebula@re8ch.com","organizationRef":"re8ch","runtimeUID":"9889ac58-f1e1-49c9-99ab-12406d6dc53a","providerSandboxId":"982e2bf2939f4dba9e61e08ca19ba56a","agentManaged":true}},{"instance":"centurion-pulsar","mailboxInstance":"centurion-pulsar-mail","target":{"userId":"c0205824-f743-4fb2-829e-fc5787c37332","expectedEmail":"pulsar@re8ch.com","organizationRef":"re8ch","runtimeUID":"ca4d67f4-abcd-4b5d-8c92-9e129b04a8b6","providerSandboxId":"c83a2664474843b58fb30681d53448fa","agentManaged":true}},{"instance":"centurion-quasar","mailboxInstance":"centurion-quasar-mail","target":{"userId":"45904ee8-df18-48f2-b5aa-0366a8631a47","expectedEmail":"quasar@re8ch.com","organizationRef":"re8ch","runtimeUID":"300e51ad-005d-4a3f-b649-d32617cbebd3","providerSandboxId":"431edef4fa4c4263b0490cb9c3439597","agentManaged":true}},{"instance":"centurion-redshift","mailboxInstance":"centurion-redshift-mail","target":{"userId":"c5eb8c4e-b5df-4fdb-85d8-ef0efabe1f82","expectedEmail":"redshift@re8ch.com","organizationRef":"re8ch","runtimeUID":"d369edfd-c542-4a9f-a481-e98aca9a9683","providerSandboxId":"ff4edcd0e5884c06a290626aac548eb5","agentManaged":true}},{"instance":"centurion-solaris","mailboxInstance":"centurion-solaris-mail","target":{"userId":"8336188a-26d4-4f98-98e8-04a4afda6bd3","expectedEmail":"solaris@re8ch.com","organizationRef":"re8ch","runtimeUID":"fda6fc44-b8d2-461f-a234-96d2377bf8ad","providerSandboxId":"0484046c7f5a422480c421fa083325c9","agentManaged":true}},{"instance":"centurion-supernova","mailboxInstance":"centurion-supernova-mail","target":{"userId":"89231e9b-a323-4034-80a3-c04e068269f7","expectedEmail":"supernova@re8ch.com","organizationRef":"re8ch","runtimeUID":"a33dfe0d-34e4-44a6-87bf-8639d8bedf1f","providerSandboxId":"9bd4b8c9cdb641548158f9d780ca6856","agentManaged":true}},{"instance":"centurion-zenith","mailboxInstance":"centurion-zenith-mail","target":{"userId":"719d72b1-ce78-467a-9cdf-76c852ebf379","expectedEmail":"zenith@re8ch.com","organizationRef":"re8ch","runtimeUID":"001a4c5c-d93b-4228-b9fd-5f46280de65a","providerSandboxId":"56b6136589ba49f6ba0c39bd01b5523d","agentManaged":true}},{"instance":"centurion-folding","target":{"userId":"e252f7e8-736d-4403-9e45-159e9f973a94","expectedEmail":"folding@re8ch.com","organizationRef":"re8ch","runtimeUID":"c3fb34a7-d9e5-4592-b548-26daf2facef1","providerSandboxId":"903585a2a5aa402d81848ccc41a548cc","agentManaged":true}},{"instance":"centurion-karstification","target":{"userId":"4601b856-91c6-4b12-a0cb-f46a0b8fc664","expectedEmail":"karstification@re8ch.com","organizationRef":"re8ch","runtimeUID":"04615f36-c7cd-4f3f-ac6d-096ad44354b7","providerSandboxId":"45deb978498748e49cd47120f50c3129","agentManaged":true}},{"instance":"centurion-orogeny","target":{"userId":"53c76433-43ad-48da-9638-2d2ccc40d41e","expectedEmail":"orogeny@re8ch.com","organizationRef":"re8ch","runtimeUID":"2a234698-1a1e-47eb-a8d6-9e4bcb73ab98","providerSandboxId":"14d5b3a87412487398698b3c4f688584","agentManaged":true}},{"instance":"centurion-sedimentation","target":{"userId":"9a232d7f-73b1-4756-8010-8a550dfca2f2","expectedEmail":"sedimentation@re8ch.com","organizationRef":"re8ch","runtimeUID":"2b7641d7-3d51-432f-a58e-b1ae8cdc9530","providerSandboxId":"e83584c7be58446d91823603f4ec9a17","agentManaged":true}},{"instance":"centurion-seismicity","target":{"userId":"53f72ff6-8d58-4613-8fa2-267ffc473613","expectedEmail":"seismicity@re8ch.com","organizationRef":"re8ch","runtimeUID":"02ea5420-53b4-43ed-bc0e-c5c7e4223ff6","providerSandboxId":"4efd9be9855e499897eebc33a77e8d88","agentManaged":true}},{"instance":"centurion-subduction","target":{"userId":"e4b90703-61bf-48b2-9ee9-31a7ef6ab33a","expectedEmail":"subduction@re8ch.com","organizationRef":"re8ch","runtimeUID":"e58c2394-b52b-4b22-b797-fe88c6b78f2c","providerSandboxId":"1e09fdf07d834429b8673b50cae00d80","agentManaged":true}},{"instance":"centurion-uplift","target":{"userId":"8d212a25-9af2-4919-b929-06fa46f56908","expectedEmail":"uplift@re8ch.com","organizationRef":"re8ch","runtimeUID":"abf4ad48-38b7-400f-a26a-0297322976fe","providerSandboxId":"508a3e302b6a4c988e2867019d972ecd","agentManaged":true}},{"instance":"centurion-volcanism","target":{"userId":"663a877a-17ef-4cb6-9a57-b1745ced5d1a","expectedEmail":"volcanism@re8ch.com","organizationRef":"re8ch","runtimeUID":"4173dd7a-b24d-4723-bcb4-201991b733a5","providerSandboxId":"0c8475d5ae99446cac9556f311f0bff9","agentManaged":true}}]'
+        - name: SENTRY_DSN
+          value: https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088
+        - name: SENTRY_ENVIRONMENT
+          value: production
+        - name: GITHUB_SOURCE_REPOSITORIES
+          value: re8ch/mobile-device-remote-operations
+        - name: GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY
+          value: re8ch/mobile-device-remote-operations
         - name: RE8CH_TOOL_PROFILE
           value: tenant
         - name: RE8CH_TOOL_AUDIENCE
           value: re8ch-tenant
+        - name: INVOCATION_TOKEN_ISSUER_URL
+          value: http://tenant-control-controller.tenant-infrastructure.svc/v1/invocation-tokens
+        - name: INVOCATION_TOKEN_JWKS_URL
+          value: http://tenant-control-controller.tenant-infrastructure.svc/.well-known/invocation-jwks.json
+        - name: INVOCATION_TOKEN_ISSUER
+          value: https://tools.service.re8ch.com/invocation
+        - name: TENANT_CLAIM_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: tenant-claim-internal-auth
+              key: TENANT_CLAIM_SERVICE_TOKEN
+              optional: false
         - name: MCP_CATALOG_INTERNAL_TOKEN
           valueFrom:
             secretKeyRef:
@@ -77,6 +153,8 @@ spec:
           value: http://harbor-supply-chain.tenant-infrastructure.svc
         - name: HARBOR_SUPPLY_CHAIN_REQUIRED
           value: 'false'
+        - name: LITELLM_GATEWAY_URL
+          value: https://litellm.service.re8ch.com/v1
         - name: TENANT_SERVICE_DB
           value: /var/lib/tenant-platform/tenant-services.db
         - name: TENANT_USAGE_CLIENT
@@ -149,6 +227,12 @@ spec:
           value: https://tools.service.re8ch.com/collaboration/oauth/callback
         - name: PLATFORM_MODULE_REGISTRY
           value: /etc/re8ch/modules/modules.json
+        - name: MCP_CATALOG_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: mcp-catalog-database
+              key: MCP_CATALOG_DATABASE_URL
+              optional: false
         - name: DYNAMIC_SKILL_DB
           value: /var/lib/tenant-platform/dynamic-skills.db
         - name: DYNAMIC_SKILL_ADMIN_TOKEN
@@ -168,7 +252,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:7033c6fc0c3d077cc09e0f0cc7ad23040c9602bc26d6d93bff6a5770237f9607
+        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:1ba3c3b8d4947991a0593f02bc7a5e10863ba5f136c2668a5d5ca3576016d5ee
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
@@ -217,11 +301,19 @@ spec:
           name: platform-modules
           readOnly: true
       - env:
+        - name: NATIVE_SERVICE_MCP_ENABLED
+          value: 'true'
+        - name: SENTRY_DSN
+          value: https://2b6b17d602c68bbb6789de55c05afa1a@o4509349085577216.ingest.us.sentry.io/4509349088985088
+        - name: SENTRY_ENVIRONMENT
+          value: production
+        - name: SENTRY_RELEASE
+          value: connectool-catalog-gateway@b807d673d7387b67494fb1888047f220522ad7f1
         - name: TENANT_CORE_URL
           value: http://127.0.0.1:19448
         - name: LISTEN_ADDR
           value: :19449
-        image: ghcr.io/among-clusters/connectool-catalog-gateway@sha256:c433add3e20b71d9e328bd7dc6b25dda491e1f7b25c551799ae1dfaf8057093f
+        image: ghcr.io/among-clusters/connectool-catalog-gateway@sha256:c444a5de464580bd2146132b1be4f23ed40295693153da10144208178392a0e7
         imagePullPolicy: IfNotPresent
         livenessProbe:
           httpGet:
@@ -241,11 +333,11 @@ spec:
           timeoutSeconds: 3
         resources:
           limits:
-            cpu: 250m
-            memory: 128Mi
+            cpu: '2'
+            memory: 1Gi
           requests:
-            cpu: 25m
-            memory: 32Mi
+            cpu: 100m
+            memory: 128Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:

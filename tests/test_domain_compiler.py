@@ -2,6 +2,7 @@ import importlib.util
 import sys
 from pathlib import Path
 import pytest
+import yaml
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'operations/releases'))
 import compile_domain as compiler
@@ -18,7 +19,6 @@ def obj(kind='ConfigMap',api='v1',namespace='demo',name='demo',**extra):
     (obj('Job','batch/v1'),'one-shot-job-platform-owned'),
     (obj('Secret',data={'token':'not-a-real-credential'}),'secret-provisioning'),
     (obj(data={'config':'ENC[AES256_GCM,data:opaque]'}),'restricted-cloud-decryption'),
-    (obj('HelmRelease','helm.toolkit.fluxcd.io/v2'),'helm-render'),
     (obj('Namespace',namespace=None),'cluster-scoped-bootstrap'),
     (obj('Deployment','apps/v1',spec={'template':{'spec':{'containers':[{'name':'app','image':'repo/app:latest'}]}}}),'image-digest-required'),
     (obj('Unregistered','unregistered.example/v1'),'custom-resource-access-required'),
@@ -30,6 +30,15 @@ def test_existing_release_remains_single_writer():
     item=obj();ident=compiler.object_identity(item)
     assert compiler.classify(item,{ident})=='existing-release-contract'
     assert compiler.classify(item,set()) is None
+
+@pytest.mark.parametrize('api,kind',[
+    ('helm.toolkit.fluxcd.io/v2','HelmRelease'),
+    ('source.toolkit.fluxcd.io/v1','OCIRepository'),
+    ('kustomize.toolkit.fluxcd.io/v1','Kustomization'),
+])
+def test_flux_control_resources_are_rejected(api,kind):
+    with pytest.raises(ValueError, match='Flux control resource is forbidden'):
+        compiler.classify(obj(kind,api),set())
 
 def test_long_namespace_names_do_not_collide():
     names=[compiler.release_name('a'*56+suffix) for suffix in ['-first','-other']]
@@ -45,3 +54,30 @@ def test_runtime_profiles_cannot_write_rbac_or_escalate():
         for rule in role['rules']:
             assert 'rbac.authorization.k8s.io' not in rule['apiGroups']
             assert not {'bind','escalate','impersonate'} & set(rule['verbs'])
+
+
+def test_tenant_runtime_observation_is_namespace_bounded_and_read_only():
+    import yaml
+    access=list(yaml.safe_load_all((ROOT/'operations/releases/domain-access.yaml').read_text()))
+    role=next(item for item in access if item['kind']=='Role'
+              and item['metadata']['name']=='agent-runtime-domain-tenant-infrastructure')
+    diagnostic={(tuple(rule['apiGroups']),tuple(rule['resources']),tuple(rule['verbs']))
+                for rule in role['rules'] if not rule.get('resourceNames')}
+    assert (('',),('pods','events'),('get','list')) in diagnostic
+    assert (('apps',),('replicasets',),('get','list')) in diagnostic
+    assert role['metadata']['namespace']=='tenant-infrastructure'
+
+def test_production_root_contains_only_native_delivery_objects():
+    objects=compiler.rendered(ROOT/'clusters/re8ch')
+    assert not [item for item in objects if compiler.group(item) in compiler.FLUX_GROUPS]
+    identities={compiler.object_identity(item) for item in objects}
+    assert 'apps/Deployment/api-conformance-system/api-conformance-controller' in identities
+
+def test_toolhive_operator_is_a_digest_locked_native_release():
+    contract=yaml.safe_load((ROOT/'contracts/agent-runtime-toolhive-operator.yaml').read_text())
+    source=contract['spec']['source']
+    assert source['chartOCI'].endswith('@sha256:4881731dd7ceaf0fefcdecdb23b1c87d16b1f60fe8aa5ee75304fd33f4fa4d22')
+    rendered=compiler.rendered(ROOT/source['path'])
+    identities={compiler.object_identity(item) for item in rendered}
+    assert 'apps/Deployment/toolhive-system/toolhive-operator' in identities
+    assert not [item for item in rendered if compiler.group(item) in compiler.FLUX_GROUPS]

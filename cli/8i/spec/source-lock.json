@@ -1,0 +1,14 @@
+{
+  "agent": {
+    "path": "spec/agent.json",
+    "sha256": "00b5d74a2c06037fe49e36e3152be1dbfef81463fc79913eff94d0e9ac65c2c0",
+    "source": "runtime/8i/openapi.json",
+    "scope": "canonical source snapshot; producer build lock must be updated with reviewed spec changes"
+  },
+  "stalwart": {
+    "path": "spec/stalwart.json",
+    "sha256": "450503a1168a7aa0e7be6ed3021939878f654db922d3f524ecf6a639e8d96af6",
+    "source": "api/product/stalwart/openapi.json",
+    "scope": "canonical source snapshot; producer build lock must be updated with reviewed spec changes"
+  }
+}

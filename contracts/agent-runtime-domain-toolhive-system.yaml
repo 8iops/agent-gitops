@@ -33,12 +33,14 @@ spec:
     - policy/PodDisruptionBudget
     - toolhive.stacklok.dev/MCPExternalAuthConfig
     - toolhive.stacklok.dev/MCPGroup
+    - toolhive.stacklok.dev/MCPOIDCConfig
+    - toolhive.stacklok.dev/MCPServer
     - toolhive.stacklok.dev/MCPTelemetryConfig
     - toolhive.stacklok.dev/MCPToolConfig
+    - toolhive.stacklok.dev/VirtualMCPServer
     objectNames:
     - admin-tools-public
     - admin-tools-re8ch-com
-    - connectool-cloud-mcp
     - connectool-tools-re8ch-com
     - ops-admin-tools
     - ops-mcp-public
@@ -54,10 +56,14 @@ spec:
     - plugin-mihomos-cluster
     - plugin-public-edge
     - plugin-rook-ceph
+    - re8ch-approved-tool-catalog
+    - re8ch-catalog-runtime-backend
+    - re8ch-native
+    - re8ch-native-issuer
     - re8ch-plugin-definitions
     - re8ch-plugin-operation-catalog
     - re8ch-plugin-runtime
-    - tenant-mcp
+    - tenant-public
     - toolhive-cloud-ui
     - toolhive-operator
     - tools-re8ch-com
@@ -65,11 +71,12 @@ spec:
     - vmcp-internal-backends
     - vmcp-observe-backend-auth
     allowClusterScoped: false
-    requireExisting: true
+    requireExisting: false
     forceConflictObjects:
     - apps/Deployment/toolhive-system/re8ch-plugin-runtime
     - apps/Deployment/toolhive-system/toolhive-cloud-ui
     - core/ConfigMap/toolhive-system/ops-mcp-server-code
+    - core/ConfigMap/toolhive-system/re8ch-approved-tool-catalog
     - core/ConfigMap/toolhive-system/re8ch-plugin-definitions
     - core/ConfigMap/toolhive-system/re8ch-plugin-operation-catalog
     - core/Service/toolhive-system/re8ch-plugin-runtime
@@ -80,10 +87,9 @@ spec:
     - core/ServiceAccount/toolhive-system/plugin-mihomos-cluster
     - core/ServiceAccount/toolhive-system/plugin-public-edge
     - core/ServiceAccount/toolhive-system/plugin-rook-ceph
+    - core/ServiceAccount/toolhive-system/re8ch-catalog-runtime-backend
     - core/ServiceAccount/toolhive-system/re8ch-plugin-runtime
     - gateway.networking.k8s.io/HTTPRoute/toolhive-system/admin-tools-public
-    - gateway.networking.k8s.io/HTTPRoute/toolhive-system/connectool-cloud-mcp
-    - gateway.networking.k8s.io/HTTPRoute/toolhive-system/tenant-mcp
     - gateway.networking.k8s.io/HTTPRoute/toolhive-system/toolhive-cloud-ui
     - networking.k8s.io/Ingress/toolhive-system/admin-tools-re8ch-com
     - networking.k8s.io/Ingress/toolhive-system/connectool-tools-re8ch-com
@@ -98,14 +104,18 @@ spec:
     - toolhive.stacklok.dev/MCPGroup/toolhive-system/platform-admin-public
     - toolhive.stacklok.dev/MCPGroup/toolhive-system/platform-operate-public
     - toolhive.stacklok.dev/MCPGroup/toolhive-system/platform-tools-public
+    - toolhive.stacklok.dev/MCPGroup/toolhive-system/tenant-public
+    - toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/re8ch-native-issuer
+    - toolhive.stacklok.dev/MCPServer/toolhive-system/re8ch-catalog-runtime-backend
     - toolhive.stacklok.dev/MCPTelemetryConfig/toolhive-system/platform-tools-telemetry
     - toolhive.stacklok.dev/MCPToolConfig/toolhive-system/ops-admin-tools
     - toolhive.stacklok.dev/MCPToolConfig/toolhive-system/ops-operate-tools
     - toolhive.stacklok.dev/MCPToolConfig/toolhive-system/ops-public-read-tools
+    - toolhive.stacklok.dev/VirtualMCPServer/toolhive-system/re8ch-native
   inventory:
-    digest: sha256:d8d6986c9ec5c35cd7130c73ff5814b8940ad5f8417bff57f637100af1b68c0d
+    digest: sha256:80a82e405efaa9f566b5e44c57137b5ad5c5b680251fc4dbaa3426cef4dd83e4
   lifecycle:
-    prune: false
+    prune: true
     healthTimeoutSeconds: 300
     protectedKinds:
     - Namespace
@@ -113,4 +123,36 @@ spec:
     - PersistentVolume
     - PersistentVolumeClaim
     - StorageClass
-    deletionAllowlist: []
+    deletionAllowlist:
+    - core/ServiceAccount/toolhive-system/stalwart-agent-tools
+    - gateway.networking.k8s.io/HTTPRoute/toolhive-system/connectool-cloud-mcp
+    - gateway.networking.k8s.io/HTTPRoute/toolhive-system/tenant-mcp
+    - networking.k8s.io/NetworkPolicy/toolhive-system/stalwart-agent-tools-shadow
+    - networking.k8s.io/NetworkPolicy/toolhive-system/stalwart-agent-tools-shadow-v2
+    - toolhive.stacklok.dev/MCPExternalAuthConfig/toolhive-system/admin-vmcp-backend-auth
+    - toolhive.stacklok.dev/MCPExternalAuthConfig/toolhive-system/vmcp-internal-backend
+    - toolhive.stacklok.dev/MCPGroup/toolhive-system/collaboration-user-shadow
+    - toolhive.stacklok.dev/MCPGroup/toolhive-system/platform-admin
+    - toolhive.stacklok.dev/MCPGroup/toolhive-system/platform-observe
+    - toolhive.stacklok.dev/MCPGroup/toolhive-system/platform-operate
+    - toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/admin-workload-identity
+    - toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/external-admin-oidc
+    - toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/external-observe-oidc
+    - toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/external-operate-oidc
+    - toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/observe-workload-identity
+    - toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/operate-workload-identity
+    - toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/re8ch-admin-vmcp-issuer
+    - toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/re8ch-operate-vmcp-issuer
+    - toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/re8ch-tools-vmcp-issuer
+    - toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/tenant-vmcp-issuer
+    - toolhive.stacklok.dev/MCPServer/toolhive-system/stalwart-agent-tools-shadow
+    - toolhive.stacklok.dev/MCPServer/toolhive-system/stalwart-agent-tools-shadow-v2
+    - toolhive.stacklok.dev/MCPServerEntry/toolhive-system/admin-api-backend
+    - toolhive.stacklok.dev/MCPServerEntry/toolhive-system/ops-admin-vmcp-backend
+    - toolhive.stacklok.dev/MCPServerEntry/toolhive-system/ops-observe-vmcp-backend
+    - toolhive.stacklok.dev/MCPServerEntry/toolhive-system/ops-operate-vmcp-backend
+    - toolhive.stacklok.dev/MCPToolConfig/toolhive-system/ops-observe-tools
+    - toolhive.stacklok.dev/VirtualMCPServer/toolhive-system/re8ch-admin-vmcp
+    - toolhive.stacklok.dev/VirtualMCPServer/toolhive-system/re8ch-operate-vmcp
+    - toolhive.stacklok.dev/VirtualMCPServer/toolhive-system/re8ch-tools-vmcp
+    - toolhive.stacklok.dev/VirtualMCPServer/toolhive-system/tenant-vmcp

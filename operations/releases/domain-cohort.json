@@ -1,6 +1,6 @@
 {
   "domain": "agent-runtime",
-  "sourceObjects": 383,
+  "sourceObjects": 401,
   "releases": [
     {
       "name": "agent-runtime-domain-ai-operations",
@@ -41,20 +41,20 @@
     {
       "name": "agent-runtime-domain-cube-trial",
       "namespace": "cube-trial",
-      "objects": 39,
+      "objects": 41,
       "contract": "contracts/agent-runtime-domain-cube-trial.yaml"
-    },
-    {
-      "name": "agent-runtime-domain-flux-system",
-      "namespace": "flux-system",
-      "objects": 1,
-      "contract": "contracts/agent-runtime-domain-flux-system.yaml"
     },
     {
       "name": "agent-runtime-domain-git-workspaces",
       "namespace": "git-workspaces",
       "objects": 108,
       "contract": "contracts/agent-runtime-domain-git-workspaces.yaml"
+    },
+    {
+      "name": "agent-runtime-domain-gitops-system",
+      "namespace": "gitops-system",
+      "objects": 1,
+      "contract": "contracts/agent-runtime-domain-gitops-system.yaml"
     },
     {
       "name": "agent-runtime-domain-llm-gateway",
@@ -65,7 +65,7 @@
     {
       "name": "agent-runtime-domain-mail-system",
       "namespace": "mail-system",
-      "objects": 53,
+      "objects": 52,
       "contract": "contracts/agent-runtime-domain-mail-system.yaml"
     },
     {
@@ -77,20 +77,36 @@
     {
       "name": "agent-runtime-domain-tenant-infrastructure",
       "namespace": "tenant-infrastructure",
-      "objects": 28,
+      "objects": 26,
       "contract": "contracts/agent-runtime-domain-tenant-infrastructure.yaml"
     },
     {
       "name": "agent-runtime-domain-toolhive-system",
       "namespace": "toolhive-system",
-      "objects": 35,
+      "objects": 39,
       "contract": "contracts/agent-runtime-domain-toolhive-system.yaml"
     }
   ],
-  "publishableObjects": 316,
+  "publishableObjects": 319,
   "deferred": [
     {
+      "identity": "apps/Deployment/tenant-infrastructure/re8ch-catalog-runtime",
+      "reason": "existing-release-contract"
+    },
+    {
       "identity": "apps/Deployment/tenant-infrastructure/tenant-api",
+      "reason": "existing-release-contract"
+    },
+    {
+      "identity": "apps/Deployment/tenant-infrastructure/tenant-control-controller",
+      "reason": "existing-release-contract"
+    },
+    {
+      "identity": "apps/Deployment/tenant-infrastructure/tenant-provider-reconciler",
+      "reason": "existing-release-contract"
+    },
+    {
+      "identity": "batch/CronJob/mail-system/stalwart-tls-reloader",
       "reason": "existing-release-contract"
     },
     {
@@ -98,8 +114,16 @@
       "reason": "one-shot-job-platform-owned"
     },
     {
-      "identity": "batch/Job/flux-system/retire-toolhive-session-redis-v3",
+      "identity": "batch/Job/gitops-system/retire-toolhive-session-redis-v3",
       "reason": "one-shot-job-platform-owned"
+    },
+    {
+      "identity": "core/PersistentVolumeClaim/tenant-infrastructure/re8ch-catalog-runtime-state-rbd",
+      "reason": "existing-release-contract"
+    },
+    {
+      "identity": "core/PersistentVolumeClaim/tenant-infrastructure/tenant-platform-state",
+      "reason": "existing-release-contract"
     },
     {
       "identity": "core/Secret/api-conformance-system/api-conformance-github-app",
@@ -108,6 +132,10 @@
     {
       "identity": "core/Secret/tenant-infrastructure/admin-vmcp-backend-auth",
       "reason": "secret-provisioning"
+    },
+    {
+      "identity": "core/Secret/tenant-infrastructure/mcp-catalog-database",
+      "reason": "custom-resource-access-required"
     },
     {
       "identity": "core/Secret/tenant-infrastructure/tenant-claim-internal-auth",
@@ -122,12 +150,32 @@
       "reason": "secret-provisioning"
     },
     {
-      "identity": "helm.toolkit.fluxcd.io/HelmRelease/flux-agent-system/toolhive-operator",
-      "reason": "helm-render"
+      "identity": "core/Service/tenant-infrastructure/re8ch-catalog-runtime",
+      "reason": "existing-release-contract"
     },
     {
-      "identity": "kustomize.toolkit.fluxcd.io/Kustomization/flux-agent-system/api-conformance-runner-bootstrap",
-      "reason": "retired-flux-control-resource"
+      "identity": "core/ServiceAccount/tenant-infrastructure/re8ch-catalog-runtime",
+      "reason": "existing-release-contract"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/agent-session-custody",
+      "reason": "existing-release-contract"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-native-mcp",
+      "reason": "existing-release-contract"
+    },
+    {
+      "identity": "networking.k8s.io/NetworkPolicy/tenant-infrastructure/postgresql-provider-catalog-runtime",
+      "reason": "existing-release-contract"
+    },
+    {
+      "identity": "networking.k8s.io/NetworkPolicy/tenant-infrastructure/re8ch-catalog-runtime",
+      "reason": "existing-release-contract"
+    },
+    {
+      "identity": "policy/PodDisruptionBudget/tenant-infrastructure/re8ch-catalog-runtime",
+      "reason": "existing-release-contract"
     },
     {
       "identity": "rbac.authorization.k8s.io/ClusterRole/_/postgresql-provider",
@@ -163,6 +211,10 @@
     },
     {
       "identity": "rbac.authorization.k8s.io/Role/credential-broker/credential-broker",
+      "reason": "platform-owned-rbac"
+    },
+    {
+      "identity": "rbac.authorization.k8s.io/Role/credential-broker/postgresql-provider-catalog-broker-patch",
       "reason": "platform-owned-rbac"
     },
     {
@@ -222,6 +274,10 @@
       "reason": "platform-owned-rbac"
     },
     {
+      "identity": "rbac.authorization.k8s.io/Role/tenant-infrastructure/postgresql-provider-catalog-projection",
+      "reason": "platform-owned-rbac"
+    },
+    {
       "identity": "rbac.authorization.k8s.io/Role/toolhive-system/api-conformance-pull-source",
       "reason": "platform-owned-rbac"
     },
@@ -267,6 +323,10 @@
     },
     {
       "identity": "rbac.authorization.k8s.io/RoleBinding/credential-broker/credential-broker",
+      "reason": "platform-owned-rbac"
+    },
+    {
+      "identity": "rbac.authorization.k8s.io/RoleBinding/credential-broker/postgresql-provider-catalog-broker-patch",
       "reason": "platform-owned-rbac"
     },
     {
@@ -330,6 +390,10 @@
       "reason": "platform-owned-rbac"
     },
     {
+      "identity": "rbac.authorization.k8s.io/RoleBinding/tenant-infrastructure/postgresql-provider-catalog-projection",
+      "reason": "platform-owned-rbac"
+    },
+    {
       "identity": "rbac.authorization.k8s.io/RoleBinding/toolhive-system/api-conformance-pull-source",
       "reason": "platform-owned-rbac"
     },
@@ -340,10 +404,6 @@
     {
       "identity": "rbac.authorization.k8s.io/RoleBinding/toolhive-system/retire-toolhive-session-redis",
       "reason": "platform-owned-rbac"
-    },
-    {
-      "identity": "source.toolkit.fluxcd.io/OCIRepository/flux-agent-system/toolhive-operator",
-      "reason": "retired-flux-control-resource"
     },
     {
       "identity": "toolhive.stacklok.dev/MCPServer/toolhive-system/ops-admin-vmcp-internal",

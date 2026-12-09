@@ -4,22 +4,108 @@ kind: ConfigMap
 metadata:
   name: litellm-config
   namespace: llm-gateway
+  annotations:
+    security.re8ch.com/restricted-data-sha256: '{"HTTP_PROXY":"299777b008a51eed0d9d9acefde29bbb2c5406b3e8d88e5544447188d5b2c7ed","HTTPS_PROXY":"299777b008a51eed0d9d9acefde29bbb2c5406b3e8d88e5544447188d5b2c7ed","NO_PROXY":"49181c0bc0046b700383284f438d27a814db06fc6a8278717829cf877765267c"}'
 data:
-  config.yaml: "model_list:\n  - model_name: deepseek-v4-flash\n    litellm_params:\n\
-    \      model: deepseek/deepseek-v4-flash\n      api_key: os.environ/DEEPSEEK_API_KEY\n\
-    \      api_base: https://api.deepseek.com\n      timeout: 120\n  - model_name:\
-    \ kimi-k2-5\n    litellm_params:\n      model: openai/kimi-k2.5\n      api_key:\
-    \ os.environ/KIMI_API_KEY\n      api_base: https://api.moonshot.cn/v1\n      timeout:\
-    \ 120\nrouter_settings:\n  routing_strategy: simple-shuffle\n  num_retries: 2\n\
-    \  retry_after: 1\n  timeout: 120\nlitellm_settings:\n  telemetry: false\n  success_callback:\
-    \ [prometheus]\n  failure_callback: [prometheus]\n  drop_params: true\nmcp_servers:\n\
-    \  re8ch_toolhive:\n    transport: http\n    url: http://vmcp-re8ch-tools-vmcp.toolhive-system.svc.cluster.local:4483/mcp\n\
-    \    auth_type: none\n    extra_headers: [Authorization]\n    oauth_passthrough:\
-    \ true\n    allow_all_keys: false\n    description: RE8CH ToolHive unified hot-pluggable\
-    \ tool catalog\ngeneral_settings:\n  master_key: os.environ/LITELLM_MASTER_KEY\n\
-    \  database_url: os.environ/DATABASE_URL\n  store_model_in_db: true\n  ui_access_mode:\
-    \ admin_only\n  store_prompts_in_spend_logs: false\n  maximum_spend_logs_retention_period:\
-    \ 30d\n  maximum_spend_logs_retention_interval: 1d\n"
+  config.yaml: |
+    model_list:
+      - model_name: deepseek-v4-flash
+        litellm_params:
+          model: deepseek/deepseek-v4-flash
+          api_key: os.environ/DEEPSEEK_API_KEY
+          api_base: https://api.deepseek.com
+          timeout: 120
+      - model_name: kimi-k2-5
+        litellm_params:
+          model: openai/kimi-k2.5
+          api_key: os.environ/KIMI_API_KEY
+          api_base: https://api.moonshot.cn/v1
+          timeout: 120
+      - model_name: claude-opus-5-5
+        litellm_params:
+          model: anthropic/claude-opus-5-5
+          api_key: os.environ/ANTHROPIC_API_KEY
+          timeout: 600
+      - model_name: claude-sonnet-5-5
+        litellm_params:
+          model: anthropic/claude-sonnet-5-5
+          api_key: os.environ/ANTHROPIC_API_KEY
+          timeout: 600
+      - model_name: claude-haiku-5-5
+        litellm_params:
+          model: anthropic/claude-haiku-5-5
+          api_key: os.environ/ANTHROPIC_API_KEY
+          timeout: 600
+      - model_name: anthropic/*
+        litellm_params:
+          model: anthropic/*
+          api_key: os.environ/ANTHROPIC_API_KEY
+          timeout: 600
+      - model_name: openai/*
+        litellm_params:
+          model: openai/*
+          api_key: os.environ/OPENAI_API_KEY
+          timeout: 600
+      - model_name: openai/*
+        litellm_params:
+          model: openai/*
+          api_key: os.environ/OPENAI_API_KEY_PRIMARY
+          timeout: 600
+      - model_name: openai/*
+        litellm_params:
+          model: openai/*
+          api_key: os.environ/OPENAI_API_KEY_SECONDARY
+          timeout: 600
+      - model_name: xai/*
+        litellm_params:
+          model: xai/*
+          api_key: os.environ/XAI_API_KEY
+          timeout: 600
+    router_settings:
+      routing_strategy: simple-shuffle
+      num_retries: 2
+      retry_after: 1
+      timeout: 120
+    litellm_settings:
+      telemetry: false
+      success_callback: [prometheus]
+      failure_callback: [prometheus]
+      drop_params: true
+    mcp_servers:
+      re8ch_toolhive:
+        transport: http
+        url: http://vmcp-re8ch-tools-vmcp.toolhive-system.svc.cluster.local:4483/mcp
+        auth_type: none
+        extra_headers: [Authorization]
+        oauth_passthrough: true
+        allow_all_keys: false
+        description: RE8CH ToolHive unified hot-pluggable tool catalog
+    general_settings:
+      master_key: os.environ/LITELLM_MASTER_KEY
+      database_url: os.environ/DATABASE_URL
+      store_model_in_db: true
+      ui_access_mode: admin_only
+      store_prompts_in_spend_logs: false
+      maximum_spend_logs_retention_period: 30d
+      maximum_spend_logs_retention_interval: 1d
+  HTTP_PROXY: ENC[AES256_GCM,data:lIr91giBp7gYNJqsd97fnGeCpxx1dAj/PL84QRksXpLm0bf7mOsJYZfiAgp8Xbv3qgDhwmofAHmJK2eO9cKy4g==,iv:mQoFr+9K649qyFsDYQXIHSqRcp7BqJE9yBvNR8vcyK8=,tag:33/9txGWeRDh7NL0U6HroQ==,type:str]
+  HTTPS_PROXY: ENC[AES256_GCM,data:+qFOTr0PLyqNfOspn4Noqn1CJCZzF/1k/To0UIrQzgdoqkEc7A4BU3/r1D81CygYmKVRqKHdgtanFbhYmoL6nA==,iv:OvmFZm9GY9td5xUbt4RNf8KYmDO2Au0Ot5fGpYH/8So=,tag:pyUH9/mZdXhW7L+1D3z0+A==,type:str]
+  NO_PROXY: ENC[AES256_GCM,data:b/UeIOu8uI6VyqWwz8rZZgAe8fvKWOqg0QrnFAGU6nPbZi8/v0wqpvmJn1GtOURyMBXCgfd4t6yqXAEEWTJ7Wqzd0U7rpeoUpoT42Jb8R7z7SMA=,iv:HfNyXGKs7PmbXoo4MhBkMsTMPzJt94U4jix4HDnab5A=,tag:yMI8A2bq6zQtW6XSfEkezA==,type:str]
+sops:
+  age:
+  - enc: |
+      -----BEGIN AGE ENCRYPTED FILE-----
+      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBVSGpTU1l4VFhXVThsSC9Q
+      NnUwSTV5OW10VEUzSUFPSUhVSFpZR3Nvb0E4Cm5HMnJiU0Z5NmNETHZkZGcrcEF4
+      N2Jxb1dnbGlaWmFROWlGZmlyZ3RrTFUKLS0tIDdzZ3kxMUFWdjJUZ29ZTWU2VjJp
+      N1VtQlBmcGFDWExnSllHVVNpaGF4ZUkKHX1Wv1qxIosVCNoCwKy17cB2p2QQrumM
+      SGYiXKiBh+ciMKss0g/j9Thpmd4B5/6QyTTx95zASmiJpLw28nZKrQ==
+      -----END AGE ENCRYPTED FILE-----
+    recipient: age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj
+  encrypted_regex: ^(HTTP_PROXY|HTTPS_PROXY|NO_PROXY)$
+  lastmodified: '2026-12-06T22:57:40Z'
+  mac: ENC[AES256_GCM,data:DLnKF28AqHjwUyWiPHNhiGJy4cwiUqdU0e9urc5QNQrwxi2Mbusfr/b52VDogBY9HLaSdNdJoR8j3K57Dw/9KpJlaCPu2GFSgh98c19Xxh1jrP27wbpMB7Cify2D7CkTmBjl+4rxTgXP8RbIKkhsHS0waWBsxxNhyderxb4/jXo=,iv:ZFAKlds0SObTVW+QoBpddvwgIjiQguBUOmPamFqI6uw=,tag:hxotlTAY+O5nmTspsV7dZA==,type:str]
+  version: 3.13.1
 ---
 apiVersion: v1
 kind: Service
@@ -187,6 +273,36 @@ spec:
             secretKeyRef:
               name: litellm-provider-credentials
               key: KIMI_API_KEY
+        - name: ANTHROPIC_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-provider-credentials
+              key: ANTHROPIC_API_KEY
+              optional: true
+        - name: OPENAI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-provider-credentials
+              key: OPENAI_API_KEY
+              optional: true
+        - name: OPENAI_API_KEY_PRIMARY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-openai-provider-credentials
+              key: OPENAI_API_KEY_PRIMARY
+              optional: true
+        - name: OPENAI_API_KEY_SECONDARY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-openai-provider-credentials
+              key: OPENAI_API_KEY_SECONDARY
+              optional: true
+        - name: XAI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: litellm-provider-credentials
+              key: XAI_API_KEY
+              optional: true
         - name: UI_USERNAME
           valueFrom:
             secretKeyRef:
@@ -200,29 +316,52 @@ spec:
         - name: PROXY_BASE_URL
           value: https://litellm.service.re8ch.com
         - name: FORWARDED_ALLOW_IPS
-          value: "*"
+          value: '*'
         - name: GENERIC_CLIENT_ID
           valueFrom:
             secretKeyRef:
-              name: litellm-dex-sso
+              name: litellm-gotrue-sso
               key: client-id
         - name: GENERIC_CLIENT_SECRET
           valueFrom:
             secretKeyRef:
-              name: litellm-dex-sso
+              name: litellm-gotrue-sso
               key: client-secret
         - name: GENERIC_AUTHORIZATION_ENDPOINT
-          value: https://dex.re8ch.com/auth
+          value: https://db-rw.re8ch.com/auth/v1/oauth/authorize
         - name: GENERIC_TOKEN_ENDPOINT
-          value: https://dex.re8ch.com/token
+          value: https://db-rw.re8ch.com/auth/v1/oauth/token
         - name: GENERIC_USERINFO_ENDPOINT
-          value: https://dex.re8ch.com/userinfo
+          value: https://db-rw.re8ch.com/auth/v1/user
         - name: GENERIC_SCOPE
-          value: openid email profile groups
+          value: openid email profile
+        - name: GENERIC_CLIENT_USE_PKCE
+          value: 'true'
+        - name: GENERIC_USER_ID_ATTRIBUTE
+          value: sub
+        - name: GENERIC_USER_EMAIL_ATTRIBUTE
+          value: email
+        - name: AUTO_REDIRECT_UI_LOGIN_TO_SSO
+          value: 'true'
         - name: DOCS_URL
           value: /docs
         - name: ROOT_REDIRECT_URL
           value: /ui/
+        - name: HTTP_PROXY
+          valueFrom:
+            configMapKeyRef:
+              name: litellm-config
+              key: HTTP_PROXY
+        - name: HTTPS_PROXY
+          valueFrom:
+            configMapKeyRef:
+              name: litellm-config
+              key: HTTPS_PROXY
+        - name: NO_PROXY
+          valueFrom:
+            configMapKeyRef:
+              name: litellm-config
+              key: NO_PROXY
         readinessProbe:
           httpGet:
             path: /health/readiness

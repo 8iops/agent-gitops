@@ -1,0 +1,21 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tenant-api
+  namespace: tenant-infrastructure
+spec:
+  template:
+    spec:
+      containers:
+      - name: runtime
+        env:
+        - name: STALWART_TOOL_CLIENT
+          $patch: delete
+        - name: STALWART_TOOL_REF
+          $patch: delete
+        - name: STALWART_TOOL_OWNER_ORG_REF
+          $patch: delete
+        - name: STALWART_TOOL_AUDIENCE
+          $patch: delete
+        - name: STALWART_TOOL_ENDPOINT
+          $patch: delete

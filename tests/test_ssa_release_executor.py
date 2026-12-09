@@ -25,7 +25,7 @@ MATERIALIZE_SPEC.loader.exec_module(materialize)
 NOW = dt.datetime(2026, 10, 23, tzinfo=dt.timezone.utc)
 
 
-def contract(inventory=None, deletion=None):
+def contract(inventory=None, deletion=None, protected_deletion=None):
     inventory = inventory or ["apps/Deployment/demo/demo"]
     return {
         "apiVersion": "delivery.re8ch.com/v1alpha1", "kind": "ReleaseContract",
@@ -42,7 +42,13 @@ def contract(inventory=None, deletion=None):
             },
             "authorization": {"fieldManager": "re8ch-release/demo", "resources": ["apps/Deployment"], "objectNames": ["demo"]},
             "inventory": {"digest": digest(canonical(inventory))},
-            "lifecycle": {"prune": True, "healthTimeoutSeconds": 1, "protectedKinds": [], "deletionAllowlist": deletion or []},
+            "lifecycle": {
+                "prune": True,
+                "healthTimeoutSeconds": 1,
+                "protectedKinds": [],
+                "deletionAllowlist": deletion or [],
+                "protectedDeletionAllowlist": protected_deletion or [],
+            },
         },
     }
 
@@ -152,13 +158,122 @@ class Runner:
         self.calls.append((argv, kwargs.get("input")))
         if self.conflict and "--dry-run=server" in argv and "--force-conflicts" not in argv:
             return subprocess.CompletedProcess(argv, 1, "", "field manager conflict")
+        if argv[:2] == ["kubectl", "apply"]:
+            body=json.loads(kwargs["input"]);body["metadata"].setdefault("uid","fixture-uid")
+            return subprocess.CompletedProcess(argv,0,json.dumps(body),"")
         if argv[:2] == ["kubectl", "get"]:
             body = self.live or {"metadata": {"generation": 2}, "spec": {"replicas": 1},
-                                 "status": {"observedGeneration": 2, "availableReplicas": 1}}
+                                 "status": {"observedGeneration": 2, "updatedReplicas": 1,
+                                            "readyReplicas": 1, "availableReplicas": 1,
+                                            "unavailableReplicas": 0}}
             return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
-        if argv[:3] == ["flux", "pull", "artifact"] and self.pulled_bundle:
+        if argv[:3] == ["gitops", "artifact", "pull"] and self.pulled_bundle:
             Path(argv[argv.index("--output") + 1], "release.bundle").write_bytes(self.pulled_bundle)
         return subprocess.CompletedProcess(argv, 0, "ok", "")
+
+
+def test_prune_deletes_toolhive_consumers_before_providers(monkeypatch):
+    identities = [
+        "toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/issuer",
+        "toolhive.stacklok.dev/MCPGroup/toolhive-system/group",
+        "toolhive.stacklok.dev/MCPExternalAuthConfig/toolhive-system/auth",
+        "toolhive.stacklok.dev/MCPToolConfig/toolhive-system/tools",
+        "toolhive.stacklok.dev/MCPServerEntry/toolhive-system/backend",
+        "toolhive.stacklok.dev/VirtualMCPServer/toolhive-system/publication",
+    ]
+    kinds = [identity.split("/")[1] for identity in identities]
+    names = [identity.rsplit("/", 1)[1] for identity in identities]
+    previous = {
+        "inventory": identities,
+        "objectRefs": [
+            {
+                "apiVersion": "toolhive.stacklok.dev/v1beta1",
+                "kind": kind,
+                "namespace": "toolhive-system",
+                "name": name,
+            }
+            for kind, name in zip(kinds, names)
+        ],
+    }
+    value = contract(deletion=identities)
+    runner = Runner()
+    bound = []
+    monkeypatch.setattr(executor.Executor, "delete_bound", lambda self, ref: bound.append(ref))
+
+    executor.Executor(runner=runner).prune(previous, set(), value, "re8ch-release/demo")
+
+    deleted_kinds = [ref["kind"] for ref in bound]
+    assert deleted_kinds == [
+        "VirtualMCPServer",
+        "MCPServerEntry",
+        "MCPToolConfig",
+        "MCPExternalAuthConfig",
+        "MCPGroup",
+        "MCPOIDCConfig",
+    ]
+
+
+def test_prune_keeps_unknown_kinds_deterministic_after_known_consumers(monkeypatch):
+    identities = [
+        "example.com/Zeta/demo/zeta",
+        "toolhive.stacklok.dev/VirtualMCPServer/demo/publication",
+        "example.com/Alpha/demo/alpha",
+    ]
+    previous = {
+        "inventory": identities,
+        "objectRefs": [
+            {
+                "apiVersion": identity.split("/")[0] + "/v1",
+                "kind": identity.split("/")[1],
+                "namespace": identity.split("/")[2],
+                "name": identity.split("/")[3],
+            }
+            for identity in identities
+        ],
+    }
+    value = contract(deletion=identities)
+    runner = Runner()
+    bound = []
+    monkeypatch.setattr(executor.Executor, "delete_bound", lambda self, ref: bound.append(ref))
+
+    executor.Executor(runner=runner).prune(previous, set(), value, "re8ch-release/demo")
+
+    deleted = [(ref["kind"], ref["name"]) for ref in bound]
+    assert deleted == [("VirtualMCPServer", "publication"), ("Alpha", "alpha"), ("Zeta", "zeta")]
+
+
+def test_prune_requires_two_exact_authorizations_for_protected_resource(monkeypatch):
+    identity = "core/PersistentVolumeClaim/demo/legacy"
+    previous = {
+        "inventory": [identity],
+        "objectRefs": [{
+            "apiVersion": "v1", "kind": "PersistentVolumeClaim", "namespace": "demo", "name": "legacy",
+        }],
+    }
+
+    with pytest.raises(executor.Rejected, match="stale object is not deletion-authorized"):
+        executor.Executor(runner=Runner()).prune(
+            previous, set(), contract(deletion=[identity]), "re8ch-release/demo")
+
+    runner = Runner()
+    bound = []
+    monkeypatch.setattr(executor.Executor, "delete_bound", lambda self, ref: bound.append(ref))
+    executor.Executor(runner=runner).prune(
+        previous, set(), contract(deletion=[identity], protected_deletion=[identity]), "re8ch-release/demo")
+    deleted = bound
+    assert deleted == [{
+        "apiVersion": "v1", "kind": "PersistentVolumeClaim",
+        "name": "legacy", "namespace": "demo",
+    }]
+
+
+def test_protected_deletion_authorization_must_also_be_in_deletion_allowlist():
+    identity = "core/PersistentVolumeClaim/demo/legacy"
+    value = contract(protected_deletion=[identity])
+
+    with pytest.raises(executor.Rejected, match="must be a subset"):
+        executor.Executor(runner=Runner()).prune(
+            {"inventory": [], "objectRefs": []}, set(), value, "re8ch-release/demo")
 
 
 def test_reconcile_dry_runs_applies_persists_and_is_idempotent(tmp_path):
@@ -175,6 +290,7 @@ def test_reconcile_dry_runs_applies_persists_and_is_idempotent(tmp_path):
     assert "--field-manager=re8ch-release/demo" in apply_calls[1][0]
     persisted = json.loads((tmp_path / "state/state/demo.json").read_text())
     assert persisted["inventory"] == ["apps/Deployment/demo/demo"]
+    assert persisted["objectRefs"][0]["uid"] == "fixture-uid"
     assert persisted["bundleReference"] == "oci://registry.example/releases/demo"
     assert persisted["payloadDigest"] == operation["bundle"]["payloadDigest"]
     count = len(runner.calls)
@@ -294,21 +410,53 @@ def test_completed_job_does_not_require_observed_generation():
     assert executor.Executor(runner=Runner(live=live)).healthy(item) == (True, "job incomplete")
 
 
+@pytest.mark.parametrize(("status", "expected_reason"), [
+    ({"observedGeneration": 2, "updatedReplicas": 0, "readyReplicas": 1,
+      "availableReplicas": 1}, "updated replicas below desired 1"),
+    ({"observedGeneration": 2, "updatedReplicas": 1, "readyReplicas": 0,
+      "availableReplicas": 1}, "ready replicas below desired 1"),
+    ({"observedGeneration": 2, "updatedReplicas": 1, "readyReplicas": 1,
+      "availableReplicas": 1, "unavailableReplicas": 1}, "unavailable replicas remain"),
+])
+def test_workload_requires_complete_rollout(status, expected_reason):
+    item = {"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": "demo", "namespace": "demo"}}
+    live = {"metadata": {"generation": 2}, "spec": {"replicas": 1}, "status": status}
+    assert executor.Executor(runner=Runner(live=live)).healthy(item) == (False, expected_reason)
+
+
 def test_http_route_requires_accepted_parent_with_resolved_references():
     item = {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
             "metadata": {"name": "public", "namespace": "demo"}}
-    ready = {"status": {"parents": [{"conditions": [
-        {"type": "Accepted", "status": "True", "reason": "Accepted"},
-        {"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs"},
+    ready = {"metadata": {"generation": 2}, "status": {"parents": [{"conditions": [
+        {"type": "Accepted", "status": "True", "reason": "Accepted", "observedGeneration": 2},
+        {"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs", "observedGeneration": 2},
     ]}]}}
     rejected = {"status": {"parents": [{"conditions": [
         {"type": "Accepted", "status": "False", "reason": "NoMatchingParent"},
-        {"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs"},
+        {"type": "ResolvedRefs", "status": "True", "reason": "ResolvedRefs", "observedGeneration": 2},
     ]}]}}
     assert executor.Executor(runner=Runner(live=ready)).healthy(item) == (
         True, "HTTPRoute accepted with resolved references")
     assert executor.Executor(runner=Runner(live=rejected)).healthy(item) == (
         False, "HTTPRoute is not ready (NoMatchingParent)")
+
+
+@pytest.mark.parametrize(("live", "expected"), [
+    ({"metadata": {"generation": 2}, "status": {"phase": "Pending", "conditions": [
+        {"type": "Ready", "status": "False", "observedGeneration": 2}
+    ]}}, (False, "MCPServer phase is Pending")),
+    ({"metadata": {"generation": 2}, "status": {"phase": "Ready", "conditions": [
+        {"type": "Ready", "status": "True", "observedGeneration": 1}
+    ]}}, (False, "MCPServer generation not observed")),
+    ({"metadata": {"generation": 2}, "status": {"phase": "Ready", "conditions": [
+        {"type": "Ready", "status": "True", "observedGeneration": 2}
+    ]}}, (True, "MCPServer Ready condition observed")),
+])
+def test_mcpserver_requires_current_ready_condition(live, expected):
+    item = {"apiVersion": "toolhive.stacklok.dev/v1beta1", "kind": "MCPServer",
+            "metadata": {"name": "stalwart", "namespace": "toolhive-system"}}
+    assert executor.Executor(runner=Runner(live=live)).healthy(item) == expected
 
 
 def test_rollback_pull_keeps_oci_scheme(tmp_path):
@@ -326,7 +474,7 @@ def test_rollback_pull_keeps_oci_scheme(tmp_path):
     instance = executor.Executor(runner=runner, now=lambda: NOW, sleeper=lambda _: None)
     observed, _ = instance.rollback(previous, manifest, objects, value, operation, "re8ch-release/demo",
                                     executor.Store(tmp_path / "state", "demo"), "drill")
-    pull = next(call[0] for call in runner.calls if call[0][:3] == ["flux", "pull", "artifact"])
+    pull = next(call[0] for call in runner.calls if call[0][:3] == ["gitops", "artifact", "pull"])
     assert pull[3].startswith("oci://registry.example/releases/demo@sha256:")
     assert observed == operation["bundle"]["digest"]
     applied = [json.loads(call[1]) for call in runner.calls if call[0][:2] == ["kubectl", "apply"]]
@@ -535,6 +683,8 @@ def test_publisher_can_reset_blocked_release_without_applying_objects(tmp_path):
     executor.Store(root, "demo").accept(state)
     _, reset, _ = prepare(tmp_path, sequence=2, previous=state["appliedDigest"])
     reset["action"] = "reset"
+    value["spec"]["lifecycle"]["healthTimeoutSeconds"] += 1
+    reset["contractDigest"] = executor.digest(executor.canonical(value))
     runner = Runner()
     result = executor.Executor(runner=runner, now=lambda: NOW).reconcile(
         value, reset, bundle_path, root, verify_signature=False)
@@ -563,3 +713,58 @@ def test_blocked_bundle_requires_explicit_recovery_opt_in(tmp_path):
         materialize.accepted_bundle(cm_path, contract_path)
     assert materialize.accepted_bundle(cm_path, contract_path, allow_blocked=True) == {
         "reference": state["bundleReference"], "digest": state["appliedDigest"]}
+
+
+def test_blocked_reset_resolves_accepted_bundle_after_inventory_change(tmp_path):
+    import yaml
+    value, operation, bundle_path = prepare(tmp_path)
+    root = tmp_path / "state"
+    executor.Executor(runner=Runner(), now=lambda: NOW).reconcile(
+        value, operation, bundle_path, root, verify_signature=False)
+    state = executor.Store(root, "demo").state()
+    state.update(blocked=True, bundleReference="oci://ghcr.io/8iops/agent-gitops-release/demo")
+    cm_path = tmp_path / "cm.json"
+    cm_path.write_text(json.dumps({"metadata": {"name": "ssa-state-demo", "namespace": "demo"},
+                                   "data": {"accepted-state.json": json.dumps(state)}}))
+    value["spec"]["inventory"]["digest"] = "sha256:" + "f" * 64
+    contract_path = tmp_path / "contract.yaml"
+    contract_path.write_text(yaml.safe_dump(value))
+    assert materialize.accepted_bundle(cm_path, contract_path, allow_blocked=True) == {
+        "reference": state["bundleReference"], "digest": state["appliedDigest"]}
+
+def test_repeated_ssa_receipts_cannot_replace_bound_uid():
+    item={"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"demo","namespace":"demo"}}
+    calls=[]
+    def run(argv,**kwargs):
+        obj=json.loads(kwargs["input"]);obj["metadata"]["uid"]="first" if not calls else "replacement"
+        calls.append(obj)
+        return subprocess.CompletedProcess(argv,0,json.dumps(obj),"")
+    instance=executor.Executor(runner=run)
+    instance.apply([item],"reviewed",False)
+    assert executor.object_ref(item)["uid"]=="first"
+    with pytest.raises(executor.Rejected,match="server object identity"):
+        instance.apply([item],"reviewed",False)
+    assert item["metadata"]["uid"]=="first"
+
+
+@pytest.mark.parametrize("condition,observed", [
+    ("Accepted", 1), ("ResolvedRefs", 1), ("Accepted", None),
+    ("ResolvedRefs", "2"), ("Accepted", True),
+])
+def test_http_route_rejects_stale_or_invalid_condition_generation(condition, observed):
+    item = {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+            "metadata": {"name": "public", "namespace": "demo"}}
+    conditions = [{"type": kind, "status": "True", "observedGeneration":
+                   observed if kind == condition else 2} for kind in ("Accepted", "ResolvedRefs")]
+    live = {"metadata": {"generation": 2}, "status": {"parents": [{"conditions": conditions}]}}
+    assert executor.Executor(runner=Runner(live=live)).healthy(item)[0] is False
+
+
+@pytest.mark.parametrize("generation", [None, 0, "2", True])
+def test_http_route_requires_valid_live_generation(generation):
+    item = {"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+            "metadata": {"name": "public", "namespace": "demo"}}
+    live = {"metadata": {"generation": generation}, "status": {"parents": [{"conditions": [
+        {"type": kind, "status": "True", "observedGeneration": 2}
+        for kind in ("Accepted", "ResolvedRefs")]}]}}
+    assert executor.Executor(runner=Runner(live=live)).healthy(item)[0] is False

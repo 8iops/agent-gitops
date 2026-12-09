@@ -1,0 +1,87 @@
+name: AgentTown official runtime release
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: re8ch-agent-town
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - name: Build and publish official runtime
+        id: image
+        run: |
+          set -euo pipefail
+          image=ghcr.io/8iops/agent-town-runtime
+          docker buildx build --platform linux/amd64 --build-arg TARGETARCH=amd64 --file runtime/agent-town/Dockerfile --tag "$image:$GITHUB_SHA" --push --metadata-file "$RUNNER_TEMP/image.json" .
+          digest=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$RUNNER_TEMP/image.json")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$image@$digest" >> "$GITHUB_STEP_SUMMARY"
+          python3 -c 'import json,os,sys; print(json.dumps({"image":"ghcr.io/8iops/agent-town-runtime@"+sys.argv[1],"sourceCommit":os.environ["GITHUB_SHA"],"officialPackageVersion":"0.174.0","officialPackageSHA256":"506db37aa1abaeb3ef44abadb4f9971e2b54fd692acc5792f4fd77971d7c2eb2","runtimeAcceptance":"not-performed-by-build"}))' "$digest" > "$RUNNER_TEMP/runtime-image.json"
+          python3 - "$RUNNER_TEMP/runtime-image.json" <<'PY'
+          import hashlib, json, pathlib, sys
+          target = pathlib.Path(sys.argv[1])
+          value = json.loads(target.read_text())
+          root = pathlib.Path('runtime/agent-town')
+          names = ('bridge.py', 'mcp_proxy.py', 'controlled_endpoint.py', 'model_relay.py',
+                   'private_relay.py', 'isolated_runtime.py', 'event_transport.py',
+                   'guest_launcher.py', 'event_pump.py')
+          value['runtimeCodeSHA256'] = {name: hashlib.sha256((root/name).read_bytes()).hexdigest() for name in names}
+          target.write_text(json.dumps(value, sort_keys=True) + '\n')
+          PY
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-name: ghcr.io/8iops/agent-town-runtime
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: agent-town-runtime-${{ github.run_id }}
+          path: ${{ runner.temp }}/runtime-image.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Export the static agent-owned tool probe
+        run: |
+          set -euo pipefail
+          docker buildx build --platform linux/amd64 --file runtime/agent-town/Dockerfile --target tool-probe-artifact --output "type=local,dest=$RUNNER_TEMP/tool-probe" .
+          gzip -n -9 -c "$RUNNER_TEMP/tool-probe/agent-tool-probe" > "$RUNNER_TEMP/tool-probe/agent-tool-probe.gz"
+          (cd "$RUNNER_TEMP/tool-probe" && sha256sum agent-tool-probe agent-tool-probe.gz > SHA256SUMS)
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-path: ${{ runner.temp }}/tool-probe/agent-tool-probe
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: agent-tool-probe-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/tool-probe/agent-tool-probe
+            ${{ runner.temp }}/tool-probe/agent-tool-probe.gz
+            ${{ runner.temp }}/tool-probe/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error

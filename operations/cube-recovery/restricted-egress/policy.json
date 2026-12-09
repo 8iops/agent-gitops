@@ -1,0 +1,39 @@
+{
+  "allowInternetAccess": false,
+  "rules": [
+    {
+      "name": "agent-tools-https",
+      "match": {
+        "sni": "tools.service.re8ch.com",
+        "host": "tools.service.re8ch.com",
+        "scheme": "https",
+        "port": 443
+      },
+      "action": {
+        "allow": true,
+        "audit": "none"
+      }
+    },
+    {
+      "name": "agent-jmap-https",
+      "match": {
+        "sni": "id.re8ch.com",
+        "host": "id.re8ch.com",
+        "scheme": "https",
+        "port": 443
+      },
+      "action": {
+        "allow": true,
+        "audit": "none"
+      }
+    },
+    {
+      "name": "default-deny",
+      "match": {},
+      "action": {
+        "allow": false,
+        "audit": "none"
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "sourceRepository": "re8ch/service-backend",
+  "sourceRevision": "bcf9df953028986709e055ca2dc0b6b4986df315",
+  "sourceHashes": {
+    "collaboration_data.go": "ee92c63c0b4c385d93cec3cb98c351b8930beceba49dc6060fade6859a5ad0c3",
+    "collaboration_data_test.go": "f705697ce4bca42037fd4aa85e526133a51a17e599c5ead9cafe934fbefa0ad8"
+  },
+  "extraction": "Standalone native JMAP/DAV client; no tenant-mcp import/runtime or cluster credential lookup"
+}

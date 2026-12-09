@@ -1,0 +1,48 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-tenant-provider-reconciler
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-tenant-provider-reconciler
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-exact-tenant-provider-reconciler
+    resources:
+    - apps/Deployment
+    - rbac.authorization.k8s.io/ClusterRole
+    - rbac.authorization.k8s.io/ClusterRoleBinding
+    objectNames:
+    - tenant-provider-reconciler
+    allowClusterScoped: true
+    requireExisting: true
+    forceConflictObjects:
+    - apps/Deployment/tenant-infrastructure/tenant-provider-reconciler
+    - rbac.authorization.k8s.io/ClusterRole/_/tenant-provider-reconciler
+    - rbac.authorization.k8s.io/ClusterRoleBinding/_/tenant-provider-reconciler
+  inventory:
+    digest: sha256:40263a3eefbdd46691a241a6607c59b2a7e0d5eacbd5860b8b9cf785d438dbc5
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - CustomResourceDefinition
+    - PersistentVolume
+    - PersistentVolumeClaim
+    - StorageClass
+    deletionAllowlist: []

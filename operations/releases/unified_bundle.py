@@ -95,11 +95,16 @@ def normalize_documents(rendered: bytes, contract: dict) -> tuple[list[dict], li
                 raise ValueError(f"cluster-scoped object declares namespace: {resource}/{name}")
         elif metadata.get("namespace") != namespace:
             raise ValueError(f"object must declare exact namespace {namespace}: {resource}/{name}")
-        if raw["kind"] == "Secret":
-            raise ValueError(f"Secret payloads are forbidden in release bundles: {name}")
         if "sops" in raw:
             from restricted_configmap import bind_source
+            if raw["kind"] == "Secret":
+                from restricted_secret import validate_envelope
+                validate_envelope(raw)
+            elif raw["kind"] != "ConfigMap":
+                raise ValueError(f"unsupported SOPS envelope kind: {raw['kind']}")
             raw = bind_source(raw)
+        elif raw["kind"] == "Secret":
+            raise ValueError(f"plaintext Secret payloads are forbidden in release bundles: {name}")
         assert_pinned_images(raw)
         identity = object_identity(raw)
         if identity in identities:

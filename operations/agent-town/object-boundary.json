@@ -1,0 +1,45 @@
+{
+  "tables": [
+    "core.agent_channel_events",
+    "core.agent_channel_tasks",
+    "core.agent_channels",
+    "core.agent_child_run_events",
+    "core.agent_child_runs",
+    "core.agent_identities",
+    "core.agent_presence",
+    "core.agent_presence_events",
+    "core.agent_runtime_details",
+    "core.agent_runtime_events",
+    "core.agent_task_events",
+    "core.ephemeral_agent_sessions"
+  ],
+  "functions": [
+    "api.agent_bulletin_for_agent(text,text)",
+    "api.agent_child_runs_for_agent(text,text)",
+    "api.claim_agent_channel_task(text,text,text,integer)",
+    "api.claim_agent_child_dispatch(text,integer,integer)",
+    "api.end_my_codex_session_agent(text)",
+    "api.my_agent_bulletin(text)",
+    "api.my_agent_directory()",
+    "api.my_agent_runtime_details()",
+    "api.prune_expired_codex_session_agents()",
+    "api.public_agent_presence()",
+    "api.publish_agent_channel_task(text,text,text,text,text,bigint,text,text,text,text,jsonb,timestamptz)",
+    "api.record_agent_heartbeat(text,text,text,text,text,timestamptz,text,text)",
+    "api.register_agent_child_run(text,text,text,text,text,text,text)",
+    "api.transition_agent_channel_task(text,text,text,text,bigint,jsonb)",
+    "api.transition_agent_child_run(text,text,text,text,bigint,jsonb)",
+    "api.update_agent_child_dispatch(text,text,text,text,text,jsonb)",
+    "api.upsert_agent_runtime_detail(text,text,text,text,jsonb,jsonb,text,jsonb,bigint)",
+    "api.upsert_my_codex_session_agent(text,text,text,text,timestamptz)",
+    "core.agent_payload_has_secret_key(jsonb)"
+  ],
+  "canonicalIdentityNotTransferred": [
+    "core.organizations",
+    "core.organization_members",
+    "core.user_active_organizations",
+    "auth.users",
+    "auth.sessions"
+  ],
+  "sourceOnly": true
+}

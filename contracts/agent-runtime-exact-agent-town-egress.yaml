@@ -1,0 +1,40 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-agent-town-egress
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: egress-fabric
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-agent-town-egress
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-exact-agent-town-egress
+    resources:
+    - networking.k8s.io/NetworkPolicy
+    objectNames:
+    - identity-egress-agent-town-codex
+    allowClusterScoped: false
+    requireExisting: false
+  inventory:
+    digest: sha256:b8b0991d4c799dbe8cd68ed6495fedeaf367eb4d95002669453e6cec932132ce
+  lifecycle:
+    prune: true
+    healthTimeoutSeconds: 120
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

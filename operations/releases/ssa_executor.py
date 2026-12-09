@@ -16,6 +16,8 @@ import fcntl
 import io
 import json
 import os
+import re
+from decimal import Decimal, localcontext
 import subprocess
 import tarfile
 import tempfile
@@ -29,6 +31,7 @@ import yaml
 
 from unified_bundle import canonical, digest, object_identity, validate_schema
 from restricted_configmap import decrypt_configmap, RestrictedConfigError
+from restricted_secret import decrypt_secret
 from existing_objects import bind_existing, ExistingObjectError, resource_version_conflict
 
 PROTECTED_KINDS = {"Namespace", "CustomResourceDefinition", "PersistentVolume", "PersistentVolumeClaim", "StorageClass",
@@ -107,6 +110,8 @@ def object_ref(item: dict) -> dict:
     result = {"apiVersion": item["apiVersion"], "kind": item["kind"], "name": metadata["name"]}
     if metadata.get("namespace"):
         result["namespace"] = metadata["namespace"]
+    if metadata.get("uid"):
+        result["uid"] = metadata["uid"]
     return result
 
 
@@ -285,7 +290,7 @@ class Executor:
         manifest, objects = load_archive(bundle_path)
         if manifest["releaseId"] != operation["releaseId"]:
             raise Rejected("bundle is bound to another release")
-        if operation["action"] != "rollback" and manifest["contractDigest"] != contract_digest:
+        if operation["action"] not in {"rollback", "reset"} and manifest["contractDigest"] != contract_digest:
             raise Rejected("bundle is bound to another contract")
         if manifest["inventoryDigest"] != operation["inventoryDigest"]:
             raise Rejected("operation inventory differs from bundle")
@@ -310,7 +315,7 @@ class Executor:
         for index, item in enumerate(annotated):
             if "sops" in item:
                 try:
-                    item = decrypt_configmap(item, self.command)
+                    item = decrypt_secret(item, self.command) if item.get("kind") == "Secret" else decrypt_configmap(item, self.command)
                 except RestrictedConfigError as error:
                     raise Rejected(str(error)) from None
                 self._restricted_identities.add(object_identity(item))
@@ -336,6 +341,72 @@ class Executor:
                 self.sleeper(1)
         raise AssertionError("unreachable")
 
+    def pvc_expansion_patch(self, item: dict) -> dict:
+        """Expand existing storage without taking another manager's PVC fields."""
+        metadata = item["metadata"]
+        live = json.loads(self.kube_get([
+            "kubectl", "get", "PersistentVolumeClaim", metadata["name"],
+            "--namespace", metadata["namespace"], "-o", "json"]).stdout)
+        current = live.get("metadata", {})
+        if (live.get("apiVersion") != "v1" or live.get("kind") != "PersistentVolumeClaim"
+                or any(current.get(key) != metadata.get(key) for key in ("name", "namespace", "uid"))
+                or not current.get("resourceVersion") or current.get("deletionTimestamp")):
+            raise Rejected("PVC expansion requires the original existing object")
+
+        def specified_equal(desired, actual):
+            if isinstance(desired, dict):
+                return isinstance(actual, dict) and all(
+                    key in actual and specified_equal(value, actual[key]) for key, value in desired.items())
+            return desired == actual
+
+        desired_spec = json.loads(json.dumps(item.get("spec", {})))
+        try:
+            target = desired_spec["resources"]["requests"].pop("storage")
+            original = live["spec"]["resources"]["requests"]["storage"]
+        except (KeyError, TypeError):
+            raise Rejected("PVC expansion requires existing and desired storage requests") from None
+        if not specified_equal(desired_spec, live.get("spec", {})):
+            raise Rejected("PVC expansion cannot change other spec fields")
+        audit_keys = {"delivery.re8ch.com/release-id", "delivery.re8ch.com/operation-id"}
+        desired_meta = {key: value for key, value in metadata.items()
+                        if key not in {"uid", "resourceVersion", "annotations"}}
+        annotations = metadata.get("annotations", {})
+        desired_meta["annotations"] = {key: value for key, value in annotations.items() if key not in audit_keys}
+        comparable_meta = dict(current)
+        comparable_meta.setdefault("annotations", {})
+        if not specified_equal(desired_meta, comparable_meta):
+            raise Rejected("PVC expansion cannot change other metadata")
+
+        def quantity(value):
+            # Kubernetes storage quantities: exact Decimal comparison, no floats.
+            match = re.fullmatch(r"([+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))([eE][+-]?[0-9]+|[KMGTPE]i|[numkMGTPE]?)", str(value))
+            if not match or len(str(value)) > 128:
+                raise Rejected("PVC expansion requires valid positive storage quantities")
+            suffix = match[2]
+            powers = {"n": -9, "u": -6, "m": -3, "": 0, "k": 3,
+                      "M": 6, "G": 9, "T": 12, "P": 15, "E": 18}
+            if suffix.endswith("i"):
+                scale = Decimal(1024) ** ("KMGTPE".index(suffix[0]) + 1)
+            elif len(suffix) > 1 and suffix[0] in "eE":
+                exponent = int(suffix[1:])
+                if abs(exponent) > 63:
+                    raise Rejected("PVC storage quantity exponent exceeds bounded range")
+                scale = Decimal(10) ** exponent
+            else:
+                scale = Decimal(10) ** powers[suffix]
+            with localcontext() as context:
+                context.prec = 200
+                result = Decimal(match[1]) * scale
+            if not 0 < result <= Decimal(2) ** 63 - 1:
+                raise Rejected("PVC expansion requires bounded positive storage quantities")
+            return result
+
+        if quantity(target) < quantity(original):
+            raise Rejected("PVC expansion cannot shrink storage")
+        return {"metadata": {"uid": current["uid"], "resourceVersion": current["resourceVersion"],
+                             "annotations": {key: value for key, value in annotations.items() if key in audit_keys}},
+                "spec": {"resources": {"requests": {"storage": target}}}}
+
     def apply(self, objects: list[dict], field_manager: str, dry_run: bool,
               force_objects: set[str] | None = None, require_existing: bool = False) -> None:
         for item in objects:
@@ -348,11 +419,35 @@ class Executor:
                 # The exact object passed strict server dry-run above. Avoid a
                 # second OpenAPI download for each write across the public edge.
                 argv.append("--validate=false")
-            argv += ["-f", "-"]
+            argv += ["-f", "-", "-o", "json"]
             for attempt in range(3 if require_existing else 1):
                 current = self.with_existing_versions([item])[0] if require_existing else item
                 try:
-                    self.command(argv, json.dumps(current), timeout=120, redact=object_identity(item) in self._restricted_identities)
+                    if require_existing and item.get("kind") == "PersistentVolumeClaim":
+                        if item.get("apiVersion") != "v1" or object_identity(item) in (force_objects or set()):
+                            raise Rejected("protected PVC expansion cannot use force-conflicts")
+                        patch = self.pvc_expansion_patch(current)
+                        patch_argv = ["kubectl", "patch", "PersistentVolumeClaim", current["metadata"]["name"],
+                                      "--namespace", current["metadata"]["namespace"], "--type=merge", "--patch-file=/dev/stdin",
+                                      f"--field-manager={field_manager}"]
+                        if dry_run:
+                            patch_argv.append("--dry-run=server")
+                        response = self.command(patch_argv + ["-o", "json"], json.dumps(patch), timeout=120)
+                    else:
+                        response = self.command(argv, json.dumps(current), timeout=120, redact=object_identity(item) in self._restricted_identities)
+                    if not dry_run:
+                        try:
+                            observed = json.loads(response.stdout)
+                            meta = observed["metadata"]
+                            if (observed["apiVersion"] != item["apiVersion"] or observed["kind"] != item["kind"]
+                                or meta.get("name") != item["metadata"]["name"]
+                                or meta.get("namespace") != item["metadata"].get("namespace")
+                                or not isinstance(meta.get("uid"), str) or not meta["uid"]
+                                or (item["metadata"].get("uid") and item["metadata"]["uid"] != meta["uid"])):
+                                raise ValueError()
+                            item["metadata"]["uid"] = meta["uid"]
+                        except (ValueError, KeyError, TypeError):
+                            raise Rejected("SSA returned no matching server object identity") from None
                     break
                 except Rejected as error:
                     if not require_existing or attempt == 2 or not (resource_version_conflict(str(error)) or transient_kube_error(str(error))):
@@ -404,11 +499,30 @@ class Executor:
             for parent in live.get("status", {}).get("parents", []):
                 conditions = {condition.get("type"): condition for condition in parent.get("conditions", [])}
                 if all(conditions.get(name, {}).get("status") == "True" for name in ("Accepted", "ResolvedRefs")):
-                    return True, "HTTPRoute accepted with resolved references"
+                    generation = live.get("metadata", {}).get("generation")
+                    if type(generation) is int and generation > 0 and all(
+                        type(conditions[name].get("observedGeneration")) is int and
+                        conditions[name]["observedGeneration"] >= generation
+                        for name in ("Accepted", "ResolvedRefs")
+                    ):
+                        return True, "HTTPRoute accepted with resolved references"
             reasons = sorted({condition.get("reason", "Unknown") for parent in live.get("status", {}).get("parents", [])
                               for condition in parent.get("conditions", [])
                               if condition.get("type") in {"Accepted", "ResolvedRefs"} and condition.get("status") != "True"})
             return False, "HTTPRoute is not ready" + (f" ({','.join(reasons)})" if reasons else "")
+        if ref["kind"] == "MCPServer" and not matching:
+            argv = ["kubectl", "get", "mcpserver", ref["name"], "--namespace", ref["namespace"], "-o", "json"]
+            live = json.loads(self.kube_get(argv).stdout)
+            status = live.get("status", {})
+            ready = next((value for value in status.get("conditions", []) if value.get("type") == "Ready"), {})
+            generation = live.get("metadata", {}).get("generation", 0)
+            observed = ready.get("observedGeneration", status.get("observedGeneration", 0))
+            if observed < generation:
+                return False, "MCPServer generation not observed"
+            phase = status.get("phase")
+            if phase != "Ready" or ready.get("status") != "True":
+                return False, f"MCPServer phase is {phase or 'absent'}"
+            return True, "MCPServer Ready condition observed"
         if ref["kind"] not in READY_KINDS and not matching:
             return True, "no readiness rule"
         argv = ["kubectl", "get", ref["kind"], ref["name"]]
@@ -432,9 +546,30 @@ class Executor:
         spec = live.get("spec", {})
         if ref["kind"] in {"Deployment", "StatefulSet"}:
             desired = spec.get("replicas", 1)
-            return status.get("availableReplicas", 0) >= desired, "replicas unavailable"
+            counters = {
+                "updated": status.get("updatedReplicas", 0),
+                "ready": status.get("readyReplicas", 0),
+                "available": status.get("availableReplicas", 0),
+            }
+            missing = [name for name, count in counters.items() if count < desired]
+            if missing:
+                return False, f"{','.join(missing)} replicas below desired {desired}"
+            if status.get("unavailableReplicas", 0):
+                return False, "unavailable replicas remain"
+            return True, "workload replicas ready and available"
         if ref["kind"] == "DaemonSet":
-            return status.get("numberAvailable", 0) >= status.get("desiredNumberScheduled", 0), "daemon pods unavailable"
+            desired = status.get("desiredNumberScheduled", 0)
+            counters = {
+                "updated": status.get("updatedNumberScheduled", 0),
+                "ready": status.get("numberReady", 0),
+                "available": status.get("numberAvailable", 0),
+            }
+            missing = [name for name, count in counters.items() if count < desired]
+            if missing:
+                return False, f"daemon {','.join(missing)} pods below desired {desired}"
+            if status.get("numberUnavailable", 0):
+                return False, "daemon unavailable pods remain"
+            return True, "daemon pods ready and available"
         if ref["kind"] == "Job":
             return status.get("succeeded", 0) >= spec.get("completions", 1), "job incomplete"
         return True, "healthy"
@@ -458,20 +593,78 @@ class Executor:
                 return False, "; ".join(failures)[:512]
             self.sleeper(min(5, max(0, deadline - time.monotonic())))
 
+    def delete_bound(self, ref: dict) -> None:
+        """One CAS deletion; never refresh preconditions or retry a changed name."""
+        if not isinstance(ref.get("uid"), str) or not ref["uid"]:
+            raise Rejected("legacy accepted object has no UID; explicit reapply/adoption required")
+        api, kind, name = ref["apiVersion"], ref["kind"], ref["name"]
+        namespace = ref.get("namespace")
+        discovery = "/apis/" + api if "/" in api else "/api/" + api
+        resources = json.loads(self.command(["kubectl", "get", "--raw=" + discovery]).stdout)["resources"]
+        matches = [r for r in resources if r.get("kind") == kind and "/" not in r["name"]
+                   and bool(r.get("namespaced")) == bool(namespace)]
+        if len(matches) != 1:
+            raise Rejected("deletion resource discovery is ambiguous or missing")
+        resource = matches[0]["name"]
+        parts = [discovery]
+        if namespace:
+            parts += ["namespaces", urllib.parse.quote(namespace, safe="")]
+        parts += [resource, urllib.parse.quote(name, safe="")]
+        path = "/".join(parts)
+        argv = ["kubectl", "get", kind + ("." + api.split("/", 1)[0] if "/" in api else ""), name,
+                "--ignore-not-found", "-o", "json"]
+        if namespace:
+            argv += ["--namespace", namespace]
+        observed = self.command(argv).stdout.strip()
+        if not observed:
+            return
+        live = json.loads(observed)
+        metadata = live.get("metadata", {})
+        uid, version = metadata.get("uid"), metadata.get("resourceVersion")
+        if not uid or not version or metadata.get("name") != name or metadata.get("namespace") != namespace:
+            raise Rejected("deletion identity or version is missing")
+        if ref.get("uid") and ref["uid"] != uid:
+            raise Rejected("deletion target was replaced")
+        options = {"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Background",
+                   "preconditions": {"uid": uid, "resourceVersion": version}}
+        self.command(["kubectl", "delete", "--raw=" + path, "-f", "-"], json.dumps(options), timeout=120)
+        deadline = time.monotonic() + 120
+        while True:
+            current = self.command(argv).stdout.strip()
+            if not current or json.loads(current).get("metadata", {}).get("uid") != uid:
+                return  # A replacement is never another deletion target.
+            if time.monotonic() >= deadline:
+                raise Rejected("deletion accepted but original UID termination is unconfirmed")
+            self.sleeper(min(2, max(0, deadline - time.monotonic())))
+
     def prune(self, previous: dict | None, new_inventory: set[str], contract: dict, field_manager: str) -> None:
         if not previous or not contract["spec"]["lifecycle"]["prune"]:
             return
         allowed = set(contract["spec"]["lifecycle"].get("deletionAllowlist", []))
+        protected_allowed = set(contract["spec"]["lifecycle"].get("protectedDeletionAllowlist", []))
+        if not protected_allowed.issubset(allowed):
+            raise Rejected("protected deletion authorization must be a subset of the deletion allowlist")
         stale = set(previous["inventory"]) - new_inventory
         refs = {f"{ref['apiVersion'].split('/', 1)[0] if '/' in ref['apiVersion'] else 'core'}/{ref['kind']}/{ref.get('namespace', '_')}/{ref['name']}": ref for ref in previous["objectRefs"]}
-        for identity in sorted(stale):
+        # ToolHive provider CRs use finalizers to reject deletion while a
+        # consumer still references them. Delete publications and backend
+        # entries before their referenced policy/authentication objects.
+        prune_kind_order = {
+            "VirtualMCPServer": 0,
+            "MCPServerEntry": 1,
+            "MCPToolConfig": 2,
+            "MCPOIDCConfig": 3,
+            "MCPGroup": 3,
+            "MCPExternalAuthConfig": 3,
+        }
+        ordered = sorted(stale, key=lambda identity: (prune_kind_order.get(refs[identity]["kind"], 50), identity))
+        for identity in ordered:
             ref = refs[identity]
-            if identity not in allowed or ref["kind"] in PROTECTED_KINDS or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]):
+            protected = (ref["kind"] in PROTECTED_KINDS
+                         or ref["kind"] in set(contract["spec"]["lifecycle"]["protectedKinds"]))
+            if identity not in allowed or (protected and identity not in protected_allowed):
                 raise Rejected(f"stale object is not deletion-authorized: {identity}")
-            manifest = {"apiVersion": ref["apiVersion"], "kind": ref["kind"], "metadata": {"name": ref["name"]}}
-            if ref.get("namespace"):
-                manifest["metadata"]["namespace"] = ref["namespace"]
-            self.command(["kubectl", "delete", "--wait=true", "-f", "-"], json.dumps(manifest), timeout=120)
+            self.delete_bound(ref)
 
     def rollback(self, previous: dict, attempted_manifest: dict, attempted_objects: list[dict],
                  contract: dict, operation: dict, manager: str, store: Store, reason: str) -> tuple[str, str]:
@@ -480,7 +673,7 @@ class Executor:
         if not rollback_path.exists():
             with tempfile.TemporaryDirectory(prefix="re8ch-rollback-") as temporary:
                 self.command([
-                    "flux", "pull", "artifact",
+                    "gitops", "artifact", "pull",
                     previous["bundleReference"] + "@" + rollback_digest,
                     "--output", temporary,
                 ], timeout=300)
@@ -704,7 +897,7 @@ class Executor:
                 "payloadDigest": operation["bundle"]["payloadDigest"],
                 "appliedDigest": operation["bundle"]["digest"],
                 "healthyDigest": operation["bundle"]["digest"], "inventoryDigest": manifest["inventoryDigest"],
-                "inventory": manifest["inventory"], "objectRefs": [object_ref(item) for item in objects],
+                "inventory": manifest["inventory"], "objectRefs": [object_ref(by_identity[object_identity(item)]) for item in objects],
                 "history": history, "sequence": operation["sequence"],
                 "updatedAt": self.now().isoformat(), "blocked": False,
             }

@@ -1,0 +1,78 @@
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: agent-session-custody
+  namespace: tenant-infrastructure
+spec:
+  hostnames:
+  - tools.service.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: service-wildcard-https
+  rules:
+  - matches:
+    - path:
+        type: Exact
+        value: /internal/agent-session-custody
+    - path:
+        type: Exact
+        value: /internal/managed-agent-session-custody
+    - path:
+        type: Exact
+        value: /internal/managed-agent-event
+      method: POST
+    backendRefs:
+    - name: tenant-api
+      port: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cube-custody-api
+  namespace: cube-trial
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: cube-recovery
+      app.kubernetes.io/name: cube
+      app.kubernetes.io/component: api
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: tenant-api
+    ports:
+    - protocol: TCP
+      port: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cube-custody-cube-proxy
+  namespace: cube-trial
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: cube-recovery
+      app.kubernetes.io/name: cube
+      app.kubernetes.io/component: cube-proxy
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: tenant-api
+    ports:
+    - protocol: TCP
+      port: 80

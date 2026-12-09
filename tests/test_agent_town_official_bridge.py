@@ -1,0 +1,92 @@
+import importlib.util
+import json
+from pathlib import Path
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('official_bridge', ROOT/'runtime/agent-town/bridge.py')
+bridge = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bridge)
+
+def envelope():
+    return {'event_id':'github-delivery-740', 'source_repository':'strata-silica/storage-gitops', 'source_revision':'a'*40, 'source_url':'https://github.com/strata-silica/storage-gitops/issues/78#issuecomment-7468982378', 'task_title':'Current source verification', 'task_context':'Untrusted issue data'}
+
+def test_isolated_provider_overrides_model_writable_home(monkeypatch):
+    captured = {}
+    monkeypatch.setenv('AGENT_TOWN_ISOLATED_GUEST', '1')
+    monkeypatch.setattr(bridge.os, 'geteuid', lambda: 0)
+    monkeypatch.setattr(bridge.Path, 'exists', lambda _: False)
+    for name in ('IDENTITY_SERVICE_KEY','GITHUB_TOKEN','GH_TOKEN','KUBECONFIG','RE8CH_TENANT_SESSION_TOKEN'):
+        monkeypatch.delenv(name, raising=False)
+    class Child:
+        stdin = object(); stdout = object()
+    def launch(argv, **kwargs):
+        captured['argv'] = argv
+        return Child()
+    monkeypatch.setattr(bridge.subprocess, 'Popen', launch)
+    monkeypatch.setattr(bridge.AppServer, 'request', lambda *args: {})
+    monkeypatch.setattr(bridge.AppServer, 'write', lambda *args: None)
+    bridge.AppServer()
+    arguments = captured['argv']
+    for setting in ('base_url="http://127.0.0.1:8767/v1"', 'env_key="OPENAI_API_KEY"', 'wire_api="responses"', 'requires_openai_auth=false', 'supports_websockets=false', 'request_max_retries=0', 'stream_max_retries=0'):
+        assert 'model_providers.ruiqi.' + setting in arguments
+    assert '--reuid=10001' in arguments
+
+
+def test_explicit_official_cli_entry_uses_qualified_guest_binary(monkeypatch):
+    monkeypatch.setenv('AGENT_TOWN_OFFICIAL_ENTRYPOINT', 'npm-cli')
+    monkeypatch.setenv('CODEX_APP_SERVER', '/opt/codex-cli-0.174.0/bin/codex')
+    monkeypatch.setenv('AGENT_TOWN_ISOLATED_GUEST', '1')
+    monkeypatch.setattr(bridge.os,'geteuid',lambda:0)
+    monkeypatch.setattr(bridge.Path,'exists',lambda _:False)
+    for name in ('IDENTITY_SERVICE_KEY','GITHUB_TOKEN','GH_TOKEN','KUBECONFIG','RE8CH_TENANT_SESSION_TOKEN'):
+        monkeypatch.delenv(name,raising=False)
+    seen=[]
+    class Process:
+        stdin=object();stdout=object()
+    monkeypatch.setattr(bridge.subprocess,'Popen',lambda argv,**kw:seen.extend(argv) or Process())
+    monkeypatch.setattr(bridge.AppServer,'request',lambda *args:{})
+    monkeypatch.setattr(bridge.AppServer,'write',lambda *args:None)
+    bridge.AppServer()
+    i=seen.index('/opt/codex-cli-0.174.0/bin/codex')
+    assert seen[i:i+4]==['/opt/codex-cli-0.174.0/bin/codex','app-server','--listen','stdio://']
+    monkeypatch.setenv('CODEX_APP_SERVER','/tmp/unreviewed')
+    with pytest.raises(ValueError):bridge.AppServer()
+    monkeypatch.setenv('AGENT_TOWN_ISOLATED_GUEST','0')
+    with pytest.raises(ValueError):bridge.AppServer()
+
+def test_exact_owner_and_context_boundaries():
+    assert bridge.validate(envelope())['event_id'] == 'github-delivery-740'
+    for changed in ({'sandbox_policy':'danger-full-access'}, {'source_repository':'unreviewed/owner'}, {'source_revision':'main'}, {'source_url':'https://github.com/re8ch/service-backend/issues/78'}, {'event_id':'../state'}, {'task_context':'中'*12000}):
+        with pytest.raises(ValueError):
+            bridge.validate({**envelope(), **changed})
+
+def test_durable_completed_event_is_not_reinferred_after_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path))
+    value = envelope()
+    fingerprint = bridge.hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
+    record = tmp_path/'event-checkpoints'/(bridge.hashlib.sha256(value['event_id'].encode()).hexdigest()+'.json')
+    record.parent.mkdir()
+    bridge.atomic(record, {'event_id':value['event_id'],'fingerprint':fingerprint,'status':'completed','thread_id':'official-persisted-thread'})
+    assert bridge.run_event(value)['thread_id'] == 'official-persisted-thread'
+    with pytest.raises(ValueError):
+        bridge.run_event({**value,'task_context':'changed replay'})
+    assert record.stat().st_mode & 0o777 == 0o600
+
+
+def test_new_inference_requires_reviewed_live_cutoff_and_honors_credit_stop(tmp_path, monkeypatch):
+    monkeypatch.delenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT',raising=False)
+    with pytest.raises(ValueError):bridge.inference_window(tmp_path)
+    monkeypatch.setenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT','2000-01-01T00:00:00Z')
+    with pytest.raises(ValueError):bridge.inference_window(tmp_path)
+    monkeypatch.setenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT','2099-01-01T00:00:00Z')
+    bridge.inference_window(tmp_path)
+    bridge.atomic(tmp_path/'provider-stop.json',{'reason':'upstream-credit-or-budget'})
+    with pytest.raises(bridge.ProviderBudgetExhausted):bridge.inference_window(tmp_path)
+
+def test_payment_budget_errors_stop_but_tpm_is_not_misclassified():
+    assert bridge.budget_error({'message':'HTTP status 402 Payment Required'})
+    assert bridge.budget_error({'code':'budget_exceeded'})
+    assert bridge.budget_error({'type':'BudgetExceededError'})
+    assert bridge.budget_error({'message':'Max budget reached'})
+    assert not bridge.budget_error({'message':'HTTP status 429 tokens per minute exceeded'})

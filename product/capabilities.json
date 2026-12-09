@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "product": "8i",
+  "repository": "8iops/agent-gitops",
+  "customerRelationship": "RE8CH is a consumer, not a required product runtime",
+  "deliveryStandard": {
+    "interface": "Executable versioned HTTP operations with canonical OpenAPI and Scalar",
+    "testing": "Schemathesis against actual server plus deterministic business lifecycle and authorization assertions",
+    "cli": "Native Rust CLI; same operation identifiers, request and response contracts; no tenant-mcp, Python or kubectl wrapper",
+    "installation": "Customer-owned target identity, verified immutable release, installation record, scoped reconcile and data-preserving revoke",
+    "acceptance": "Source, artifact, deployment, readback and real operation evidence recorded separately"
+  },
+  "blocks": [
+    {"id":"workflows","scope":["search","load","submit","review","visibility","revocation"],"state":"independent implementation in progress"},
+    {"id":"catalog","scope":["registration","revision","audiences","publication","invocation","withdrawal","outbox"],"state":"SQL custody and object ownership transferred; independent runtime incomplete"},
+    {"id":"agent-town","scope":["directory","presence","sessions","channels","federation","dispatch"],"state":"source transfer prepared; live writer retirement pending"},
+    {"id":"stalwart","scope":["mail","calendar","contacts","files","account provisioning","administration","installation lifecycle"],"state":"Agent update authority verified; complete lifecycle and independent API adapter pending"},
+    {"id":"product-management","scope":["capabilities","health","versions","operations","audit correlation"],"state":"implementation in progress"},
+    {"id":"identity-adapter","scope":["customer OIDC","subject and organization resolution","session authorization","opaque credential references"],"state":"independent OIDC verification tested; full customer lifecycle pending"},
+    {"id":"installation","scope":["plan","install","status","reconcile","drift","installation record"],"state":"customer controller prepared; native Rust and real Kubernetes qualification pending"},
+    {"id":"lifecycle","scope":["upgrade","rollback boundaries","revoke exposure","stop components","retain data","old writer retirement"],"state":"bounded component controller prepared; live cutover pending"}
+  ],
+  "externalCapabilities": ["OIDC identity provider","PostgreSQL","Kubernetes target and scoped execution identity","storage","networking","credential custody"],
+  "forbiddenDependencies": ["tenant-mcp executable","service-backend runtime as a product prerequisite","RE8CH tenant API as mandatory installer","copied canonical user or organization database"],
+  "status": "implementation baseline; not a claim of production qualification"
+}

@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-domain-gitops-system
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: gitops-system
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-domain-gitops-system
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-domain-gitops-system
+    resources:
+    - core/ServiceAccount
+    objectNames:
+    - retire-toolhive-session-redis
+    allowClusterScoped: false
+    requireExisting: true
+    forceConflictObjects:
+    - core/ServiceAccount/gitops-system/retire-toolhive-session-redis
+  inventory:
+    digest: sha256:6ea0cd6e16b39f37c5fc0e6dfbc89e759aa44ea573cd316baccd26a063264767
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - CustomResourceDefinition
+    - PersistentVolume
+    - PersistentVolumeClaim
+    - StorageClass
+    deletionAllowlist: []

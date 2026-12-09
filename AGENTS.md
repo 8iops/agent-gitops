@@ -3,10 +3,10 @@
 - Use signed commits and pull requests for every desired-state change.
 - Never commit credentials or decrypted SOPS material.
 - Pin images and OCI/Helm artifacts by digest.
-- The production root is `clusters/re8ch`.
+- `clusters/re8ch` is the RE8CH customer desired-state root. The 8i product runtime, API, CLI and independent installation protocol are owned here.
 - Keep product runtime Deployments excluded when their authority is `product-publisher` or `control-plane-direct`.
-- Local Flux writers are permanently retired and forbidden. Never create, restore, scale, restart, repair, proxy or grant RBAC to Source, Kustomize, Helm, Notification, image automation, compatibility or domain Flux controllers.
-- Retained Flux CRDs and manifests are historical/migration inputs only. GitHub webhooks/Actions plus the bounded cloud SSA executor are the sole delivery path, including emergency recovery.
+- Legacy RE8CH delivery contracts use their bounded cloud SSA writer. A separately reviewed customer-native invitation may authorize the independent 8i company to install/reconcile/revoke its exact inventory in RE8CH using customer-issued scoped credentials; this does not authorize reuse of legacy release credentials or bypass RBAC. Follow [the customer-native boundary](docs/CUSTOMER-NATIVE-BOUNDARY.md). Other customer environments follow their own explicit authorization policy.
+- Pillars-infra is an optional infrastructure provider consumed through explicit customer bindings and standard interfaces. Do not require Pillars or tenant-mcp to run or qualify the 8i product.
 
 - Before using RE8CH self-service or platform tools, read [docs/RE8CH-TOOLS.md](docs/RE8CH-TOOLS.md) and discover the current authenticated catalog.
 
@@ -21,6 +21,9 @@
   controller. GitHub Actions and runtime read-back remain delivery evidence.
 - Wiki, Projects and Gists are projections or task evidence. Stable context and
   desired state must be reviewed in Git; never place credentials in them.
+- Public evidence follows the [shared privacy contract](https://github.com/re8ch/service-backend/blob/main/contracts/public-evidence-privacy/README.md).
+  Public surfaces contain sanitized claims and commitments, never raw personal
+  mappings, topology, telemetry, exact event timing or commitment nonces.
 - Every change pull request must close an Issue. Every change Issue must belong
   to exactly one requirement Project declared in `governance/context.json`;
   use the `Others` Project when no narrower context applies.
@@ -29,6 +32,14 @@
   in Discussions or the Observability Wiki, not in desired-state files.
 - Run the validation suite once for each pull-request head. Do not repeat the
   same render, test or build after merging an already validated head.
+
+## Supplier and customer data
+
+Follow [the supplier/data boundary](docs/SUPPLIER-BOUNDARY.md). Product logic and
+tests remain customer-neutral. Existing customer profiles are extraction backlog;
+keep real customer records, identity mappings and credential values out of public
+source and migration fixtures. Customer grants, data custody and acceptance remain
+customer-owned. A migration declaration does not change the active writer.
 
 ## Agent presence (all runtimes)
 

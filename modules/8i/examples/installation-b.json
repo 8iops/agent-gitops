@@ -1,0 +1,40 @@
+{
+  "apiVersion": "products.8iops.com/v1alpha1",
+  "kind": "CustomerInstallation",
+  "spec": {
+    "installationId": "workspace-b",
+    "target": {
+      "clusterRef": "customer-b",
+      "clusterIdentityDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "namespace": "customer-b-8i",
+    "runtimeArtifact": {
+      "image": "ghcr.io/8iops/8i-runtime@sha256:7d037106a8b4ad8af98032bdb1517f93c5f296e9b20537e7a76d7e349c154137",
+      "producerRepository": "8iops/agent-gitops",
+      "sourceRevision": "2515b055ee3bb7f40b41f98fe2c63c849cabb056"
+    },
+    "identity": {
+      "issuer": "https://identity.customer-b.example",
+      "audience": "8i",
+      "organizationResolver": "https://identity.customer-b.example/organization",
+      "organizationResolverMode": "json"
+    },
+    "databaseSecretRef": {
+      "name": "product-database",
+      "key": "dsn"
+    },
+    "publicOrigin": "https://agent.customer-b.example",
+    "resources": {
+      "requests": {
+        "cpu": "100m",
+        "memory": "128Mi"
+      },
+      "limits": {
+        "cpu": "500m",
+        "memory": "512Mi"
+      }
+    },
+    "installationProfile": "core",
+    "targetPlatform": "linux/arm64"
+  }
+}

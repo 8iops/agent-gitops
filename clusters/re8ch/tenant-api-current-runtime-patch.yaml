@@ -1,0 +1,56 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tenant-platform-modules
+  namespace: tenant-infrastructure
+data:
+  modules.json: |
+    {
+      "version": 1,
+      "backends": {
+        "native": {
+          "namespace": "ai-operations",
+          "secret": "cluster-infra-service-auth",
+          "secretKey": "token",
+          "header": "Authorization",
+          "url": "http://re8ch-cloud-platform.ai-operations.svc.cluster.local:19443/mcp"
+        },
+        "ssh": {
+          "namespace": "ai-operations",
+          "secret": "cluster-infra-service-auth",
+          "secretKey": "token",
+          "header": "Authorization",
+          "url": "http://re8ch-ssh-broker.ai-operations.svc.cluster.local:19444/mcp"
+        },
+        "tenant_admin": {
+          "namespace": "tenant-infrastructure",
+          "secret": "admin-vmcp-backend-auth",
+          "secretKey": "token",
+          "header": "Authorization",
+          "url": "http://admin-api.tenant-infrastructure.svc.cluster.local/mcp"
+        },
+        "ops_admin": {
+          "namespace": "toolhive-system",
+          "secret": "ops-mcp-admin-upstream",
+          "secretKey": "x-ops-token",
+          "header": "X-Ops-Token",
+          "url": "http://mcp-ops-admin-vmcp-internal.toolhive-system.svc.cluster.local:8088/mcp"
+        },
+        "pg_re8ch": {
+          "authMode": "none",
+          "url": "http://supabase-studio.supabase-pg-re8ch.svc.cluster.local:3000/api/mcp"
+        },
+        "pg_billing": {
+          "authMode": "none",
+          "url": "http://supabase-billing-studio.supabase-billing.svc.cluster.local:3000/api/mcp"
+        },
+        "pg_identity": {
+          "authMode": "none",
+          "url": "http://supabase-identity-studio.supabase-identity.svc.cluster.local:3000/api/mcp"
+        },
+        "grafana": {
+          "authMode": "none",
+          "url": "http://grafana-mcp.observability-system.svc.cluster.local:8000/mcp"
+        }
+      }
+    }

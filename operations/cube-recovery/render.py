@@ -90,7 +90,12 @@ EOF
         if kind in ('Deployment', 'StatefulSet', 'DaemonSet', 'Job'):
             pod = obj['spec']['template']['spec']
             if name == 'cube-recovery-master':
-                pod['containers'][0].setdefault('env', []).append({'name': 'GODEBUG', 'value': 'http2client=0'})
+                pod['containers'][0].setdefault('env', []).extend([
+                    {'name': 'GODEBUG', 'value': 'http2client=0'},
+                    # CubeOps and CubeMaster share the migration table. A pinned
+                    # Master must tolerate migrations applied by the newer peer.
+                    {'name': 'CUBEMASTER_MIGRATION_SKIP_FINGERPRINT_CHECK', 'value': '1'},
+                ])
             if name == 'cube-recovery-node':
                 obj['spec']['updateStrategy'].pop('rollingUpdate', None)
                 for container in pod['containers']:
@@ -131,7 +136,7 @@ EOF
     role=resource('Role','cube-recovery-node',api='rbac.authorization.k8s.io/v1');role['rules']=[{'apiGroups':['coordination.k8s.io'],'resources':['leases'],'verbs':['get','list','create','update','patch']}];seed.append(role)
     binding=resource('RoleBinding','cube-recovery-node',api='rbac.authorization.k8s.io/v1');binding.update(roleRef={'apiGroup':'rbac.authorization.k8s.io','kind':'Role','name':'cube-recovery-node'},subjects=[{'kind':'ServiceAccount','name':'cube-recovery-node','namespace':NS}]);seed.append(binding)
     # Only same-namespace peers can reach the new unauthenticated control plane.
-    runtime.append(resource('NetworkPolicy','cube-recovery-internal',{'podSelector':{'matchLabels':{'app.kubernetes.io/instance':'cube-recovery'}},'policyTypes':['Ingress'],'ingress':[{'from':[{'podSelector':{}}]}]},'networking.k8s.io/v1'))
+    runtime.append(resource('NetworkPolicy','cube-recovery-internal',{'podSelector':{'matchLabels':{'app.kubernetes.io/instance':'cube-recovery'}},'policyTypes':['Ingress'],'ingress':[{'from':[{'podSelector':{}},{'namespaceSelector':{'matchLabels':{'kubernetes.io/metadata.name':'tenant-infrastructure'}},'podSelector':{'matchLabels':{'app':'tenant-provider-reconciler'}}}]}]},'networking.k8s.io/v1'))
     return {ROOT/'clusters/re8ch/cube-recovery-resources.yaml':yaml.safe_dump_all(runtime,sort_keys=False,explicit_start=True),HERE/'platform-seed.yaml':yaml.safe_dump_all(seed,sort_keys=False,explicit_start=True)}
 
 

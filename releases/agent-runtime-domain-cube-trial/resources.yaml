@@ -583,7 +583,7 @@ spec:
         - name: LOOPBACK_IMAGE_PATH
           value: /data/cube-recovery/cubelet-xfs.img
         - name: LOOPBACK_SIZE
-          value: 25G
+          value: 52G
         - name: CHECK_MEMORY
           value: 'true'
         - name: MIN_MEMORY_KB
@@ -1233,6 +1233,8 @@ spec:
           value: ''
         - name: GODEBUG
           value: http2client=0
+        - name: CUBEMASTER_MIGRATION_SKIP_FINGERPRINT_CHECK
+          value: '1'
         image: cube-sandbox-int.tencentcloudcr.com/cube-sandbox/cube-master:v0.6.0@sha256:0dbb8867b9e706afe26ef583c823d482bb4fecf33ea0b9a3df256a85ec582a93
         imagePullPolicy: IfNotPresent
         livenessProbe:
@@ -2780,12 +2782,68 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: cube-custody-api
+  namespace: cube-trial
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: tenant-api
+    ports:
+    - port: 3000
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: api
+      app.kubernetes.io/instance: cube-recovery
+      app.kubernetes.io/name: cube
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cube-custody-cube-proxy
+  namespace: cube-trial
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: tenant-api
+    ports:
+    - port: 80
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: cube-proxy
+      app.kubernetes.io/instance: cube-recovery
+      app.kubernetes.io/name: cube
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: cube-recovery-internal
   namespace: cube-trial
 spec:
   ingress:
   - from:
     - podSelector: {}
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: tenant-infrastructure
+      podSelector:
+        matchLabels:
+          app: tenant-provider-reconciler
   podSelector:
     matchLabels:
       app.kubernetes.io/instance: cube-recovery

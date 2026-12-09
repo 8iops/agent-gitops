@@ -21,19 +21,28 @@ spec:
     signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
     issuer: https://token.actions.githubusercontent.com
   authorization:
-    fieldManager: re8ch-release/agent-runtime-exact-tenant-api
+    # Preserve the accepted legacy SSA manager identity while the exact
+    # release becomes the sole scheduled writer for tenant-api. This adopts
+    # ownership without a broad force-conflicts takeover.
+    fieldManager: re8ch-release/observability-chart-birfucate-metering-tenant-infrastructure
     resources:
     - apps/Deployment
+    - core/PersistentVolumeClaim
+    - gateway.networking.k8s.io/HTTPRoute
     objectNames:
     - tenant-api
+    - tenant-platform-state
+    - tenant-native-mcp
     allowClusterScoped: false
     requireExisting: true
     forceConflictObjects:
     - apps/Deployment/tenant-infrastructure/tenant-api
+    - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-native-mcp
   inventory:
-    digest: sha256:27a4d2f081e513c2aa045a6a10232316b42aaff9266fc68492f70dd516687ddc
+    digest: sha256:95a6d8ee9a5cbbfad270efcbbb1fb53f0943a72a271a73936cf37da568a1df6b
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
-    protectedKinds: []
+    protectedKinds:
+    - PersistentVolumeClaim
     deletionAllowlist: []
