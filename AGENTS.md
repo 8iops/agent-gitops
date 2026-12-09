@@ -32,3 +32,11 @@
   in Discussions or the Observability Wiki, not in desired-state files.
 - Run the validation suite once for each pull-request head. Do not repeat the
   same render, test or build after merging an already validated head.
+
+## Supplier and customer data
+
+Follow [the supplier/data boundary](docs/SUPPLIER-BOUNDARY.md). Product logic and
+tests remain customer-neutral. Existing customer profiles are extraction backlog;
+keep real customer records, identity mappings and credential values out of public
+source and migration fixtures. Customer grants, data custody and acceptance remain
+customer-owned. A migration declaration does not change the active writer.

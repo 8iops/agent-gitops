@@ -13,6 +13,13 @@ and customer installation protocol. RE8CH is a customer deployment. Pillars-infr
 may supply infrastructure through explicit customer bindings; independent 8i
 operation and API acceptance do not require it.
 
+## Supplier and customer-data boundary
+
+8i operates as the supplier; RE8CH and Atlantic are separate customers.
+[Supplier declaration](contracts/supplier.json) · [Data and migration contract](docs/SUPPLIER-BOUNDARY.md).
+Customer configuration extraction is planned; this does not activate new grants,
+collection or a second writer.
+
 ## Requirement context
 
 Every change closes an Issue in an allowed requirement Project. Use
