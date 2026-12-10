@@ -131,3 +131,35 @@ def test_coarse_time_keeps_day_only(tmp_path):
     out = tmp_path / "x.jsonl"
     ledger.write_jsonl(out, [{"createdAt": "2026-12-07T10:00:00Z", "durationSeconds": 5}], coarse=True)
     assert ledger.read_jsonl(out) == [{"createdAt": "2026-12-07", "durationSeconds": 5}]
+
+
+def test_interface_hint_names_new_files_and_functions_but_not_test_bodies(tmp_path):
+    import subprocess
+    hint_spec = importlib.util.spec_from_file_location("rsi_interface_hint", ROOT / "interface_hint.py")
+    interface_hint = importlib.util.module_from_spec(hint_spec)
+    hint_spec.loader.exec_module(interface_hint)
+    repo = tmp_path / "repo"
+    (repo / "pkg").mkdir(parents=True)
+    (repo / "tests").mkdir()
+    run = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+    run("init", "-q")
+    run("config", "user.email", "t@example.invalid")
+    run("config", "user.name", "t")
+    run("config", "commit.gpgsign", "false")
+    (repo / "pkg" / "old.py").write_text("def kept():\n    return 1\n")
+    run("add", ".")
+    run("commit", "-qm", "parent")
+    (repo / "pkg" / "old.py").write_text("def kept():\n    return 1\n\ndef added(x):\n    return x\n")
+    (repo / "pkg" / "fresh.py").write_text("LIMIT = 3\n")
+    (repo / "tests" / "test_x.py").write_text(
+        "import importlib\nold = importlib.import_module('old')\nfrom fresh import LIMIT\n"
+        "def test_x():\n    assert old.added(2) == 2 and old.kept() == 1 and LIMIT == 3  # SECRET-EXPECTATION\n")
+    run("add", ".")
+    run("commit", "-qm", "merge")
+    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    h = interface_hint.hint(repo, sha, ["tests/test_x.py"], ["pkg/old.py", "pkg/fresh.py"])
+    assert h["newFiles"] == ["pkg/fresh.py"]
+    assert h["newNames"]["pkg/old.py"] == ["added"]
+    assert "LIMIT" in h["newNames"]["pkg/fresh.py"]
+    text = interface_hint.render(h)
+    assert "`added`" in text and "kept" not in text and "SECRET-EXPECTATION" not in text
