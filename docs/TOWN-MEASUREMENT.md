@@ -10,8 +10,8 @@ promised", not "did a workflow turn green".
 | --- | --- | --- | --- | --- | --- |
 | Production line (town) | Does the town produce working changes? | AgentTown run success and failure class, PR merge rate, rework, open-to-merge time | GitHub Actions and PR API | `operations/rsi/ledger.py` (`rsi-ledger.yml`, daily) | Running |
 | Production quality (town) | Are agents getting better? | Hidden-test pass ratio per agent configuration | `rsi/` eval set | RSI thread | Running |
-| Supplier: RE8CH cluster | Is compute and IdP available? | OIDC discovery/JWKS availability and latency, token rejection rate, SSA executor success, node capacity headroom | IdP endpoints, executor receipts, Prometheus | New `supplier` probe | Not started |
-| Supplier: Atlantic (Stalwart mail) | Is mail available to the town? | Stalwart API availability, adapter error code mix, MutationJournal Unknown rate | Stalwart adapter receipts | New `supplier` probe | Not started |
+| Supplier: RE8CH cluster | Is compute and IdP available? | OIDC discovery/JWKS availability and latency, token rejection rate, SSA executor success, node capacity headroom | IdP endpoints, executor receipts, Prometheus | `town.py supplier` | Running once `TOWN_SUPPLIER_TARGETS` is set |
+| Supplier: Atlantic (Stalwart mail) | Is mail available to the town? | Stalwart API availability, adapter error code mix, MutationJournal Unknown rate | Stalwart adapter receipts | `town.py supplier` | Running once `TOWN_SUPPLIER_TARGETS` is set |
 | Customer: each product | Did the customer get the outcome? | Capability gate advanced (`product/capabilities.json`), acceptance runner pass, installations healthy | Acceptance reports, installation records | New `customer` report | Not started |
 
 ## Rules
@@ -26,7 +26,7 @@ promised", not "did a workflow turn green".
 
 ## Order of work
 
-1. Extend `ledger.py` with a `supplier` subcommand that probes the RE8CH IdP
+1. `operations/rsi/town.py supplier` (workflow `town-measurement.yml`) probes the RE8CH IdP
    (OIDC discovery + JWKS) and records availability and latency.
 2. Add Stalwart availability from the adapter's public health and error shape.
 3. Add a `customer` subcommand that turns `product/capabilities.json` and
