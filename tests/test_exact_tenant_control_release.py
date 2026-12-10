@@ -59,9 +59,12 @@ def test_generated_domain_excludes_only_controller_and_keeps_other_objects():
     # Only ownership moves; every object payload must remain exactly equal.
     remaining = docs(path)
     assert not any(x["kind"] == "Deployment" and x["metadata"]["name"] == "tenant-control-controller" for x in remaining)
+    # Reconstruct the prior policy projection after its exact-release transfer.
+    policy, = docs("releases/agent-runtime-exact-tenant-api-manager/tenant-api-network-policy.yaml")
+    policy["spec"]["ingress"].pop()  # Only the dedicated worker allowance is new.
     route, = docs("releases/agent-runtime-exact-agent-custody-route/resources.yaml")
     assert not any(x["kind"] == "HTTPRoute" and x["metadata"]["name"] == "agent-session-custody" for x in remaining)
-    original = sorted(remaining + [route], key=lambda x: "/".join([x["apiVersion"].split("/")[0] if "/" in x["apiVersion"] else "core", x["kind"], x["metadata"].get("namespace", "_"), x["metadata"]["name"]]))
+    original = sorted(remaining + [policy, route], key=lambda x: "/".join([x["apiVersion"].split("/")[0] if "/" in x["apiVersion"] else "core", x["kind"], x["metadata"].get("namespace", "_"), x["metadata"]["name"]]))
     raw = json.dumps(original, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(raw).hexdigest() == "015331ce940fffa1b416265dd1de9028ca68805658ebce8fae6d6e19df2c7c2c"
     domain, = docs("contracts/agent-runtime-domain-tenant-infrastructure.yaml")
@@ -89,7 +92,7 @@ def test_bootstrap_access_adds_only_named_state_and_existing_deployment():
 
 def test_old_exact_release_cannot_render_or_schedule_another_controller_writer():
     old, = docs("releases/agent-runtime-exact-tenant-api-manager/kustomization.yaml")
-    assert old["resources"] == ["tenant-api.yaml", "tenant-platform-state.yaml", "tenant-native-mcp.yaml"]
+    assert old["resources"] == ["tenant-api.yaml", "tenant-platform-state.yaml", "tenant-native-mcp.yaml", "tenant-api-network-policy.yaml"]
     for path in old["resources"]:
         assert not any(x.get("kind") == "Deployment" and x["metadata"]["name"] == "tenant-control-controller"
                        for x in docs("releases/agent-runtime-exact-tenant-api-manager/" + path))
