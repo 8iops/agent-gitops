@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Materialize one reviewed RE8CH customer installation, never a product publisher.
+
+The output is consumed by the existing signed static-release workflow. No API,
+credentials, kubeconfig or runtime writer is invoked here.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+RID = 'agent-runtime-exact-eighti-runtime'
+NAMESPACE = 'tenant-infrastructure'
+NAME = 'eighti-runtime'
+CUSTOMER = {
+    'issuer': 'https://db-rw.re8ch.com/auth/v1',
+    'audience': 'authenticated',
+    'resolver': 'https://db-ro.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_contexts',
+    'databaseSecret': 'mcp-catalog-database',
+    'databaseKey': 'MCP_CATALOG_DATABASE_URL',
+    'hostname': 'eighti.service.re8ch.com',
+    'gatewayName': 're8ch-gateway-canary',
+    'gatewayNamespace': 'kube-system',
+    'gatewaySection': 'service-wildcard-https',
+}
+
+def render(image, revision):
+    if not re.fullmatch(r'ghcr\.io/8iops/8i-runtime@sha256:[a-f0-9]{64}', image) or image.endswith('0'*64):
+        raise ValueError('independent immutable 8i runtime image required')
+    if not re.fullmatch(r'[a-f0-9]{40}', revision) or revision == '0'*40:
+        raise ValueError('reviewed producer source revision required')
+    meta = lambda: {'name': NAME, 'namespace': NAMESPACE}
+    labels = {'app.kubernetes.io/name': NAME, 'app.kubernetes.io/part-of': '8i'}
+    env = [{'name':'EIGHTI_DATABASE_URL','valueFrom':{'secretKeyRef':{'name':CUSTOMER['databaseSecret'],'key':CUSTOMER['databaseKey']}}}]
+    env += [{'name':name,'value':value} for name,value in [('EIGHTI_LISTEN',':8080'),('EIGHTI_OIDC_ISSUER',CUSTOMER['issuer']),('EIGHTI_OIDC_AUDIENCE',CUSTOMER['audience']),('EIGHTI_ORGANIZATION_RESOLVER',CUSTOMER['resolver'])]]
+    objects = [
+      {'apiVersion':'v1','kind':'ServiceAccount','metadata':meta(),'automountServiceAccountToken':False},
+      {'apiVersion':'apps/v1','kind':'Deployment','metadata':meta(),'spec':{'replicas':1,'progressDeadlineSeconds':180,'selector':{'matchLabels':labels},'template':{'metadata':{'labels':labels,'annotations':{'products.8iops.com/source-revision':revision}},'spec':{'nodeSelector':{'kubernetes.io/arch':'amd64'},'serviceAccountName':NAME,'automountServiceAccountToken':False,'securityContext':{'runAsNonRoot':True,'runAsUser':65532,'runAsGroup':65532,'seccompProfile':{'type':'RuntimeDefault'}},'containers':[{'name':'runtime','image':image,'ports':[{'name':'http','containerPort':8080}],'env':env,'readinessProbe':{'httpGet':{'path':'/readyz','port':'http'},'periodSeconds':5,'timeoutSeconds':3},'livenessProbe':{'httpGet':{'path':'/livez','port':'http'},'periodSeconds':15,'timeoutSeconds':3},'resources':{'requests':{'cpu':'25m','memory':'64Mi'},'limits':{'cpu':'500m','memory':'256Mi'}},'securityContext':{'allowPrivilegeEscalation':False,'readOnlyRootFilesystem':True,'capabilities':{'drop':['ALL']}}}]}}}},
+      {'apiVersion':'v1','kind':'Service','metadata':meta(),'spec':{'type':'ClusterIP','selector':labels,'ports':[{'name':'http','port':8080,'targetPort':'http'}]}},
+      {'apiVersion':'gateway.networking.k8s.io/v1','kind':'HTTPRoute','metadata':{**meta(),'labels':{'public.re8ch.com/external-dns':'enabled'},'annotations':{'external-dns.alpha.kubernetes.io/hostname':CUSTOMER['hostname'],'external-dns.alpha.kubernetes.io/cloudflare-proxied':'false','external-dns.alpha.kubernetes.io/ttl':'60'}},'spec':{'hostnames':[CUSTOMER['hostname']],'parentRefs':[{'name':CUSTOMER['gatewayName'],'namespace':CUSTOMER['gatewayNamespace'],'sectionName':CUSTOMER['gatewaySection']}],'rules':[{'matches':[{'path':{'type':'PathPrefix','value':'/'}}],'backendRefs':[{'name':NAME,'port':8080}]}]}},
+    ]
+    c=yaml.safe_load((ROOT/'contracts/agent-runtime-exact-tenant-control-controller.yaml').read_text())
+    c['metadata']['name']=RID;s=c['spec'];s['source']['path']='releases/'+RID
+    s['authorization']={'fieldManager':'re8ch-release/'+RID,'resources':['apps/Deployment','core/Service','core/ServiceAccount','gateway.networking.k8s.io/HTTPRoute'],'objectNames':[NAME],'allowClusterScoped':False,'requireExisting':False}
+    identities=sorted(f"{'core' if '/' not in x['apiVersion'] else x['apiVersion'].split('/')[0]}/{x['kind']}/{NAMESPACE}/{NAME}" for x in objects)
+    s['inventory']['digest']='sha256:'+hashlib.sha256((json.dumps(identities,separators=(',',':'))+'\n').encode()).hexdigest()
+    s['lifecycle']={'prune':True,'healthTimeoutSeconds':180,'protectedKinds':['Namespace','Secret','PersistentVolumeClaim'],'deletionAllowlist':identities}
+    return objects,c
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--image',required=True);p.add_argument('--source-revision',required=True);a=p.parse_args()
+    objects,c=render(a.image,a.source_revision)
+    folder=ROOT/'releases'/RID;folder.mkdir(parents=True,exist_ok=True)
+    (folder/'resources.yaml').write_text(yaml.safe_dump_all(objects,sort_keys=False))
+    (folder/'kustomization.yaml').write_text('apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- resources.yaml\n')
+    (ROOT/'contracts'/f'{RID}.yaml').write_text(yaml.safe_dump(c,sort_keys=False))
+
+if __name__=='__main__':main()
