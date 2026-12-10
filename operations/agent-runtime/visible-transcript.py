@@ -23,7 +23,8 @@ def safe(value):
         value = re.sub(r"(?i)([?&](?:access_token|token|api_key|code|password|secret)=)[^&\s]+", r"\1[redacted]", value)
         return value if len(value) <= 16000 else value[:8000] + "\n[truncated]\n" + value[-8000:]
     if isinstance(value, dict):
-        if value.get("type") in {"reasoning", "analysis", "thinking"}:
+        kind = value.get("type")
+        if isinstance(kind, str) and kind in {"reasoning", "analysis", "thinking"}:
             return {"omitted": "hidden reasoning"}
         return {k: safe(v) for k, v in value.items() if not re.search(
             r"authorization|api.?key|password|secret|token|cookie|credential|reasoning|thinking|analysis", k, re.I)}
