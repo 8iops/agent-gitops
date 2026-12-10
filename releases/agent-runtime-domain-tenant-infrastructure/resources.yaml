@@ -495,6 +495,10 @@ spec:
     - path:
         type: Exact
         value: /internal/managed-agent-session-custody
+    - method: POST
+      path:
+        type: Exact
+        value: /internal/managed-agent-event
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

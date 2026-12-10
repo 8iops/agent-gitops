@@ -68,6 +68,8 @@ spec:
           value: '6443'
         - name: MANAGED_AGENT_NETWORK_WORKER
           value: 'enabled'
+        - name: MANAGED_AGENT_EVENT_TRANSPORT
+          value: 'enabled'
         - name: MANAGED_AGENT_MODEL_PROJECTION
           value: 'enabled'
         - name: AGENT_TOWN_MODEL_CUTOFF
@@ -250,7 +252,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:5e3545b19259c8adb81b7c2e470cbf2db9bb981df9393ddfc95addd4b8dc7638
+        image: ghcr.io/re8ch/service-backend-tenant-mcp@sha256:82c4076b1973e8ada97272f27a4b9b2168b2adb36148b73ad3eadd65a340aedc
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3

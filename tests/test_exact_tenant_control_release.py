@@ -55,12 +55,12 @@ def test_contract_has_one_existing_deployment_same_manager_and_no_force():
 
 def test_generated_domain_excludes_only_controller_and_keeps_other_objects():
     path = "releases/agent-runtime-domain-tenant-infrastructure/resources.yaml"
-    # Approved non-controller projection with managed custody exact route; no history fetch
+    # Approved non-controller projection with custody and POST-only event routes; no history fetch
     # dependency in shallow CI. Other runtime bytes must remain exactly equal.
     remaining = docs(path)
     assert not any(x["kind"] == "Deployment" and x["metadata"]["name"] == "tenant-control-controller" for x in remaining)
     raw = json.dumps(remaining, sort_keys=True, separators=(",", ":")).encode()
-    assert hashlib.sha256(raw).hexdigest() == "677bc2e940e253760e6901208fc50bb959a451de5de0dbb9c7e8dfc0a786af55"
+    assert hashlib.sha256(raw).hexdigest() == "015331ce940fffa1b416265dd1de9028ca68805658ebce8fae6d6e19df2c7c2c"
     domain, = docs("contracts/agent-runtime-domain-tenant-infrastructure.yaml")
     assert IDENTITY not in domain["spec"]["authorization"]["forceConflictObjects"]
     cohort = json.loads((ROOT / "operations/releases/domain-cohort.json").read_text())
