@@ -1,5 +1,6 @@
 """Fixed target, no-read response, identity and leak rejection checks."""
 import importlib.util
+import base64
 import json
 from pathlib import Path
 import unittest
@@ -37,5 +38,31 @@ class ProjectionTests(unittest.TestCase):
     def test_redirect_is_never_followed(self):
         request=MODULE.Request(MODULE.TARGET)
         with self.assertRaises(MODULE.HTTPError): MODULE.NoRedirect().redirect_request(request,None,302,'redirect',{},'https://other.invalid')
+    def test_http_rejection_identifies_stage_without_material(self):
+        private='fixture-private-material-must-not-escape'
+        for failing_stage in (1,2):
+            calls=[]
+            def opener(request,**kwargs):
+                calls.append(request)
+                if len(calls)==failing_stage:
+                    raise MODULE.HTTPError(request.full_url,401,private,{'Authorization':private},None)
+                return Response(json.dumps({'value':'fixture-jwt'}).encode())
+            with self.subTest(stage=failing_stage),patch.object(MODULE.ssl,'create_default_context',return_value=object()):
+                with self.assertRaises(MODULE.ProjectionHTTPError) as raised:
+                    MODULE.project(self.environment(),opener)
+                evidence=raised.exception.evidence()
+                self.assertEqual(evidence['stage'],'github-oidc' if failing_stage==1 else 'kubernetes-secret-patch')
+                self.assertEqual(evidence['status'],401)
+                self.assertNotIn(private,json.dumps(evidence))
+                self.assertNotIn('fixture-jwt',json.dumps(evidence))
+                self.assertNotIn('sk-',json.dumps(evidence))
+    def test_claim_evidence_is_boolean_and_not_authorization(self):
+        claims={'aud':MODULE.AUDIENCE,'sub':'fixture-unexpected-private-subject','environment':'re8ch-agent-town'}
+        payload=base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip('=')
+        checks=MODULE.claim_checks('fixture.'+payload+'.not-a-signature')
+        self.assertIs(checks['aud'],True);self.assertIs(checks['environment'],True);self.assertIs(checks['sub'],False)
+        self.assertTrue(all(type(value) is bool for value in checks.values()))
+        self.assertNotIn(claims['sub'],json.dumps(checks))
+        self.assertEqual(MODULE.claim_checks('invalid'),{'payloadDecoded':False})
 
 if __name__=='__main__':unittest.main()
