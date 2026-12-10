@@ -87,9 +87,15 @@ def test_source_cleanup_network_allowance_is_same_namespace_and_exact_port():
         "ports": [{"port": 19448, "protocol": "TCP"}],
     }
     contract = yaml.safe_load((ROOT / "contracts/agent-runtime-exact-tenant-api-manager.yaml").read_text())
-    assert contract["spec"]["authorization"]["requireExisting"] is True
+    authorization = contract["spec"]["authorization"]
+    assert authorization["requireExisting"] is True
+    assert authorization["forceConflictObjects"] == [
+        "apps/Deployment/tenant-infrastructure/tenant-api",
+        "gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-native-mcp",
+        "networking.k8s.io/NetworkPolicy/tenant-infrastructure/tenant-api",
+    ]
     assert contract["spec"]["lifecycle"]["prune"] is False
-    assert "networking.k8s.io/NetworkPolicy" in contract["spec"]["authorization"]["resources"]
+    assert "networking.k8s.io/NetworkPolicy" in authorization["resources"]
     old = list(yaml.safe_load_all((ROOT / "releases/agent-runtime-domain-tenant-infrastructure/resources.yaml").read_text()))
     assert not any(item["kind"] == "NetworkPolicy" and item["metadata"]["name"] == "tenant-api" for item in old if item)
     access = list(yaml.safe_load_all((ROOT / "operations/releases/tenant-api-exact-release-access.yaml").read_text()))
