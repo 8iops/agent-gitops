@@ -1,0 +1,19 @@
+name: Context sync
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/context.json"]
+permissions:
+  contents: read
+jobs:
+  sync:
+    uses: 8iops/.github/.github/workflows/context-sync.yml@ad9b7b185b7b6faa16f6384cef6f8e0893f21b86
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      tools-ref: ad9b7b185b7b6faa16f6384cef6f8e0893f21b86
+      closes-issue: "880"
