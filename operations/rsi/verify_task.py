@@ -50,8 +50,11 @@ def verify(repo: Path, item: dict, timeout: int) -> dict:
             after = run_tests(tree, present, timeout)
         finally:
             git(repo, "worktree", "remove", "--force", str(tree))
+    # pytest exit 2 on the parent usually means the tested module does not
+    # exist yet: still a failing starting point for the task.
+    failed_before = before == "fail" or before == "error:2"
     return {"pr": item["pr"], "tests": tests, "before": before, "after": after,
-            "valid": before == "fail" and after == "pass"}
+            "valid": failed_before and after == "pass"}
 
 
 def main(argv=None) -> int:
