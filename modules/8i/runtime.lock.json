@@ -1,8 +1,8 @@
 {
   "runtimeArtifact": {
-    "image": "ghcr.io/8iops/8i-runtime@sha256:719035497813eb543172cacbe834987b5105d821b6cb6642054cac8592d25273",
+    "image": "ghcr.io/8iops/8i-runtime@sha256:7d037106a8b4ad8af98032bdb1517f93c5f296e9b20537e7a76d7e349c154137",
     "producerRepository": "8iops/agent-gitops",
-    "sourceRevision": "664d0e1e531357ad4ed78bc38ff4e754fb357f88"
+    "sourceRevision": "2515b055ee3bb7f40b41f98fe2c63c849cabb056"
   },
   "producerRepository": "8iops/agent-gitops",
   "runtimeInterface": {
@@ -15,11 +15,34 @@
       "EIGHTI_DATABASE_URL",
       "EIGHTI_OIDC_ISSUER",
       "EIGHTI_OIDC_AUDIENCE",
-      "EIGHTI_ORGANIZATION_RESOLVER"
-    ]
+      "EIGHTI_ORGANIZATION_RESOLVER",
+      "EIGHTI_ORGANIZATION_RESOLVER_MODE",
+      "SSL_CERT_FILE",
+      "EIGHTI_STALWART_ORIGIN",
+      "EIGHTI_STALWART_CREDENTIAL_FILES",
+      "EIGHTI_UPSTREAM_BINDINGS_FILE"
+    ],
+    "custodySnapshotVersion": 1,
+    "requiredDatabaseMigrations": [
+      "001_product.sql",
+      "002_presence.sql",
+      "003_catalog.sql"
+    ],
+    "openAPIContracts": {
+      "core": {
+        "path": "/api/openapi.json",
+        "operations": 21,
+        "canonicalJSONSHA256": "cc2d942ed8168774093a0a12cfcaffe0bc54298bb70fde579d8f0b2b01f4e8fa"
+      },
+      "provider": {
+        "path": "/api/stalwart/openapi.json",
+        "operations": 20,
+        "canonicalJSONSHA256": "d00368d818aa27d4be4be778a90788e66dca4cbdf6f56b5b5455d3cd8c33347c"
+      }
+    }
   },
   "qualificationGaps": [
-    "Customer authenticated business acceptance must follow installation and is not yet recorded",
+    "Customer-specific authenticated business acceptance remains mandatory; one independent customer acceptance does not qualify other customer configurations",
     "Stalwart customer component, credential lifecycle and data preservation acceptance remain incomplete",
     "Agenttown customer component lifecycle acceptance remains incomplete"
   ],
@@ -28,17 +51,19 @@
   "artifactVerification": {
     "verified": true,
     "method": "gh attestation verify",
-    "subjectDigest": "sha256:719035497813eb543172cacbe834987b5105d821b6cb6642054cac8592d25273",
-    "sourceRevision": "664d0e1e531357ad4ed78bc38ff4e754fb357f88",
+    "subjectDigest": "sha256:7d037106a8b4ad8af98032bdb1517f93c5f296e9b20537e7a76d7e349c154137",
+    "sourceRevision": "2515b055ee3bb7f40b41f98fe2c63c849cabb056",
     "signerWorkflow": "8iops/agent-gitops/.github/workflows/8i-runtime-release.yml",
     "sourceRef": "refs/heads/main",
-    "scope": "Independent core artifact provenance verified; no customer business acceptance implied"
+    "scope": "Reviewed release-time provenance and exact two-platform manifest verified; CLI checks locked consistency and does not verify OCI online on every installation",
+    "verificationRun": "https://github.com/8iops/agent-gitops/actions/runs/47706464919"
   },
   "installationProfiles": {
     "core": {
       "installPermitted": true,
       "supportedPlatforms": [
-        "linux/amd64"
+        "linux/amd64",
+        "linux/arm64"
       ],
       "components": [],
       "qualificationGaps": [],
@@ -55,6 +80,22 @@
       "qualificationGaps": [
         "Agenttown component recipe and customer lifecycle acceptance are incomplete"
       ]
+    }
+  },
+  "platformQualification": {
+    "linux/amd64": {
+      "manifestDigest": "sha256:f00535b410b551bb71606c8d3e9f5a9b604ec9113f6f0ea3cc7a7729c104df94",
+      "artifactVerified": true,
+      "publishedContainerExecutionVerified": false,
+      "acceptanceScope": "Published child architecture/config and provenance verified; this batch did not execute this container leaf",
+      "postInstallAcceptanceRequired": true
+    },
+    "linux/arm64": {
+      "manifestDigest": "sha256:b6aff10963e3c0f49ab0bef2e51324b6c213bcd229dcec305c3fee186582f515",
+      "artifactVerified": true,
+      "publishedContainerExecutionVerified": true,
+      "acceptanceScope": "Independent native customer install, reconcile, upgrade, revoke/reinstall and real OIDC persisted-record recovery",
+      "postInstallAcceptanceRequired": true
     }
   }
 }
