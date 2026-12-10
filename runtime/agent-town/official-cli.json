@@ -1,0 +1,38 @@
+{
+  "archiveSHA256": "8e5c8e15326c377a93e4fc713120dfe3c3bb0f29582ec89d053ac8c36fb29052",
+  "archiveSize": 152999284,
+  "arguments": [
+    "app-server",
+    "--listen",
+    "stdio://"
+  ],
+  "entrypoint": "npm-cli",
+  "executable": "/opt/codex-cli-0.174.0/bin/codex",
+  "files": {
+    "package/vendor/x86_64-unknown-linux-musl/bin/codex": {
+      "destination": "bin/codex",
+      "sha256": "3ad531ae35b6619a9a6545d8d337aefb6efe9a63c7595da813a2c1e837944c1f",
+      "size": 292071096
+    },
+    "package/vendor/x86_64-unknown-linux-musl/bin/codex-code-mode-host": {
+      "destination": "bin/codex-code-mode-host",
+      "sha256": "97fccc459ee93f9592217edeb50b203165f7a30792d817afbe5759ce159c02b1",
+      "size": 58882584
+    },
+    "package/vendor/x86_64-unknown-linux-musl/codex-path/rg": {
+      "destination": "codex-path/rg",
+      "sha256": "a60f4ad2206cb0234c077d9789231fd8a0f9895ff2e2dbbb3d2c944dc14b2613",
+      "size": 5220648
+    },
+    "package/vendor/x86_64-unknown-linux-musl/codex-resources/bwrap": {
+      "destination": "codex-resources/bwrap",
+      "sha256": "512b7d47b27de10e13e86525a03d43c1a85422021b013bb15dc6384ae51f6425",
+      "size": 492984
+    }
+  },
+  "integrity": "sha512-QLkH+KleMFfkEZpVojdhbJkjSKpVi01CHu43KM8aeQ/prbp+6q1184cs061kFRdpSVI94xnKG85+iVfXAj0L8Q==",
+  "npmTarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.174.0-linux-x64.tgz",
+  "officialCLITarSHA256": "f724403204e9c42ce4d4f7d4a3de15b1d7aadb267cd0dd86e1f8d6e6da54aca1",
+  "officialCLITarball": "https://github.com/openai/codex/releases/download/rust-v0.174.0/codex-x86_64-unknown-linux-musl.tar.gz",
+  "version": "0.174.0"
+}

@@ -148,7 +148,7 @@ bootstrap:
       loopback:
         enabled: true
         imagePath: /data/cube-recovery/cubelet-xfs.img
-        size: 41G
+        size: 52G
     loadKVMModule: false
     chmodKVM: false
     writeUdevRule: false
