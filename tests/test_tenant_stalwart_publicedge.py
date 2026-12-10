@@ -25,7 +25,7 @@ def test_tenant_stalwart_uses_reviewed_live_adoption():
         # The authority-transfer snapshot remains historical; only the current
         # exact runtime follows the newly verified binary artifact.
         expected_image = (
-            "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:44c46925a492f5e8707059161d39e6423b2a86667688620c80fb623815807ce3"
+            "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:4fec7cc81d95b9413f2df249c90a6d41c8b444e65305263a9265dfe305801344"
             if path == EXACT else
             "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:6db2690e02df2837621205d3cad46c9cf86981f55b40a51b6f4491fb834dffa9"
         )
