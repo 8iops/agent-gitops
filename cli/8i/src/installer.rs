@@ -200,12 +200,61 @@ impl Installer {
                 "optional feature profile remains closed"
             );
             let profile = &self.lock["installationProfiles"][selected];
+            if self.package["binding"]["spec"]
+                .get("integration")
+                .is_some_and(|v| !v.is_null())
+            {
+                ensure!(
+                    self.lock["runtimeInterface"]["custodySnapshotVersion"] == 1,
+                    "integration requires a qualified custody snapshot runtime"
+                );
+            }
+
+            let platform_value = &self.package["binding"]["spec"]["targetPlatform"];
+            let platform = if platform_value.is_null() {
+                "linux/amd64"
+            } else {
+                platform_value
+                    .as_str()
+                    .context("target platform must be a string")?
+            };
+            ensure!(
+                ["linux/amd64", "linux/arm64"].contains(&platform),
+                "unreviewed runtime target platform"
+            );
+            let supported = profile["supportedPlatforms"]
+                .as_array()
+                .context("qualified platform list absent")?;
+            ensure!(
+                !supported.is_empty()
+                    && supported.iter().all(|p| p.as_str().is_some_and(|p| [
+                        "linux/amd64",
+                        "linux/arm64"
+                    ]
+                    .contains(&p)))
+                    && supported
+                        .iter()
+                        .collect::<std::collections::HashSet<_>>()
+                        .len()
+                        == supported.len()
+                    && supported.iter().any(|p| p == platform),
+                "runtime target platform is not qualified"
+            );
+            if let Some(scope) = self.lock.get("candidateTarget") {
+                ensure!(
+                    scope["stage"] == "isolated-platform-acceptance"
+                        && scope["clusterUID"] == self.target.cluster_uid
+                        && scope["namespaceUID"] == self.target.namespace_uid
+                        && scope["namespace"] == self.target.namespace,
+                    "candidate lock is restricted to its exact isolated customer target"
+                );
+            }
+
             ensure!(
                 profile["installPermitted"] == true
                     && profile["qualificationGaps"]
                         .as_array()
                         .is_some_and(|g| g.is_empty())
-                    && profile["supportedPlatforms"] == json!(["linux/amd64"])
                     && profile["postInstallAcceptanceRequired"] == true,
                 "core installation profile not qualified"
             );
@@ -253,8 +302,8 @@ impl Installer {
                 if o["kind"] == "Deployment" {
                     ensure!(
                         o["spec"]["template"]["spec"]["nodeSelector"]
-                            == json!({"kubernetes.io/arch":"amd64"}),
-                        "core artifact requires amd64 target selector"
+                            == json!({"kubernetes.io/arch":platform.strip_prefix("linux/").context("invalid target platform")?}),
+                        "runtime selector differs from the reviewed target platform"
                     );
                 }
             }

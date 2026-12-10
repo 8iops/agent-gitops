@@ -723,6 +723,54 @@ async fn core_profile_v2_install_is_independent_from_optional_feature_acceptance
         .unwrap();
         assert!(c.plan("reconcile").await.is_err());
     }
+    // Customer integration must not mount credentials into an older artifact.
+    let mut integration = package.clone();
+    integration["binding"]["spec"]["integration"] = json!({"custodySecretRef":{"name":"customer-custody"},"fileKeys":["token"],"snapshotRevision":"v1"});
+    integration["installation"]["bindingDigest"] = json!(commitment(&integration["binding"]));
+    let blocked = Installer::new(
+        Kube::load(f.file.path(), "customer").unwrap(),
+        identity(),
+        integration,
+        lock.clone(),
+    )
+    .unwrap();
+    assert!(blocked
+        .plan("reconcile")
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("custody snapshot"));
+    let mut candidate = lock.clone();
+    candidate["candidateTarget"] = json!({"stage":"isolated-platform-acceptance","clusterUID":"foreign","namespace":"customer","namespaceUID":"foreign"});
+    let blocked = Installer::new(
+        Kube::load(f.file.path(), "customer").unwrap(),
+        identity(),
+        package.clone(),
+        candidate,
+    )
+    .unwrap();
+    assert!(blocked
+        .plan("reconcile")
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("exact isolated"));
+    let mut arm = package.clone();
+    arm["binding"]["spec"]["targetPlatform"] = json!("linux/arm64");
+    arm["installation"]["bindingDigest"] = json!(commitment(&arm["binding"]));
+    let blocked = Installer::new(
+        Kube::load(f.file.path(), "customer").unwrap(),
+        identity(),
+        arm,
+        lock.clone(),
+    )
+    .unwrap();
+    assert!(blocked
+        .plan("reconcile")
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("not qualified"));
     let mut forged_lock = lock.clone();
     forged_lock["artifactVerification"]["sourceRevision"] = json!("0".repeat(40));
     let c = Installer::new(
