@@ -1,0 +1,180 @@
+name: Qualify pinned Cube restricted runtime
+on:
+  pull_request:
+    paths:
+      - .github/workflows/cube-restricted-runtime-image.yml
+      - operations/cube-recovery/restricted-egress/qualification-source.json
+  workflow_dispatch:
+    inputs:
+      qualification_run_id:
+        description: Successful qualification run for this exact source and workflow
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: cube-restricted-runtime-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Read fixed product source
+        id: source
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json,re
+          v=json.load(open('operations/cube-recovery/restricted-egress/qualification-source.json'))
+          assert set(v)=={'repository','revision','builder'} and v['repository']=='Woomou/CubeSandbox'
+          assert re.fullmatch('[a-f0-9]{40}',v['revision'])
+          assert re.fullmatch('ghcr.io/tencentcloud/cubesandbox-builder@sha256:[a-f0-9]{64}',v['builder'])
+          for k,value in v.items(): print(k+'='+value)
+          PY
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ${{ steps.source.outputs.repository }}
+          ref: ${{ steps.source.outputs.revision }}
+          path: product
+          persist-credentials: false
+      - name: Linux BPF, reconciliation, TLS policy and rollback tests
+        env:
+          BUILDER: ${{ steps.source.outputs.builder }}
+        run: |
+          docker run --rm --privileged --platform linux/amd64 -v "$PWD/product:/workspace" -w /workspace "$BUILDER" bash -ec '
+            export GOARCH=amd64
+            make -C CubeNet/cubevs gen
+            (cd CubeNet/cubevs && RE8CH_REQUIRE_BPF_TEST=1 go test ./... -count=1)
+            (cd network-agent && go test ./internal/cubeegress ./internal/service -count=1)
+          '
+          sudo apt-get update -qq
+          sudo apt-get install -y lua5.1
+          (cd product && lua5.1 CubeEgress/test/strict_https_match.lua)
+          (cd product && bash CubeEgress/test/native_route_idempotency.sh)
+      - name: Bind successful qualification to source and workflow bytes
+        run: |
+          python3 - <<'PY'
+          import json,hashlib,os
+          lock='operations/cube-recovery/restricted-egress/qualification-source.json'
+          workflow='.github/workflows/cube-restricted-runtime-image.yml'
+          v={'source':json.load(open(lock)), 'sourceLockSHA256':hashlib.sha256(open(lock,'rb').read()).hexdigest(),
+             'workflowSHA256':hashlib.sha256(open(workflow,'rb').read()).hexdigest(),
+             'runId':os.environ['GITHUB_RUN_ID'],'linuxBPF':True,'reconciliation':True,'tlsPolicy':True,'nativeRollback':True}
+          open('cube-qualification.json','w').write(json.dumps(v,sort_keys=True))
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: cube-qualification
+          path: cube-qualification.json
+          if-no-files-found: error
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: |
+          python3 -c 'import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))' > "$RUNNER_TEMP/workflow-failure.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: re8ch-agent-town
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: cube-qualification
+          run-id: ${{ inputs.qualification_run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify prior qualification rather than repeat tests
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUALIFICATION_RUN_ID: ${{ inputs.qualification_run_id }}
+        run: |
+          test "$QUALIFICATION_RUN_ID" -gt 0
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$QUALIFICATION_RUN_ID" > qualification-run.json
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json,hashlib,os
+          run=json.load(open('qualification-run.json'));v=json.load(open('cube-qualification.json'))
+          lock='operations/cube-recovery/restricted-egress/qualification-source.json'
+          workflow='.github/workflows/cube-restricted-runtime-image.yml'
+          source=json.load(open(lock))
+          assert run['repository']['full_name']==os.environ['GITHUB_REPOSITORY'] and run['event']=='pull_request'
+          assert run['path']==workflow and run['conclusion']=='success' and str(run['id'])==os.environ['QUALIFICATION_RUN_ID']==v['runId']
+          assert v['source']==source and v['sourceLockSHA256']==hashlib.sha256(open(lock,'rb').read()).hexdigest()
+          assert v['workflowSHA256']==hashlib.sha256(open(workflow,'rb').read()).hexdigest()
+          assert all(v[k] is True for k in ('linuxBPF','reconciliation','tlsPolicy','nativeRollback'))
+          assert source['repository']=='Woomou/CubeSandbox'
+          for k,value in source.items():print(k+'='+value)
+          PY
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ${{ steps.source.outputs.repository }}
+          ref: ${{ steps.source.outputs.revision }}
+          path: product
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        id: build
+        with:
+          context: product
+          file: product/network-agent/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/8iops/cubesandbox-network-agent:source-${{ steps.source.outputs.revision }}
+          build-args: |
+            CUBE_BUILDER_IMAGE=${{ steps.source.outputs.builder }}
+            CUBE_COMMIT=${{ steps.source.outputs.revision }}
+            CUBE_VERSION=v0.6-re8ch-restricted-model
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
+      - name: Sign exact artifact
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "ghcr.io/8iops/cubesandbox-network-agent@$DIGEST"
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-name: ghcr.io/8iops/cubesandbox-network-agent
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Preserve immutable product-source receipt
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SOURCE: ${{ steps.source.outputs.revision }}
+        run: |
+          jq -n --arg image "ghcr.io/8iops/cubesandbox-network-agent@$DIGEST" --arg source "$SOURCE" '{image:$image,repository:"Woomou/CubeSandbox",sourceCommit:$source,runtimeAcceptance:"not-performed-by-build"}' > cube-runtime-image.json
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: cube-runtime-image
+          path: cube-runtime-image.json
+          if-no-files-found: error
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: |
+          python3 -c 'import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))' > "$RUNNER_TEMP/workflow-failure.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error

@@ -1,0 +1,310 @@
+{
+  "schemaVersion": 1,
+  "status": "Catalog migration source/regression custody transferred; physical database owner handoff requires a separate governed receipt",
+  "sourceAuthority": "Existing ReleaseContracts, exact RBAC and accepted state remain authoritative.",
+  "roles": {
+    "businessOwner": "Owns product behavior, data invariants and compatibility decisions.",
+    "implementationOwner": "Repository containing actual executable API or SQL implementation.",
+    "deliveryWriter": "Reviewed repository/profile permitted to publish named objects/fields; not inferred business ownership.",
+    "hostCapability": "Identity, custody, DB, storage, execution trust or shared control services consumed by a product."
+  },
+  "components": [
+    {
+      "id": "agent-tools",
+      "businessOwner": "agent-product",
+      "implementationOwner": "re8ch/service-backend",
+      "implementationPaths": [
+        "platform/apps/tenant-mcp/main.go",
+        "platform/apps/tenant-mcp/agent_directory.go"
+      ],
+      "apiProjection": "api/agent",
+      "currentContracts": [
+        "contracts/agent-runtime-exact-tenant-api-manager.yaml",
+        "contracts/agent-runtime-exact-catalog-runtime-manager.yaml"
+      ],
+      "dependencies": [
+        "identity",
+        "catalog-authority",
+        "shared-tenant-runtime"
+      ],
+      "changeRouting": "Agent interface/UX review plus producer implementation review; Identity review for authorization/presence data changes."
+    },
+    {
+      "id": "catalog-consumer",
+      "businessOwner": "agent-product",
+      "implementationOwner": "re8ch/service-backend",
+      "implementationPaths": [
+        "platform/apps/tenant-mcp/catalog_projection.go",
+        "platform/apps/tenant-mcp/mcp_catalog.go"
+      ],
+      "currentContracts": [
+        "contracts/agent-runtime-exact-catalog-runtime-manager.yaml"
+      ],
+      "dependencies": [
+        "catalog-authority",
+        "identity",
+        "postgresql-provider"
+      ],
+      "changeRouting": "Agent consumer/schema publication changes stay compatible with Identity catalog RPC/outbox/active-head authority; do not add a parallel registry."
+    },
+    {
+      "id": "catalog-authority",
+      "businessOwner": "8iops/agent-gitops (8i MCP tool catalog/publication contract)",
+      "implementationOwner": "8iops/agent-gitops (Catalog SQL) + re8ch/service-backend (Go runtime)",
+      "implementationPaths": [
+        "operations/migrations/catalog-audience-v3/migration.sql",
+        "operations/migrations/catalog-notifications-v1/migration.sql"
+      ],
+      "currentContracts": [],
+      "dependencies": [
+        "pg-billing"
+      ],
+      "changeRouting": "Change Catalog SQL/RPC in Agent with producer compatibility tests; canonical Identity authorization remains pg-identity. Existing v3/notification SQL is deployed history, not an online ownership handoff script.",
+      "ownerStatus": "Agent owns MCP Catalog business contract and migration source; physical owner/grant handoff is separately executed and observed",
+      "currentMigrationCustodian": "8iops/agent-gitops (source and regression custody)",
+      "canonicalIdentityAuthority": "pg-identity",
+      "currentMigrationSourceCustodian": "8iops/agent-gitops",
+      "historicalMigrationSource": "re8ch/identity-gitops@532ff20a7c1f7d42a4a40dc342d67351a66080a6",
+      "databaseObjectOwnerTransfer": "separate governed operations/catalog-handoff receipt required"
+    },
+    {
+      "id": "shared-tenant-runtime",
+      "businessOwner": "host-platform",
+      "implementationOwner": "re8ch/service-backend",
+      "implementationPaths": [
+        "platform/apps/tenant-mcp"
+      ],
+      "apiProjection": "api/tenant",
+      "currentContracts": [
+        "contracts/agent-runtime-exact-tenant-api-manager.yaml"
+      ],
+      "dependencies": [
+        "identity",
+        "pg-billing",
+        "catalog-authority"
+      ],
+      "changeRouting": "Keep all 38 host facade tool names and schemas compatible; shared runtime changes reviewed in producer and host integration contract."
+    },
+    {
+      "id": "admin-api",
+      "businessOwner": "host-platform",
+      "implementationOwner": "re8ch/service-backend",
+      "currentContracts": [
+        "contracts/agent-runtime-domain-tenant-infrastructure.yaml"
+      ],
+      "dependencies": [
+        "identity",
+        "credential-custody"
+      ],
+      "changeRouting": "Host control-plane review; not part of portable Agent product API."
+    },
+    {
+      "id": "tenant-control",
+      "businessOwner": "host-platform",
+      "implementationOwner": "re8ch/service-backend",
+      "implementationPaths": [
+        "clusters/re8ch/components/ai-operations/tenant_control_controller.py"
+      ],
+      "currentContracts": [
+        "contracts/agent-runtime-exact-tenant-control-controller.yaml"
+      ],
+      "dependencies": [
+        "identity",
+        "cluster-network",
+        "cluster-storage"
+      ],
+      "changeRouting": "Host namespace/workload/exposure semantics; preserve current exact deployment writer and manager."
+    },
+    {
+      "id": "tenant-provider",
+      "businessOwner": "host-platform",
+      "implementationOwner": "re8ch/service-backend",
+      "implementationPaths": [
+        "clusters/re8ch/components/ai-operations/tenant_provider_reconciler.py"
+      ],
+      "currentContracts": [
+        "contracts/agent-runtime-exact-tenant-provider-reconciler.yaml"
+      ],
+      "dependencies": [
+        "identity",
+        "credential-custody",
+        "provider-backends"
+      ],
+      "changeRouting": "Host provider lifecycle review and product-specific adapter tests. Named RBAC exception remains explicit."
+    },
+    {
+      "id": "postgresql-provider",
+      "businessOwner": "host-platform",
+      "implementationOwner": "re8ch/service-backend",
+      "currentContracts": [
+        "contracts/agent-runtime-domain-tenant-infrastructure.yaml"
+      ],
+      "dependencies": [
+        "credential-custody",
+        "pg-billing"
+      ],
+      "changeRouting": "DB provisioning/role/credential policy review; product code consumes scoped references."
+    },
+    {
+      "id": "pg-re8ch-facade",
+      "businessOwner": "host-platform",
+      "implementationOwner": "re8ch/service-backend",
+      "currentContracts": [
+        "contracts/agent-runtime-exact-pg-re8ch-mcp.yaml",
+        "contracts/agent-runtime-exact-pg-re8ch-admin-ingress.yaml"
+      ],
+      "dependencies": [
+        "identity",
+        "pg-billing",
+        "catalog-authority"
+      ],
+      "changeRouting": "Facade delivery is Agent GitOps today; DB schema/RPC ownership does not follow the Deployment writer."
+    },
+    {
+      "id": "identity",
+      "businessOwner": "identity",
+      "currentContracts": [],
+      "dependencies": [],
+      "changeRouting": "Identity owns OIDC/session/actor and grant authority; Agent consumes the versioned capability. Auth/session custody are not copied into api/agent.",
+      "producerRepos": [
+        "re8ch/identity-gitops (current SQL/trust desired state)",
+        "re8ch/cloud-functions (gateway runtime)",
+        "re8ch/service-backend (shared Go/Python adapters)"
+      ],
+      "canonicalIdentityAuthority": "pg-identity"
+    },
+    {
+      "id": "pg-billing",
+      "businessOwner": "mixed-domain-data",
+      "implementationOwner": "re8ch/identity-gitops + re8ch/service-backend",
+      "currentContracts": [],
+      "dependencies": [
+        "identity"
+      ],
+      "changeRouting": "Route each mixed-domain schema to its business owner; current Identity migration custody is not umbrella business ownership. Domain refinement deferred to #4388; no physical move.",
+      "domains": [
+        "billing",
+        "commerce",
+        "runtime",
+        "catalog"
+      ],
+      "currentMigrationCustodian": "per-domain: Agent for MCP Catalog source; existing custodians for billing, commerce and runtime",
+      "canonicalIdentityAuthority": "pg-identity",
+      "domainOwners": {
+        "billing": "billing business domain; specific long-term repository confirmation deferred to #4388",
+        "commerce": "Commerce commercial product/price/order domain, not MCP tool catalog",
+        "runtime": "host platform runtime domain",
+        "catalog": "8iops/agent-gitops MCP tool catalog business contract"
+      },
+      "migrationSourceCustodians": {
+        "catalog": "8iops/agent-gitops",
+        "billing": "existing billing custodian",
+        "commerce": "existing Commerce custodian",
+        "runtime": "existing host runtime custodian"
+      }
+    },
+    {
+      "id": "mail-provider",
+      "businessOwner": "collaboration-product",
+      "implementationOwner": "upstream Stalwart + re8ch/service-backend adapters",
+      "currentContracts": [
+        "contracts/agent-runtime-domain-mail-system.yaml"
+      ],
+      "dependencies": [
+        "identity",
+        "credential-custody",
+        "cluster-storage"
+      ],
+      "changeRouting": "Agent publishes the already transferred mail runtime; Identity trust remains separate. Optional collaboration integration is not an Identity engine requirement."
+    },
+    {
+      "id": "credential-custody",
+      "businessOwner": "host-platform",
+      "implementationOwner": "re8ch/service-backend",
+      "currentContracts": [
+        "contracts/agent-runtime-domain-credential-broker.yaml"
+      ],
+      "dependencies": [
+        "identity"
+      ],
+      "changeRouting": "Partial broker namespace resources do not imply complete broker runtime ownership; opaque reference/custody policy stays host-owned."
+    },
+    {
+      "id": "conformance-result-proxy",
+      "businessOwner": "host-platform",
+      "implementationOwner": "re8ch/service-backend",
+      "currentContracts": [
+        "contracts/agent-runtime-domain-auth.yaml"
+      ],
+      "dependencies": [
+        "identity"
+      ],
+      "changeRouting": "The Agent auth domain package contains this proxy; it is not authority over the shared Identity gateway."
+    }
+  ],
+  "databaseDomains": [
+    {
+      "domain": "identity",
+      "owner": "identity",
+      "purpose": "Identity, memberships, organization selection, credential/session custody and presence authorization."
+    },
+    {
+      "domain": "billing/runtime",
+      "owner": "mixed-domain-data",
+      "purpose": "Entitlements, service registrations and shared runtime records; API/MCP are adapters to constrained data protocols.",
+      "domains": [
+        "billing",
+        "commerce",
+        "runtime",
+        "catalog"
+      ],
+      "currentMigrationCustodian": "per-domain; MCP Catalog source is Agent, not a whole-pg-billing transfer",
+      "ownerStatus": "per-domain ownership confirmation deferred to #4388"
+    },
+    {
+      "domain": "catalog",
+      "owner": "8iops/agent-gitops MCP tool catalog/publication business contract",
+      "purpose": "bifurcate catalog registrations/revisions/audiences/outbox/active head, consumed by Agent catalog. This is not the Commerce product/price/order catalog.",
+      "currentMigrationCustodian": "8iops/agent-gitops (source/regressions)",
+      "ownerStatus": "physical existing-object owner/grant handoff requires separate governed receipt",
+      "currentMigrationSourceCustodian": "8iops/agent-gitops"
+    },
+    {
+      "domain": "agent workflow persistence",
+      "owner": "agent-product behavior / shared producer implementation",
+      "purpose": "Dynamic skill behavior currently in the shared Go producer; this classification does not move DB schema, roles or migration execution."
+    },
+    {
+      "domain": "delivery schemas",
+      "owner": "delivery-writer",
+      "purpose": "schemas/release-*.json describe signed release/state JSON, not application DB ownership."
+    }
+  ],
+  "compatibility": {
+    "hostFacadeTools": 38,
+    "agentTools": [
+      "dynamic_skill_search",
+      "dynamic_skill_load",
+      "dynamic_skill_submit",
+      "agent_directory_list",
+      "agent_session_describe"
+    ],
+    "sharedOperationLedger": "operation_get stays in the host facade; no Agent-owned duplicate ledger",
+    "transport": "existing POST /mcp; no new REST routes or runtime",
+    "module": "modules/8i stays contract-only and activation disabled",
+    "fieldManagers": "Retain all existing managers including historical observability and identity mail names; changing classification does not rename or transfer them."
+  },
+  "scopedExceptions": [
+    {
+      "id": "tenant-provider-named-rbac",
+      "contract": "contracts/agent-runtime-exact-tenant-provider-reconciler.yaml",
+      "access": "operations/releases/tenant-provider-exact-release-access.yaml",
+      "bounds": "Existing named tenant-provider-reconciler ClusterRole/ClusterRoleBinding get/patch/update; bind/escalate only the same named ClusterRole. Not wildcard RBAC or portable Agent product authority."
+    }
+  ],
+  "authorityChanges": false,
+  "classificationStatus": "Catalog source and regression custody moved to Agent; existing production database object ownership and runtime grants require separately reviewed handoff/readback. No runtime authority transfer is implied by metadata.",
+  "sourceCustodyChanges": [
+    "MCP Catalog audience v3 and notification v1 SQL/history/regressions now maintained by 8iops/agent-gitops"
+  ]
+}

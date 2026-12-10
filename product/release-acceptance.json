@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "product": "8i",
+  "activation": "blocked-until-evidence",
+  "forbiddenEvidenceSubstitutions": [
+    "rendered YAML is not installation",
+    "mock transport is not Kubernetes admission",
+    "Ready is not business acceptance",
+    "source removal is not effective permission revocation",
+    "a schema endpoint is not implemented business behavior"
+  ],
+  "customerDataOnRevoke": "retain",
+  "status": "Each gate is open until state=passed with an evidence link set by the acceptance runner or the product owner.",
+  "gates": [
+    {
+      "id": "runtime-independent",
+      "requirement": "independent Go runtime without tenant-mcp binary/module/remote-resolver dependency",
+      "state": "open",
+      "evidence": null
+    },
+    {
+      "id": "openapi-bytes",
+      "requirement": "canonical core and component OpenAPI equals served bytes and bundled CLI specifications",
+      "state": "open",
+      "evidence": null
+    },
+    {
+      "id": "scalar",
+      "requirement": "Scalar human-readable contract navigates and invokes the actual API",
+      "state": "open",
+      "evidence": null
+    },
+    {
+      "id": "schemathesis",
+      "requirement": "Schemathesis checks actual authenticated and unauthenticated server with deterministic stateful assertions",
+      "state": "open",
+      "evidence": null
+    },
+    {
+      "id": "rust-cli",
+      "requirement": "native Rust CLI locked build, real TLS API calls, target identity and mutation approval",
+      "state": "open",
+      "evidence": null
+    },
+    {
+      "id": "k8s-lifecycle",
+      "requirement": "isolated Kubernetes install, changed configuration upgrade, reconcile and terminal data-preserving revoke",
+      "state": "open",
+      "evidence": null
+    },
+    {
+      "id": "signed-artifacts",
+      "requirement": "signed immutable runtime and CLI artifacts bound to reviewed source",
+      "state": "open",
+      "evidence": null
+    },
+    {
+      "id": "re8ch-identity",
+      "requirement": "RE8CH customer identity and credential configuration using external canonical identity only",
+      "state": "open",
+      "evidence": null
+    },
+    {
+      "id": "db-roles",
+      "requirement": "database roles deny runtime DDL and preserve cross-organization isolation",
+      "state": "open",
+      "evidence": null
+    },
+    {
+      "id": "old-writers-retired",
+      "requirement": "old named writers retired and effective access read back",
+      "state": "open",
+      "evidence": null
+    },
+    {
+      "id": "re8ch-business-calls",
+      "requirement": "RE8CH workload Ready with observed image digest and actual authenticated business calls",
+      "state": "open",
+      "evidence": null
+    },
+    {
+      "id": "durability",
+      "requirement": "restart persistence, credential revocation and durable unknown mutation recovery",
+      "state": "open",
+      "evidence": null
+    }
+  ]
+}

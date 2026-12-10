@@ -1,0 +1,246 @@
+import base64
+import datetime as dt
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib.util
+import json
+import http.client
+import os
+from pathlib import Path
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('agent_mcp_proxy', ROOT / 'runtime/agent-town/mcp_proxy.py')
+proxy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(proxy)
+USER = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+RUNTIME = '11111111-2222-3333-4444-555555555555'
+
+
+def encode(value):
+    return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip('=')
+
+
+@pytest.fixture
+def custody(tmp_path, monkeypatch):
+    claims = {'sub': USER, 'iss': proxy.ISSUER, 'aud': 'authenticated', 'role': 'authenticated', 'exp': int(time.time()) + 600}
+    value = {'session': {'access_token': encode({'alg': 'fixture'}) + '.' + encode(claims) + '.fixture', 'refresh_token': 'private-fixture-refresh'},
+             'userId': USER, 'runtimeUID': RUNTIME, 'organizationRef': 're8ch',
+             'custodyRef': 'credential://agent-session/' + RUNTIME,
+             'expiresAt': (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=10)).isoformat()}
+    path = tmp_path / 'session.json'
+    path.write_text(json.dumps(value))
+    path.chmod(0o600)
+    for key, val in {'RE8CH_AGENT_USER_ID': USER, 'RE8CH_AGENT_RUNTIME_UID': RUNTIME,
+                     'RE8CH_AGENT_CUSTODY_ORGANIZATION': 're8ch', 'RE8CH_MCP_ORGANIZATION': 'admin',
+                     'RE8CH_AGENT_SESSION_FILE': str(path)}.items():
+        monkeypatch.setenv(key, val)
+    return path, value
+
+
+def test_sealed_normal_session_binds_subject_runtime_lease_and_private_owner(custody, monkeypatch, tmp_path):
+    path, value = custody
+    assert proxy.sealed_session()[2] == 'admin'
+    for field, wrong in [('userId', RUNTIME), ('runtimeUID', USER), ('organizationRef', 'admin'), ('custodyRef', 'credential://other')]:
+        path.write_text(json.dumps({**value, field: wrong}))
+        with pytest.raises(proxy.BoundaryError): proxy.sealed_session()
+    path.write_text(json.dumps(value))
+    path.chmod(0o644)
+    with pytest.raises(proxy.BoundaryError): proxy.sealed_session()
+    path.chmod(0o600)
+    symbolic = tmp_path / 'alias'
+    symbolic.symlink_to(path)
+    monkeypatch.setenv('RE8CH_AGENT_SESSION_FILE', str(symbolic))
+    with pytest.raises(OSError): proxy.sealed_session()
+
+
+def test_expired_or_service_role_bearer_is_rejected(custody):
+    path, value = custody
+    for change in ({'exp': 1}, {'role': 'service_role'}, {'sub': RUNTIME}, {'iss': 'https://foreign.test'}):
+        claims = {'sub': USER, 'iss': proxy.ISSUER, 'aud': 'authenticated', 'role': 'authenticated', 'exp': int(time.time()) + 600, **change}
+        changed = {**value, 'session': {**value['session'], 'access_token': 'fixture.' + encode(claims) + '.fixture'}}
+        path.write_text(json.dumps(changed))
+        with pytest.raises(proxy.BoundaryError): proxy.sealed_session()
+    path.write_text(json.dumps({**value, 'expiresAt': '2000-01-01T00:00:00Z'}))
+    with pytest.raises(proxy.BoundaryError): proxy.sealed_session()
+
+
+class Upstream(BaseHTTPRequestHandler):
+    calls = []
+    mode = 'ok'
+
+    def log_message(self, *_): pass
+
+    def do_GET(self):
+        self.send_response(405)
+        self.send_header('Allow', 'POST')
+        self.end_headers()
+
+    def do_POST(self):
+        raw = self.rfile.read(int(self.headers['Content-Length']))
+        self.calls.append({'path': self.path, 'headers': self.headers, 'body': json.loads(raw)})
+        if self.mode == 'redirect':
+            self.send_response(307)
+            self.send_header('Location', 'http://127.0.0.1:1/not-approved')
+            self.end_headers()
+            return
+        if self.mode == 'denied':
+            self.send_response(403)
+            self.end_headers()
+            self.wfile.write(b'not forwarded credential diagnostics')
+            return
+        if self.mode == 'gone':
+            self.send_response(404)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header('Mcp-Session-Id', self.headers['Authorization'] if self.mode == 'header-echo' else 'own-agent-session')
+        self.send_header('Content-Type', 'text/event-stream' if self.mode == 'large-sse' else 'application/json')
+        self.send_header('Set-Cookie', 'never-forward=this')
+        self.end_headers()
+        if self.mode == 'large-json':
+            self.wfile.write(b'{"result":"' + b'x' * 2048 + b'"}')
+            return
+        if self.mode == 'large-sse':
+            self.wfile.write(b'data: {"result":"' + b'x' * 2048 + b'"}\n\n')
+            return
+        result = {'jsonrpc': '2.0', 'id': 1, 'result': {'tools': [{'name': 'tenant_self_service_capabilities'}]}}
+        if self.mode == 'echo':
+            result['result']['diagnostic'] = self.headers['Authorization']
+        self.wfile.write(json.dumps(result).encode())
+
+
+@pytest.fixture
+def servers(custody, monkeypatch):
+    Upstream.calls = []
+    Upstream.mode = 'ok'
+    upstream = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
+    monkeypatch.setattr(proxy, 'UPSTREAM', f'http://127.0.0.1:{upstream.server_port}/tenant-native/mcp')
+    scoped = proxy.Proxy()
+    local = ThreadingHTTPServer(('127.0.0.1', 0), proxy.handler(scoped))
+    for server in (upstream, local): threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f'http://127.0.0.1:{local.server_port}/mcp', scoped
+    for server in (local, upstream): server.shutdown(); server.server_close()
+
+
+def call(url, headers=None):
+    request = urllib.request.Request(url, data=json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}).encode(),
+                                     headers={'Content-Type': 'application/json', **(headers or {})})
+    return urllib.request.urlopen(request, timeout=3)
+
+
+def test_real_transport_attaches_only_own_bearer_and_pins_organization(custody, servers):
+    _, value = custody
+    url, _ = servers
+    with call(url) as result:
+        assert json.load(result)['result']['tools'][0]['name'] == 'tenant_self_service_capabilities'
+        assert result.headers['Mcp-Session-Id'] == 'own-agent-session'
+        assert 'Set-Cookie' not in result.headers
+    forwarded = Upstream.calls[-1]
+    assert forwarded['path'] == '/tenant-native/mcp'
+    assert forwarded['headers']['Authorization'] == 'Bearer ' + value['session']['access_token']
+    assert forwarded['headers']['X-RE8CH-Tenant'] == 'admin'
+    with call(url, {'Mcp-Session-Id': 'own-agent-session'}) as result: assert result.status == 200
+    for headers in ({'Authorization': 'Bearer foreign'}, {'X-RE8CH-Tenant': 'foreign'}, {'Origin': 'https://foreign.test'}, {'Mcp-Session-Id': 'foreign'}):
+        before = len(Upstream.calls)
+        with pytest.raises(urllib.error.HTTPError) as rejected: call(url, headers)
+        assert rejected.value.code == (404 if 'Mcp-Session-Id' in headers else 403)
+        assert len(Upstream.calls) == before
+
+
+def test_fixed_tenant_binding_uses_same_identity_but_never_admin_transport_session(custody, servers):
+    url, _ = servers
+    with call(url) as result: assert result.status == 200
+    tenant = url.replace('/mcp', '/mcp-tenant')
+    before = len(Upstream.calls)
+    with pytest.raises(urllib.error.HTTPError) as rejected:
+        call(tenant, {'Mcp-Session-Id': 'own-agent-session'})
+    assert rejected.value.code == 404
+    assert len(Upstream.calls) == before
+    with call(tenant) as result: assert result.status == 200
+    assert Upstream.calls[-1]['headers']['X-RE8CH-Tenant'] == 're8ch'
+    assert Upstream.calls[-1]['headers']['Authorization'] == 'Bearer ' + custody[1]['session']['access_token']
+    with call(url, {'Mcp-Session-Id': 'own-agent-session'}) as result: assert result.status == 200
+    assert Upstream.calls[-1]['headers']['X-RE8CH-Tenant'] == 'admin'
+    for target, headers in [(tenant, {'X-RE8CH-Tenant': 'admin'}), (url + '?tenant=foreign', {})]:
+        before = len(Upstream.calls)
+        with pytest.raises(urllib.error.HTTPError) as rejected: call(target, headers)
+        assert rejected.value.code == 403
+        assert len(Upstream.calls) == before
+
+
+def test_redirects_denials_and_accidental_bearer_echo_do_not_expose_credentials(custody, servers):
+    url, _ = servers
+    Upstream.mode = 'echo'
+    with call(url) as result:
+        body = result.read()
+        assert custody[1]['session']['access_token'].encode() not in body
+        assert b'[credential withheld]' in body
+    for mode, status in [('redirect', 502), ('denied', 403)]:
+        Upstream.mode = mode
+        with pytest.raises(urllib.error.HTTPError) as rejected: call(url)
+        assert rejected.value.code == status
+        assert rejected.value.read() == b''
+
+
+def test_transport_reloads_atomic_session_replacement_and_rejects_expiry(custody, servers):
+    path, value = custody
+    url, _ = servers
+    with call(url) as result: assert result.status == 200
+    path.write_text(json.dumps({**value, 'expiresAt': '2000-01-01T00:00:00Z'}))
+    before = len(Upstream.calls)
+    with pytest.raises(urllib.error.HTTPError) as rejected: call(url)
+    assert rejected.value.code == 503
+    assert len(Upstream.calls) == before
+
+
+def test_sse_method_negotiation_preserves_405_and_post_still_works(servers):
+    url, _ = servers
+    with pytest.raises(urllib.error.HTTPError) as rejected:
+        urllib.request.urlopen(url, timeout=3)
+    assert rejected.value.code == 405
+    assert rejected.value.headers['Allow'] == 'POST'
+    with call(url) as result:
+        assert result.status == 200
+
+
+def test_expired_and_abandoned_transport_sessions_do_not_exhaust_proxy(servers):
+    url, scoped = servers
+    for _ in range(3):
+        Upstream.mode = 'ok'
+        with call(url) as result: assert result.status == 200
+        Upstream.mode = 'gone'
+        with pytest.raises(urllib.error.HTTPError) as rejected:
+            call(url, {'Mcp-Session-Id': 'own-agent-session'})
+        assert rejected.value.code == 404
+        assert ('admin', 'own-agent-session') not in scoped.sessions
+    scoped.sessions.update({f'abandoned-{n}': time.monotonic() - 901 for n in range(128)})
+    Upstream.mode = 'ok'
+    with call(url) as result: assert result.status == 200
+    assert len(scoped.sessions) == 1
+
+
+def test_contaminated_headers_and_oversized_json_never_commit_success(servers, monkeypatch):
+    url, scoped = servers
+    Upstream.mode = 'header-echo'
+    with pytest.raises(urllib.error.HTTPError) as rejected: call(url)
+    assert rejected.value.code == 503
+    assert not scoped.sessions
+    Upstream.mode = 'large-json'
+    monkeypatch.setattr(proxy, 'MAX_RESPONSE', 1024)
+    with pytest.raises(urllib.error.HTTPError) as rejected: call(url)
+    assert rejected.value.code == 502
+    assert rejected.value.read() == b''
+
+
+def test_oversized_sse_event_interrupts_transport_instead_of_normal_eof(servers, monkeypatch):
+    url, _ = servers
+    Upstream.mode = 'large-sse'
+    monkeypatch.setattr(proxy, 'MAX_RESPONSE', 1024)
+    with pytest.raises((ConnectionResetError, http.client.IncompleteRead)):
+        with call(url) as result:
+            result.read()

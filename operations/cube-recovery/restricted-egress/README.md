@@ -2,7 +2,7 @@
 
 Owner: #567. This is a one-time bounded activation contract, not a controller.
 `release.json` pins the reviewed v0.6-compatible source, qualification and public
-signed images. The bounded Cloud SSA executor remains the only runtime writer.
+signed images. Component-specific `networkAgentRelease` records override the historical common source/qualification only for the network-agent artifact; proxy/net-helper locks retain their original provenance. The bounded Cloud SSA executor remains the only runtime writer.
 Do not apply the full Helm release, delete a Pod, restart Cubelet, recreate a VM,
 or change Eclipse's paused/running state to activate networking.
 
@@ -206,3 +206,36 @@ confirm by native mapdump that the exact TAP has no unexpired L7 entries before
 rendering a fresh guarded downgrade. Preserve proxy/helper/CA and all original
 VM identities. Before any seed was applied, the ordinary prior-image rollback
 remains available. Never weaken this expiry-and-map-readback fence.
+
+## Managed maintenance bridge for the existing proxy (#750)
+
+`renew-ca.sh` is the reviewed owner maintenance operation for the original
+proxy. The exact release creates a dedicated, non-root Job and six-hourly
+CronJob, whose service account can only get/exec the one named existing Pod.
+Every invocation binds its observed Pod/controller/Cubelet identity before
+and after maintenance and refuses an unknown controller or native signer hash.
+It never recreates or restarts a Pod, container, Cubelet or VM.
+
+The original private key stays in its original tmpfs. The operation renews a
+30-day public CA when fewer than 14 days remain, verifies the same public key,
+self-signature and validity, and uses native nginx configuration validation
+and graceful reload. Certificate cache keys include CA generation so stale
+leaves cannot survive the reload; policy shared dictionaries are retained.
+Only public certificate metadata is logged. Expiry is not waived.
+
+Every guest task must refresh this public CA into its system-preserving trust
+bundle immediately before execution, verify the certificate fingerprint, and
+fail closed if transfer or validity fails. This periodic bridge is confined to
+the existing ephemeral boundary; normal sidecar/Secret custody and replacement
+recovery remain a separate migration and must preserve original VM data.
+
+The exact release access seed is reviewed alongside the release. It must be
+delivered through the existing platform bootstrap Cloud SSA chain before the
+static release; do not apply it using an alternate administrator identity.
+Kubernetes RBAC cannot name-limit CREATE, so bootstrap admission must enforce
+the exact release inventory and fixed maintenance role/subject rules.
+The seed includes a fail-closed admission boundary for the release writer:
+maintenance RBAC rules must exactly name the original Pod and dedicated SA,
+and Jobs must use that SA with a zero-retry, 180-second execution deadline.
+The initial admission/Role/RoleBinding/state seed is platform bootstrap, not
+permission for the Agent task runtime to administer its cluster.

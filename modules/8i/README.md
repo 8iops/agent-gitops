@@ -98,3 +98,7 @@ revision. `--require-deployable` refuses this contract-only stage;
 The producer contract is [module.json](module.json); the consumer shape is
 [host-binding.schema.json](host-binding.schema.json). The host keeps a digest
 locked copy of these reviewed files to validate its side without mutable imports.
+
+## Customer renderer implementation
+
+The additive [installation renderer](INSTALLATION.md) now produces deterministic customer-bound runtime manifests and an installation record without copying the reference host snapshot. Existing contract-only validation remains compatible. The profile-v2 lock permits installing the verified independent core artifact on linux/amd64, while customer business acceptance remains a post-install gate. Stalwart and Agenttown remain separately closed; the top-level product gaps are preserved. RE8CH is a customer integration, not the product definition.

@@ -1,0 +1,42 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-cube-network-activation
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: cube-trial
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-cube-network-activation
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-exact-cube-network-activation
+    resources:
+    - core/ConfigMap
+    - batch/Job
+    objectNames:
+    - cube-network-agent-activation-code-1a166319-r3
+    - cube-network-agent-activation-1a166319-r3
+    allowClusterScoped: false
+    requireExisting: false
+  inventory:
+    digest: sha256:0f9d5b7fc03c3610f233bba227822c89fa5c808df208eb3daa04f6e1a1c1c069
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 180
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

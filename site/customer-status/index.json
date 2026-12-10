@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "customers": [
+    {
+      "id": "re8ch",
+      "name": "RE8CH",
+      "relationship": "customer",
+      "requested": {
+        "components": [
+          {
+            "component": "litellm",
+            "label": "LiteLLM",
+            "family": "agent-environment",
+            "mode": "managed",
+            "status": "not-installable",
+            "installable": false
+          },
+          {
+            "component": "agent-town",
+            "label": "Agent-town",
+            "family": "agent-environment",
+            "mode": "managed",
+            "status": "not-installable",
+            "installable": false
+          },
+          {
+            "component": "sandbox",
+            "label": "Sandbox",
+            "family": "agent-environment",
+            "mode": "managed",
+            "status": "not-installable",
+            "installable": false
+          },
+          {
+            "component": "connectool",
+            "label": "ConnecTool",
+            "family": "agent-environment",
+            "mode": "managed",
+            "status": "not-installable",
+            "installable": false
+          },
+          {
+            "component": "toolhive",
+            "label": "ToolHive",
+            "family": "agent-environment",
+            "mode": "managed",
+            "status": "not-installable",
+            "installable": false
+          }
+        ],
+        "executionAllowed": false
+      },
+      "reporting": "not_reporting",
+      "staleAfterHours": 24,
+      "report": null,
+      "evidenceURL": null
+    },
+    {
+      "id": "atlantic",
+      "name": "Atlantic",
+      "relationship": "customer",
+      "requested": {
+        "components": [
+          {
+            "component": "stalwart",
+            "label": "Stalwart",
+            "family": "replaceable-service",
+            "mode": "managed",
+            "status": "not-installable",
+            "installable": false
+          }
+        ],
+        "executionAllowed": false
+      },
+      "reporting": "off",
+      "staleAfterHours": 24,
+      "report": null,
+      "evidenceURL": null
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+name: Town measurement
+
+# Supplier probes from docs/TOWN-MEASUREMENT.md. Targets come from the
+# TOWN_SUPPLIER_TARGETS repository variable so no endpoint lands in Git.
+# Separate from rsi-ledger.yml so that workflow stays read-only and secret-free.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: town-measurement
+  cancel-in-progress: false
+
+jobs:
+  supplier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TOWN_SUPPLIER_TARGETS: ${{ vars.TOWN_SUPPLIER_TARGETS }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Probe suppliers
+        run: |
+          set -euo pipefail
+          mkdir -p town-measurement
+          python3 operations/rsi/town.py supplier --out town-measurement/supplier.jsonl
+          python3 operations/rsi/town.py customer --out town-measurement/customer.jsonl
+          python3 operations/rsi/town.py report --supplier town-measurement/supplier.jsonl --customer town-measurement/customer.jsonl --out town-measurement/report.md
+          cat town-measurement/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: town-measurement-${{ github.run_id }}
+          path: town-measurement/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error

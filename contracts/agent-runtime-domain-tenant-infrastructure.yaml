@@ -35,7 +35,6 @@ spec:
     - tenancy.re8ch.com/TenantServiceInstance
     objectNames:
     - admin-api
-    - agent-session-custody
     - mcp-catalog-runtime
     - postgresql-provider
     - postgresql-provider-egress
@@ -72,6 +71,7 @@ spec:
     - core/ServiceAccount/tenant-infrastructure/tenant-control-controller
     - core/ServiceAccount/tenant-infrastructure/postgresql-provider
     - core/ServiceAccount/tenant-infrastructure/tenant-provider-reconciler
+    - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/agent-session-custody
     - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-billing-auth-center
     - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-billing-read
     - gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-credential-redemption
@@ -84,7 +84,7 @@ spec:
     - policy/PodDisruptionBudget/tenant-infrastructure/tenant-control-controller
     - tenancy.re8ch.com/TenantServiceInstance/tenant-infrastructure/mcp-catalog-runtime
   inventory:
-    digest: sha256:caa76837fcbbea35cd0b3c1589be18561d92b01f63fac89b7d17a3aaff3b7562
+    digest: sha256:d4b63101718002f79a11ca78aecf2adf54fe8d43794d0fa49b6470b904e056ed
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

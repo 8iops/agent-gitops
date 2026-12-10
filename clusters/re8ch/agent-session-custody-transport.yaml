@@ -16,6 +16,13 @@ spec:
     - path:
         type: Exact
         value: /internal/agent-session-custody
+    - path:
+        type: Exact
+        value: /internal/managed-agent-session-custody
+    - path:
+        type: Exact
+        value: /internal/managed-agent-event
+      method: POST
     backendRefs:
     - name: tenant-api
       port: 80
