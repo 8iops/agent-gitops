@@ -20,4 +20,5 @@ def test_existing_tenant_entry_hands_off_only_native_mcp():
     assert contract['spec']['authorization']['forceConflictObjects'] == [
         'apps/Deployment/tenant-infrastructure/tenant-api',
         'gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-native-mcp',
+        'networking.k8s.io/NetworkPolicy/tenant-infrastructure/tenant-api',
     ]
