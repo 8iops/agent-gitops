@@ -1,0 +1,50 @@
+name: Agent heartbeat bridge
+on:
+  repository_dispatch:
+    types: [agent_heartbeat]
+permissions:
+  contents: read
+concurrency:
+  group: agent-heartbeat
+  cancel-in-progress: false
+jobs:
+  forward:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Forward signed heartbeat batch
+        env:
+          CLIENT_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+          HEARTBEAT_SECRET: ${{ secrets.AGENT_TOWN_HEARTBEAT_SECRET }}
+        run: |
+          python - <<'PY'
+          import hashlib, hmac, json, os, time, urllib.request
+
+          payload = json.loads(os.environ["CLIENT_PAYLOAD"])
+          agents = payload.get("agents", payload)
+          if not isinstance(agents, list) or not 1 <= len(agents) <= 10:
+              raise SystemExit("client_payload.agents must contain 1 to 10 heartbeats")
+          body = json.dumps(agents, separators=(",", ":")).encode()
+          timestamp = str(int(time.time() * 1000))
+          signature = hmac.new(
+              os.environ["HEARTBEAT_SECRET"].encode(),
+              timestamp.encode() + b"." + body,
+              hashlib.sha256,
+          ).hexdigest()
+          request = urllib.request.Request(
+              "https://re8ch-agent-town-presence.realharryscissors.workers.dev/v1/heartbeat",
+              data=body,
+              method="POST",
+              headers={
+                  "Content-Type": "application/json",
+                  "User-Agent": "RE8CH-Agent-Town-Heartbeat/1.0",
+                  "X-Agent-Town-Timestamp": timestamp,
+                  "X-Agent-Town-Signature": "sha256=" + signature,
+              },
+          )
+          with urllib.request.urlopen(request, timeout=20) as response:
+              result = json.load(response)
+          accepted = result.get("accepted", [])
+          if len(accepted) != len(agents):
+              raise SystemExit(f"heartbeat rejected: accepted {len(accepted)} of {len(agents)}")
+          print(f"accepted {len(accepted)} bounded heartbeats")
+          PY
