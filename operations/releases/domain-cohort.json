@@ -77,7 +77,7 @@
     {
       "name": "agent-runtime-domain-tenant-infrastructure",
       "namespace": "tenant-infrastructure",
-      "objects": 26,
+      "objects": 25,
       "contract": "contracts/agent-runtime-domain-tenant-infrastructure.yaml"
     },
     {
@@ -87,7 +87,7 @@
       "contract": "contracts/agent-runtime-domain-toolhive-system.yaml"
     }
   ],
-  "publishableObjects": 322,
+  "publishableObjects": 321,
   "deferred": [
     {
       "identity": "apps/Deployment/tenant-infrastructure/re8ch-catalog-runtime",
@@ -171,6 +171,10 @@
     },
     {
       "identity": "networking.k8s.io/NetworkPolicy/tenant-infrastructure/re8ch-catalog-runtime",
+      "reason": "existing-release-contract"
+    },
+    {
+      "identity": "networking.k8s.io/NetworkPolicy/tenant-infrastructure/tenant-api",
       "reason": "existing-release-contract"
     },
     {

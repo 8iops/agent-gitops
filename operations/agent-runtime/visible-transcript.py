@@ -7,22 +7,24 @@ import re
 ATTRIBUTION = {key: os.environ.get(env, "") for key, env in {
     "agentRef": "FEDERATION_AGENT_REF", "taskRef": "FEDERATION_TASK_REF",
     "runRef": "FEDERATION_RUN_REF"}.items()}
-SECRET = os.environ.get("COPILOT_PROVIDER_API_KEY", "")
+SECRETS = tuple(filter(None, (os.environ.get(k, "") for k in
+    ("COPILOT_PROVIDER_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"))))
 ALLOW = {"assistant.message", "tool.execution_start", "tool.execution_complete",
          "session.error", "session.warning", "session.abort"}
 
 
 def safe(value):
     if isinstance(value, str):
-        if SECRET:
-            value = value.replace(SECRET, "[redacted]")
+        for secret in SECRETS:
+            value = value.replace(secret, "[redacted]")
         value = re.sub(r"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)", "[redacted]", value)
         value = re.sub(r"(?i)Bearer\s+[A-Za-z0-9._~-]+", "Bearer [redacted]", value)
         value = re.sub(r"(?im)^(?:authorization|cookie|set-cookie):.*$", "[redacted header]", value)
         value = re.sub(r"(?i)([?&](?:access_token|token|api_key|code|password|secret)=)[^&\s]+", r"\1[redacted]", value)
         return value if len(value) <= 16000 else value[:8000] + "\n[truncated]\n" + value[-8000:]
     if isinstance(value, dict):
-        if value.get("type") in {"reasoning", "analysis", "thinking"}:
+        kind = value.get("type")
+        if isinstance(kind, str) and kind in {"reasoning", "analysis", "thinking"}:
             return {"omitted": "hidden reasoning"}
         return {k: safe(v) for k, v in value.items() if not re.search(
             r"authorization|api.?key|password|secret|token|cookie|credential|reasoning|thinking|analysis", k, re.I)}

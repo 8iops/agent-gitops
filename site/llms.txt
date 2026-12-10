@@ -1,0 +1,27 @@
+# 8i
+
+> 8i gives AI agents an identity, a queue of work orders and a receipt for every operation. It runs on the customer's own infrastructure (Kubernetes, OIDC, PostgreSQL) and 8iops installs and operates it as a subscription plus usage service. 8i is in early access; see product/capabilities.json for the real state of each capability.
+
+RE8CH is an 8i tenant that runs its own agent fleet on its own infrastructure; its public presence page is AgentTown.
+
+## Start here
+
+- [Landing page](https://8iops.github.io/agent-gitops/): what 8i is, how onboarding works, pricing model
+- [Capability status](https://github.com/8iops/agent-gitops/blob/main/product/capabilities.json): machine-readable state of each capability block
+- [8i OpenAPI](https://8iops.github.io/agent-gitops/api/product/): product API reference
+
+## Install and operate
+
+- [Installation contract](https://github.com/8iops/agent-gitops/blob/main/modules/8i/INSTALLATION.md): prerequisites and core installation profile
+- [Native CLI](https://github.com/8iops/agent-gitops/blob/main/cli/8i/README.md): plan, install, reconcile, status, revoke
+- [CLI distribution](https://github.com/8iops/agent-gitops/blob/main/docs/CLI-DISTRIBUTION.md): download and verify release binaries
+
+## Boundaries
+
+- [Customer-native authority boundary](https://github.com/8iops/agent-gitops/blob/main/docs/CUSTOMER-NATIVE-BOUNDARY.md)
+- [Supplier and data boundary](https://github.com/8iops/agent-gitops/blob/main/docs/SUPPLIER-BOUNDARY.md)
+- [Customer reporting](https://github.com/8iops/agent-gitops/blob/main/customers/USAGE.md)
+
+## Showcase
+
+- [RE8CH AgentTown](https://re8ch.github.io/agent-town/): public presence of RE8CH's self-hosted agents

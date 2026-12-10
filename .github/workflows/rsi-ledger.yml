@@ -1,0 +1,60 @@
+name: RSI ledger
+
+# Read-only measurement for self-improvement: classify AgentTown run failures,
+# record pull-request outcomes and retain agent-report outcome fields before
+# their 14-day artifacts expire. It changes nothing in this repository.
+
+on:
+  workflow_dispatch:
+    inputs:
+      since: {description: Earliest pull-request day (YYYY-MM-DD), required: false, type: string, default: ''}
+  schedule:
+    - cron: '29 3 * * *'
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+  checks: read
+
+concurrency:
+  group: rsi-ledger
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SINCE: ${{ inputs.since }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Collect run and pull-request ledgers
+        run: |
+          set -euo pipefail
+          since="${SINCE:-$(date -u -d '30 days ago' +%F)}"
+          mkdir -p rsi-ledger
+          python3 operations/rsi/ledger.py runs --repo "$GITHUB_REPOSITORY" --with-reports --coarse-time --out rsi-ledger/runs.jsonl
+          python3 operations/rsi/ledger.py prs --repo "$GITHUB_REPOSITORY" --since "$since" --coarse-time --out rsi-ledger/prs.jsonl
+          python3 operations/rsi/ledger.py report --runs rsi-ledger/runs.jsonl --prs rsi-ledger/prs.jsonl --out rsi-ledger/report.md
+          cat rsi-ledger/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rsi-ledger-${{ github.run_id }}
+          path: rsi-ledger/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error

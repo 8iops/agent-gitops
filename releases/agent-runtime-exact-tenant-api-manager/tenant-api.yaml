@@ -103,6 +103,8 @@ spec:
           value: re8ch/mobile-device-remote-operations
         - name: GITHUB_SOURCE_GOVERNANCE_FALLBACK_REPOSITORY
           value: re8ch/mobile-device-remote-operations
+        - name: SOURCE_CREDENTIAL_REVOKE_CLIENT
+          value: system:serviceaccount:tenant-infrastructure:harbor-supply-chain
         - name: RE8CH_TOOL_PROFILE
           value: tenant
         - name: RE8CH_TOOL_AUDIENCE
@@ -252,7 +254,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:1ba3c3b8d4947991a0593f02bc7a5e10863ba5f136c2668a5d5ca3576016d5ee
+        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:2664978389cc20cbdaa559f1edd7900b828509c8051f81950725f43948b548e2
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3

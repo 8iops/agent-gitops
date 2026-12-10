@@ -4,3 +4,4 @@ resources:
 - tenant-api.yaml
 - tenant-platform-state.yaml
 - tenant-native-mcp.yaml
+- tenant-api-network-policy.yaml
