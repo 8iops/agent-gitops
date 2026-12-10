@@ -43,6 +43,25 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Export the static agent-owned tool probe
+        run: |
+          set -euo pipefail
+          docker buildx build --platform linux/amd64 --file runtime/agent-town/Dockerfile --target tool-probe-artifact --output "type=local,dest=$RUNNER_TEMP/tool-probe" .
+          gzip -n -9 -c "$RUNNER_TEMP/tool-probe/agent-tool-probe" > "$RUNNER_TEMP/tool-probe/agent-tool-probe.gz"
+          (cd "$RUNNER_TEMP/tool-probe" && sha256sum agent-tool-probe agent-tool-probe.gz > SHA256SUMS)
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-path: ${{ runner.temp }}/tool-probe/agent-tool-probe
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: agent-tool-probe-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/tool-probe/agent-tool-probe
+            ${{ runner.temp }}/tool-probe/agent-tool-probe.gz
+            ${{ runner.temp }}/tool-probe/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Preserve workflow failure evidence
         if: failure()
         run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"

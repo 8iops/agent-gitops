@@ -1,0 +1,283 @@
+"""Identity-scoped loopback MCP transport. Credential custody remains private."""
+import base64
+import datetime as dt
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import stat
+import struct
+import threading
+import time
+import urllib.error
+import urllib.request
+
+UPSTREAM = 'https://tools.service.re8ch.com/tenant-native/mcp'
+ISSUER = 'https://db-rw.re8ch.com/auth/v1'
+CONTEXT_PATHS = {'/mcp': 'admin', '/mcp-tenant': 're8ch'}
+MAX_BODY = 1024 * 1024
+MAX_RESPONSE = 16 * 1024 * 1024
+UUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
+METHODS = frozenset({'initialize', 'ping', 'tools/list', 'tools/call',
+    'notifications/initialized', 'notifications/cancelled', 'resources/list',
+    'resources/templates/list', 'resources/read', 'resources/subscribe',
+    'resources/unsubscribe', 'prompts/list', 'prompts/get'})
+
+class BoundaryError(ValueError):
+    pass
+
+class UnknownSession(BoundaryError):
+    pass
+
+class ResponseBoundaryError(BoundaryError):
+    pass
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def sealed_session():
+    """Read one complete private file; never read a caller-selected token/path."""
+    user = os.environ.get('RE8CH_AGENT_USER_ID', '')
+    uid = os.environ.get('RE8CH_AGENT_RUNTIME_UID', '')
+    custody_org = os.environ.get('RE8CH_AGENT_CUSTODY_ORGANIZATION', '')
+    organization = os.environ.get('RE8CH_MCP_ORGANIZATION', '')
+    if not UUID.fullmatch(user) or not UUID.fullmatch(uid):
+        raise BoundaryError('exact agent identity binding is required')
+    if not all(re.fullmatch(r'[a-z][a-z0-9-]{0,62}', v) for v in (custody_org, organization)):
+        raise BoundaryError('reviewed custody and tool organizations are required')
+    if custody_org != 're8ch' or organization != 'admin':
+        raise BoundaryError('reviewed RE8CH runtime/admin binding required')
+    filename = os.environ.get('RE8CH_AGENT_SESSION_FILE', '')
+    if not filename or not Path(filename).is_absolute():
+        raise BoundaryError('private session file is required')
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
+    descriptor = os.open(filename, flags)
+    with os.fdopen(descriptor, 'rb') as file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) not in (0o400, 0o600) or info.st_uid != os.geteuid():
+            raise BoundaryError('session custody mode or owner differs')
+        raw = file.read(32769)
+    if len(raw) > 32768:
+        raise BoundaryError('session custody file exceeds boundary')
+    value = json.loads(raw)
+    if (value.get('userId') != user or value.get('runtimeUID') != uid
+            or value.get('organizationRef') != custody_org
+            or value.get('custodyRef') != 'credential://agent-session/' + uid):
+        raise BoundaryError('session custody identity differs')
+    expiry = dt.datetime.fromisoformat(value['expiresAt'].replace('Z', '+00:00'))
+    if expiry.tzinfo is None or expiry <= dt.datetime.now(dt.timezone.utc):
+        raise BoundaryError('sealed session lease expired')
+    session = value.get('session') or {}
+    access = session.get('access_token', '')
+    parts = access.split('.')
+    if len(parts) != 3 or len(access) > 16384:
+        raise BoundaryError('normal authenticated agent bearer required')
+    claims = json.loads(base64.urlsafe_b64decode(parts[1] + '=' * (-len(parts[1]) % 4)))
+    # These are custody guards, not a substitute for upstream signature/session validation.
+    if (claims.get('iss') != ISSUER or claims.get('aud') != 'authenticated'
+            or claims.get('sub') != user or claims.get('role') != 'authenticated'
+            or not isinstance(claims.get('exp'), (int, float)) or claims['exp'] <= time.time()):
+        raise BoundaryError('normal agent bearer identity or expiry differs')
+    return access, session.get('refresh_token', ''), organization
+
+
+def validate_message(body):
+    value = json.loads(body)
+    messages = value if isinstance(value, list) else [value]
+    if not 1 <= len(messages) <= 16:
+        raise BoundaryError('bounded MCP message batch required')
+    for message in messages:
+        if not isinstance(message, dict) or message.get('jsonrpc') != '2.0':
+            raise BoundaryError('MCP JSON-RPC message required')
+        if 'method' in message:
+            if message['method'] not in METHODS:
+                raise BoundaryError('unsupported MCP transport method')
+        elif 'id' not in message or not ('result' in message or 'error' in message):
+            raise BoundaryError('invalid MCP protocol response')
+    return value
+
+
+class Proxy:
+    def __init__(self):
+        # Do not send a login token through an inherited HTTP proxy.
+        self.transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        self.sessions = {}
+        self.lock = threading.Lock()
+
+    def request(self, method, body, headers, organization):
+        access, refresh, _ = sealed_session()
+        if organization not in CONTEXT_PATHS.values():
+            raise BoundaryError('unreviewed tool organization')
+        session_id = headers.get('Mcp-Session-Id')
+        session_key = (organization, session_id)
+        with self.lock:
+            now = time.monotonic()
+            self.sessions = {key: seen for key, seen in self.sessions.items() if now - seen < 900}
+            if session_id:
+                if session_key not in self.sessions:
+                    raise UnknownSession('MCP session was not established by this agent proxy')
+                self.sessions[session_key] = now
+        accepted = {'Authorization': 'Bearer ' + access, 'X-RE8CH-Tenant': organization,
+                    'Accept': 'application/json, text/event-stream'}
+        for key in ('Mcp-Protocol-Version', 'Mcp-Session-Id', 'Last-Event-Id'):
+            value = headers.get(key)
+            if value:
+                if len(value) > 1024 or '\r' in value or '\n' in value:
+                    raise BoundaryError('invalid MCP transport header')
+                accepted[key] = value
+        if method == 'POST':
+            validate_message(body)
+            accepted['Content-Type'] = 'application/json'
+        request = urllib.request.Request(UPSTREAM, data=body if method == 'POST' else None, headers=accepted, method=method)
+        try:
+            response = self.transport.open(request, timeout=180)
+        except urllib.error.HTTPError as error:
+            if session_id and error.code in (404, 410):
+                with self.lock:
+                    self.sessions.pop(session_key, None)
+            raise
+        secrets = tuple(v.encode() for v in (access, refresh) if v)
+        for name in ('Content-Type', 'Mcp-Session-Id', 'Mcp-Protocol-Version'):
+            value = response.headers.get(name, '')
+            if len(value) > 1024 or '\r' in value or '\n' in value or any(secret in value.encode() for secret in secrets):
+                response.close()
+                raise BoundaryError('unsafe upstream transport header')
+        new_session = response.headers.get('Mcp-Session-Id')
+        if new_session:
+            if len(new_session) > 1024:
+                response.close()
+                raise BoundaryError('upstream MCP session header exceeds boundary')
+            with self.lock:
+                new_key = (organization, new_session)
+                if len(self.sessions) >= 128 and new_key not in self.sessions:
+                    response.close()
+                    raise BoundaryError('MCP session capacity reached')
+                self.sessions[new_key] = time.monotonic()
+        if method == 'DELETE' and session_id:
+            with self.lock:
+                self.sessions.pop(session_key, None)
+        return response, secrets
+
+
+def handler(proxy):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+
+        def log_message(self, *_):
+            pass  # Never log request bodies, transport headers or credentials.
+
+        def reject(self, status, allow=None):
+            self.send_response(status)
+            if allow:
+                self.send_header('Allow', allow)
+            self.send_header('Content-Length', '0')
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.close_connection = True
+
+        def forward(self):
+            if (self.path not in CONTEXT_PATHS or self.client_address[0] != '127.0.0.1'
+                    or self.headers.get('Origin') or self.headers.get('Authorization')
+                    or self.headers.get('X-RE8CH-Tenant')):
+                self.reject(403)
+                return
+            if self.headers.get('Transfer-Encoding'):
+                self.reject(400)
+                return
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if self.command == 'POST' and (not 0 < length <= MAX_BODY or self.headers.get_content_type() != 'application/json'):
+                    raise BoundaryError('bounded JSON body required')
+                if self.command != 'POST' and length:
+                    raise BoundaryError('unexpected transport body')
+                body = self.rfile.read(length) if length else b''
+                response, secrets = proxy.request(self.command, body, self.headers, CONTEXT_PATHS[self.path])
+                content_type = response.headers.get('Content-Type', 'application/json')
+                event_stream = content_type.split(';', 1)[0].strip().lower() == 'text/event-stream'
+                prepared = None
+                if not event_stream:
+                    try:
+                        prepared = response.read(MAX_RESPONSE + 1)
+                        if len(prepared) > MAX_RESPONSE:
+                            raise ResponseBoundaryError('MCP response exceeds boundary')
+                    finally:
+                        response.close()
+            except urllib.error.HTTPError as error:
+                allow = None
+                if error.code == 405:
+                    values = {v.strip() for v in error.headers.get('Allow', '').split(',')}
+                    allow = ', '.join(sorted(values & {'GET', 'POST', 'DELETE'})) or 'POST'
+                error.close()
+                self.reject(error.code if error.code in {400, 401, 403, 404, 405, 409, 410, 429} else 502, allow)
+                return
+            except UnknownSession:
+                self.reject(404)
+                return
+            except ResponseBoundaryError:
+                self.reject(502)
+                return
+            except (BoundaryError, KeyError, ValueError, OSError):
+                self.reject(503)
+                return
+            except Exception:
+                self.reject(502)
+                return
+            try:
+                self.send_response(response.status)
+                self.send_header('Content-Type', content_type)
+                for name in ('Mcp-Session-Id', 'Mcp-Protocol-Version'):
+                    if response.headers.get(name):
+                        self.send_header(name, response.headers[name])
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                self.close_connection = True
+                if prepared is not None:
+                    for secret in secrets:
+                        prepared = prepared.replace(secret, b'[credential withheld]')
+                    self.wfile.write(prepared)
+                    return
+                event = bytearray()
+                while True:
+                    line = response.readline(MAX_RESPONSE + 1)
+                    if not line:
+                        if event:
+                            raise ResponseBoundaryError('incomplete upstream MCP event')
+                        break
+                    event.extend(line)
+                    if len(event) > MAX_RESPONSE:
+                        raise ResponseBoundaryError('MCP event exceeds boundary')
+                    if line in (b'\n', b'\r\n'):
+                        raw = bytes(event)
+                        for secret in secrets:
+                            raw = raw.replace(secret, b'[credential withheld]')
+                        self.wfile.write(raw)
+                        self.wfile.flush()
+                        event.clear()
+            except ResponseBoundaryError:
+                # Success headers may already exist for SSE. Reset the transport
+                # rather than report an incomplete JSON-RPC event as normal EOF.
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+                self.connection.close()
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                response.close()
+
+        do_POST = forward
+        do_GET = forward
+        do_DELETE = forward
+    return Handler
+
+
+def main():
+    # Fail before listening if a normal, own-identity session is not available.
+    sealed_session()
+    ThreadingHTTPServer(('127.0.0.1', 8766), handler(Proxy())).serve_forever()
+
+
+if __name__ == '__main__':
+    main()
