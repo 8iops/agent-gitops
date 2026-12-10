@@ -35,26 +35,28 @@ jobs:
         registry: ghcr.io
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
+    - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      id: buildx
+      with:
+        version: v0.39.1
     - name: Build and publish commit-addressed product image
       id: image
       shell: bash
-      run: 'set -euo pipefail
-
+      run: |
+        set -euo pipefail
         image="ghcr.io/8iops/8i-runtime:source-${GITHUB_SHA}"
-
-        docker build --file runtime/8i/Dockerfile --tag "$image" .
-
-        docker push "$image"
-
-        digest=$(docker inspect --format=''{{index .RepoDigests 0}}'' "$image")
-
-        [[ "$digest" =~ ^ghcr.io/8iops/8i-runtime@sha256:[a-f0-9]{64}$ ]]
-
-        echo "digest=${digest##*@}" >> "$GITHUB_OUTPUT"
-
-        printf ''%s\n'' "$digest" > 8i-runtime.image
-
-        '
+        docker buildx --builder '${{ steps.buildx.outputs.name }}' build \
+          --platform linux/amd64,linux/arm64 --provenance=false \
+          --file runtime/8i/Dockerfile --tag "$image" \
+          --metadata-file "$RUNNER_TEMP/eighti-build.json" --push .
+        digest=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$RUNNER_TEMP/eighti-build.json")
+        [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+        docker buildx --builder '${{ steps.buildx.outputs.name }}' imagetools inspect \
+          --raw "ghcr.io/8iops/8i-runtime@$digest" > "$RUNNER_TEMP/eighti-manifest.json"
+        python3 operations/product/runtime_manifest.py --metadata "$RUNNER_TEMP/eighti-build.json" \
+          --manifest "$RUNNER_TEMP/eighti-manifest.json" --output 8i-runtime-platforms.json
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+        printf '%s\n' "ghcr.io/8iops/8i-runtime@$digest" > 8i-runtime.image
     - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
       with:
         subject-name: ghcr.io/8iops/8i-runtime
@@ -63,7 +65,9 @@ jobs:
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
         name: 8i-runtime-release-${{ github.sha }}
-        path: 8i-runtime.image
+        path: |
+          8i-runtime.image
+          8i-runtime-platforms.json
         if-no-files-found: error
     - name: Preserve workflow failure evidence
       if: failure()
