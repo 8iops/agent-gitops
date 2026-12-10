@@ -1,0 +1,46 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-cube-egress-maintenance
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: cube-trial
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-cube-egress-maintenance
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-exact-cube-egress-maintenance
+    resources:
+    - core/ConfigMap
+    - core/ServiceAccount
+    - rbac.authorization.k8s.io/Role
+    - rbac.authorization.k8s.io/RoleBinding
+    - batch/Job
+    - batch/CronJob
+    objectNames:
+    - cube-egress-maintenance
+    - cube-egress-maintenance-v1
+    allowClusterScoped: false
+    requireExisting: false
+  inventory:
+    digest: sha256:46864981c8cbadfb50a4d2b8777e15ddd51204df83dcd9a92cdd992fdc46bb0a
+  lifecycle:
+    prune: true
+    healthTimeoutSeconds: 240
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
