@@ -37,7 +37,7 @@ def installation_gate(lock, spec):
     artifact = lock.get("runtimeArtifact") or {}
     if proof.get("verified") is not True or proof.get("subjectDigest") != artifact.get("image", "").split("@")[-1] or proof.get("sourceRevision") != artifact.get("sourceRevision"):
         blocked.append("artifact provenance qualification is missing or inconsistent")
-    if selected == "core" and profile.get("supportedPlatforms") != ["linux/amd64"]:
+    if selected == "core" and spec.get("targetPlatform", "linux/amd64") not in profile.get("supportedPlatforms", []):
         blocked.append("core artifact platform qualification differs")
     return blocked, profile
 
@@ -68,6 +68,7 @@ def render(binding):
         {"name":"EIGHTI_ORGANIZATION_RESOLVER","value":spec["identity"]["organizationResolver"]},
         {"name":"EIGHTI_DATABASE_URL","valueFrom":{"secretKeyRef":spec["databaseSecretRef"]}},
     ]
+    env.append({"name":"EIGHTI_ORGANIZATION_RESOLVER_MODE","value":spec["identity"].get("organizationResolverMode","identity-rpc")})
     # No legacy host controllers, kube token, broker secrets or default platform
     # DSN are copied. A customer allocates and migrates the isolated application DB.
     pod = {"automountServiceAccountToken": False,
@@ -78,8 +79,13 @@ def render(binding):
                            "livenessProbe": {"httpGet": {"path": "/livez", "port": "mcp"}}}]}
     if spec.get("imagePullSecret"):
         pod["imagePullSecrets"] = [{"name": spec["imagePullSecret"]}]
+    if spec["identity"].get("caSecretRef"):
+        ca = spec["identity"]["caSecretRef"]
+        env.append({"name":"SSL_CERT_FILE","value":"/etc/8i/customer-trust/ca.crt"})
+        pod["volumes"]=[{"name":"identity-trust","secret":{"secretName":ca["name"],"items":[{"key":ca["key"],"path":"ca.crt"}]}}]
+        pod["containers"][0]["volumeMounts"]=[{"name":"identity-trust","mountPath":"/etc/8i/customer-trust","readOnly":True}]
     if lock.get("schemaVersion") == 2:
-        pod["nodeSelector"] = {"kubernetes.io/arch": "amd64"}
+        pod["nodeSelector"] = {"kubernetes.io/arch": spec.get("targetPlatform", "linux/amd64").split("/")[1]}
     objects = [
         {"apiVersion": "apps/v1", "kind": "Deployment",
          "metadata": {"name": name, "namespace": ns, "labels": labels},

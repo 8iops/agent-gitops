@@ -16,7 +16,8 @@
     "identity": {
       "issuer": "https://identity.customer-a.example",
       "audience": "8i",
-      "organizationResolver": "https://identity.customer-a.example/organization"
+      "organizationResolver": "https://identity.customer-a.example/organization",
+      "organizationResolverMode": "json"
     },
     "databaseSecretRef": {
       "name": "product-database",
