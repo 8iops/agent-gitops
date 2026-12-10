@@ -24,6 +24,12 @@
     "api/product/stalwart/",
     "clusters/re8ch/stalwart-agent-tools-broker-patch.yaml"
   ],
+  "verification": {
+    "probe": "daily end-to-end mail probe (token, send, receive, calendar, revoke, denial)",
+    "identityRef": "re8ch-identity service account town-mail-probe",
+    "credentialEnvironment": "town-mail-probe",
+    "target": "public JMAP entry only"
+  },
   "sourceToMove": [
     "operations/stalwart-self-service/",
     "operations/releases/STALWART-SELF-SERVICE.md",
