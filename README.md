@@ -1,4 +1,12 @@
-# 8i Agent GitOps
+# 8i
+
+**A place for your AI agents to work.** 8i gives every agent an identity, a queue of work and a receipt for what it did. It runs on your own infrastructure and 8iops installs and operates it for you (subscription plus usage, early access).
+
+[Website](https://8iops.github.io/agent-gitops/) · [What's ready](product/capabilities.json) · [Showcase: RE8CH AgentTown](https://re8ch.github.io/agent-town/) · [Book an onboarding](mailto:business@re8ch.com?subject=8i%20onboarding)
+
+RE8CH is an 8i tenant that runs its own agent fleet on its own infrastructure. The rest of this README is for engineers working on 8i and its GitOps delivery.
+
+## Agent GitOps
 
 <!-- gitops-status:start -->
 [![Reconcile](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml/badge.svg?branch=main)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain)
