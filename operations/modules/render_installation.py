@@ -23,7 +23,10 @@ def installation_gate(lock, spec):
     if lock.get("schemaVersion") not in (None, 1, 2):
         raise ValueError("unsupported runtime lock schema version")
     if lock.get("schemaVersion") != 2:
-        return list(lock.get("qualificationGaps", [])), None
+        blocked=list(lock.get("qualificationGaps", []))
+        if spec.get("integration") and lock.get("runtimeInterface", {}).get("custodySnapshotVersion") != 1:
+            blocked.append("artifact does not provide the reviewed custody snapshot command")
+        return blocked, None
     selected = spec.get("installationProfile")
     profile = lock.get("installationProfiles", {}).get(selected)
     if not isinstance(profile, dict):
@@ -37,6 +40,8 @@ def installation_gate(lock, spec):
     artifact = lock.get("runtimeArtifact") or {}
     if proof.get("verified") is not True or proof.get("subjectDigest") != artifact.get("image", "").split("@")[-1] or proof.get("sourceRevision") != artifact.get("sourceRevision"):
         blocked.append("artifact provenance qualification is missing or inconsistent")
+    if spec.get("integration") and lock.get("runtimeInterface", {}).get("custodySnapshotVersion") != 1:
+        blocked.append("artifact does not provide the reviewed custody snapshot command")
     if selected == "core" and spec.get("targetPlatform", "linux/amd64") not in profile.get("supportedPlatforms", []):
         blocked.append("core artifact platform qualification differs")
     return blocked, profile
@@ -84,6 +89,28 @@ def render(binding):
         env.append({"name":"SSL_CERT_FILE","value":"/etc/8i/customer-trust/ca.crt"})
         pod["volumes"]=[{"name":"identity-trust","secret":{"secretName":ca["name"],"items":[{"key":ca["key"],"path":"ca.crt"}]}}]
         pod["containers"][0]["volumeMounts"]=[{"name":"identity-trust","mountPath":"/etc/8i/customer-trust","readOnly":True}]
+    integration=spec.get("integration")
+    if integration:
+        keys=integration["fileKeys"]
+        if any(".." in key for key in keys):
+            raise ValueError("custody file keys must be flat")
+        if integration.get("stalwartOrigin"):
+            origin=urlparse(integration["stalwartOrigin"])
+            if origin.scheme!="https" or not origin.hostname or origin.username or origin.password or origin.path not in ("","/") or origin.query or origin.fragment:
+                raise ValueError("Stalwart requires a credential-free HTTPS origin")
+            if "credential-files.json" not in keys:
+                raise ValueError("Stalwart credential mapping file is required")
+            env.extend([{"name":"EIGHTI_STALWART_ORIGIN","value":integration["stalwartOrigin"]},{"name":"EIGHTI_STALWART_CREDENTIAL_FILES","value":"/var/run/eighti-custody/credential-files.json"}])
+        if integration.get("upstreamBindings"):
+            if "upstream-bindings.json" not in keys:
+                raise ValueError("upstream binding file is required")
+            env.append({"name":"EIGHTI_UPSTREAM_BINDINGS_FILE","value":"/var/run/eighti-custody/upstream-bindings.json"})
+        pod["securityContext"]={"runAsNonRoot":True,"runAsUser":65532,"runAsGroup":65532,"fsGroup":65532,"seccompProfile":{"type":"RuntimeDefault"}}
+        pod.setdefault("volumes",[]).extend([{"name":"custody-input","secret":{"secretName":integration["custodySecretRef"]["name"],"defaultMode":288,"items":[{"key":key,"path":key} for key in keys]}},{"name":"custody-output","emptyDir":{"medium":"Memory","sizeLimit":"2Mi"}}])
+        secure={"allowPrivilegeEscalation":False,"readOnlyRootFilesystem":True,"capabilities":{"drop":["ALL"]}}
+        pod["initContainers"]=[{"name":"prepare-custody","image":spec["runtimeArtifact"]["image"],"args":["prepare-custody","--source","/var/run/eighti-input","--destination","/var/run/eighti-custody","--files",",".join(keys)],"securityContext":secure,"resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"cpu":"100m","memory":"64Mi"}},"volumeMounts":[{"name":"custody-input","mountPath":"/var/run/eighti-input","readOnly":True},{"name":"custody-output","mountPath":"/var/run/eighti-custody"}]}]
+        pod["containers"][0]["securityContext"]=secure
+        pod["containers"][0].setdefault("volumeMounts",[]).append({"name":"custody-output","mountPath":"/var/run/eighti-custody","readOnly":True})
     if lock.get("schemaVersion") == 2:
         pod["nodeSelector"] = {"kubernetes.io/arch": spec.get("targetPlatform", "linux/amd64").split("/")[1]}
     objects = [
@@ -96,6 +123,8 @@ def render(binding):
          "spec": {"type": "ClusterIP", "selector": labels,
                   "ports": [{"name": "mcp", "port": 8080, "targetPort": "mcp"}]}}
     ]
+    if integration:
+        objects[0]["spec"]["template"]["metadata"]["annotations"]={"products.8iops.com/custody-snapshot":integration["snapshotRevision"]}
     component_owners = {"Deployment/"+name:"8i-runtime", "Service/"+name:"8i-runtime"}
     adoptions = {}
     for component in spec.get("components",[]):

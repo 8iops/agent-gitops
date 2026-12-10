@@ -3,14 +3,38 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
+	"fmt"
 	eighti "github.com/8iops/agent-gitops/runtime/8i"
+	"github.com/8iops/agent-gitops/runtime/8i/internal/custody"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		if os.Args[1] != "prepare-custody" {
+			log.Fatal("unsupported command")
+		}
+		flags := flag.NewFlagSet("prepare-custody", flag.ExitOnError)
+		source := flags.String("source", "", "customer Secret projection")
+		destination := flags.String("destination", "", "private emptyDir")
+		files := flags.String("files", "", "exact comma-separated Secret file keys")
+		flags.Parse(os.Args[2:])
+		if flags.NArg() != 0 {
+			log.Fatal("unexpected custody arguments")
+		}
+		count, err := custody.Prepare(*source, *destination, strings.Split(*files, ","))
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("custody snapshot prepared: %d files\n", count)
+		return
+	}
+
 	ctx := context.Background()
 	r, e := eighti.Open(ctx, os.Getenv("EIGHTI_DATABASE_URL"))
 	if e != nil {

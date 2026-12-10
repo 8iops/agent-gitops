@@ -1,4 +1,4 @@
-# RE8CH Agent GitOps
+# 8i Agent GitOps
 
 <!-- gitops-status:start -->
 [![Reconcile](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml/badge.svg?branch=main)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain)
@@ -8,9 +8,10 @@ A badge reports its latest declared workflow scope, not whole-domain health.
 Inspect accepted-artifact, SSA and independent observation evidence separately.
 <!-- gitops-status:end -->
 
-This repository is the desired-state authority for RE8CH Agent, ToolHive and
-agent-runtime guardrails. Product source and release artifacts remain in their
-own repositories.
+This repository owns the 8i product runtime, OpenAPI/Scalar contracts, Rust CLI
+and customer installation protocol. RE8CH is a customer deployment. Pillars-infra
+may supply infrastructure through explicit customer bindings; independent 8i
+operation and API acceptance do not require it.
 
 ## Requirement context
 
@@ -21,8 +22,10 @@ URLs. See [`docs/CONTEXT-MODEL.md`](docs/CONTEXT-MODEL.md).
 
 ## Authority
 
-- `clusters/re8ch` is the production root.
-- GitHub Actions and the bounded cloud SSA executor are the only delivery path.
+- `clusters/re8ch` is the RE8CH customer desired-state root. Its production
+  writes use GitHub Actions and the bounded cloud SSA executor.
+- Independent customers can use the native Rust installer with explicit scoped
+  customer credentials and their own environment policy.
 - Product-publisher and control-plane-direct workloads remain outside this
   repository's runtime ownership.
 - Secret values, personal mappings, topology and raw runtime evidence do not
@@ -42,9 +45,11 @@ separate result and never invents rollback authority.
 
 ## Product module boundary
 
-See [8i module / host contract](modules/8i/README.md) for the proposed portable
-producer-consumer boundary and qualification gates. This is a contract-only
-interface; current production release authority is unchanged.
+See [8i installation](modules/8i/INSTALLATION.md), [native runtime](runtime/8i/README.md)
+and [Rust CLI](cli/8i/README.md). Runtime readiness, complete API acceptance,
+upgrade and revoke with retained data are separate evidence gates. Optional
+Pillars infrastructure integration and RE8CH customer rollout are tracked
+separately from product qualification.
 
 ## Evidence and current contracts
 
