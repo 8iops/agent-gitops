@@ -4,19 +4,82 @@
   "town": "agent-gitops",
   "summary": "The repository is an industrial town: it owns its own production capabilities and buys host services from named suppliers. Each product it runs for someone else is a separate customer.",
   "ownedCapabilities": [
-    {"id": "delivery", "paths": ["contracts/", "releases/", "operations/releases/", ".github/workflows/static-release.yml", ".github/workflows/agent-runtime-reconcile.yml"]},
-    {"id": "agent-execution", "paths": ["runtime/agent-town/", ".github/workflows/agent-town-task.yml"]},
-    {"id": "agent-presence", "paths": ["town/presence/"], "origin": "re8ch/agent-town (imported with history)", "cutover": "pending"},
-    {"id": "8i-product", "paths": ["runtime/8i/", "cli/8i/", "modules/8i/", "api/agent/"]},
-    {"id": "measurement", "paths": [], "state": "not-started"}
+    {
+      "id": "delivery",
+      "paths": [
+        "contracts/",
+        "releases/",
+        "operations/releases/",
+        ".github/workflows/static-release.yml",
+        ".github/workflows/agent-runtime-reconcile.yml"
+      ]
+    },
+    {
+      "id": "agent-execution",
+      "paths": [
+        "runtime/agent-town/",
+        ".github/workflows/agent-town-task.yml"
+      ]
+    },
+    {
+      "id": "agent-presence",
+      "paths": [
+        "town/presence/"
+      ],
+      "origin": "re8ch/agent-town (imported with history)",
+      "cutover": "pending"
+    },
+    {
+      "id": "8i-product",
+      "paths": [
+        "runtime/8i/",
+        "cli/8i/",
+        "modules/8i/",
+        "api/agent/"
+      ]
+    },
+    {
+      "id": "measurement",
+      "paths": [
+        "docs/TOWN-MEASUREMENT.md",
+        "operations/rsi/",
+        ".github/workflows/rsi-ledger.yml"
+      ],
+      "state": "production-line metrics running; supplier and customer metrics not started"
+    }
   ],
   "suppliers": [
-    {"id": "re8ch-cluster", "supplies": ["kubernetes-compute", "storage", "networking", "identity-provider"], "interface": "OIDC issuer + organization resolver; scoped SSA executor", "alsoCustomer": true},
-    {"id": "atlantic", "supplies": ["mail"], "provider": "Stalwart", "interface": "Stalwart HTTPS API via opaque credential references"}
+    {
+      "id": "re8ch-cluster",
+      "supplies": [
+        "kubernetes-compute",
+        "storage",
+        "networking",
+        "identity-provider"
+      ],
+      "interface": "OIDC issuer + organization resolver; scoped SSA executor",
+      "alsoCustomer": true
+    },
+    {
+      "id": "atlantic",
+      "supplies": [
+        "mail"
+      ],
+      "provider": "Stalwart",
+      "interface": "Stalwart HTTPS API via opaque credential references"
+    }
   ],
   "customers": [
-    {"id": "re8ch", "relationship": "partial customer: consumes the 8i product and tenant tool facade", "profile": "modules/8i/components/customers/re8ch.json"},
-    {"id": "independent-products", "relationship": "each independent product is its own customer with its own installation record, credentials and acceptance", "registry": "customers/"}
+    {
+      "id": "re8ch",
+      "relationship": "partial customer: consumes the 8i product and tenant tool facade",
+      "profile": "modules/8i/components/customers/re8ch.json"
+    },
+    {
+      "id": "independent-products",
+      "relationship": "each independent product is its own customer with its own installation record, credentials and acceptance",
+      "registry": "customers/"
+    }
   ],
   "rules": [
     "A supplier is consumed only through a declared interface; the town never holds a supplier's admin credentials.",

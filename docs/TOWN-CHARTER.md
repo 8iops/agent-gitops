@@ -24,4 +24,4 @@ separate customer.
   workflows under `town/presence/.github/` are inert here. Cutover (heartbeat
   secret, repository_dispatch senders, Worker deploy, Pages) is a separate step,
   after which the old repository is archived.
-- Measurement is a town-owned capability and is not started yet.
+- Measurement is a town-owned capability: see [TOWN-MEASUREMENT.md](TOWN-MEASUREMENT.md).
