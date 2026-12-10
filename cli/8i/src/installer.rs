@@ -188,12 +188,88 @@ impl Installer {
             "unqualified package"
         );
         ensure!(
-            !self.lock["runtimeArtifact"].is_null()
-                && self.lock["qualificationGaps"]
-                    .as_array()
-                    .is_some_and(|a| a.is_empty()),
+            !self.lock["runtimeArtifact"].is_null(),
             "independent runtime artifact is not qualified"
         );
+        if self.lock["schemaVersion"] == 2 {
+            let selected = self.package["binding"]["spec"]["installationProfile"]
+                .as_str()
+                .context("explicit installation profile required")?;
+            ensure!(
+                selected == "core" && install["installationProfile"] == selected,
+                "optional feature profile remains closed"
+            );
+            let profile = &self.lock["installationProfiles"][selected];
+            ensure!(
+                profile["installPermitted"] == true
+                    && profile["qualificationGaps"]
+                        .as_array()
+                        .is_some_and(|g| g.is_empty())
+                    && profile["supportedPlatforms"] == json!(["linux/amd64"])
+                    && profile["postInstallAcceptanceRequired"] == true,
+                "core installation profile not qualified"
+            );
+            ensure!(
+                install["businessVerified"] == false
+                    && install["postInstallAcceptanceRequired"] == true,
+                "installation cannot claim completed customer acceptance"
+            );
+            let proof = &self.lock["artifactVerification"];
+            ensure!(
+                proof["verified"] == true
+                    && proof["sourceRevision"] == self.lock["runtimeArtifact"]["sourceRevision"]
+                    && proof["subjectDigest"].as_str()
+                        == self.lock["runtimeArtifact"]["image"]
+                            .as_str()
+                            .and_then(|s| s.split('@').nth(1)),
+                "artifact provenance qualification differs"
+            );
+            ensure!(
+                self.objects()?.len() == 2
+                    && self
+                        .objects()?
+                        .iter()
+                        .filter(|o| o["kind"] == "Deployment")
+                        .count()
+                        == 1
+                    && self
+                        .objects()?
+                        .iter()
+                        .filter(|o| o["kind"] == "Service")
+                        .count()
+                        == 1
+                    && install["componentOwners"]
+                        .as_object()
+                        .is_some_and(|m| m.len() == 2 && m.values().all(|o| o == "8i-runtime")),
+                "core profile cannot install optional components"
+            );
+            ensure!(
+                self.package["binding"]["spec"]["components"]
+                    .as_array()
+                    .is_none_or(|a| a.is_empty()),
+                "core profile cannot install optional components"
+            );
+            for o in self.objects()? {
+                if o["kind"] == "Deployment" {
+                    ensure!(
+                        o["spec"]["template"]["spec"]["nodeSelector"]
+                            == json!({"kubernetes.io/arch":"amd64"}),
+                        "core artifact requires amd64 target selector"
+                    );
+                }
+            }
+        } else {
+            ensure!(
+                self.lock["schemaVersion"].is_null() || self.lock["schemaVersion"] == 1,
+                "unsupported runtime lock schema version"
+            );
+            ensure!(
+                self.lock["qualificationGaps"]
+                    .as_array()
+                    .is_some_and(|a| a.is_empty()),
+                "legacy runtime artifact is not qualified"
+            );
+        }
         ensure!(
             self.lock["runtimeArtifact"] == install["runtimeArtifact"],
             "runtime artifact lock mismatch"
