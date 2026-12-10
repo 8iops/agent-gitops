@@ -1,0 +1,541 @@
+{
+  "apiVersion": "gitops.town/v1alpha1",
+  "kind": "MailHandoverLedger",
+  "summary": "Every mail-server object the town still writes, its single target owner and handover phase. The town keeps only the consumer side.",
+  "states": {
+    "town-frozen": "town contract is the only writer; no new objects or fields may be added",
+    "handover-pending": "target writer has applied the same object with force-conflicts and mail was verified; town contract still lists it",
+    "released": "object removed from the town contract (prune stays false, nothing is deleted by the town)"
+  },
+  "targetOwners": {
+    "atlantic": "Atlantic, the mail supplier: install, upgrade, backup, storage, domains, certificates, trust of re8ch-identity tokens",
+    "re8ch-public-edge": "RE8CH public edge (the writer that already owns the mail-system EndpointSlices on the re8ch cluster)",
+    "retire": "stopped on the re8ch cluster (replicas 0 / suspended) and then removed from the town contract; Atlantic decides deletion"
+  },
+  "phases": {
+    "0": "freeze: this ledger and its test; no runtime change",
+    "1": "Atlantic takes the three objects the town writes on its own cluster",
+    "2": "stop the retired re8ch copies; hand legacy volumes to Atlantic custody",
+    "3": "move the live public edge (routes, DNS ingress, services, certificates) to the RE8CH public edge writer, one object at a time",
+    "4": "move operations/stalwart-self-service and the mail manifests to the Atlantic repository with history; delete them here"
+  },
+  "consumerSideKept": [
+    "runtime/stalwart-adapter/",
+    "api/product/stalwart/",
+    "clusters/re8ch/stalwart-agent-tools-broker-patch.yaml"
+  ],
+  "sourceToMove": [
+    "operations/stalwart-self-service/",
+    "operations/releases/STALWART-SELF-SERVICE.md",
+    "clusters/re8ch/mail-authority-resources.yaml",
+    "clusters/re8ch/stalwart-client-discovery-patch.yaml",
+    "clusters/re8ch/stalwart-device-route-patch.yaml",
+    "clusters/re8ch/stalwart-oidc-reconciler-patch.yaml",
+    "clusters/re8ch/stalwart-unified-identity-trust-patch.yaml",
+    "clusters/re8ch/stalwart-userhub-trust-patch.yaml",
+    "clusters/re8ch/stalwart-v01627-production-patch.yaml",
+    "clusters/re8ch/stalwart-v1-config-patch.yaml",
+    "clusters/re8ch/webmail-session-patch.yaml",
+    "releases/agent-runtime-domain-mail-system/",
+    "releases/agent-runtime-exact-atlantic-mail-stage/",
+    "releases/agent-runtime-exact-atlantic-stalwart-token-trust/",
+    "releases/agent-runtime-exact-atlantic-stalwart-token-trust-run/"
+  ],
+  "objects": [
+    {
+      "identity": "batch/CronJob/mail-system/stalwart-tls-reloader",
+      "cluster": "re8ch-atlantic",
+      "contract": "contracts/agent-runtime-exact-atlantic-stalwart-token-trust.yaml",
+      "class": "supplier-runtime",
+      "targetOwner": "atlantic",
+      "phase": 1,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "batch/Job/mail-system/stalwart-token-trust-apply-v1",
+      "cluster": "re8ch-atlantic",
+      "contract": "contracts/agent-runtime-stalwart-token-trust-run.yaml",
+      "class": "supplier-runtime",
+      "targetOwner": "atlantic",
+      "phase": 1,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/atlantic-mail-migration-stage",
+      "cluster": "re8ch-atlantic",
+      "contract": "contracts/agent-runtime-exact-atlantic-mail-stage.yaml",
+      "class": "supplier-runtime",
+      "targetOwner": "atlantic",
+      "phase": 1,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "apps/Deployment/mail-system/stalwart-webmail",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "apps/StatefulSet/mail-system/stalwart-flk",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "apps/StatefulSet/mail-system/stalwart-idp-flk",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "batch/CronJob/mail-system/stalwart-cloudflare-token-sync",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "batch/CronJob/mail-system/stalwart-mailbox-provisioner",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/stalwart-bootstrap-plan",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/stalwart-bot-access-contract",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "supplier-interface",
+      "targetOwner": "atlantic",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/stalwart-cloudflare-token-sync",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/stalwart-config",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/stalwart-harry-admin-alias-v1",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/stalwart-idp-bootstrap-plan-v6",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/stalwart-idp-config",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/stalwart-mailbox-provisioner",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/stalwart-metrics-secret-bootstrap",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/stalwart-phonaid-domain-plan",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/stalwart-unified-identity-bootstrap-plan-v2",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ConfigMap/mail-system/stalwart-userhub-oauth-plan-v1",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/PersistentVolumeClaim/mail-system/stalwart-flk-data",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "legacy-data",
+      "targetOwner": "atlantic",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/PersistentVolumeClaim/mail-system/stalwart-flk-local-data",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "legacy-data",
+      "targetOwner": "atlantic",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/PersistentVolumeClaim/mail-system/stalwart-idp-flk-data",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "legacy-data",
+      "targetOwner": "atlantic",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/PersistentVolumeClaim/mail-system/stalwart-idp-flk-local-data",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "legacy-data",
+      "targetOwner": "atlantic",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ServiceAccount/mail-system/stalwart-cloudflare-token-sync",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ServiceAccount/mail-system/stalwart-mailbox-provisioner",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/ServiceAccount/mail-system/stalwart-metrics-secret-bootstrap",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "operator.victoriametrics.com/VMServiceScrape/mail-system/stalwart-mail",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "cert-manager.io/Certificate/mail-system/stalwart-mail-re8ch",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "cert-manager.io/Certificate/mail-system/stalwart-phonaid-mta-sts",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "cert-manager.io/Issuer/mail-system/stalwart-phonaid-cloudflare-dns01",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/Service/mail-system/stalwart",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/Service/mail-system/stalwart-direct-mail",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/Service/mail-system/stalwart-headless",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/Service/mail-system/stalwart-idp",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "core/Service/mail-system/stalwart-webmail",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-admin-public",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-admin-redirect",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-collaboration-public",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-collaboration-redirect",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-idp-public",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-idp-redirect",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-mta-sts-phonaid",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-mta-sts-re8ch",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-webmail-public",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-webmail-redirect",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/ReferenceGrant/mail-system/stalwart-phonaid-mta-sts-certificate",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-imaps-public-v2",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-sieve-public-v2",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-smtp-public-v2",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-smtps-public-v2",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-submission-public-v2",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "networking.k8s.io/Ingress/mail-system/stalwart-collaboration-public-dns",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "networking.k8s.io/Ingress/mail-system/stalwart-idp-public-dns",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    },
+    {
+      "identity": "networking.k8s.io/Ingress/mail-system/stalwart-webmail-public",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "public-edge",
+      "targetOwner": "re8ch-public-edge",
+      "phase": 3,
+      "state": "town-frozen"
+    }
+  ]
+}
