@@ -1,0 +1,126 @@
+{
+  "apiVersion": "rsi.8iops.dev/failure-taxonomy/v1alpha1",
+  "layers": {
+    "L0": "infrastructure: the model never started useful work",
+    "L1": "post-processing: the model finished, collection or evidence handling failed",
+    "L2": "agent behaviour: the agent's own output or process was wrong",
+    "L3": "work order: the task or its acceptance was wrong",
+    "L4": "gate misjudgment: a reviewer or CI let a defect through or rejected good work",
+    "L5": "cross-cluster: duplicated, lost or conflicting work between clusters"
+  },
+  "workflows": {
+    "agent-town-task.yml": {
+      "modelStep": "Analyze maintenance task",
+      "steps": [
+        {
+          "match": "^Set up job$",
+          "layer": "L0",
+          "subclass": "runner-setup"
+        },
+        {
+          "match": "^Run actions/",
+          "layer": "L0",
+          "subclass": "runner-setup"
+        },
+        {
+          "match": "^Verify execution dependencies$",
+          "layer": "L0",
+          "subclass": "dependencies"
+        },
+        {
+          "match": "^Validate exact task ownership$",
+          "layer": "L3",
+          "subclass": "task-ownership"
+        },
+        {
+          "match": "^Check out the owning source$",
+          "layer": "L0",
+          "subclass": "source-checkout"
+        },
+        {
+          "match": "^Prepare dedicated browser evidence directory$",
+          "layer": "L0",
+          "subclass": "workspace"
+        },
+        {
+          "match": "^Install pinned Copilot CLI$",
+          "layer": "L0",
+          "subclass": "tool-install"
+        },
+        {
+          "match": "^Start task-attributed model transport$",
+          "layer": "L0",
+          "subclass": "model-transport"
+        },
+        {
+          "match": "^Analyze maintenance task$",
+          "layer": "L2",
+          "subclass": "agent-run-failed",
+          "shortRun": {
+            "seconds": 60,
+            "layer": "L0",
+            "subclass": "model-preflight"
+          },
+          "longRun": {
+            "seconds": 1140,
+            "layer": "L2",
+            "subclass": "agent-timeout"
+          }
+        },
+        {
+          "match": "^Run fixed checkout checks$",
+          "layer": "L2",
+          "subclass": "patch-failed-fixed-checks",
+          "ambiguousWith": "L1"
+        },
+        {
+          "match": "^Retain exact bounded patch and source receipt$",
+          "layer": "L2",
+          "subclass": "patch-rejected-by-collector",
+          "ambiguousWith": "L1"
+        },
+        {
+          "match": "^Repair only rejected patch formatting$",
+          "layer": "L2",
+          "subclass": "patch-format-repair"
+        },
+        {
+          "match": "^Enforce final source and collector acceptance$",
+          "layer": "L1",
+          "subclass": "final-acceptance",
+          "ambiguousWith": "L2"
+        },
+        {
+          "match": "^Retain visible execution evidence$",
+          "layer": "L1",
+          "subclass": "evidence-redaction"
+        },
+        {
+          "match": "^Upload ",
+          "layer": "L1",
+          "subclass": "evidence-upload"
+        },
+        {
+          "match": "^Preserve workflow failure evidence$",
+          "layer": "L1",
+          "subclass": "evidence-upload"
+        }
+      ]
+    }
+  },
+  "agentResult": {
+    "BLOCKED": {
+      "layer": "L3",
+      "subclass": "agent-reported-blocker",
+      "ambiguousWith": "L2"
+    },
+    "NO_ACTION": {
+      "layer": null,
+      "subclass": "no-action"
+    },
+    "READY": {
+      "layer": null,
+      "subclass": "ready"
+    }
+  }
+}
