@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "components": [
+    {
+      "id": "litellm",
+      "label": "LiteLLM",
+      "family": "agent-environment",
+      "managedRecipe": null,
+      "qualification": "no qualified independent module recipe; selection does not authorize installation"
+    },
+    {
+      "id": "agent-town",
+      "label": "Agent-town",
+      "family": "agent-environment",
+      "managedRecipe": null,
+      "qualification": "no qualified independent module recipe; selection does not authorize installation"
+    },
+    {
+      "id": "sandbox",
+      "label": "Sandbox",
+      "family": "agent-environment",
+      "managedRecipe": null,
+      "qualification": "no qualified independent module recipe; selection does not authorize installation"
+    },
+    {
+      "id": "connectool",
+      "label": "ConnecTool",
+      "family": "agent-environment",
+      "managedRecipe": null,
+      "qualification": "no qualified independent module recipe; selection does not authorize installation"
+    },
+    {
+      "id": "toolhive",
+      "label": "ToolHive",
+      "family": "agent-environment",
+      "managedRecipe": null,
+      "qualification": "no qualified independent module recipe; selection does not authorize installation"
+    },
+    {
+      "id": "stalwart",
+      "label": "Stalwart",
+      "family": "replaceable-service",
+      "managedRecipe": null,
+      "qualification": "no qualified independent module recipe; selection does not authorize installation"
+    }
+  ],
+  "presets": {
+    "agent-environment": {
+      "components": [
+        "litellm",
+        "agent-town",
+        "sandbox",
+        "connectool",
+        "toolhive"
+      ],
+      "expansion": "all component modes must be explicitly declared; no implicit dependencies"
+    }
+  }
+}

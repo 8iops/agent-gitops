@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Explicit 8i component selection; not installation authority",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "customerId",
+    "installationId",
+    "components"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "customerId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+    },
+    "installationId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,19}$"
+    },
+    "preset": {
+      "enum": [
+        "agent-environment"
+      ]
+    },
+    "components": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "component",
+          "mode"
+        ],
+        "properties": {
+          "component": {
+            "enum": [
+              "litellm",
+              "agent-town",
+              "sandbox",
+              "connectool",
+              "toolhive",
+              "stalwart"
+            ]
+          },
+          "mode": {
+            "enum": [
+              "managed",
+              "external",
+              "disabled"
+            ]
+          },
+          "externalRef": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "endpoint",
+              "authorizationRef"
+            ],
+            "properties": {
+              "endpoint": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "authorizationRef": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^credential://[a-z0-9][a-z0-9._/-]{0,230}$"
+                  },
+                  {
+                    "const": "anonymous"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "external"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "externalRef"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "externalRef"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

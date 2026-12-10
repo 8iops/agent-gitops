@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "customerId",
+    "modules"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "customerId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+    },
+    "modules": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "component",
+          "mode"
+        ],
+        "properties": {
+          "component": {
+            "enum": [
+              "litellm",
+              "agent-town",
+              "sandbox",
+              "connectool",
+              "toolhive",
+              "stalwart"
+            ]
+          },
+          "installationId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,49}$"
+          },
+          "recordName": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,62}$"
+          },
+          "leaseName": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9.-]{0,62}$"
+          },
+          "inventoryDigest": {
+            "type": "string",
+            "pattern": "^sha256:[a-f0-9]{64}$"
+          },
+          "resourceUIDs": {
+            "type": "object",
+            "maxProperties": 128,
+            "propertyNames": {
+              "pattern": "^[A-Za-z]+/[a-z0-9][a-z0-9.-]{0,252}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "mode": {
+            "enum": [
+              "managed",
+              "external"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "managed"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "installationId",
+                "recordName",
+                "leaseName",
+                "inventoryDigest",
+                "resourceUIDs"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
