@@ -906,3 +906,52 @@ async fn native_receipts_bind_artifact_and_do_not_refresh_on_status_or_failure()
     assert_eq!(revoked["runtimeReceipt"]["action"], "revoke");
     assert!(revoked["runtimeReceipt"].get("grantDigest").is_none());
 }
+
+#[tokio::test]
+async fn revoke_with_new_package_preserves_installed_artifact_and_inventory_commitment() {
+    let f = fixture().await;
+    let mut a = installer(&f);
+    let plan = a.plan("install").await.unwrap();
+    let installed = a.execute("install", &commitment(&plan)).await.unwrap();
+    let mut b = installer(&f);
+    let artifact = json!({"image":format!("ghcr.io/8iops/8i-runtime@sha256:{}","c".repeat(64)),"producerRepository":"8iops/agent-gitops","sourceRevision":"c".repeat(40)});
+    b.lock["runtimeArtifact"] = artifact.clone();
+    b.package["installation"]["runtimeArtifact"] = artifact.clone();
+    b.package["objects"][0]["spec"]["template"]["spec"]["containers"][0]["image"] =
+        artifact["image"].clone();
+    b.package["installation"]["objectsDigest"] = commitment(&b.package["objects"]).into();
+    let plan = b.plan("revoke").await.unwrap();
+    let revoked = b.execute("revoke", &commitment(&plan)).await.unwrap();
+    assert_eq!(
+        revoked["runtimeReceipt"]["runtimeArtifact"],
+        installed["runtimeReceipt"]["runtimeArtifact"]
+    );
+    assert_ne!(revoked["runtimeReceipt"]["runtimeArtifact"], artifact);
+    assert_eq!(revoked["objectsDigest"], installed["objectsDigest"]);
+    assert_eq!(
+        revoked["runtimeReceipt"]["packageDigest"],
+        commitment(&b.package)
+    );
+}
+
+#[tokio::test]
+async fn legacy_revoke_does_not_invent_an_installed_artifact() {
+    let f = fixture().await;
+    let mut i = installer(&f);
+    let plan = i.plan("install").await.unwrap();
+    i.execute("install", &commitment(&plan)).await.unwrap();
+    {
+        let mut state = f.state.lock().await;
+        let record = state
+            .objects
+            .get_mut("/api/v1/namespaces/customer-a-8i/configmaps/installation")
+            .unwrap();
+        let mut value: Value =
+            serde_json::from_str(record["data"]["installation.json"].as_str().unwrap()).unwrap();
+        value.as_object_mut().unwrap().remove("runtimeReceipt");
+        record["data"]["installation.json"] = serde_json::to_string(&value).unwrap().into();
+    }
+    let plan = i.plan("revoke").await.unwrap();
+    let revoked = i.execute("revoke", &commitment(&plan)).await.unwrap();
+    assert!(revoked["runtimeReceipt"]["runtimeArtifact"].is_null());
+}

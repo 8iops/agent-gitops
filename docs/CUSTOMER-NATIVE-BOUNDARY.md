@@ -25,3 +25,12 @@ A native success receipt records application of the approved package, not
 workload readiness or customer business acceptance. Public reporting is a
 separate optional, read-only grant. Its removal does not uninstall the product;
 removing installation credentials does not itself revoke existing data or users.
+
+On revoke, `runtimeArtifact` and the installation profile describe the last
+successful recorded application, never the invoking lock. Legacy records without
+artifact evidence report `runtimeArtifact: null`. This is historical application
+evidence, not a claim that a partially completed reconcile ran that exact image.
+`packageDigest` always identifies the approved executing package; `objectsDigest`
+on revoke retains the recorded inventory commitment. Revocation preserves the
+recorded component owners and retained references rather than replacing them
+with metadata from a newer invoking package.
