@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "product": "8i",
+  "role": "product-source",
+  "summary": "8i product source: Go runtime, OpenAPI contracts, native Rust CLI, customer installation protocol, Pages site and the GitOps delivery that runs RE8CH's self-hosted agents.",
+  "audience": ["engineers", "operators", "agents"],
+  "project": "https://github.com/orgs/8iops/projects/5",
+  "surfaces": {"pages": "https://8iops.github.io/agent-gitops/", "wiki": true},
+  "related": [
+    {"repo": "8iops/product-prd", "relation": "product rationale, PRDs and ledger for 8i"},
+    {"repo": "8iops/re8ch-plugin", "relation": "client plugin for AI tools"},
+    {"repo": "8iops/stalwart-agent-tools", "relation": "mail and calendar tools deployed from here"},
+    {"repo": "re8ch/agent-town", "relation": "RE8CH tenant showcase of self-hosted agents"},
+    {"repo": "8iops/.github", "relation": "organization profile and context workflow"}
+  ],
+  "sources": [{"kind": "capabilities", "path": "product/capabilities.json"}],
+  "feeds": {"mergedPulls": true, "releases": true}
+}
