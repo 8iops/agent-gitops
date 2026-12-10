@@ -1,0 +1,423 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: eighti-stalwart-exact-lifecycle
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - '*'
+      apiVersions:
+      - '*'
+      operations:
+      - CREATE
+      - UPDATE
+      - DELETE
+      resources:
+      - '*'
+      scope: Namespaced
+  matchConditions:
+  - name: exact-customer-writer
+    expression: request.namespace == 'mail-system' && 're8ch:release-executor:agent-runtime'
+      in request.userInfo.groups
+  variables:
+  - name: target
+    expression: '(request.resource.group == '''' ? ''core'' : request.resource.group)
+      + ''/'' + request.kind.kind + ''/'' + request.namespace + ''/'' + request.name'
+  validations:
+  - expression: request.subResource == '' && (variables.target in ["apps/Deployment/mail-system/stalwart-webmail","apps/StatefulSet/mail-system/stalwart-flk","apps/StatefulSet/mail-system/stalwart-idp-flk","batch/CronJob/mail-system/stalwart-cloudflare-token-sync","batch/CronJob/mail-system/stalwart-mailbox-provisioner","cert-manager.io/Certificate/mail-system/stalwart-mail-re8ch","cert-manager.io/Certificate/mail-system/stalwart-phonaid-mta-sts","cert-manager.io/Issuer/mail-system/stalwart-phonaid-cloudflare-dns01","core/ConfigMap/mail-system/stalwart-bootstrap-plan","core/ConfigMap/mail-system/stalwart-bot-access-contract","core/ConfigMap/mail-system/stalwart-cloudflare-token-sync","core/ConfigMap/mail-system/stalwart-config","core/ConfigMap/mail-system/stalwart-harry-admin-alias-v1","core/ConfigMap/mail-system/stalwart-idp-bootstrap-plan-v6","core/ConfigMap/mail-system/stalwart-idp-config","core/ConfigMap/mail-system/stalwart-mailbox-provisioner","core/ConfigMap/mail-system/stalwart-metrics-secret-bootstrap","core/ConfigMap/mail-system/stalwart-phonaid-domain-plan","core/ConfigMap/mail-system/stalwart-unified-identity-bootstrap-plan-v2","core/ConfigMap/mail-system/stalwart-userhub-oauth-plan-v1","core/PersistentVolumeClaim/mail-system/stalwart-flk-data","core/PersistentVolumeClaim/mail-system/stalwart-flk-local-data","core/PersistentVolumeClaim/mail-system/stalwart-idp-flk-data","core/PersistentVolumeClaim/mail-system/stalwart-idp-flk-local-data","core/Service/mail-system/stalwart","core/Service/mail-system/stalwart-direct-mail","core/Service/mail-system/stalwart-headless","core/Service/mail-system/stalwart-idp","core/Service/mail-system/stalwart-webmail","core/ServiceAccount/mail-system/stalwart-cloudflare-token-sync","core/ServiceAccount/mail-system/stalwart-mailbox-provisioner","core/ServiceAccount/mail-system/stalwart-metrics-secret-bootstrap","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-admin-public","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-admin-redirect","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-collaboration-public","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-collaboration-redirect","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-idp-public","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-idp-redirect","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-mta-sts-phonaid","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-mta-sts-re8ch","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-webmail-public","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-webmail-redirect","gateway.networking.k8s.io/ReferenceGrant/mail-system/stalwart-phonaid-mta-sts-certificate","gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-imaps-public-v2","gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-sieve-public-v2","gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-smtp-public-v2","gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-smtps-public-v2","gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-submission-public-v2","networking.k8s.io/Ingress/mail-system/stalwart-collaboration-public-dns","networking.k8s.io/Ingress/mail-system/stalwart-idp-public-dns","networking.k8s.io/Ingress/mail-system/stalwart-webmail-public","operator.victoriametrics.com/VMServiceScrape/mail-system/stalwart-mail"]
+      || (request.kind.kind == 'ConfigMap' && request.name == 'ssa-state-agent-runtime-domain-mail-system'
+      && request.operation == 'UPDATE'))
+    message: only the reviewed 52 product identities or existing accepted-state update
+      are authorized
+  - expression: request.operation == 'DELETE' || request.name == 'ssa-state-agent-runtime-domain-mail-system'
+      || (object.metadata.namespace == request.namespace && object.metadata.name ==
+      request.name && has(object.metadata.annotations) && object.metadata.annotations['delivery.re8ch.com/release-id']
+      == 'agent-runtime-domain-mail-system')
+    message: product writes must retain the exact accepted release identity
+  - expression: request.operation != 'DELETE' || (variables.target in ["apps/Deployment/mail-system/stalwart-webmail","apps/StatefulSet/mail-system/stalwart-flk","apps/StatefulSet/mail-system/stalwart-idp-flk","batch/CronJob/mail-system/stalwart-cloudflare-token-sync","batch/CronJob/mail-system/stalwart-mailbox-provisioner","core/Service/mail-system/stalwart","core/Service/mail-system/stalwart-direct-mail","core/Service/mail-system/stalwart-headless","core/Service/mail-system/stalwart-idp","core/Service/mail-system/stalwart-webmail","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-admin-public","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-admin-redirect","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-collaboration-public","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-collaboration-redirect","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-idp-public","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-idp-redirect","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-mta-sts-phonaid","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-mta-sts-re8ch","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-webmail-public","gateway.networking.k8s.io/HTTPRoute/mail-system/stalwart-webmail-redirect","gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-imaps-public-v2","gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-sieve-public-v2","gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-smtp-public-v2","gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-smtps-public-v2","gateway.networking.k8s.io/TCPRoute/mail-system/stalwart-submission-public-v2","networking.k8s.io/Ingress/mail-system/stalwart-collaboration-public-dns","networking.k8s.io/Ingress/mail-system/stalwart-idp-public-dns","networking.k8s.io/Ingress/mail-system/stalwart-webmail-public"]
+      && oldObject != null && has(request.options.preconditions) && request.options.preconditions.uid
+      == oldObject.metadata.uid && request.options.preconditions.resourceVersion ==
+      oldObject.metadata.resourceVersion)
+    message: only stop objects may be deleted, with native UID and resourceVersion
+      preconditions
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: eighti-stalwart-exact-lifecycle
+spec:
+  policyName: eighti-stalwart-exact-lifecycle
+  validationActions:
+  - Deny
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-runtime-stalwart-lifecycle
+  namespace: mail-system
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-agent-runtime-domain-mail-system
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  verbs:
+  - create
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - stalwart-bootstrap-plan
+  - stalwart-bot-access-contract
+  - stalwart-cloudflare-token-sync
+  - stalwart-config
+  - stalwart-harry-admin-alias-v1
+  - stalwart-idp-bootstrap-plan-v6
+  - stalwart-idp-config
+  - stalwart-mailbox-provisioner
+  - stalwart-metrics-secret-bootstrap
+  - stalwart-phonaid-domain-plan
+  - stalwart-unified-identity-bootstrap-plan-v2
+  - stalwart-userhub-oauth-plan-v1
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - persistentvolumeclaims
+  verbs:
+  - create
+- apiGroups:
+  - ''
+  resources:
+  - persistentvolumeclaims
+  resourceNames:
+  - stalwart-flk-data
+  - stalwart-flk-local-data
+  - stalwart-idp-flk-data
+  - stalwart-idp-flk-local-data
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - serviceaccounts
+  verbs:
+  - create
+- apiGroups:
+  - ''
+  resources:
+  - serviceaccounts
+  resourceNames:
+  - stalwart-cloudflare-token-sync
+  - stalwart-mailbox-provisioner
+  - stalwart-metrics-secret-bootstrap
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - services
+  verbs:
+  - create
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - stalwart
+  - stalwart-direct-mail
+  - stalwart-headless
+  - stalwart-idp
+  - stalwart-webmail
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - ''
+  resources:
+  - services
+  resourceNames:
+  - stalwart
+  - stalwart-direct-mail
+  - stalwart-headless
+  - stalwart-idp
+  - stalwart-webmail
+  verbs:
+  - delete
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - create
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - stalwart-webmail
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  resourceNames:
+  - stalwart-webmail
+  verbs:
+  - delete
+- apiGroups:
+  - apps
+  resources:
+  - statefulsets
+  verbs:
+  - create
+- apiGroups:
+  - apps
+  resources:
+  - statefulsets
+  resourceNames:
+  - stalwart-flk
+  - stalwart-idp-flk
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - apps
+  resources:
+  - statefulsets
+  resourceNames:
+  - stalwart-flk
+  - stalwart-idp-flk
+  verbs:
+  - delete
+- apiGroups:
+  - batch
+  resources:
+  - cronjobs
+  verbs:
+  - create
+- apiGroups:
+  - batch
+  resources:
+  - cronjobs
+  resourceNames:
+  - stalwart-cloudflare-token-sync
+  - stalwart-mailbox-provisioner
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - batch
+  resources:
+  - cronjobs
+  resourceNames:
+  - stalwart-cloudflare-token-sync
+  - stalwart-mailbox-provisioner
+  verbs:
+  - delete
+- apiGroups:
+  - cert-manager.io
+  resources:
+  - certificates
+  verbs:
+  - create
+- apiGroups:
+  - cert-manager.io
+  resources:
+  - certificates
+  resourceNames:
+  - stalwart-mail-re8ch
+  - stalwart-phonaid-mta-sts
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - cert-manager.io
+  resources:
+  - issuers
+  verbs:
+  - create
+- apiGroups:
+  - cert-manager.io
+  resources:
+  - issuers
+  resourceNames:
+  - stalwart-phonaid-cloudflare-dns01
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  verbs:
+  - create
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - stalwart-admin-public
+  - stalwart-admin-redirect
+  - stalwart-collaboration-public
+  - stalwart-collaboration-redirect
+  - stalwart-idp-public
+  - stalwart-idp-redirect
+  - stalwart-mta-sts-phonaid
+  - stalwart-mta-sts-re8ch
+  - stalwart-webmail-public
+  - stalwart-webmail-redirect
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - httproutes
+  resourceNames:
+  - stalwart-admin-public
+  - stalwart-admin-redirect
+  - stalwart-collaboration-public
+  - stalwart-collaboration-redirect
+  - stalwart-idp-public
+  - stalwart-idp-redirect
+  - stalwart-mta-sts-phonaid
+  - stalwart-mta-sts-re8ch
+  - stalwart-webmail-public
+  - stalwart-webmail-redirect
+  verbs:
+  - delete
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - referencegrants
+  verbs:
+  - create
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - referencegrants
+  resourceNames:
+  - stalwart-phonaid-mta-sts-certificate
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - tcproutes
+  verbs:
+  - create
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - tcproutes
+  resourceNames:
+  - stalwart-imaps-public-v2
+  - stalwart-sieve-public-v2
+  - stalwart-smtp-public-v2
+  - stalwart-smtps-public-v2
+  - stalwart-submission-public-v2
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - gateway.networking.k8s.io
+  resources:
+  - tcproutes
+  resourceNames:
+  - stalwart-imaps-public-v2
+  - stalwart-sieve-public-v2
+  - stalwart-smtp-public-v2
+  - stalwart-smtps-public-v2
+  - stalwart-submission-public-v2
+  verbs:
+  - delete
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
+  verbs:
+  - create
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
+  resourceNames:
+  - stalwart-collaboration-public-dns
+  - stalwart-idp-public-dns
+  - stalwart-webmail-public
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
+  resourceNames:
+  - stalwart-collaboration-public-dns
+  - stalwart-idp-public-dns
+  - stalwart-webmail-public
+  verbs:
+  - delete
+- apiGroups:
+  - operator.victoriametrics.com
+  resources:
+  - vmservicescrapes
+  verbs:
+  - create
+- apiGroups:
+  - operator.victoriametrics.com
+  resources:
+  - vmservicescrapes
+  resourceNames:
+  - stalwart-mail
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-runtime-stalwart-lifecycle
+  namespace: mail-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-runtime-stalwart-lifecycle
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:agent-runtime
