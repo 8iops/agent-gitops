@@ -42,3 +42,19 @@ def test_unknown_kind_and_empty_report():
     recs = town.collect_supplier({"x": {"y": {"kind": "nope"}}}, "2026-12-10")
     assert recs[0]["status"] == "unknown-kind"
     assert "No supplier targets" in town.render_report([])
+
+
+def test_customer_gates_count_only_passed_with_evidence(tmp_path):
+    (tmp_path / "product").mkdir(); (tmp_path / "customers").mkdir()
+    (tmp_path / "product/release-acceptance.json").write_text(json.dumps({"gates": [
+        {"id": "a", "state": "passed", "evidence": "https://x"}, {"id": "b", "state": "passed", "evidence": None},
+        {"id": "c", "state": "open", "evidence": None}]}))
+    (tmp_path / "customers/customers.json").write_text(json.dumps({"customers": [{"id": "re8ch", "reporting": {"enabled": True}}]}))
+    rec = town.collect_customer("2026-12-11", tmp_path)[0]
+    assert (rec["gatesPassed"], rec["gatesTotal"], rec["passed"]) == (1, 3, ["a"])
+    assert "1/3" in town.render_customers([rec])
+
+
+def test_repository_gates_have_unique_ids():
+    recs = town.collect_customer("2026-12-11")
+    assert recs and all(r["gatesTotal"] == 12 for r in recs)

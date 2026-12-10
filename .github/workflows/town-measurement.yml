@@ -30,7 +30,8 @@ jobs:
           set -euo pipefail
           mkdir -p town-measurement
           python3 operations/rsi/town.py supplier --out town-measurement/supplier.jsonl
-          python3 operations/rsi/town.py report --supplier town-measurement/supplier.jsonl --out town-measurement/report.md
+          python3 operations/rsi/town.py customer --out town-measurement/customer.jsonl
+          python3 operations/rsi/town.py report --supplier town-measurement/supplier.jsonl --customer town-measurement/customer.jsonl --out town-measurement/report.md
           cat town-measurement/report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
