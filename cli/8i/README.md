@@ -87,3 +87,16 @@ and businessVerified remain false; Deployment/image readiness and authenticated
 customer API acceptance require independent runtime read-back. The RE8CH adapter
 has no production customer credential/deployment acceptance evidence merely
 because its isolated real TLS fixtures pass.
+
+For Sol/reasoning function-tool workflows, set `"modelApi": "responses"` in the
+AI launch profile. The CLI uses `/v1/responses`, `max_output_tokens`, flattened
+function definitions and `function_call_output`, preserving encrypted reasoning
+items between calls with `store: false`. It rejects incomplete/unsupported
+output and validates the complete approved tool batch before any invocation.
+Existing profiles default to `chat-completions`; that route preserves
+`max_tokens`. Chat text success does not qualify reasoning tools.
+Do not silently disable reasoning to make a modern model fit the legacy route.
+
+Responses IDs from the actual response body have a separate 2048-byte ASCII
+bound so LiteLLM routing IDs remain linked. Header IDs retain their 128-byte
+bound; the CLI never fabricates a request ID from a completion/response ID.

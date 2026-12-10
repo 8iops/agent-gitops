@@ -14,16 +14,78 @@ pub struct ReadOnlyTool {
     pub tool_name: String,
     pub read_only: bool,
 }
+#[derive(Default, Deserialize, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ModelApi {
+    #[default]
+    ChatCompletions,
+    Responses,
+}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Profile {
     pub product: crate::client::Connection,
     pub model_gateway: crate::client::Connection,
     pub model: String,
+    #[serde(default)]
+    pub model_api: ModelApi,
     pub allowed_tools: Vec<ReadOnlyTool>,
     pub max_rounds: u8,
     pub max_tool_calls: u8,
 }
+
+// Normalize only the supported function-call/text subset. Unknown or incomplete
+// provider output fails before any customer tool execution.
+fn response_message(value: &Value) -> Result<Value> {
+    ensure!(value["status"] == "completed", "model response incomplete");
+    let output = value["output"].as_array().context("model output absent")?;
+    let mut calls = Vec::new();
+    let mut answer = String::new();
+    let mut message_seen = false;
+    for item in output {
+        ensure!(
+            item.get("status")
+                .is_none_or(|s| s.is_null() || s == "completed"),
+            "model output item incomplete"
+        );
+        match item["type"].as_str() {
+            Some("reasoning") => {}
+            Some("function_call") => {
+                calls.push(json!({"type":"function","id":item["call_id"],"function":{"name":item["name"],"arguments":item["arguments"]}}));
+            }
+            Some("message") => {
+                ensure!(item["role"] == "assistant", "model assistant role required");
+                message_seen = true;
+                for content in item["content"]
+                    .as_array()
+                    .context("model message content absent")?
+                {
+                    ensure!(
+                        content["type"] == "output_text",
+                        "unsupported model content"
+                    );
+                    answer.push_str(content["text"].as_str().context("model text absent")?);
+                }
+            }
+            _ => anyhow::bail!("unsupported model output item"),
+        }
+    }
+    if !calls.is_empty() {
+        for item in output.iter().filter(|item| item["type"] == "reasoning") {
+            ensure!(
+                item["encrypted_content"]
+                    .as_str()
+                    .is_some_and(|text| !text.is_empty()),
+                "stateless reasoning custody absent before tool execution"
+            );
+        }
+    }
+    ensure!(message_seen || !calls.is_empty(), "model answer absent");
+    Ok(
+        json!({"choices":[{"finish_reason":if calls.is_empty(){"stop"}else{"tool_calls"},"message":{"role":"assistant","content":answer,"tool_calls":calls}}]}),
+    )
+}
+
 #[derive(Serialize)]
 enum IdentifierSource {
     #[serde(rename = "response.header.x-request-id")]
@@ -51,8 +113,15 @@ struct ModelCall {
     completion_id: Option<SourcedIdentifier>,
 }
 fn identifier(value: &str) -> Option<String> {
+    bounded_identifier(value, 128)
+}
+fn response_identifier(value: &str) -> Option<String> {
+    // LiteLLM Responses IDs encode routing metadata and exceed header ID sizes.
+    bounded_identifier(value, 2048)
+}
+fn bounded_identifier(value: &str, limit: usize) -> Option<String> {
     (!value.is_empty()
-        && value.len() <= 128
+        && value.len() <= limit
         && value
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"_-.:".contains(&c)))
@@ -355,7 +424,7 @@ impl AiRun {
             trace.model_calls[index].completion_id = value
                 .get("id")
                 .and_then(Value::as_str)
-                .and_then(identifier)
+                .and_then(response_identifier)
                 .map(|value| SourcedIdentifier {
                     value,
                     source: IdentifierSource::CompletionBody,
@@ -431,7 +500,11 @@ impl AiRun {
                 .build(schema)
                 .map_err(|_| anyhow::anyhow!("invalid approved tool schema"))?;
             schemas.push(compiled);
-            tools.push(json!({"type":"function","function":{"name":format!("tool{i}"),"description":format!("Customer-approved read-only tool {}",t.tool_name),"parameters":schema}}));
+            tools.push(if self.profile.model_api == ModelApi::Responses {
+                json!({"type":"function","name":format!("tool{i}"),"description":format!("Customer-approved read-only tool {}",t.tool_name),"parameters":schema,"strict":false})
+            } else {
+                json!({"type":"function","function":{"name":format!("tool{i}"),"description":format!("Customer-approved read-only tool {}",t.tool_name),"parameters":schema}})
+            });
         }
         let mut messages = vec![json!({"role":"user","content":prompt})];
         let mut calls = 0u8;
@@ -444,12 +517,21 @@ impl AiRun {
         let mut rounds = 0;
         for _ in 0..self.profile.max_rounds {
             rounds += 1;
-            let body = json!({"model":self.profile.model,"messages":messages,"tools":tools,"tool_choice":"auto","max_tokens":1024,"stream":false});
+            let responses = self.profile.model_api == ModelApi::Responses;
+            let body = if responses {
+                json!({"model":self.profile.model,"input":messages,"tools":tools,"tool_choice":"auto","max_output_tokens":1024,"stream":false,"store":false,"include":["reasoning.encrypted_content"]})
+            } else {
+                json!({"model":self.profile.model,"messages":messages,"tools":tools,"tool_choice":"auto","max_tokens":1024,"stream":false})
+            };
             let (response, request_id) = self
                 .request(
                     true,
                     Method::POST,
-                    "/v1/chat/completions",
+                    if responses {
+                        "/v1/responses"
+                    } else {
+                        "/v1/chat/completions"
+                    },
                     Some(&body),
                     &mut secrets,
                     trace,
@@ -458,7 +540,14 @@ impl AiRun {
             if let Some(id) = request_id {
                 model_ids.push(id)
             }
-            let choices = response["choices"]
+            let normalized;
+            let model_reply = if responses {
+                normalized = response_message(&response)?;
+                &normalized
+            } else {
+                &response
+            };
+            let choices = model_reply["choices"]
                 .as_array()
                 .context("model choices absent")?;
             ensure!(choices.len() == 1, "one model choice required");
@@ -521,7 +610,17 @@ impl AiRun {
                 );
                 pending.push((id.to_owned(), index, args));
             }
-            messages.push(json!({"role":"assistant","content":message.get("content").cloned().unwrap_or(Value::Null),"tool_calls":batch}));
+            if responses {
+                messages.extend(
+                    response["output"]
+                        .as_array()
+                        .context("model output absent")?
+                        .iter()
+                        .cloned(),
+                );
+            } else {
+                messages.push(json!({"role":"assistant","content":message.get("content").cloned().unwrap_or(Value::Null),"tool_calls":batch}));
+            }
             ensure!(
                 serde_json::to_vec(&messages)?.len() <= MAX_TRANSCRIPT,
                 "transcript exceeds limit before tool execution"
@@ -563,7 +662,11 @@ impl AiRun {
                 );
                 let content = serde_json::to_string(upstream)?;
                 ensure!(content.len() <= 8192, "tool output exceeds limit");
-                messages.push(json!({"role":"tool","tool_call_id":id,"content":content}));
+                messages.push(if responses {
+                    json!({"type":"function_call_output","call_id":id,"output":content})
+                } else {
+                    json!({"role":"tool","tool_call_id":id,"content":content})
+                });
                 ensure!(
                     serde_json::to_vec(&messages)?.len() <= MAX_TRANSCRIPT,
                     "transcript exceeds limit after tool result"
