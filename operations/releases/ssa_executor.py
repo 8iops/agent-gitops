@@ -33,6 +33,7 @@ from unified_bundle import canonical, digest, object_identity, validate_schema
 from restricted_configmap import decrypt_configmap, RestrictedConfigError
 from restricted_secret import decrypt_secret
 from existing_objects import bind_existing, ExistingObjectError, resource_version_conflict
+from shared_runtime_policy import require_write_allowed
 
 PROTECTED_KINDS = {"Namespace", "CustomResourceDefinition", "PersistentVolume", "PersistentVolumeClaim", "StorageClass",
                    "CephCluster", "CephFilesystem", "CephBlockPool", "CephFilesystemSubVolumeGroup"}
@@ -762,6 +763,10 @@ class Executor:
     def reconcile(self, contract: dict, operation: dict, bundle_path: Path, state_root: Path,
                   verify_signature: bool = True, stages: set[str] | None = None, finalize: bool = True,
                   current_bundle_path: Path | None = None, rollback_stages: set[str] | None = None) -> dict:
+        try:
+            require_write_allowed(contract["metadata"]["name"])
+        except ValueError as error:
+            raise Rejected(str(error)) from error
         started = self.now()
         validate_schema(operation, "release-operation.schema.json")
         store = Store(state_root, operation["releaseId"])

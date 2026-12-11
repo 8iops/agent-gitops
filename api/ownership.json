@@ -27,7 +27,7 @@
         "catalog-authority",
         "shared-tenant-runtime"
       ],
-      "changeRouting": "Agent interface/UX review plus producer implementation review; Identity review for authorization/presence data changes."
+      "changeRouting": "Existing shared producer paths are compatibility custody. Route new behavior to its independently owned service and Catalog publication; do not publish tenant-api for a missing tool. Identity review covers authorization/presence data changes."
     },
     {
       "id": "catalog-consumer",
@@ -83,7 +83,7 @@
         "pg-billing",
         "catalog-authority"
       ],
-      "changeRouting": "Keep all 38 host facade tool names and schemas compatible; shared runtime changes reviewed in producer and host integration contract."
+      "changeRouting": "Frozen legacy compatibility inventory, not a service publication path. Do not publish or restore shared tenant-api/tenant-mcp for new services or missing discovery. Canonical migration requires independent-service authentication plus route/writer/accepted-state handoff."
     },
     {
       "id": "admin-api",

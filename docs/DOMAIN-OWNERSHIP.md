@@ -43,6 +43,15 @@ must agree. This document is not live RBAC evidence.
 
 ## Compatibility and change routing
 
+The shared producer entries below describe existing compatibility custody.
+They do not prescribe adding services to tenant-api. Public domain/path routing
+must reach independently owned services; PG Identity supplies authentication and
+PostgreSQL Catalog supplies registration, revisions, audiences and discovery.
+Missing discovery or a new service must not trigger a shared tenant-api image
+publication. Its legacy exact release is frozen. A canonical cutover must prove
+the independent target, same-identity consumer authentication and an explicit
+route/writer/accepted-state handoff before removing compatibility routes.
+
 - Keep the 38 tools in [api/tenant](../api/tenant/README.md) as the **host integration
   facade**. It still projects the existing MCP transport and producer schemas.
 - [api/agent](../api/agent/README.md) selects five existing Agent tools. It is not
@@ -52,7 +61,8 @@ must agree. This document is not live RBAC evidence.
   active-head and outbox semantics. Do not add a parallel registry.
 - `operation_get` remains the shared host ledger interface. Do not fork it into
   an Agent-owned operation store.
-- Route product API/UX changes through Agent and the real producer. Route
+- Route product API/UX changes through Agent and the independently owned service.
+  Treat existing shared producer references as compatibility custody only. Route
   membership/OIDC/custody/SQL-role changes through Identity/shared data review.
   Route namespace, RBAC, storage and execution trust through the host owner.
 - Preserve existing tool names and authorization. An API/MCP adapter does not
@@ -68,7 +78,7 @@ linked work issues; source presence is not a production deployment or migration.
 
 Catalog SQL and its self-contained PostgreSQL regressions are now under Agent operations/migrations. Their immutable origin remains recorded in source-custody.json; no sibling Identity checkout is needed. The MCP tool catalog/publication business contract belongs to 8iops/agent-gitops. Existing-object database owner/grant handoff and producer compatibility are verified separately in service-backend#4388; the mixed billing/commerce/runtime/catalog domains of pg-billing route individually. The Commerce product/price/order catalog is a different domain and is not part of the MCP tool catalog. Canonical identity remains pg-identity. These classifications do not transfer physical databases, migration rights or runtime writers. Identity implementation also includes the real cloud-functions gateway and producer adapters, not only this repository.
 
-To change executable behavior, change the real producer through a reviewed producer PR, coordinate an actual schema migration where needed, then update the corresponding GitOps image/source pin and contract. Editing a projected JSON document cannot create an interface or authorize a data operation.
+To change executable behavior, identify the owning independent service and change its source through a reviewed PR; update only that service's delivery contract and any required Catalog revision. A shared producer reference does not authorize a tenant-api rollout. Catalog registration is a database publication, not a reason to create per-tool Kubernetes objects. Editing a projected JSON document cannot create an interface or authorize a data operation.
 
 ## Catalog source custody and database handoff
 
