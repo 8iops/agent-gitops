@@ -1,0 +1,51 @@
+{
+  "apiVersion": "gitops.town/v1alpha1",
+  "kind": "IndependencePlan",
+  "pattern": "pillars-infra/network-gitops: product installer + customer recipe/catalog, customer installation record in the target cluster, one-time promotion from legacy SSA per customer",
+  "contracts": {
+    "town-product": [
+      "exact-agent-custody-route",
+      "exact-agent-town-codex",
+      "exact-agent-town-egress",
+      "exact-catalog-runtime-manager",
+      "exact-eighti-runtime"
+    ],
+    "atlantic-mail": [
+      "domain-mail-system",
+      "exact-atlantic-mail-stage",
+      "exact-atlantic-stalwart-token-trust",
+      "stalwart-token-trust-run"
+    ],
+    "re8ch-host": [
+      "domain-ai-operations",
+      "domain-api-conformance-system",
+      "domain-auth",
+      "domain-codex-archive",
+      "domain-cosyvoice",
+      "domain-credential-broker",
+      "domain-cube-trial",
+      "domain-git-workspaces",
+      "domain-gitops-system",
+      "domain-llm-gateway",
+      "domain-mcp-registry",
+      "domain-tenant-infrastructure",
+      "domain-toolhive-system",
+      "exact-api-conformance-runner-bootstrap",
+      "exact-cube-egress-maintenance",
+      "exact-cube-network-activation",
+      "exact-doubao-auth",
+      "exact-pg-re8ch-admin-ingress",
+      "exact-pg-re8ch-mcp",
+      "exact-tenant-api-manager",
+      "exact-tenant-control-controller",
+      "exact-tenant-provider-reconciler",
+      "tenant-crd-authority",
+      "toolhive-operator"
+    ]
+  },
+  "destinations": {
+    "town-product": "stays here; delivered to RE8CH by the native eighti installer after promotion",
+    "atlantic-mail": "handoff thread (Atlantic operates Stalwart)",
+    "re8ch-host": "RE8CH-owned repository (to be decided); agent-gitops keeps no RE8CH platform desired state"
+  }
+}
