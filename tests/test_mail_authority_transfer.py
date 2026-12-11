@@ -8,6 +8,17 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_main_retirement_only_stops_existing_execution():
+    patches = list(yaml.safe_load_all((ROOT / 'clusters/re8ch/stalwart-main-retirement-patch.yaml').read_text()))
+    expected = {('StatefulSet', 'stalwart-flk'), ('StatefulSet', 'stalwart-idp-flk'),
+                ('Deployment', 'stalwart-webmail'), ('CronJob', 'stalwart-cloudflare-token-sync'),
+                ('CronJob', 'stalwart-mailbox-provisioner'), ('CronJob', 'stalwart-tls-reloader')}
+    assert {(p['kind'], p['metadata']['name']) for p in patches} == expected
+    for patch in patches:
+        assert patch['metadata']['namespace'] == 'mail-system'
+        assert patch['spec'] == ({'suspend': True} if patch['kind'] == 'CronJob' else {'replicas': 0})
+
+
 def test_mail_transfer_preserves_exact_accepted_objects_and_manager():
     transfer = json.loads((ROOT / 'operations/releases/authority-transfers.json').read_text())['mail-system']
     source = (ROOT / transfer['sourcePath']).read_bytes()
@@ -84,12 +95,11 @@ def test_mail_transfer_preserves_exact_accepted_objects_and_manager():
     route['spec']['rules'][1]['matches'].insert(3, device_route_patch[0]['value'])
     id_dns = next(obj for obj in expected if obj['kind'] == 'Ingress' and obj['metadata']['name'] == 'stalwart-idp-public-dns')
     assert id_dns['metadata']['annotations']['external-dns.alpha.kubernetes.io/target'] == '2.28.106.230'
-    # Runtime authority for this existing CronJob is transferred to the exact
-    # Atlantic release; the main-cluster domain cohort must no longer own it.
-    expected = [
-        obj for obj in expected
-        if not (obj['kind'] == 'CronJob' and obj['metadata']['name'] == 'stalwart-tls-reloader')
-    ]
+    retirement = list(yaml.safe_load_all((ROOT / 'clusters/re8ch/stalwart-main-retirement-patch.yaml').read_text()))
+    for patch in retirement:
+        obj = next(obj for obj in expected if obj['kind'] == patch['kind'] and
+                   obj['metadata']['name'] == patch['metadata']['name'])
+        obj['spec'].update(patch['spec'])
     identity = lambda obj: (
         obj['apiVersion'].split('/')[0] if '/' in obj['apiVersion'] else 'core',
         obj['kind'],
@@ -101,7 +111,7 @@ def test_mail_transfer_preserves_exact_accepted_objects_and_manager():
     assert {identity(obj): obj for obj in target} == {
         identity(obj): obj for obj in expected
     }
-    assert stalwart['spec']['replicas'] == 1
+    assert stalwart['spec']['replicas'] == 0
     assert 'v1.0.1@sha256:' in stalwart['spec']['template']['spec']['containers'][0]['image']
     assert config['data']['config.json'] == '{"@type":"RocksDb","path":"/var/lib/stalwart/database"}'
     for name in ('stalwart-unified-identity-bootstrap-plan-v2', 'stalwart-userhub-oauth-plan-v1'):
@@ -128,7 +138,7 @@ def test_mail_transfer_preserves_exact_accepted_objects_and_manager():
     command = next(container for container in pod['containers'] if container['name'] == 'provision')['args'][0]
     assert '/plans/plan.ndjson' in command
     assert any(volume['name'] == 'oidc-plan' for volume in pod['volumes'])
-    assert len(target) == 52
+    assert len(target) == 53
     assert not {'Secret', 'Role', 'RoleBinding', 'Job'} & {obj['kind'] for obj in target}
     contract = yaml.safe_load((ROOT / 'contracts/agent-runtime-domain-mail-system.yaml').read_text())['spec']
     assert contract['authorization']['fieldManager'] == 're8ch-release/identity-access-domain-mail-system'
