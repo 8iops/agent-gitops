@@ -84,7 +84,7 @@ def compile_outputs():
     for path in sorted((ROOT/'contracts').glob('*.yaml')):
         if path.stem.startswith(PREFIX):continue
         contract=yaml.safe_load(path.read_text()); source=contract['spec']['source']
-        if source.get('path'):
+        if source.get('path') and contract['spec']['target']['cluster'] == 're8ch':
             reserved.update(object_identity(d) for d in rendered(ROOT/source['path']))
     originals={object_identity(d):d for path in (ROOT/'clusters/re8ch').glob('*.yaml') for d in yaml.safe_load_all(path.read_text()) if isinstance(d,dict) and 'sops' in d}
     items=rendered(ROOT/'clusters/re8ch')

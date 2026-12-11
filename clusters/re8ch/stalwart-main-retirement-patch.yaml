@@ -37,3 +37,11 @@ metadata:
   namespace: mail-system
 spec:
   suspend: true
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: stalwart-tls-reloader
+  namespace: mail-system
+spec:
+  suspend: true

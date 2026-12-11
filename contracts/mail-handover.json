@@ -525,6 +525,15 @@
       "targetOwner": "re8ch-public-edge",
       "phase": 3,
       "state": "town-frozen"
+    },
+    {
+      "identity": "batch/CronJob/mail-system/stalwart-tls-reloader",
+      "cluster": "re8ch",
+      "contract": "contracts/agent-runtime-domain-mail-system.yaml",
+      "class": "stopped-workload",
+      "targetOwner": "retire",
+      "phase": 2,
+      "state": "town-frozen"
     }
   ],
   "sourceToDelete": [
