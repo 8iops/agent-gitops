@@ -58,6 +58,13 @@ def test_generated_domain_excludes_only_controller_and_keeps_other_objects():
     # Reinsert the separately owned route to retain the original approved byte commitment.
     # Only ownership moves; every object payload must remain exactly equal.
     remaining = docs(path)
+    # New independently initialized instances are adopted after this historical
+    # handoff. Exclude only their exact identities from its old byte commitment.
+    additions = docs('clusters/re8ch/independent-runtime-database-instances.yaml')
+    added_ids = {(x['apiVersion'], x['kind'], x['metadata']['namespace'], x['metadata']['name']) for x in additions}
+    added = [x for x in remaining if (x['apiVersion'],x['kind'],x['metadata']['namespace'],x['metadata']['name']) in added_ids]
+    assert len(added) == 2
+    remaining = [x for x in remaining if (x['apiVersion'],x['kind'],x['metadata']['namespace'],x['metadata']['name']) not in added_ids]
     assert not any(x["kind"] == "Deployment" and x["metadata"]["name"] == "tenant-control-controller" for x in remaining)
     # Reconstruct the prior policy projection after its exact-release transfer.
     policy, = docs("releases/agent-runtime-exact-tenant-api-manager/tenant-api-network-policy.yaml")

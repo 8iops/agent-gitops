@@ -1,0 +1,37 @@
+apiVersion: tenancy.re8ch.com/v1alpha1
+kind: TenantServiceInstance
+metadata:
+  name: catalog-read-adapter
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/initial-profile: initial-independent-runtime-inventory
+    tenancy.re8ch.com/tenant: platform
+  annotations:
+    credentials.re8ch.com/rotation: '1'
+    tenancy.re8ch.com/idempotency-key: platform-catalog-read-adapter-v1
+spec:
+  tenantRef: platform
+  serviceClass: database.postgresql.shared.v1
+  plan: standard
+  lifecycle: Requested
+  parameters:
+    profile: catalog-read-adapter-v1
+---
+apiVersion: tenancy.re8ch.com/v1alpha1
+kind: TenantServiceInstance
+metadata:
+  name: runtime-source-broker
+  namespace: tenant-infrastructure
+  labels:
+    delivery.re8ch.com/initial-profile: initial-independent-runtime-inventory
+    tenancy.re8ch.com/tenant: platform
+  annotations:
+    credentials.re8ch.com/rotation: '1'
+    tenancy.re8ch.com/idempotency-key: platform-runtime-source-broker-v1
+spec:
+  tenantRef: platform
+  serviceClass: database.postgresql.shared.v1
+  plan: standard
+  lifecycle: Requested
+  parameters:
+    profile: runtime-source-broker-v1

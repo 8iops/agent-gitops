@@ -4,6 +4,7 @@ resources:
 - resources.yaml
 - agent-session-custody-transport.yaml
 - tenant-runtime-authority-resources.yaml
+- independent-runtime-database-instances.yaml
 - mail-authority-resources.yaml
 - litellm-authority-resources.yaml
 - cube-recovery-resources.yaml

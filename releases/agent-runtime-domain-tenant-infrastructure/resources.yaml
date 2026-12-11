@@ -232,7 +232,7 @@ spec:
         - secretRef:
             name: tenant-claim-internal-auth
             optional: false
-        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:e11f38499be0f681e53462b10c88cee977321fadd220b8d04e03cb9a4c733547
+        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:f2ef469983960a3b0f1c3ee0c20c588c468e458615f4e14baa75c26f84b63e46
         imagePullPolicy: IfNotPresent
         livenessProbe:
           httpGet:
@@ -692,6 +692,25 @@ apiVersion: tenancy.re8ch.com/v1alpha1
 kind: TenantServiceInstance
 metadata:
   annotations:
+    credentials.re8ch.com/rotation: '1'
+    tenancy.re8ch.com/idempotency-key: platform-catalog-read-adapter-v1
+  labels:
+    delivery.re8ch.com/initial-profile: initial-independent-runtime-inventory
+    tenancy.re8ch.com/tenant: platform
+  name: catalog-read-adapter
+  namespace: tenant-infrastructure
+spec:
+  lifecycle: Requested
+  parameters:
+    profile: catalog-read-adapter-v1
+  plan: standard
+  serviceClass: database.postgresql.shared.v1
+  tenantRef: platform
+---
+apiVersion: tenancy.re8ch.com/v1alpha1
+kind: TenantServiceInstance
+metadata:
+  annotations:
     credentials.re8ch.com/rotation: 20261201-a387cb5e
     tenancy.re8ch.com/idempotency-key: platform-mcp-catalog-runtime-v1
   labels:
@@ -703,6 +722,25 @@ spec:
   lifecycle: Requested
   parameters:
     profile: mcp-catalog-runtime-v1
+  plan: standard
+  serviceClass: database.postgresql.shared.v1
+  tenantRef: platform
+---
+apiVersion: tenancy.re8ch.com/v1alpha1
+kind: TenantServiceInstance
+metadata:
+  annotations:
+    credentials.re8ch.com/rotation: '1'
+    tenancy.re8ch.com/idempotency-key: platform-runtime-source-broker-v1
+  labels:
+    delivery.re8ch.com/initial-profile: initial-independent-runtime-inventory
+    tenancy.re8ch.com/tenant: platform
+  name: runtime-source-broker
+  namespace: tenant-infrastructure
+spec:
+  lifecycle: Requested
+  parameters:
+    profile: runtime-source-broker-v1
   plan: standard
   serviceClass: database.postgresql.shared.v1
   tenantRef: platform
