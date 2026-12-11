@@ -8,7 +8,7 @@ mail-server object out of the town without interrupting mail.
 
 | Party | Owns |
 | --- | --- |
-| Atlantic | Stalwart install, upgrade, backup, storage, domains, certificates, its published client interface, and trust of tokens issued by re8ch-identity |
+| Atlantic | desired state in `re8ch/service-backend` under `clusters/re8ch-atlantic/mail-system/`, applied only by its `atlantic-reconcile` workflow. Stalwart install, upgrade, backup, storage, domains, certificates, its published client interface, and trust of tokens issued by re8ch-identity |
 | RE8CH | re8ch-identity (the OIDC issuer) and the public edge that forwards mail hostnames to Atlantic |
 | Town | the consumer side only: `runtime/stalwart-adapter/`, `api/product/stalwart/`, the Stalwart tool deployment, and the daily end-to-end mail probe |
 
@@ -21,7 +21,7 @@ ledger, so no new mail-server object or field can be added here.
 
 ## Rules for every step
 
-1. **One writer at a time.** The target writer applies the same object with
+1. **One writer at a time.** The target writer (for Atlantic: `atlantic-reconcile`) applies the same object with
    server-side apply and `force-conflicts` under its own field manager. Only
    after that, and after mail is verified, the town removes the object from its
    contract. Town contracts keep `prune: false`, so removing a name never
@@ -40,10 +40,10 @@ ledger, so no new mail-server object or field can be added here.
 | Phase | Objects | Target | Change in this repo |
 | --- | --- | --- | --- |
 | 0 | none | none | ledger and freeze test (this change) |
-| 1 | trust re-assertion CronJob, migration stage ConfigMap, one-shot trust Job on the Atlantic cluster | Atlantic | remove the three `atlantic` contracts and releases |
+| 1 | trust re-assertion CronJob on the Atlantic cluster; the migration stage ConfigMap and the one-shot trust Job are finished and retire | Atlantic tree in service-backend | remove the three `atlantic` contracts and releases |
 | 2 | stopped Stalwart copies on the re8ch cluster (StatefulSets, webmail, CronJobs, config ConfigMaps, ServiceAccounts, scrape), client interface ConfigMap, legacy volumes | retire / Atlantic | first set replicas 0 and suspend CronJobs through the existing release; then drop them from the contract |
 | 3 | public edge on the re8ch cluster (HTTPRoutes, TCPRoutes, DNS Ingresses, Services, Certificates, Issuer, ReferenceGrant) | RE8CH public edge | drop each object from the contract after the edge writer owns it; one hostname at a time |
-| 4 | source | Atlantic repository | move `operations/stalwart-self-service/`, the mail manifests and their tests with history, then delete them here |
+| 4 | source | none | delete the finished migration tooling (`operations/stalwart-self-service/`, its tests) and the mail manifests; git history keeps them |
 
 Phase 3 carries live traffic, so it runs last and hostname by hostname. Phases
 1 and 2 do not touch the path that serves mail.

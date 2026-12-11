@@ -59,7 +59,7 @@ def test_released_objects_left_their_contract():
         assert not released & identities, (contract, sorted(released & identities))
 
 
-def test_consumer_side_stays_and_moved_source_is_declared():
-    for path in LEDGER['consumerSideKept'] + LEDGER['sourceToMove']:
+def test_consumer_side_stays_and_deleted_source_is_declared():
+    for path in LEDGER['consumerSideKept'] + LEDGER['sourceToDelete']:
         assert (ROOT / path).exists(), path
-    assert not set(LEDGER['consumerSideKept']) & set(LEDGER['sourceToMove'])
+    assert not set(LEDGER['consumerSideKept']) & set(LEDGER['sourceToDelete'])
