@@ -10,6 +10,7 @@ resources:
 - cube-recovery-resources.yaml
 - cube-warehouse-s3.yaml
 - compocv-cube-test.yaml
+- dissosy-resources.yaml
 patches:
 - path: postgresql-provider-profile-image-patch.yaml
 - path: catalog-runtime-rotation-patch.yaml
