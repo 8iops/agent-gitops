@@ -15,6 +15,7 @@ from operation_materialize import state_configmap_name
 from restricted_configmap import bind_source, validate_envelope, RestrictedConfigError
 from profile import REPOSITORY, ENVIRONMENT, AUDIENCE, GROUP, SIGNER, WORKFLOW
 from unified_bundle import canonical, digest, compile_bundle, object_identity
+from shared_runtime_policy import is_shared_workload
 ROOT = Path(__file__).resolve().parents[2]
 DOMAIN = ENVIRONMENT.removeprefix('release-executor-')
 PREFIX = ('observability' if DOMAIN == 'observability-metering' else DOMAIN) + '-domain-'
@@ -53,6 +54,7 @@ def release_name(namespace):
 def classify(item,reserved):
     ident=object_identity(item)
     if ident in reserved:return 'existing-release-contract'
+    if is_shared_workload(item):return 'legacy-shared-runtime-frozen'
     if group(item)=='rbac.authorization.k8s.io':return 'platform-owned-rbac'
     if item['kind']=='Job':return 'one-shot-job-platform-owned'
     if item['kind']=='Secret':

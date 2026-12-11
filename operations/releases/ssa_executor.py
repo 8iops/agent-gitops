@@ -33,7 +33,7 @@ from unified_bundle import canonical, digest, object_identity, validate_schema
 from restricted_configmap import decrypt_configmap, RestrictedConfigError
 from restricted_secret import decrypt_secret
 from existing_objects import bind_existing, ExistingObjectError, resource_version_conflict
-from shared_runtime_policy import require_write_allowed
+from shared_runtime_policy import require_write_allowed, require_payload_allowed
 
 PROTECTED_KINDS = {"Namespace", "CustomResourceDefinition", "PersistentVolume", "PersistentVolumeClaim", "StorageClass",
                    "CephCluster", "CephFilesystem", "CephBlockPool", "CephFilesystemSubVolumeGroup"}
@@ -289,6 +289,10 @@ class Executor:
         if operation["bundle"]["payloadDigest"] != payload_digest:
             raise Rejected("bundle payload digest mismatch")
         manifest, objects = load_archive(bundle_path)
+        try:
+            require_payload_allowed(objects)
+        except ValueError as error:
+            raise Rejected(str(error)) from error
         if manifest["releaseId"] != operation["releaseId"]:
             raise Rejected("bundle is bound to another release")
         if operation["action"] not in {"rollback", "reset"} and manifest["contractDigest"] != contract_digest:
@@ -683,6 +687,10 @@ class Executor:
                     raise Rejected("rollback bundle payload is unavailable or has the wrong digest")
                 store.cache_bundle(fetched, rollback_digest)
         _, rollback_objects = load_archive(rollback_path)
+        try:
+            require_payload_allowed(rollback_objects)
+        except ValueError as error:
+            raise Rejected(str(error)) from error
         rollback_objects = self.with_audit(rollback_objects, operation)
         if contract["spec"]["authorization"].get("requireExisting", False):
             initial_uids = {object_identity(item): item["metadata"].get("uid") for item in attempted_objects}
