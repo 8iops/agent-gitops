@@ -133,6 +133,7 @@ def test_default_selection_uses_scheduled_core_but_explicit_release_can_target_a
 
 
 def test_domain_outage_is_bounded_by_four_exact_reads(tmp_path):
+    fixture(tmp_path)  # Each read now also requires an inspectable local contract.
     active=0;maximum=0;lock=threading.Lock()
     def runner(argv,**kwargs):
         nonlocal active,maximum
@@ -140,6 +141,6 @@ def test_domain_outage_is_bounded_by_four_exact_reads(tmp_path):
         time.sleep(0.01)
         with lock:active-=1
         return subprocess.CompletedProcess(argv,0,'','')
-    matrix=[{'release-id':f'demo-{i}','namespace':'demo','contract':'unused'} for i in range(8)]
+    matrix=[{'release-id':f'demo-{i}','namespace':'demo','contract':'contract.yaml'} for i in range(8)]
     selected,skipped,invalid=selector.select(matrix,tmp_path,runner,sleeper=lambda _:None)
     assert maximum==4 and not selected and not invalid and len(skipped)==8
