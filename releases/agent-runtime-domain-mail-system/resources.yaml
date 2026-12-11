@@ -8,7 +8,7 @@ metadata:
   name: stalwart-webmail
   namespace: mail-system
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: stalwart-webmail
@@ -132,7 +132,7 @@ metadata:
   namespace: mail-system
 spec:
   podManagementPolicy: OrderedReady
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: stalwart
@@ -333,7 +333,7 @@ metadata:
   namespace: mail-system
 spec:
   podManagementPolicy: OrderedReady
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: stalwart-idp
@@ -528,6 +528,7 @@ spec:
       ttlSecondsAfterFinished: 604800
   schedule: 7 * * * *
   successfulJobsHistoryLimit: 2
+  suspend: true
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -633,6 +634,7 @@ spec:
       ttlSecondsAfterFinished: 604800
   schedule: 13 * * * *
   successfulJobsHistoryLimit: 2
+  suspend: true
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate

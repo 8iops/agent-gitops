@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: stalwart-flk
+  namespace: mail-system
+spec:
+  replicas: 0
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: stalwart-idp-flk
+  namespace: mail-system
+spec:
+  replicas: 0
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stalwart-webmail
+  namespace: mail-system
+spec:
+  replicas: 0
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: stalwart-cloudflare-token-sync
+  namespace: mail-system
+spec:
+  suspend: true
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: stalwart-mailbox-provisioner
+  namespace: mail-system
+spec:
+  suspend: true
