@@ -13,12 +13,12 @@ def documents(path=SOURCE):
 
 def test_catalog_runtime_uses_immutable_provider_and_metadata_only_projection():
     items = documents()
-    deployment = next(item for item in items if item.get("kind") == "Deployment" and
+    deployment = next(item for item in documents(ROOT / "releases/agent-runtime-domain-tenant-infrastructure/resources.yaml") if item.get("kind") == "Deployment" and
                       item["metadata"]["name"] == "postgresql-provider")
     container = deployment["spec"]["template"]["spec"]["containers"][0]
     assert container["image"] == (
         "registry.re8ch.com/image/re8ch-postgresql-provider@sha256:"
-        "740dc318d8df8347ad73dffe198f4a33d26806132fed967b019f19b9e7171ab8"
+        "e11f38499be0f681e53462b10c88cee977321fadd220b8d04e03cb9a4c733547"
     )
     assert not {"MCP_CATALOG_ADMIN_TOKEN", "MCP_CATALOG_ADMIN_URL"} & {
         value["name"] for value in container["env"]
