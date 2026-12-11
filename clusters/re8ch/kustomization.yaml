@@ -10,6 +10,7 @@ resources:
 - cube-warehouse-s3.yaml
 - compocv-cube-test.yaml
 patches:
+- path: postgresql-provider-profile-image-patch.yaml
 - path: catalog-runtime-rotation-patch.yaml
 - path: agent-session-custody-env-patch.yaml
 - path: tenant-api-current-runtime-patch.yaml
