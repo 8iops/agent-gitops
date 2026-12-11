@@ -7,6 +7,7 @@
 - Keep product runtime Deployments excluded when their authority is `product-publisher` or `control-plane-direct`.
 - Legacy RE8CH delivery contracts use their bounded cloud SSA writer. A separately reviewed customer-native invitation may authorize the independent 8i company to install/reconcile/revoke its exact inventory in RE8CH using customer-issued scoped credentials; this does not authorize reuse of legacy release credentials or bypass RBAC. Follow [the customer-native boundary](docs/CUSTOMER-NATIVE-BOUNDARY.md). Other customer environments follow their own explicit authorization policy.
 - Pillars-infra is an optional infrastructure provider consumed through explicit customer bindings and standard interfaces. Do not require Pillars or tenant-mcp to run or qualify the 8i product.
+- New services and missing tool descriptors must be resolved through their independently owned service and PostgreSQL Catalog publication, using PG Identity for authentication and domain/path routing for ingress. Do not publish or restore the shared tenant-api/tenant-mcp to add a tool or repair discovery. Its exact release is frozen in the executor and accepted-state selector. A legacy route is compatibility inventory, not the target architecture; replacing it requires real-consumer authentication and an explicit writer/accepted-state handoff.
 
 - Before using RE8CH self-service or platform tools, read [docs/RE8CH-TOOLS.md](docs/RE8CH-TOOLS.md) and discover the current authenticated catalog.
 

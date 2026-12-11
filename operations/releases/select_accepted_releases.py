@@ -16,6 +16,7 @@ from unified_bundle import validate_schema
 from kube_transport import transient_failure
 from operation_materialize import accepted_bundle, state_configmap_name
 from profile import ROOT, replay_matrix, scheduled_replay_matrix
+from shared_runtime_policy import is_frozen
 
 
 def read_state(argv, runner, sleeper):
@@ -36,6 +37,8 @@ def select(matrix, root=ROOT, runner=subprocess.run, sleeper=time.sleep):
     with tempfile.TemporaryDirectory(prefix='accepted-selector-') as directory:
         def inspect(entry):
             release=entry['release-id']
+            if is_frozen(release):
+                return 'skipped',release,'legacy-shared-runtime-frozen',entry
             path=Path(directory)/(release+'.json')
             try:
                 result=read_state(['kubectl','get','configmap',state_configmap_name(release),'--namespace',entry['namespace'],
