@@ -1,4 +1,6 @@
 import importlib.util
+import copy
+import json
 import sys
 from pathlib import Path
 import pytest
@@ -6,6 +8,40 @@ import yaml
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'operations/releases'))
 import compile_domain as compiler
+
+
+def test_independent_database_handoff_preserves_existing_role_and_force_boundary(monkeypatch):
+    original_render = compiler.rendered
+    namespace = 'tenant-infrastructure'
+    extras = [obj('TenantServiceInstance', 'tenancy.re8ch.com/v1alpha1', namespace,
+                  'another-database', spec={'lifecycle': 'Requested'}),
+              obj('TenantServiceInstance', 'tenancy.re8ch.com/v1alpha1', 'different-namespace',
+                  'catalog-read-adapter', spec={'lifecycle': 'Requested'})]
+    def render(path):
+        values = original_render(path)
+        if path == ROOT/'clusters/re8ch':
+            values.extend(copy.deepcopy(extras))
+        return values
+    monkeypatch.setattr(compiler, 'rendered', render)
+    outputs = compiler.compile_outputs()
+    name = 'agent-runtime-domain-tenant-infrastructure'
+    contract = yaml.safe_load(outputs[ROOT/'contracts'/(name+'.yaml')])['spec']
+    transfer = json.loads((ROOT/'operations/releases/authority-transfers.json').read_text())[namespace]
+    assert contract['authorization']['requireExisting'] is True
+    assert contract['authorization']['fieldManager'] == transfer['fieldManager']
+    assert contract['authorization']['forceConflictObjects'] == transfer['forceConflictObjects']
+    assert {'catalog-read-adapter', 'runtime-source-broker'} <= set(contract['authorization']['objectNames'])
+    items = list(yaml.safe_load_all(outputs[ROOT/'releases'/name/'resources.yaml']))
+    for instance in items:
+        if instance['kind']=='TenantServiceInstance' and instance['metadata']['name'] in {'catalog-read-adapter','runtime-source-broker'}:
+            assert instance['metadata']['labels']['delivery.re8ch.com/initial-profile']=='initial-independent-runtime-inventory'
+            assert instance['metadata']['annotations']['credentials.re8ch.com/rotation']=='1'
+    access = list(yaml.safe_load_all(outputs[ROOT/'operations/releases/domain-access.yaml']))
+    role = next(x for x in access if x['kind']=='Role' and x['metadata']['name']==name)
+    tsi_rule = next(r for r in role['rules'] if r['resources']==['tenantserviceinstances'])
+    assert tsi_rule['resourceNames']==['another-database','mcp-catalog-runtime']
+    other = next(x for x in access if x['kind']=='Role' and x['metadata']['namespace']=='different-namespace')
+    assert any('catalog-read-adapter' in r.get('resourceNames',[]) for r in other['rules'])
 
 def obj(kind='ConfigMap',api='v1',namespace='demo',name='demo',**extra):
     d={'apiVersion':api,'kind':kind,'metadata':{'name':name}}
