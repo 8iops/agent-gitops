@@ -15,8 +15,13 @@ from operation_materialize import state_configmap_name
 from restricted_configmap import bind_source, validate_envelope, RestrictedConfigError
 from profile import REPOSITORY, ENVIRONMENT, AUDIENCE, GROUP, SIGNER, WORKFLOW
 from unified_bundle import canonical, digest, compile_bundle, object_identity
+from shared_runtime_policy import is_shared_workload
 ROOT = Path(__file__).resolve().parents[2]
 DOMAIN = ENVIRONMENT.removeprefix('release-executor-')
+EXTERNAL_DATABASE_GRANTS = frozenset({
+    'tenancy.re8ch.com/TenantServiceInstance/tenant-infrastructure/catalog-read-adapter',
+    'tenancy.re8ch.com/TenantServiceInstance/tenant-infrastructure/runtime-source-broker',
+})
 PREFIX = ('observability' if DOMAIN == 'observability-metering' else DOMAIN) + '-domain-'
 PLURALS = {'ServiceAccount':'serviceaccounts','Service':'services','ConfigMap':'configmaps','PersistentVolumeClaim':'persistentvolumeclaims','Deployment':'deployments','StatefulSet':'statefulsets','DaemonSet':'daemonsets','Job':'jobs','CronJob':'cronjobs','HorizontalPodAutoscaler':'horizontalpodautoscalers','PodDisruptionBudget':'poddisruptionbudgets','NetworkPolicy':'networkpolicies','Ingress':'ingresses','EndpointSlice':'endpointslices','HTTPRoute':'httproutes','CiliumNetworkPolicy':'ciliumnetworkpolicies','Role':'roles','RoleBinding':'rolebindings','MCPServer':'mcpservers','ResourceQuota':'resourcequotas'}
 CUSTOM_TYPES = json.loads((ROOT/'operations/releases/resource-types.json').read_text())
@@ -53,6 +58,7 @@ def release_name(namespace):
 def classify(item,reserved):
     ident=object_identity(item)
     if ident in reserved:return 'existing-release-contract'
+    if is_shared_workload(item):return 'legacy-shared-runtime-frozen'
     if group(item)=='rbac.authorization.k8s.io':return 'platform-owned-rbac'
     if item['kind']=='Job':return 'one-shot-job-platform-owned'
     if item['kind']=='Secret':
@@ -114,7 +120,12 @@ def compile_outputs():
         files[package/'kustomization.yaml']=yaml.safe_dump({'apiVersion':'kustomize.config.k8s.io/v1beta1','kind':'Kustomization','resources':['resources.yaml']},sort_keys=False)
         files[ROOT/'contracts'/f'{name}.yaml']=yaml.safe_dump(contract,sort_keys=False)
         state=state_configmap_name(name);rules=defaultdict(set)
-        for d in objects:rules[(group(d),PLURALS.get(d['kind']) or CUSTOM_TYPES[group(d)+'/'+d['kind']])].add(d['metadata']['name'])
+        for d in objects:
+            # The accepted native addon Role grants these existing instances
+            # get/patch. Keep the original namespace Role and its writer intact.
+            if name == 'agent-runtime-domain-tenant-infrastructure' and object_identity(d) in EXTERNAL_DATABASE_GRANTS:
+                continue
+            rules[(group(d),PLURALS.get(d['kind']) or CUSTOM_TYPES[group(d)+'/'+d['kind']])].add(d['metadata']['name'])
         rules[('core','configmaps')].add(state)
         if name == 'agent-runtime-domain-toolhive-system':
             for key, delegated_names in TOOLHIVE_DELEGATED_CHILD_NAMES.items():

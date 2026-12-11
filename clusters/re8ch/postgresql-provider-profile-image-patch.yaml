@@ -1,0 +1,11 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgresql-provider
+  namespace: tenant-infrastructure
+spec:
+  template:
+    spec:
+      containers:
+      - name: provider
+        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:f2ef469983960a3b0f1c3ee0c20c588c468e458615f4e14baa75c26f84b63e46

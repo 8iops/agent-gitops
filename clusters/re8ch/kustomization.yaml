@@ -4,6 +4,7 @@ resources:
 - resources.yaml
 - agent-session-custody-transport.yaml
 - tenant-runtime-authority-resources.yaml
+- independent-runtime-database-instances.yaml
 - mail-authority-resources.yaml
 - litellm-authority-resources.yaml
 - cube-recovery-resources.yaml
@@ -11,6 +12,7 @@ resources:
 - compocv-cube-test.yaml
 - dissosy-resources.yaml
 patches:
+- path: postgresql-provider-profile-image-patch.yaml
 - path: catalog-runtime-rotation-patch.yaml
 - path: agent-session-custody-env-patch.yaml
 - path: tenant-api-current-runtime-patch.yaml

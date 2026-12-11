@@ -16,6 +16,7 @@ from unified_bundle import validate_schema
 from kube_transport import transient_failure
 from operation_materialize import accepted_bundle, state_configmap_name
 from profile import ROOT, replay_matrix, scheduled_replay_matrix
+from shared_runtime_policy import is_frozen, require_contract_write_allowed, SharedRuntimeFrozen
 
 
 def read_state(argv, runner, sleeper):
@@ -36,8 +37,11 @@ def select(matrix, root=ROOT, runner=subprocess.run, sleeper=time.sleep):
     with tempfile.TemporaryDirectory(prefix='accepted-selector-') as directory:
         def inspect(entry):
             release=entry['release-id']
+            if is_frozen(release):
+                return 'skipped',release,'legacy-shared-runtime-frozen',entry
             path=Path(directory)/(release+'.json')
             try:
+                require_contract_write_allowed(root/entry['contract'], root=root)
                 result=read_state(['kubectl','get','configmap',state_configmap_name(release),'--namespace',entry['namespace'],
                                   '--ignore-not-found','-o','json'],runner,sleeper)
                 if result.returncode:
@@ -60,6 +64,10 @@ def select(matrix, root=ROOT, runner=subprocess.run, sleeper=time.sleep):
                 return 'selected',release,'',entry
             except subprocess.TimeoutExpired:
                 return 'invalid',release,'state-read-timeout',entry
+            except SharedRuntimeFrozen:
+                return 'skipped',release,'legacy-shared-runtime-frozen',entry
+            except (subprocess.CalledProcessError, OSError):
+                return 'invalid',release,'candidate-policy-read-failed',entry
             except (ValueError,KeyError,TypeError,jsonschema.ValidationError):
                 return 'invalid',release,'invalid-or-changed-acceptance',entry
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(4,max(1,len(matrix)))) as pool:

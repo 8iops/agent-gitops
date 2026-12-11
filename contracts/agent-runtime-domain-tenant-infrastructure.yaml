@@ -35,9 +35,11 @@ spec:
     - tenancy.re8ch.com/TenantServiceInstance
     objectNames:
     - admin-api
+    - catalog-read-adapter
     - mcp-catalog-runtime
     - postgresql-provider
     - postgresql-provider-egress
+    - runtime-source-broker
     - tenant-api
     - tenant-api-gateway
     - tenant-billing-auth-center
@@ -84,7 +86,7 @@ spec:
     - policy/PodDisruptionBudget/tenant-infrastructure/tenant-control-controller
     - tenancy.re8ch.com/TenantServiceInstance/tenant-infrastructure/mcp-catalog-runtime
   inventory:
-    digest: sha256:d4b63101718002f79a11ca78aecf2adf54fe8d43794d0fa49b6470b904e056ed
+    digest: sha256:79cd1e9ffc4bc54f442f643175c927c75e4f2b4cbe2b2997eec9d13010dc97d5
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300

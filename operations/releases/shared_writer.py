@@ -7,11 +7,14 @@ from pathlib import Path
 import yaml
 from ssa_executor import Executor
 from writer_fence import hold
+from shared_runtime_policy import require_write_allowed
 
 
 def run(script, *, contract=None, cluster=None):
     if contract:
-        declared = yaml.safe_load(Path(contract).read_text())['spec']['target']['cluster']
+        value = yaml.safe_load(Path(contract).read_text())
+        require_write_allowed(value.get('metadata', {}).get('name', ''))
+        declared = value['spec']['target']['cluster']
         if cluster and cluster != declared:
             raise ValueError('writer cluster differs from the contract')
         cluster = declared

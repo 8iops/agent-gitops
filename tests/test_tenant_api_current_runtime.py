@@ -21,7 +21,7 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
     )
     pod_spec = deployment["spec"]["template"]["spec"]
     assert pod_spec["imagePullSecrets"] == [{"name": "harbor-registry-pull"}]
-    assert container["image"] == "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:2664978389cc20cbdaa559f1edd7900b828509c8051f81950725f43948b548e2"
+    assert container["image"] == "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:caf86b583aeb64e9b33d6bda18178df6bc6ef857ee9b7325cd05522a83d01e3a"
     # Intentionally omitted during the no-force SSA manager handoff. The live
     # value remains owned by the retired exact manager while this release
     # adopts the reviewed runtime image.
@@ -87,9 +87,15 @@ def test_source_cleanup_network_allowance_is_same_namespace_and_exact_port():
         "ports": [{"port": 19448, "protocol": "TCP"}],
     }
     contract = yaml.safe_load((ROOT / "contracts/agent-runtime-exact-tenant-api-manager.yaml").read_text())
-    assert contract["spec"]["authorization"]["requireExisting"] is True
+    authorization = contract["spec"]["authorization"]
+    assert authorization["requireExisting"] is True
+    assert authorization["forceConflictObjects"] == [
+        "apps/Deployment/tenant-infrastructure/tenant-api",
+        "gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-native-mcp",
+        "networking.k8s.io/NetworkPolicy/tenant-infrastructure/tenant-api",
+    ]
     assert contract["spec"]["lifecycle"]["prune"] is False
-    assert "networking.k8s.io/NetworkPolicy" in contract["spec"]["authorization"]["resources"]
+    assert "networking.k8s.io/NetworkPolicy" in authorization["resources"]
     old = list(yaml.safe_load_all((ROOT / "releases/agent-runtime-domain-tenant-infrastructure/resources.yaml").read_text()))
     assert not any(item["kind"] == "NetworkPolicy" and item["metadata"]["name"] == "tenant-api" for item in old if item)
     access = list(yaml.safe_load_all((ROOT / "operations/releases/tenant-api-exact-release-access.yaml").read_text()))

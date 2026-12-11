@@ -81,9 +81,18 @@ def test_workload_rollout_rejects_fatal_waiting_without_exposing_messages():
                     'type': 'Warning', 'reason': 'Failed', 'message': 'DO-NOT-EXPOSE',
                     'involvedObject': {'kind': 'Pod', 'name': 'catalog-pod'}, 'count': 3,
                 }]}
+            elif 'replicasets' in argv:
+                value = {'items': [{
+                    'metadata': {'uid': 'active-rs', 'ownerReferences': [
+                        {'kind': 'Deployment', 'name': 'catalog', 'uid': 'catalog-deployment'},
+                    ]},
+                    'spec': {'replicas': 1},
+                }]}
             elif 'pods' in argv:
                 value = {'items': [{
-                    'metadata': {'name': 'catalog-pod'},
+                    'metadata': {'name': 'catalog-pod', 'ownerReferences': [
+                        {'kind': 'ReplicaSet', 'uid': 'active-rs'},
+                    ]},
                     'status': {'phase': 'Pending', 'containerStatuses': [{
                         'name': 'runtime', 'ready': False, 'restartCount': 0,
                         'state': {'waiting': {'reason': 'ImagePullBackOff',
@@ -92,7 +101,7 @@ def test_workload_rollout_rejects_fatal_waiting_without_exposing_messages():
                 }]}
             else:
                 value = {
-                    'metadata': {'generation': 3},
+                    'metadata': {'generation': 3, 'uid': 'catalog-deployment'},
                     'spec': {'replicas': 1, 'selector': {'matchLabels': {'app': 'catalog'}}},
                     'status': {'observedGeneration': 3, 'updatedReplicas': 1,
                                'readyReplicas': 0, 'availableReplicas': 0},
@@ -104,6 +113,53 @@ def test_workload_rollout_rejects_fatal_waiting_without_exposing_messages():
     assert not healthy
     assert 'ImagePullBackOff' in reason
     assert 'DO-NOT-EXPOSE' not in json.dumps(rollout)
+
+
+def test_workload_rollout_ignores_failed_pods_from_scaled_down_replicaset():
+    deployment = {
+        'apiVersion': 'apps/v1', 'kind': 'Deployment',
+        'metadata': {'name': 'tenant-api', 'namespace': 'tenant-infrastructure'},
+    }
+
+    class Fixture:
+        def command(self, argv, **kwargs):
+            assert kwargs['timeout'] == 12
+            if 'events' in argv:
+                value = {'items': []}
+            elif 'replicasets' in argv:
+                value = {'items': [
+                    {'metadata': {'uid': 'active', 'ownerReferences': [
+                        {'kind': 'Deployment', 'name': 'tenant-api', 'uid': 'deployment'},
+                    ]}, 'spec': {'replicas': 1}},
+                    {'metadata': {'uid': 'superseded', 'ownerReferences': [
+                        {'kind': 'Deployment', 'name': 'tenant-api', 'uid': 'deployment'},
+                    ]}, 'spec': {'replicas': 0}},
+                ]}
+            elif 'pods' in argv:
+                value = {'items': [
+                    {'metadata': {'name': 'tenant-api-active', 'ownerReferences': [
+                        {'kind': 'ReplicaSet', 'uid': 'active'},
+                    ]}, 'status': {'phase': 'Running', 'containerStatuses': [
+                        {'name': 'runtime', 'ready': True, 'state': {'running': {}}},
+                    ]}},
+                    {'metadata': {'name': 'tenant-api-failed', 'ownerReferences': [
+                        {'kind': 'ReplicaSet', 'uid': 'superseded'},
+                    ]}, 'status': {'phase': 'Failed', 'containerStatuses': [
+                        {'name': 'runtime', 'ready': False, 'state': {'terminated': {'exitCode': 1}}},
+                    ]}},
+                ]}
+            else:
+                value = {
+                    'metadata': {'generation': 5, 'uid': 'deployment'},
+                    'spec': {'replicas': 1, 'selector': {'matchLabels': {'app': 'tenant-api'}}},
+                    'status': {'observedGeneration': 5, 'updatedReplicas': 1,
+                               'readyReplicas': 1, 'availableReplicas': 1},
+                }
+            return subprocess.CompletedProcess(argv, 0, json.dumps(value), '')
+
+    rollout = observe_runtime.workload_rollout(Fixture(), [deployment])
+    assert [pod['name'] for pod in rollout['workloads'][0]['pods']] == ['tenant-api-active']
+    assert observe_runtime.rollout_health(rollout)[0]
 
 
 def test_workload_controller_readiness_remains_authoritative_without_pod_list_access():

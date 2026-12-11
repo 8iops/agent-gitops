@@ -32,3 +32,16 @@ promised", not "did a workflow turn green".
 3. Add a `customer` subcommand that turns `product/capabilities.json` and
    acceptance reports into a per-customer gate record.
 4. One daily report combining all layers, in the existing `rsi-ledger.yml`.
+
+## Mail end to end
+
+`operations/rsi/mail_probe.py` (job `mail-end-to-end`, environment
+`town-mail-probe`) runs as the dedicated agent `town-mail-probe@re8ch.com`:
+re8ch-identity token, JMAP session, send to self, receive, read calendars, then
+log out and check the old token is refused. Records carry only step and ok.
+Variables: `MAIL_PROBE_ISSUER`, `MAIL_PROBE_APIKEY`, `MAIL_PROBE_JMAP`.
+Environment secrets: `MAIL_PROBE_EMAIL`, `MAIL_PROBE_PASSWORD`.
+
+The revoke step may fail by design of stateless JWTs: if Stalwart only checks
+the signature, a logged-out token stays valid until it expires. A failure there
+is a real finding about revocation latency, not a probe bug.
