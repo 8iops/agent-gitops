@@ -64,11 +64,31 @@ def workload_rollout(executor, objects):
             if labels:
                 selector = ','.join(f'{key}={labels[key]}' for key in sorted(labels))
                 try:
+                    active_replica_sets = None
+                    if item['kind'] == 'Deployment':
+                        replica_set_argv = ['kubectl', '--request-timeout=8s', 'get', 'replicasets']
+                        if namespace:
+                            replica_set_argv += ['--namespace', namespace]
+                        replica_set_argv += ['--selector', selector, '-o', 'json']
+                        replica_sets = json.loads(executor.command(replica_set_argv, timeout=12).stdout)
+                        deployment_uid = live.get('metadata', {}).get('uid')
+                        active_replica_sets = {
+                            replica_set.get('metadata', {}).get('uid')
+                            for replica_set in replica_sets.get('items', [])
+                            if replica_set.get('spec', {}).get('replicas', 0) > 0
+                            and any(
+                                owner.get('kind') == 'Deployment' and owner.get('name') == name
+                                and (not deployment_uid or owner.get('uid') == deployment_uid)
+                                for owner in replica_set.get('metadata', {}).get('ownerReferences', []))
+                        }
                     pod_argv = ['kubectl', '--request-timeout=8s', 'get', 'pods']
                     if namespace:
                         pod_argv += ['--namespace', namespace]
                     pod_argv += ['--selector', selector, '-o', 'json']
                     pods = json.loads(executor.command(pod_argv, timeout=12).stdout)
+                    selected_pods = [pod for pod in pods.get('items', []) if active_replica_sets is None or any(
+                        owner.get('kind') == 'ReplicaSet' and owner.get('uid') in active_replica_sets
+                        for owner in pod.get('metadata', {}).get('ownerReferences', []))]
                     evidence['pods'] = [{
                         'name': pod.get('metadata', {}).get('name'),
                         'phase': pod.get('status', {}).get('phase'),
@@ -82,7 +102,7 @@ def workload_rollout(executor, objects):
                                 pod.get('status', {}).get('initContainerStatuses', []) +
                                 pod.get('status', {}).get('containerStatuses', []))
                         ],
-                    } for pod in pods.get('items', [])]
+                    } for pod in selected_pods]
                 except Exception as error:
                     # Readiness is still enforced from the controller counters.
                     # Pod evidence is additive because exact release identities
