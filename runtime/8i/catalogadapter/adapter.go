@@ -3,6 +3,7 @@
 package catalogadapter
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -72,7 +73,7 @@ func (r Reader) Snapshot(ctx context.Context, org string) (Snapshot, error) {
 		index, exists := byRevision[key]
 		if !exists {
 			var definition map[string]any
-			if err = json.Unmarshal(definitionRaw, &definition); err != nil {
+			if err = decode(definitionRaw, &definition); err != nil {
 				break
 			}
 			class, _ := definition["class"].(string)
@@ -89,10 +90,10 @@ func (r Reader) Snapshot(ctx context.Context, org string) (Snapshot, error) {
 		}
 		var tool map[string]any
 		var schema any
-		if err = json.Unmarshal(toolRaw, &tool); err != nil {
+		if err = decode(toolRaw, &tool); err != nil {
 			break
 		}
-		if err = json.Unmarshal(schemaRaw, &schema); err != nil {
+		if err = decode(schemaRaw, &schema); err != nil {
 			break
 		}
 		if tool == nil || schema == nil {
@@ -125,6 +126,12 @@ func (r Reader) Snapshot(ctx context.Context, org string) (Snapshot, error) {
 	digest := sha256.Sum256(raw)
 	out.Revision = "sha256:" + hex.EncodeToString(digest[:])
 	return out, nil
+}
+
+func decode(raw []byte, value any) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	return decoder.Decode(value)
 }
 
 type snapshotReader interface {

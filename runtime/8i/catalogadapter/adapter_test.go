@@ -86,7 +86,8 @@ func TestExistingBifurcateLifecycleAndHTTP(t *testing.T) {
 		t.Fatal("fixture invalid")
 	}
 	// Fixture subjects and references belong only to this disposable authority.
-	f["submission"] = strings.ReplaceAll(f["submission"], "'upstreamName','list_tables','description'", "'annotations',jsonb_build_object('readOnlyHint',true),'outputSchema',jsonb_build_object('type','object'),'upstreamName','list_tables','description'")
+	f["submission"] = strings.ReplaceAll(f["submission"], "'upstreamName','list_tables','description'", "'annotations',jsonb_build_object('readOnlyHint',true),'outputSchema',jsonb_build_object('type','integer','maximum',9223372036854775807),'upstreamName','list_tables','description'")
+	f["submission"] = strings.ReplaceAll(f["submission"], "'type','array'", "'type','array','maxItems',9007199254740993")
 	mustSQL(t, admin, fmt.Sprintf("select * from bifurcate_api.submit_mcp_server_revision('org_one','%s',%s)", f["REQUESTOR"], f["submission"]))
 	mustSQL(t, admin, fmt.Sprintf("select * from bifurcate_api.request_mcp_catalog_registration('%s','org_one','%s','%s','%s','create-catalog','%s','oauthcl_abcdefghijklmnop')", f["REGISTRATION"], f["SERVER"], f["REVISION"], f["REQUESTOR"], f["DIGEST"]))
 	for _, transition := range [][3]string{{"requested", "validated", f["REQUESTOR"]}, {"validated", "approved", f["REVIEWER"]}, {"approved", "published", f["REVIEWER"]}} {
@@ -101,8 +102,12 @@ func TestExistingBifurcateLifecycleAndHTTP(t *testing.T) {
 	}
 	tools := first.Backends[0].Definition["tools"].([]any)
 	tool := tools[0].(map[string]any)
-	if tool["annotations"].(map[string]any)["readOnlyHint"] != true || tool["outputSchema"].(map[string]any)["type"] != "object" {
+	if tool["annotations"].(map[string]any)["readOnlyHint"] != true || tool["outputSchema"].(map[string]any)["maximum"] != json.Number("9223372036854775807") {
 		t.Fatal("full MCP descriptor lost")
+	}
+	schema := tool["inputSchema"].(map[string]any)
+	if schema["properties"].(map[string]any)["schemas"].(map[string]any)["maxItems"] != json.Number("9007199254740993") {
+		t.Fatal("sealed schema number rounded")
 	}
 	if tool["name"] != "supabase_list_tables" || tool["upstreamName"] != "list_tables" || first.Backends[0].Revision != f["REVISION"] || first.Backends[0].ActivationSequence != 1 {
 		t.Fatal("descriptor or revision lost")
