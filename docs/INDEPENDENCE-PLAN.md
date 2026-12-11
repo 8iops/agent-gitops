@@ -45,3 +45,24 @@ Most of this repository is RE8CH platform desired state, not the product.
    RE8CH-owned repository, one domain at a time, keeping the same executor so
    there is never a second writer.
 5. Publish a RE8CH native receipt badge and usage report like pillars.
+
+## RE8CH host migration order
+
+Smallest and least coupled first, so each move proves the procedure before the
+next. Contracts in the daily reconcile scope move last, together with
+`operations/releases/scheduled-reconcile.yaml`.
+
+| Wave | Contracts (object count) | Why this order |
+| --- | --- | --- |
+| 1 | gitops-system (1), doubao-auth (1), pg-re8ch-admin-ingress (1), auth (1) | One object each, not scheduled |
+| 2 | cosyvoice (2), cube-egress-maintenance (2), cube-network-activation (2), credential-broker (3), llm-gateway (3) | Small, not scheduled |
+| 3 | mcp-registry (7), pg-re8ch-mcp (7), api-conformance-system (9), ai-operations (13), tenant-infrastructure (15), cube-trial (25), toolhive-system (31), git-workspaces (59) | Larger domains |
+| 4 | tenant-control-controller, tenant-provider-reconciler, tenant-crd-authority, api-conformance-runner-bootstrap, tenant-api-manager, toolhive-operator | Daily reconcile scope; move with the scope file |
+
+`codex-archive` is held back: it stores agent conversations and may belong to
+the town rather than RE8CH.
+
+Per contract: copy contract, release and inventory to the destination with the
+same field manager; the destination publishes a dry-run that shows no field
+changes; then delete the contract here in the same review. The executor
+identity is RE8CH's, so there is never a second writer.
