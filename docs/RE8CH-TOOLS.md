@@ -40,6 +40,14 @@ or raw credentials when an authorized operation is unavailable.
 
 ## Verify tool updates end to end
 
+Resolve a missing descriptor to its independent service owner, authenticated
+endpoint and active PostgreSQL Catalog registration/revision/audience. Do not
+turn a missing tool into a shared tenant-api/tenant-mcp image rollout or restore
+that implementation as a fallback. PG Identity authenticates the caller; Catalog
+publishes the service interface. Existing static platform tools retain their
+reviewed owners and permissions. The legacy exact tenant-api release is frozen;
+independent service delivery and read-only diagnosis remain separate paths.
+
 Distinguish reviewed implementation, signed artifact, running image and the
 current consumer's discovered schema. After a tool update, verify the actual
 MCP `tools/list` result and a real authorized call, including the expected denial
