@@ -1,0 +1,10 @@
+- op: add
+  path: /spec/rules/1/filters/-
+  value:
+    type: CORS
+    cors:
+      allowOrigins: [https://biziops.github.io]
+      allowMethods: [GET, POST, DELETE, OPTIONS]
+      allowHeaders: [Authorization, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, X-RE8CH-Tenant]
+      exposeHeaders: [Mcp-Session-Id, WWW-Authenticate, X-Request-Id]
+      maxAge: 600

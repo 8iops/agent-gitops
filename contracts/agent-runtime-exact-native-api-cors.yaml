@@ -1,0 +1,40 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-native-api-cors
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: tenant-infrastructure
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-native-api-cors
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/observability-chart-birfucate-metering-tenant-infrastructure
+    resources:
+    - gateway.networking.k8s.io/HTTPRoute
+    objectNames:
+    - tenant-native-mcp
+    allowClusterScoped: false
+    requireExisting: true
+    forceConflictObjects: []
+  inventory:
+    digest: sha256:2d04278420b5c7f7667af42910c464c564b7ca02d8acb1b8c3d287ca6138b281
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
