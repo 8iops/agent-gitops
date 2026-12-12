@@ -30,7 +30,7 @@ spec:
     requireExisting: true
     forceConflictObjects: []
   inventory:
-    digest: sha256:2d04278420b5c7f7667af42910c464c564b7ca02d8acb1b8c3d287ca6138b281
+    digest: sha256:04ce8cecbf318c612e9203c8ada23ce26f1e9870dc6ebc6ec8ee7f71e746de25
   lifecycle:
     prune: false
     healthTimeoutSeconds: 300
