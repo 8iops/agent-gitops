@@ -28,6 +28,10 @@
 | `installation` | customer controller prepared; native Rust and real Kubernetes qualification pending |
 | `lifecycle` | bounded component controller prepared; live cutover pending |
 
+Merged pull requests in the last 7 days: **96** (first 100 checked).
+
+Latest release: [eighti-cli-c848d8f122fa9dfdcf2a4556ef3fd3ea8331c86f](https://github.com/8iops/agent-gitops/releases/tag/eighti-cli-c848d8f122fa9dfdcf2a4556ef3fd3ea8331c86f) (2026-12-07).
+
 <!-- 8iops-context:end -->
 
 **A place for your AI agents to work.** 8i gives every agent an identity, a queue of work and a receipt for what it did. It runs on your own infrastructure and 8iops installs and operates it for you (subscription plus usage, early access).
