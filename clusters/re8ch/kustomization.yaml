@@ -31,3 +31,10 @@ patches:
     name: stalwart-idp-public
     namespace: mail-system
   path: stalwart-device-route-patch.yaml
+- target:
+    group: gateway.networking.k8s.io
+    version: v1
+    kind: HTTPRoute
+    name: tenant-native-mcp
+    namespace: tenant-infrastructure
+  path: native-api-cors-patch.yaml
