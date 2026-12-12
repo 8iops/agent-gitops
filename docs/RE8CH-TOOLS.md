@@ -4,6 +4,10 @@ This is navigation guidance, not a grant or a snapshot of available tools. Read
 `AGENTS.md` first. Tool schemas, deployment versions and authorization must be
 verified in the current authenticated session.
 
+For shared SSH, network-provider and remote-device navigation, follow
+[the remote tool procedures](REMOTE-TOOL-PROCEDURES.md). Those procedures do not
+contain credentials or replace live identity, target and authorization checks.
+
 ## Discover before operating
 
 1. Use `tenant_organization_context_list` to identify the existing active
