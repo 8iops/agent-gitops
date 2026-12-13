@@ -1,0 +1,59 @@
+from dataclasses import replace
+from unittest.mock import Mock
+
+import pytest
+
+from product.github_apps.installer import Grant, transition
+
+
+grant = Grant("consumer", 9, "worker", 17, "client", ("service",), "read", "enterprise")
+orgs = [{"id": 9, "login": "consumer"}]
+permissions = {"metadata": "read", "issues": "read"}
+app = {"id": 17, "client_id": "client", "permissions": permissions,
+       "events": [], "owner": {"login": "8iops"}}
+installed = {"id": 21, "app_slug": "worker", "permissions": permissions,
+             "repository_selection": "selected"}
+
+
+def test_standalone_never_writes():
+    api = Mock()
+    for action in ("join", "leave"):
+        result = transition(replace(grant, enterprise=None), action, api, 21)
+        assert result["status"] == "owner_action_required"
+    api.assert_not_called()
+
+
+def test_join_selected_only():
+    api = Mock(side_effect=[orgs, [], app, {"app_id": 17, "id": 21, "account": {"id": 9}},
+                            [{"value": installed}]])
+    assert transition(grant, "join", api)["installation_id"] == 21
+    assert api.call_args_list[3].args == (
+        "POST", "/enterprises/enterprise/apps/organizations/consumer/installations",
+        {"client_id": "client", "repository_selection": "selected", "repositories": ["service"]})
+
+
+def test_existing_installation_no_upgrade():
+    api = Mock(side_effect=[orgs, [installed]])
+    assert transition(grant, "join", api)["installation_id"] == 21
+    assert api.call_count == 2
+
+
+@pytest.mark.parametrize("responses", [
+    [[]], [orgs, [dict(installed, repository_selection="all")]],
+    [orgs, [], dict(app, permissions={"issues": "write"})],
+    [orgs, [dict(installed, suspended_at="suspended")]],
+])
+def test_scope_mismatch(responses):
+    api = Mock(side_effect=responses)
+    with pytest.raises(ValueError):
+        transition(grant, "join", api)
+    assert all(c.args[0] == "GET" for c in api.call_args_list)
+
+
+def test_pinned_removal():
+    with pytest.raises(ValueError):
+        transition(grant, "leave", Mock(side_effect=[orgs, [installed]]), 22)
+    api = Mock(side_effect=[orgs, [installed], None, []])
+    assert transition(grant, "leave", api, 21) == {"status": "absent"}
+    assert api.call_args_list[2].args == (
+        "DELETE", "/enterprises/enterprise/apps/organizations/consumer/installations/21", None)
