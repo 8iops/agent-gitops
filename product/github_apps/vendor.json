@@ -1,0 +1,18 @@
+{
+  "vendor": "8iops",
+  "repository": "8iops/agent-gitops",
+  "apps": {
+    "8i-agent": {
+      "id": 6194883,
+      "permissions": {
+        "actions": "read",
+        "contents": "read",
+        "discussions": "read",
+        "issues": "read",
+        "metadata": "read",
+        "pull_requests": "read"
+      },
+      "events": []
+    }
+  }
+}
