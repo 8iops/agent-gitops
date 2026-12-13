@@ -67,7 +67,7 @@ spec:
         terminationMessagePath: /dev/termination-log
         terminationMessagePolicy: File
       - name: event-pump
-        image: ghcr.io/8iops/agent-town-runtime@sha256:5f2ecb2e3b734812aa51560b2271a6257bf89802a31b3eed51fbd00c5345d5a3
+        image: ghcr.io/8iops/agent-town-runtime@sha256:d2e2243f1cc287be73fe917d140e020e0faf7edd7d9441aca730a31ede8e7e19
         command:
         - python3
         - /app/event_pump.py
@@ -169,7 +169,7 @@ spec:
       enableServiceLinks: false
       initContainers:
       - name: prepare-pump-state
-        image: ghcr.io/8iops/agent-town-runtime@sha256:5f2ecb2e3b734812aa51560b2271a6257bf89802a31b3eed51fbd00c5345d5a3
+        image: ghcr.io/8iops/agent-town-runtime@sha256:d2e2243f1cc287be73fe917d140e020e0faf7edd7d9441aca730a31ede8e7e19
         command:
         - python3
         - -c
