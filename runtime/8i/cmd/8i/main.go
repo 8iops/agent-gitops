@@ -15,6 +15,14 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "register-service" {
+		receipt, err := registerService()
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(receipt)
+		return
+	}
 	if len(os.Args) > 1 {
 		if os.Args[1] != "prepare-custody" {
 			log.Fatal("unsupported command")
