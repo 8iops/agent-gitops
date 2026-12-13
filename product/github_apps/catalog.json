@@ -4,15 +4,55 @@
   "apps": {
     "8i-pulsar": {
       "id": 6197629,
-      "permissions": {"issues": "write", "metadata": "read"},
+      "permissions": {
+        "actions": "write",
+        "contents": "write",
+        "discussions": "write",
+        "environments": "write",
+        "issues": "write",
+        "metadata": "read",
+        "organization_projects": "write",
+        "packages": "write",
+        "pages": "write",
+        "pull_requests": "write"
+      },
       "events": [],
-      "read_only_overrides": {"issues": "read"}
+      "legacy_permissions": [
+        {
+          "issues": "read",
+          "metadata": "read"
+        },
+        {
+          "issues": "write",
+          "metadata": "read"
+        }
+      ]
     },
     "8i-redshift": {
       "id": 6197635,
-      "permissions": {"issues": "write", "metadata": "read"},
+      "permissions": {
+        "actions": "write",
+        "contents": "write",
+        "discussions": "write",
+        "environments": "write",
+        "issues": "write",
+        "metadata": "read",
+        "organization_projects": "write",
+        "packages": "write",
+        "pages": "write",
+        "pull_requests": "write"
+      },
       "events": [],
-      "read_only_overrides": {"issues": "read"}
+      "legacy_permissions": [
+        {
+          "issues": "read",
+          "metadata": "read"
+        },
+        {
+          "issues": "write",
+          "metadata": "read"
+        }
+      ]
     },
     "8i-agent": {
       "id": 6194883,
@@ -25,7 +65,9 @@
         "pull_requests": "read"
       },
       "events": [],
-      "read_only_overrides": {"issues": "read"}
+      "read_only_overrides": {
+        "issues": "read"
+      }
     }
   }
 }

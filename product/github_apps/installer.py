@@ -44,6 +44,7 @@ class Grant:
     repositories: tuple[str, ...]
     issues: str
     enterprise: str | None = None
+    approved_permissions: tuple[tuple[str, str], ...] = ()
 
 
 def require(ok):
@@ -60,7 +61,15 @@ def transition(g: Grant, action: str, api=None, installation_id=None):
     require(g.repositories and all(re.fullmatch(r"[\w.-]+", r, re.ASCII)
                                    and r not in (".", "..") for r in g.repositories))
     spec = CATALOG["apps"].get(g.slug)
-    require(spec and spec["id"] == g.app_id and set(spec["permissions"]) == {"metadata", "issues"})
+    require(spec and spec["id"] == g.app_id and g.slug != "8i-agent")
+    permissions = {"metadata": "read", "issues": g.issues}
+    if g.approved_permissions:
+        from .capabilities import blueprint
+        allowed = blueprint()["agent"]
+        for key, level in g.approved_permissions:
+            require(key in allowed and key not in permissions and level in ("read", "write"))
+            require(spec["permissions"].get(key) in (level, "write"))
+            permissions[key] = level
     if action == "leave":
         require(type(installation_id) is int and installation_id > 0)
     if g.enterprise is None:
@@ -102,7 +111,6 @@ def transition(g: Grant, action: str, api=None, installation_id=None):
             require(current() is None)
         return {"status": "absent"}
 
-    permissions = {"metadata": "read", "issues": g.issues}
     if not old:
         app = api("GET", "/apps/" + g.slug, None)
         require(app["id"] == g.app_id and app["client_id"] == g.client_id

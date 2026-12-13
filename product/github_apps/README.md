@@ -122,3 +122,34 @@ its immutable App and installation IDs to the consumer, verify repository
 scope and delegated access, then test the specific operation and receipt.
 Preserve the actual bot actor. A shared event source never supplies a personal
 Agent identity. Do not redirect a provider webhook or widen repository access.
+
+## Bootstrap and compare DevOps permissions
+
+Run `python -m product.github_apps.capabilities --agent Example` to generate
+a new role Bot registration request. The default includes write access to
+Issues, Discussions, Contents, Pull requests, Actions, Pages, Packages,
+Environments and organization Projects. Projects can affect the organization
+beyond selected repositories. Contents includes releases and merge operations.
+Registration does not establish a signing key, an installation or an IdP grant.
+
+Run `python -m product.github_apps.capabilities` to print the portable role
+profiles. Compare an existing organization with
+`python -m product.github_apps.capabilities ORG --prefix PROVIDER`. The report
+recognizes provider names for review, lists candidate installations and shows
+additive permission differences. It does not apply changes, copy credentials,
+replace webhooks or accept pending upgrades. Keep customer reports private.
+A matching profile cannot prove repository selection, signer availability,
+policy approval or successful execution.
+
+For a new enterprise join pass the separately approved extra permission
+pairs in Grant.approved_permissions. Omission preserves the Issues-only ceiling
+and rejects a broader registration. Verify the actual App and installation IDs
+before activation. Legacy grants remain explicitly distinguishable from current
+profiles. Keep the enterprise installer separate from execution.
+
+Delivery owns decisions for merge, publish and reconcile. Security owns ruleset
+decisions. Governance can supply named environment and ruleset routes when the
+operation requires Administration write. Never expose that token to an Agent.
+These routes only construct requests. Validate policy, body and immutable target
+before dispatch through an authorized provider. Verify Wiki Git access and
+package registry workflows separately. No repository deletion route exists.
