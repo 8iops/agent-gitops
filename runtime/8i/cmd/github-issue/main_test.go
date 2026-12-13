@@ -41,7 +41,7 @@ func TestPolicy(t *testing.T) {
 	}
 }
 func TestIssue(t *testing.T) {
-	for _, mode := range []string{"ok", "wrong-org", "expired", "wrong-repo", "read-only", "pr", "not-bot", "membership-removed", "read"} {
+	for _, mode := range []string{"ok", "pulsar", "redshift", "wrong-actor", "wrong-org", "expired", "wrong-repo", "read-only", "pr", "not-bot", "membership-removed", "read"} {
 		t.Run(mode, func(t *testing.T) {
 			calls, writes, revoked := 0, 0, 0
 			auth := verify(func(context.Context, string) (eighti.Principal, error) {
@@ -60,6 +60,12 @@ func TestIssue(t *testing.T) {
 				switch r.Method + " " + r.URL.Path {
 				case "GET /repos/customer/service/installation":
 					body = `{"app_id":6194883,"id":2,"account":{"id":1,"type":"Organization","login":"customer"},"repository_selection":"selected","permissions":{"issues":"write"}}`
+					if mode == "pulsar" || mode == "wrong-actor" {
+						body = strings.Replace(body, "6194883", "6197629", 1)
+					}
+					if mode == "redshift" {
+						body = strings.Replace(body, "6194883", "6197635", 1)
+					}
 					if mode == "wrong-org" {
 						body = strings.Replace(body, "customer", "elsewhere", 1)
 					}
@@ -89,6 +95,9 @@ func TestIssue(t *testing.T) {
 				case "POST /repos/customer/service/issues/5/comments":
 					writes++
 					body = `{"id":6,"user":{"login":"8i-agent[bot]"},"body":"approved"}`
+					if mode == "pulsar" || mode == "redshift" {
+						body = strings.Replace(body, bot, "8i-"+mode+"[bot]", 1)
+					}
 					if mode == "not-bot" {
 						body = strings.Replace(body, bot, "personal", 1)
 					}
@@ -104,16 +113,24 @@ func TestIssue(t *testing.T) {
 			if mode == "read" {
 				comment = ""
 			}
-			_, err := g.run(context.Background(), auth, "session", fixture(), comment, func() (string, error) {
+			p := fixture()
+			role := mode == "pulsar" || mode == "redshift"
+			if role {
+				p.App = "8i-" + mode
+			}
+			if mode == "wrong-actor" {
+				p.App = "8i-pulsar"
+			}
+			_, err := g.run(context.Background(), auth, "session", p, comment, func() (string, error) {
 				if mode == "expired" {
 					t.Fatal("unexpected signing")
 				}
 				return "app", nil
 			})
-			if (err == nil) != (mode == "ok" || mode == "read") {
+			if (err == nil) != (role || mode == "ok" || mode == "read") {
 				t.Fatal(err)
 			}
-			if (writes == 1) != (mode == "ok" || mode == "not-bot") {
+			if (writes == 1) != (role || mode == "wrong-actor" || mode == "ok" || mode == "not-bot") {
 				t.Fatal("unexpected publication")
 			}
 			if (revoked == 1) != (mode != "expired" && mode != "wrong-org" && mode != "read-only") {
