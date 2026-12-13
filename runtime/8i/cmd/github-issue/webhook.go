@@ -126,7 +126,7 @@ func serve() error {
 			if err != nil {
 				return "", denied
 			}
-			return sign(key, time.Now())
+			return sign(key, time.Now(), b.Policy.App)
 		}, func(current issue) error {
 			active := false
 			for _, label := range current.Labels {

@@ -1,0 +1,36 @@
+name: 8i hosted App verification
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [verify, reconcile, roundtrip]
+        default: verify
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: eighti-hosted-apps
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.repository == '8iops/agent-gitops'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        identity: [8i-pulsar, 8i-redshift, 8i-installer]
+    environment: ${{ matrix.identity }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify pinned installation and execute protected task
+        env:
+          APP_IDENTITY: ${{ matrix.identity }}
+          APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
+          APP_BINDING: ${{ secrets.APP_BINDING }}
+          REQUESTED_ACTION: ${{ inputs.action }}
+        run: python3 -m product.github_apps.hosted

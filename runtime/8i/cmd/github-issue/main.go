@@ -28,7 +28,22 @@ import (
 const appID = 6194883
 const bot = "8i-agent[bot]"
 
+// Only the protected binding selects an actor. Installer credentials are never valid here.
+func actor(slug string) (int64, string) {
+	switch slug {
+	case "", "8i-agent":
+		return appID, bot
+	case "8i-pulsar":
+		return 6197629, "8i-pulsar[bot]"
+	case "8i-redshift":
+		return 6197635, "8i-redshift[bot]"
+	default:
+		return 0, ""
+	}
+}
+
 type policy struct {
+	App                                                           string
 	Tenant, Subject, Owner, Repo                                  string
 	OrganizationID, InstallationID, RepositoryID, IssueID, Number int64
 	CommentSHA256                                                 string
@@ -75,7 +90,11 @@ func privateFile(path string) ([]byte, error) {
 	}
 	return io.ReadAll(io.LimitReader(f, 32768))
 }
-func sign(raw []byte, now time.Time) (string, error) {
+func sign(raw []byte, now time.Time, slug string) (string, error) {
+	issuer, _ := actor(slug)
+	if issuer == 0 {
+		return "", denied
+	}
 	block, _ := pem.Decode(raw)
 	if block == nil {
 		return "", denied
@@ -92,7 +111,7 @@ func sign(raw []byte, now time.Time) (string, error) {
 		return "", denied
 	}
 	enc := base64.RawURLEncoding.EncodeToString
-	claims, _ := json.Marshal(map[string]int64{"iss": appID, "iat": now.Unix() - 60, "exp": now.Unix() + 240})
+	claims, _ := json.Marshal(map[string]int64{"iss": issuer, "iat": now.Unix() - 60, "exp": now.Unix() + 240})
 	msg := enc([]byte(`{"alg":"RS256","typ":"JWT"}`)) + "." + enc(claims)
 	sum := sha256.Sum256([]byte(msg))
 	signature, e := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, sum[:])
@@ -163,6 +182,10 @@ func (g github) run(ctx context.Context, auth eighti.Authenticator, bearer strin
 }
 func (g github) runGuarded(ctx context.Context, auth eighti.Authenticator, bearer string, p policy, comment string, signer func() (string, error), beforeWrite func(issue) error) (receipt, error) {
 	var result receipt
+	issuer, expectedBot := actor(p.App)
+	if issuer == 0 {
+		return result, denied
+	}
 	authorize := func() error {
 		user, e := auth.Authenticate(ctx, bearer)
 		if e != nil {
@@ -186,7 +209,7 @@ func (g github) runGuarded(ctx context.Context, auth eighti.Authenticator, beare
 	if comment != "" {
 		perm = "write"
 	}
-	if inst.ID != p.InstallationID || inst.AppID != appID || inst.Account.Type != "Organization" || inst.Account.ID != p.OrganizationID || !strings.EqualFold(inst.Account.Login, p.Owner) || inst.SuspendedAt != nil || inst.Selection != "selected" ||
+	if inst.ID != p.InstallationID || inst.AppID != issuer || inst.Account.Type != "Organization" || inst.Account.ID != p.OrganizationID || !strings.EqualFold(inst.Account.Login, p.Owner) || inst.SuspendedAt != nil || inst.Selection != "selected" ||
 		(inst.Permissions["issues"] != perm && inst.Permissions["issues"] != "write") {
 		return result, denied
 	}
@@ -250,7 +273,7 @@ func (g github) runGuarded(ctx context.Context, auth eighti.Authenticator, beare
 	if e = g.call(ctx, access.Token, path+"/comments", map[string]string{"body": comment}, &reply); e != nil {
 		return result, e
 	}
-	if reply.ID <= 0 || reply.User.Login != bot || reply.Body != comment {
+	if reply.ID <= 0 || reply.User.Login != expectedBot || reply.Body != comment {
 		return result, errors.New("comment unverified; check before retry")
 	}
 	result.Actor = reply.User.Login
@@ -287,7 +310,7 @@ func execute() error {
 		if e != nil {
 			return "", e
 		}
-		return sign(key, time.Now())
+		return sign(key, time.Now(), p.App)
 	})
 	if e != nil {
 		return e
