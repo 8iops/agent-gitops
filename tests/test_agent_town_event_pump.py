@@ -96,3 +96,31 @@ def test_queue_health_requires_recent_success_for_this_agent_and_channel(tmp_pat
     assert pump.healthy()
     monkeypatch.setattr(pump.time,'time',lambda:1200)
     assert not pump.healthy()
+
+def test_managed_pump_skips_hosted_checkpoint_and_claims_only_cube(tmp_path, monkeypatch):
+    monkeypatch.setenv('AGENT_TOWN_EXECUTOR_TRANSPORT', 'managed-cube')
+    monkeypatch.setattr(pump, 'CHANNEL', 'pilot')
+    monkeypatch.setattr(pump, 'STATE', tmp_path)
+    monkeypatch.setattr(pump, 'TASK', '')
+    monkeypatch.setattr(pump, 'managed_credentials', lambda: None)
+    hosted = task(state='claimed', claimedBy=pump.AGENT)
+    old = tmp_path / (pump.event_id(pump.AGENT, hosted['taskRef'], hosted['sourceUpdatedAt']) + '.json')
+    old.write_text('must not read or overwrite')
+    cube = task(taskRef='pilot:cube:1', labels=['scope:source-review', 'executor:managed-cube'])
+    mixed = [hosted, task(labels=None), task(labels='executor:managed-cube'),
+             task(labels=['executor:managed-cube', 'executor:arc']), cube]
+    claims = []
+
+    def rpc(name, payload):
+        if name == 'agent_bulletin_for_agent':
+            return mixed
+        if name == 'claim_agent_channel_task':
+            claims.append(payload['p_task_ref'])
+            return {'claimedBy': 'another-worker'}
+        pytest.fail('unexpected transition')
+
+    monkeypatch.setattr(pump, 'rpc', rpc)
+    with pytest.raises(ValueError, match='lease is not owned'):
+        pump.cycle()
+    assert claims == [cube['taskRef']]
+    assert old.read_text() == 'must not read or overwrite'

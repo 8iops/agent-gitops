@@ -296,6 +296,13 @@ def cycle():
     tasks = rpc('agent_bulletin_for_agent', {'p_agent_ref': AGENT, 'p_channel_ref': CHANNEL}) or []
     now = dt.datetime.now(dt.timezone.utc)
     for task in tasks:
+        if managed_transport():
+            # The legacy scheduler reserves only explicitly labelled work for Cube.
+            labels = task.get('labels')
+            if not isinstance(labels, list) or not all(isinstance(label, str) for label in labels):
+                continue
+            if {label for label in labels if label.startswith('executor:')} != {'executor:managed-cube'}:
+                continue
         if TASK and task.get('taskRef') != TASK:
             continue
         if not (managed_repository(task.get('sourceRepo')) if managed_transport() else task.get('sourceRepo') in OWNERS) or task.get('state') in {'completed', 'cancelled'}:
