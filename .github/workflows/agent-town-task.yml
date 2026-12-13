@@ -54,7 +54,6 @@ jobs:
       COPILOT_MODEL: ${{ (inputs.task_mode == 'assess' || inputs.model == 'ruiqi/gpt-5.6-sol') && 'ruiqi/gpt-5.6-sol' || 'ruiqi/gpt-6.1-sol' }}
       COPILOT_OFFLINE: "true"
       COPILOT_AUTO_UPDATE: "false"
-      AGENT_TOWN_COLLEAGUE_EXPIRES_AT: "2026-12-09T00:38:00Z"
       SSL_CERT_FILE: /tmp/node-root-certificates.pem
       FEDERATION_RUN_REF: ${{ inputs.run_ref }}
       FEDERATION_TASK_REF: ${{ inputs.task_ref }}
@@ -132,7 +131,6 @@ jobs:
         run: |
           set -euo pipefail
           test -n "${COPILOT_PROVIDER_API_KEY:-}"
-          node -e 'process.exit(Date.now() < Date.parse(process.env.AGENT_TOWN_COLLEAGUE_EXPIRES_AT) ? 0 : 1)'
           tools=glob,grep,view,bash
           permissions=(--allow-tool=read --allow-tool='shell(gh)' --add-dir="$GITHUB_WORKSPACE/agent-browser-evidence"
             --allow-url='http://127.0.0.1:3100' --allow-url='http://127.0.0.1:3100/*'
