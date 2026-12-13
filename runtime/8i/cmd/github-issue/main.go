@@ -47,6 +47,7 @@ type installation struct {
 type issue struct {
 	ID, Number   int64
 	Title, State string
+	Labels       []struct{ Name string }
 	PullRequest  json.RawMessage `json:"pull_request"`
 }
 type receipt struct {
@@ -158,6 +159,9 @@ func (p policy) check(user eighti.Principal, comment string) error {
 	return nil
 }
 func (g github) run(ctx context.Context, auth eighti.Authenticator, bearer string, p policy, comment string, signer func() (string, error)) (receipt, error) {
+	return g.runGuarded(ctx, auth, bearer, p, comment, signer, func(issue) error { return nil })
+}
+func (g github) runGuarded(ctx context.Context, auth eighti.Authenticator, bearer string, p policy, comment string, signer func() (string, error), beforeWrite func(issue) error) (receipt, error) {
 	var result receipt
 	authorize := func() error {
 		user, e := auth.Authenticate(ctx, bearer)
@@ -235,7 +239,7 @@ func (g github) run(ctx context.Context, auth eighti.Authenticator, bearer strin
 	if comment == "" {
 		return result, nil
 	}
-	if actual.State != "open" || authorize() != nil {
+	if actual.State != "open" || authorize() != nil || beforeWrite(actual) != nil {
 		return result, denied
 	}
 	var reply struct {
@@ -254,6 +258,9 @@ func (g github) run(ctx context.Context, auth eighti.Authenticator, bearer strin
 	return result, nil
 }
 func execute() error {
+	if len(os.Args) == 2 && os.Args[1] == "serve" {
+		return serve()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	raw, e := privateFile(os.Getenv("EIGHTI_ISSUE_POLICY"))

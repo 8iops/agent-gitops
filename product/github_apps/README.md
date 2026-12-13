@@ -46,3 +46,39 @@ target. Supply a trusted Services implementation. The policy is a version 1
 JSON object with default set to deny and a read array. Each entry pins
 repository_id, revision, path and sha256 of the raw file. Duplicate entries
 and unknown fields are rejected. Treat every exception as a denied read.
+
+## Hosted issue trigger
+
+GitHub installation is self-service. Hosted binding still requires provisioning.
+An organization administrator must separately approve a private binding in
+the chosen vendor deployment. Verify the installation and selected repositories
+with the App API and bind the administrator's verified IdP organization to
+immutable GitHub IDs. Never accept an installation callback parameter or an
+organization name as proof. Disable the binding on revocation.
+
+Run the packaged worker with `/github-issue serve` behind HTTPS on
+`POST /github/issues` (port 8081). Enable the App's Issues subscription only
+after provisioning. Use a separate worker per binding. Provide these inputs
+outside the sandbox and public Git:
+
+- EIGHTI_HOOK_BINDING holds a private file path. Its JSON contains Policy
+  (the CLI policy), SenderID (approved human GitHub ID), Label and Comment.
+  Pin CommentSHA256 to the exact approved response. No model output is executed.
+- EIGHTI_HOOK_SECRET_FILE and EIGHTI_APP_SIGNING_FILE reference the App
+  webhook secret (at least 32 bytes, no trailing newline) and signing key.
+- EIGHTI_WORKLOAD_TOKEN_FILE references a rotating delegated workload JWT.
+  Use a dedicated EIGHTI_OIDC_AUDIENCE, EIGHTI_OIDC_ISSUER and HTTPS
+  EIGHTI_WORKLOAD_RESOLVER. The resolver receives a bearer-authenticated
+  POST with an empty JSON object and returns subject, organization and role
+  for an active delegation. Require the bound subject and an operator or
+  admin role. Never substitute a user's session or vendor runtime tenant.
+- Files must be regular, worker-owned and private. Rotate by atomic replacement.
+  EIGHTI_RECEIPT_DIR must be an absolute private persistent directory shared
+  by replicas with atomic exclusive creation.
+
+Apply the configured label to the approved open issue. Verify a nonempty
+receipt against the live bot comment. HTTP 204 also covers ignored events.
+On 503 inspect the receipt before redelivery. An empty claim indicates an
+uncertain write. Reconcile against GitHub before clearing it. A successful
+claim suppresses further writes for the same installation, repo, issue and
+response digest. This is a single approved acknowledgement, not a task queue.
