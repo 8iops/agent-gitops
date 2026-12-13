@@ -57,3 +57,20 @@ def test_pinned_removal():
     assert transition(grant, "leave", api, 21) == {"status": "absent"}
     assert api.call_args_list[2].args == (
         "DELETE", "/enterprises/enterprise/apps/organizations/consumer/installations/21", None)
+
+
+def test_discover_existing_provider_without_binding():
+    from product.github_apps.discover import discover
+
+    row = dict(installed, app_id=17, target_type="Organization", account={"login": "consumer"},
+               events=["issues", "pull_request"], suspended_at=None,
+               permissions={"issues": "write", "administration": "read"})
+    read = Mock(return_value={"total_count": 1, "installations": [row]})
+    assert discover("consumer", read)[0]["candidates"] == [
+        "event:issues", "event:pull_request", "write:issues", "read:branch_policy"]
+    read.assert_called_once_with("orgs/consumer/installations?per_page=100&page=1")
+    row["suspended_at"] = "suspended"
+    assert not discover("consumer", read)[0]["candidates"]
+    with pytest.raises(ValueError):
+        discover("foreign", read)
+    assert discover("new", lambda _: {"total_count": 0, "installations": []}) == []
