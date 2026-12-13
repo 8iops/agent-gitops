@@ -37,3 +37,9 @@ that file's contents to the agent. Never hand out an installation credential.
 Deny on missing bindings, stale grants, adapter errors or unavailable policy.
 This interface does not activate a runtime integration, grant write access or
 authorize cluster delivery.
+
+[read_file](consumer_read.py) checks live read permission for both policy and
+target. Supply a trusted Services implementation. The policy is a version 1
+JSON object with default set to deny and a read array. Each entry pins
+repository_id, revision, path and sha256 of the raw file. Duplicate entries
+and unknown fields are rejected. Treat every exception as a denied read.
