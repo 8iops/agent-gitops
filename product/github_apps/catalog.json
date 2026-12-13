@@ -2,6 +2,18 @@
   "app_owner": "8iops",
   "product_repository": "8iops/agent-gitops",
   "apps": {
+    "8i-pulsar": {
+      "id": 6197629,
+      "permissions": {"issues": "write", "metadata": "read"},
+      "events": [],
+      "read_only_overrides": {"issues": "read"}
+    },
+    "8i-redshift": {
+      "id": 6197635,
+      "permissions": {"issues": "write", "metadata": "read"},
+      "events": [],
+      "read_only_overrides": {"issues": "read"}
+    },
     "8i-agent": {
       "id": 6194883,
       "permissions": {

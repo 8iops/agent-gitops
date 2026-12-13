@@ -84,3 +84,41 @@ On 503 inspect the receipt before redelivery. An empty claim indicates an
 uncertain write. Reconcile against GitHub before clearing it. A successful
 claim suppresses further writes for the same installation, repo, issue and
 response digest. This is a single approved acknowledgement, not a task queue.
+
+## Individual Agent Apps
+
+8iops owns the ordinary, cross-organization [Pulsar](https://github.com/apps/8i-pulsar)
+and [Redshift](https://github.com/apps/8i-redshift) registrations. An enterprise
+owns its installer. Only the installer needs enterprise organization installations
+write access. Registration and installation are distinct. The installer cannot
+mint new registrations through the organization installations API.
+
+Call [transition](installer.py) from a trusted worker after validating the
+consumer grant. Never construct Grant directly from an agent or webhook.
+For a standalone organization each join or leave returns an owner action link.
+Confirm the organization, App and repository selection after owner action.
+For an enrolled enterprise use its installation token and an approved
+organization ID, App client ID, repository list and permission ceiling.
+Serialize changes per installation. Never infer enrollment from billing plan.
+
+GitHub can approve pending upgrades on repeated installation requests.
+An existing installation is inspected without posting again. A new installation
+uses the current registration permissions. If those exceed the approved ceiling,
+the worker rejects it. An older read-only installation cannot automatically
+rejoin under a write-enabled registration with the same ceiling. Verify selected
+repositories independently before issuing any workload access. On removal,
+revoke workload access first and pin the installation ID from the grant.
+
+## Discover before installing
+
+An authorized organization administrator can run
+`python -m product.github_apps.discover ORGANIZATION` to inspect candidate
+event sources and tools. This optional inventory needs no agent credentials
+or repository files. A new customer can skip it and install just 8i-Agent.
+Keep the output private. No customer-specific app name is required.
+
+Subscriptions alone do not prove delivery. Before enabling a provider, bind
+its immutable App and installation IDs to the consumer, verify repository
+scope and delegated access, then test the specific operation and receipt.
+Preserve the actual bot actor. A shared event source never supplies a personal
+Agent identity. Do not redirect a provider webhook or widen repository access.
