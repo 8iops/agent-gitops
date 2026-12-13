@@ -41,15 +41,20 @@ OPS = {
     "ruleset.repository": operation("security", "administration", "security governance"),
     "ruleset.organization": operation("security", "organization_administration", "security governance"),
     "organization.variables": operation("governance", "organization_actions_variables"),
-    "repository.variables": operation("governance", "actions_variables"),
+    "repository.variables": operation("governance", "actions_variables", "agent governance"),
     "enterprise.variables": operation("governance", "", check="enterprise_authority"),
     "maintenance.check": operation("maintenance", "actions"),
-    "agent.task": operation("developer-ai", "agent_tasks", "developer-ai governance"),
-    "checks.report": operation("delivery", "checks"),
-    "commit.status": operation("delivery", "statuses"),
-    "deployment.report": operation("delivery", "deployments"),
-    "artifact.attest": operation("delivery", "attestations artifact_metadata"),
-    "queue.manage": operation("delivery", "merge_queues", "collaboration"),
+    "agent.task": operation("developer-ai", "agent_tasks", "agent developer-ai governance"),
+    "agent.variables": operation("developer-ai", "agent_variables", "agent developer-ai"),
+    "quality.report": operation("delivery", "code_quality", "agent delivery"),
+    "issue.fields": operation("governance", "issue_fields", "agent governance"),
+    "issue.types": operation("governance", "issue_types", "agent governance"),
+    "members.read": operation("governance", "members", "agent governance"),
+    "checks.report": operation("delivery", "checks", "agent delivery"),
+    "commit.status": operation("delivery", "statuses", "agent delivery"),
+    "deployment.report": operation("delivery", "deployments", "agent delivery"),
+    "artifact.attest": operation("delivery", "attestations artifact_metadata", "agent delivery"),
+    "queue.manage": operation("delivery", "merge_queues", "agent collaboration"),
     "workflow.edit": operation("delivery", "workflows contents", check="workflow_review"),
 }
 for kind in ("issue", "sub_issue"):
@@ -68,7 +73,10 @@ def blueprint():
     profiles["agent"].update(dict.fromkeys(
         ("issues", "discussions", "pull_requests", "organization_projects", "pages", "actions",
          "packages", "environments"), "write"))
-    return dict(profiles, installer={"enterprise_organization_installations": "write"})
+    for role in ("agent", "governance"):
+        profiles[role]["members"] = "read"
+    return dict(profiles, installer={"enterprise_organization_installations": "write",
+                                     "enterprise_organization_installation_repositories": "write"})
 
 
 def agent_manifest(name):
@@ -78,6 +86,10 @@ def agent_manifest(name):
     return {"name": "8i " + name, "url": "https://8iops.github.io/agent-gitops/",
             "public": True, "hook_attributes": {"active": False},
             "default_events": [], "default_permissions": blueprint()["agent"]}
+
+
+def covers(actual, required):
+    return actual in (required, "admin") or (actual == "write" and required == "read")
 
 
 def overlay(inventory, prefix):
@@ -92,7 +104,7 @@ def overlay(inventory, prefix):
         if role not in profiles or role in ("installer", None) or app["suspended"]:
             continue
         needed = {k: v for k, v in profiles[role].items()
-                  if app["permissions"].get(k) not in (v, "admin")}
+                  if not covers(app["permissions"].get(k), v)}
         rows.append({"app": slug, "app_id": app["app_id"], "role": role,
                      "selection": app["selection"], "proposed_additions": needed})
     return rows
@@ -111,7 +123,8 @@ def plan(inventory, prefix):
             role = roles.get(a["app"])
             if a["suspended"] or role not in op.providers or not op.permissions:
                 continue
-            if all(a["permissions"].get(k) in ("write", "admin") for k in op.permissions):
+            if all(covers(a["permissions"].get(k), "read" if k == "members" else "write")
+                   for k in op.permissions):
                 candidates.append(a["app"])
         result[name] = {"decision": op.decision, "candidates": candidates,
                         "decision_provider": matches.get(op.decision, {}).get("app"),

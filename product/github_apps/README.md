@@ -153,3 +153,21 @@ operation requires Administration write. Never expose that token to an Agent.
 These routes only construct requests. Validate policy, body and immutable target
 before dispatch through an authorized provider. Verify Wiki Git access and
 package registry workflows separately. No repository deletion route exists.
+
+### Role Bot extensions and repository updates
+
+Role registrations also request write access to repository Agent tasks, Agent
+variables, artifact metadata, attestations, checks, code quality, commit statuses,
+deployments, merge queues and Actions variables. Issue Fields and Issue Types
+are organization-wide writes. Members is read-only. The template excludes
+workflow file edits, administrative grants and secret management.
+
+Only the enterprise installer requests Enterprise organization installation
+repositories write alongside installation management. A trusted worker can
+call `transition(grant, "repositories", api, installation_id, previous=before,
+desired=after)` with approved repository name-to-ID maps. Serialize operations
+per installation. The desired names must match the grant. Existing selected
+access is checked before modification. The worker removes stale repositories
+first and reads back each change. For a partial failure, re-read live scope
+and reconcile against a fresh authorized snapshot. To remove the installation
+use leave. Standalone customers receive an owner action link instead.

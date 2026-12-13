@@ -9,7 +9,8 @@ def provider(name, **permissions):
 
 def test_clean_install_is_portable():
     profiles = blueprint()
-    assert profiles["installer"] == {"enterprise_organization_installations": "write"}
+    assert profiles["installer"] == {"enterprise_organization_installations": "write",
+                                     "enterprise_organization_installation_repositories": "write"}
     assert all(not (set(p) & {"administration", "organization_administration", "secrets", "workflows"})
                for p in profiles.values())
     assert all(not v["candidates"] and not v["authorized"] for v in plan([], "sample").values())
@@ -75,10 +76,25 @@ def test_installer_requires_explicit_grant_for_each_extra_permission(monkeypatch
         api.assert_not_called()
 
 
-def test_registration_matches_active_role_catalog():
+def test_registration_covers_active_role_catalog():
     from product.github_apps.capabilities import CATALOG, agent_manifest
     request = agent_manifest("Example")
-    assert len(request["default_permissions"]) == 9
+    assert len(request["default_permissions"]) == 22
+    assert request["default_permissions"]["members"] == "read"
     assert request["default_events"] == []
     for slug in ("8i-pulsar", "8i-redshift"):
-        assert CATALOG["apps"][slug]["permissions"] == dict(request["default_permissions"], metadata="read")
+        assert CATALOG["apps"][slug]["permissions"].items() <= dict(
+            request["default_permissions"], metadata="read").items()
+
+
+def test_agent_task_and_membership_never_imply_unrestricted_delivery():
+    agent = provider("8i-redshift", **blueprint()["agent"])
+    p = plan([agent], "vendor")
+    for action in ("members.read", "agent.task", "issue.fields", "issue.types", "checks.report",
+                   "artifact.attest", "agent.variables", "quality.report", "deployment.report",
+                   "commit.status", "queue.manage", "repository.variables"):
+        assert p[action]["candidates"] == ["8i-redshift"]
+        assert not p[action]["authorized"]
+    for action in ("ruleset.repository", "workflow.edit", "release.publish", "merge"):
+        assert not p[action]["candidates"]
+    assert not plan([provider("8i-redshift", agent_tasks="read")], "vendor")["agent.task"]["candidates"]

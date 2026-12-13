@@ -86,3 +86,51 @@ def test_unknown_agent_never_mutates():
     with pytest.raises(ValueError):
         transition(replace(grant, slug="unrelated"), "leave", api, 21)
     api.assert_not_called()
+
+
+def test_replace_with_exact_readback():
+    pinned = dict(installed, app_id=17)
+    old = [{"id": 4, "full_name": "consumer/old"}]
+    new = [{"id": 5, "full_name": "consumer/service"}]
+    api = Mock(side_effect=[orgs, [pinned], old, old + new, [], [], [], new, [pinned]])
+    result = transition(grant, "repositories", api, 21, previous={"old": 4}, desired={"service": 5})
+    assert result["status"] == "verified"
+    assert [(c.args[1].split("/")[-1], c.args[2]) for c in api.call_args_list if c.args[0] == "PATCH"] == [
+        ("remove", {"repositories": ["old"]}), ("add", {"repositories": ["service"]})]
+
+
+def test_refuse_stale_or_unverified_repository_grants():
+    pinned = dict(installed, client_id="client")
+    old = [{"id": 4, "full_name": "consumer/old"}]
+    new = [{"id": 5, "full_name": "consumer/service"}]
+    for sequence in ([orgs, [installed]], [orgs, [pinned], []], [orgs, [pinned], old, old]):
+        api = Mock(side_effect=sequence)
+        with pytest.raises(ValueError):
+            transition(grant, "repositories", api, 21, previous={"old": 4}, desired={"service": 5})
+        assert all(c.args[0] == "GET" for c in api.call_args_list)
+    api = Mock(side_effect=[orgs, [pinned], old, new, [], old])
+    with pytest.raises(ValueError):
+        transition(grant, "repositories", api, 21, previous={"old": 4}, desired={"service": 5})
+    assert api.call_args_list[-2].args[1].endswith("/remove")
+
+
+def test_standalone_repository_change_is_owner_only():
+    api = Mock()
+    result = transition(replace(grant, enterprise=None), "repositories", api, 21)
+    assert result["status"] == "owner_action_required"
+    api.assert_not_called()
+
+
+def test_repeated_repository_request_reads_only():
+    pinned = dict(installed, app_id=17)
+    new = [{"id": 5, "full_name": "consumer/service"}]
+    api = Mock(side_effect=[orgs, [pinned], new, [pinned]])
+    assert transition(grant, "repositories", api, 21, previous={"old": 4},
+                      desired={"service": 5})["status"] == "verified"
+    assert all(c.args[0] == "GET" for c in api.call_args_list)
+
+
+def test_member_write_never_allowed(monkeypatch):
+    monkeypatch.setitem(CATALOG["apps"]["worker"]["permissions"], "members", "write")
+    with pytest.raises(ValueError):
+        transition(replace(grant, approved_permissions=(("members", "write"),)), "join", Mock())
