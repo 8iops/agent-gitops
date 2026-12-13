@@ -32,7 +32,7 @@ def discover(org, read=github):
                 if permissions.get("administration") in ("read", "write", "admin"):
                     candidates.append("read:branch_policy")
             result.append({"app": app["app_slug"], "app_id": app["app_id"],
-                           "selection": app["repository_selection"],
+                           "selection": app["repository_selection"], "permissions": dict(permissions),
                            "suspended": app["suspended_at"] is not None,
                            "candidates": candidates})
         if len(seen) == data["total_count"]:
