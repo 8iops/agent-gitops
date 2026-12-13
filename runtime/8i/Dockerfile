@@ -7,10 +7,12 @@ COPY runtime/8i/ ./
 ARG TARGETOS
 ARG TARGETARCH
 RUN case "$TARGETOS/$TARGETARCH" in linux/amd64|linux/arm64) ;; *) exit 1 ;; esac \
- && CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -ldflags='-s -w' -o /eighti ./cmd/8i
+ && CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -ldflags='-s -w' -o /eighti ./cmd/8i \
+ && CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -ldflags='-s -w' -o /github-issue ./cmd/github-issue
 FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /eighti /eighti
+COPY --from=build /github-issue /github-issue
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/eighti"]
