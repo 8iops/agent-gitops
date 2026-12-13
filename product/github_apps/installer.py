@@ -52,9 +52,9 @@ def require(ok):
         raise ValueError("unverified installation scope")
 
 
-def transition(g: Grant, action: str, api=None, installation_id=None):
+def transition(g: Grant, action: str, api=None, installation_id=None, *, previous=None, desired=None):
     """api(method, path, body) must raise on failure and use an installer token."""
-    require(action in ("join", "leave"))
+    require(action in ("join", "leave", "repositories"))
     require(all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*", s)
                 for s in (g.org, g.slug, g.enterprise or "standalone")))
     require(g.app_id > 0 and g.org_id > 0 and g.client_id and g.issues in ("read", "write"))
@@ -68,9 +68,9 @@ def transition(g: Grant, action: str, api=None, installation_id=None):
         allowed = blueprint()["agent"]
         for key, level in g.approved_permissions:
             require(key in allowed and key not in permissions and level in ("read", "write"))
-            require(spec["permissions"].get(key) in (level, "write"))
+            require(allowed[key] in (level, "write") and spec["permissions"].get(key) in (level, "write"))
             permissions[key] = level
-    if action == "leave":
+    if action != "join":
         require(type(installation_id) is int and installation_id > 0)
     if g.enterprise is None:
         url = (f"https://github.com/apps/{g.slug}/installations/new" if action == "join"
@@ -110,6 +110,50 @@ def transition(g: Grant, action: str, api=None, installation_id=None):
             api("DELETE", f"{path}/{installation_id}", None)
             require(current() is None)
         return {"status": "absent"}
+
+    if action == "repositories":
+        require(old and old["id"] == installation_id and old["repository_selection"] == "selected"
+                and not old.get("suspended_at") and old["permissions"] == permissions)
+        require(old.get("client_id") == g.client_id or old.get("app_id") == g.app_id)
+        require(isinstance(previous, dict) and isinstance(desired, dict) and desired)
+        require(set(desired) == set(g.repositories))
+        for mapping in (previous, desired):
+            require(all(type(i) is int and i > 0 for i in mapping.values()))
+            require(len(set(mapping.values())) == len(mapping))
+            require(all(re.fullmatch(r"[A-Za-z0-9_.-]+", k) and k not in (".", "..") for k in mapping))
+            require(len({k.lower() for k in mapping}) == len(mapping))
+        endpoint = f"{path}/{installation_id}/repositories"
+
+        def repository_map(endpoint):
+            result = {}
+            for row in rows(endpoint):
+                owner, name = row["full_name"].split("/")
+                require(owner.lower() == g.org.lower() and name not in result)
+                result[name] = row["id"]
+            return result
+
+        actual = repository_map(endpoint)
+        if actual != desired:
+            require(actual == previous)
+            available = repository_map(f"{root}/installable_organizations/{g.org}/accessible_repositories")
+            require(all(available.get(k) == v for k, v in desired.items()))
+            require(all(previous[k] == desired[k] for k in previous.keys() & desired.keys()))
+            # Reduce first. A failed update never silently widens the old grant.
+            expected = dict(previous)
+            for verb, names in (("remove", previous.keys() - desired.keys()),
+                                ("add", desired.keys() - previous.keys())):
+                if names:
+                    api("PATCH", endpoint + "/" + verb, {"repositories": sorted(names)})
+                    for name in names:
+                        if verb == "remove":
+                            expected.pop(name)
+                        else:
+                            expected[name] = desired[name]
+                    require(repository_map(endpoint) == expected)
+        after = current()
+        require(after and after["id"] == installation_id and after["repository_selection"] == "selected"
+                and not after.get("suspended_at") and after["permissions"] == permissions)
+        return {"status": "verified", "installation_id": installation_id, "repositories": sorted(desired)}
 
     if not old:
         app = api("GET", "/apps/" + g.slug, None)
