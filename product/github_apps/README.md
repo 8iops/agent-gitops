@@ -14,6 +14,9 @@ implicit access to each other's resources.
 Consumers [install 8i-Agent](https://github.com/apps/8i-agent/installations/new)
 on selected repositories. Run `python product/github_apps/inspect_consumer.py ORGANIZATION`
 with an authorized GitHub CLI session to compare live permissions and events.
+The issues field reports the actual installation grant. The catalog accepts
+both the current registration and the previous read-only grant while existing
+installations review the upgrade. Require write explicitly before commenting.
 The command exits nonzero for absent, suspended or divergent installations
 and API errors. The previous vendor field is now app_owner. An empty events
 list means no webhook subscriptions.

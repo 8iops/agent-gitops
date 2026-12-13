@@ -8,11 +8,12 @@
         "actions": "read",
         "contents": "read",
         "discussions": "read",
-        "issues": "read",
+        "issues": "write",
         "metadata": "read",
         "pull_requests": "read"
       },
-      "events": []
+      "events": [],
+      "read_only_overrides": {"issues": "read"}
     }
   }
 }

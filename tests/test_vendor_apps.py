@@ -94,3 +94,13 @@ def test_unbound_and_unpinned_reads(authorities):
     for path in ("/absolute", "a/../b", "a//b", "a/%2e%2e/b", "*"):
         assert not allows_read(BINDING, replace(READ, path=path), authorities)
     authorities.authenticate.assert_not_called()
+
+
+def test_issue_permission_is_per_installation():
+    spec = CATALOG["apps"]["8i-agent"]
+    baseline = dict(spec["permissions"], issues="read")
+    read = inspect("consumer", "8i-agent", lookup(permissions=baseline))
+    assert read["state"] == "installed" and read["issues"] == "read"
+    assert inspect("consumer", "8i-agent", lookup())["issues"] == "write"
+    baseline["contents"] = "write"
+    assert inspect("consumer", "8i-agent", lookup(permissions=baseline))["state"] == "scope-drift"

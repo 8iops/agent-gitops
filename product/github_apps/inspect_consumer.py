@@ -22,6 +22,7 @@ def inspect(org, slug, read=github):
             or app["permissions"] != spec["permissions"]
             or sorted(app["events"]) != sorted(spec["events"])):
         raise ValueError("Vendor registration differs from catalog")
+    read_only = {**spec["permissions"], **spec["read_only_overrides"]}
     result = {"app_owner": CATALOG["app_owner"],
               "product_repository": CATALOG["product_repository"],
               "app": slug, "consumer": org,
@@ -39,12 +40,13 @@ def inspect(org, slug, read=github):
             if item["suspended_at"]:
                 state = "suspended"
             elif (item["repository_selection"] != "selected"
-                  or item["permissions"] != spec["permissions"]
+                  or item["permissions"] not in (spec["permissions"], read_only)
                   or sorted(item["events"]) != sorted(spec["events"])):
                 state = "scope-drift"
             else:
                 state = "installed"
             return dict(result, state=state, organization_id=account["id"],
+                        issues=item["permissions"].get("issues", "none"),
                         installation_id=item["id"], selection=item["repository_selection"])
         if page * 100 >= data["total_count"]:
             return dict(result, state="not-installed")
