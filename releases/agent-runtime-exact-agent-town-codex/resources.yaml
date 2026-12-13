@@ -57,6 +57,8 @@ spec:
             cpu: 10m
             memory: 32Mi
         securityContext:
+          runAsUser: 100
+          runAsGroup: 101
           allowPrivilegeEscalation: false
           capabilities:
             drop:

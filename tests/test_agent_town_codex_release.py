@@ -27,6 +27,8 @@ def test_exact_managed_pump_preserves_guest_and_credential_boundaries():
     assert {c["name"] for c in pod["containers"]} == {"supervisor", "event-pump"}
     supervisor = next(c for c in pod["containers"] if c["name"] == "supervisor")
     assert supervisor["command"] == ["python", "/app/agent_town_supervisor.py"]
+    assert supervisor["securityContext"]["runAsUser"] == 100
+    assert supervisor["securityContext"]["runAsGroup"] == 101
     assert not supervisor.get("volumeMounts")
     for c in pod["containers"] + pod["initContainers"]:
         assert c["securityContext"]["allowPrivilegeEscalation"] is False
