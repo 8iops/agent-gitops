@@ -1,6 +1,6 @@
 {
   "vendor": "8iops",
-  "repository": "8iops/agent-gitops",
+  "product_repository": "8iops/agent-gitops",
   "apps": {
     "8i-agent": {
       "id": 6194883,

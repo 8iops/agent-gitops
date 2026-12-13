@@ -35,3 +35,14 @@ def test_consumer_isolation():
 ])
 def test_installation_state(change, state):
     assert inspect("consumer", "8i-agent", lookup(**change))["state"] == state
+
+
+def test_vendor_can_independently_consume_its_app():
+    vendor = CATALOG["vendor"]
+    account = {"login": vendor, "id": 11}
+    result = inspect(vendor, "8i-agent", lookup(account=account))
+    assert result["vendor"] == result["consumer"] == vendor
+    assert result["product_repository"] == "8iops/agent-gitops"
+    assert result["state"] == "installed"
+    absent = inspect(vendor, "8i-agent", lookup(account=account, app_id=42))
+    assert absent["state"] == "not-installed"

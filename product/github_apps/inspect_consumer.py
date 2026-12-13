@@ -22,7 +22,9 @@ def inspect(org, slug, read=github):
             or app["permissions"] != spec["permissions"]
             or sorted(app["events"]) != sorted(spec["events"])):
         raise ValueError("Vendor registration differs from catalog")
-    result = {"vendor": CATALOG["repository"], "app": slug, "consumer": org,
+    result = {"vendor": CATALOG["vendor"],
+              "product_repository": CATALOG["product_repository"],
+              "app": slug, "consumer": org,
               "install": f"https://github.com/apps/{slug}/installations/new"}
     page = 1
     while True:
