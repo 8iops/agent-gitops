@@ -3,7 +3,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from product.github_apps.installer import Grant, transition
+from product.github_apps.installer import CATALOG, Grant, transition
+
+
+@pytest.fixture(autouse=True)
+def registered_agent(monkeypatch):
+    monkeypatch.setitem(CATALOG["apps"], "worker", {"id": 17, "permissions": permissions})
 
 
 grant = Grant("consumer", 9, "worker", 17, "client", ("service",), "read", "enterprise")
@@ -74,3 +79,10 @@ def test_discover_existing_provider_without_binding():
     with pytest.raises(ValueError):
         discover("foreign", read)
     assert discover("new", lambda _: {"total_count": 0, "installations": []}) == []
+
+
+def test_unknown_agent_never_mutates():
+    api = Mock()
+    with pytest.raises(ValueError):
+        transition(replace(grant, slug="unrelated"), "leave", api, 21)
+    api.assert_not_called()

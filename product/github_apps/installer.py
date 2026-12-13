@@ -5,6 +5,8 @@ import json
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.error import HTTPError
 
+from product.github_apps.inspect_consumer import CATALOG
+
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -57,6 +59,8 @@ def transition(g: Grant, action: str, api=None, installation_id=None):
     require(g.app_id > 0 and g.org_id > 0 and g.client_id and g.issues in ("read", "write"))
     require(g.repositories and all(re.fullmatch(r"[\w.-]+", r, re.ASCII)
                                    and r not in (".", "..") for r in g.repositories))
+    spec = CATALOG["apps"].get(g.slug)
+    require(spec and spec["id"] == g.app_id and set(spec["permissions"]) == {"metadata", "issues"})
     if action == "leave":
         require(type(installation_id) is int and installation_id > 0)
     if g.enterprise is None:

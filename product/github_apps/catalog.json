@@ -4,13 +4,13 @@
   "apps": {
     "8i-pulsar": {
       "id": 6197629,
-      "permissions": {"issues": "read", "metadata": "read"},
+      "permissions": {"issues": "write", "metadata": "read"},
       "events": [],
       "read_only_overrides": {"issues": "read"}
     },
     "8i-redshift": {
       "id": 6197635,
-      "permissions": {"issues": "read", "metadata": "read"},
+      "permissions": {"issues": "write", "metadata": "read"},
       "events": [],
       "read_only_overrides": {"issues": "read"}
     },
