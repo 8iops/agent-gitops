@@ -36,6 +36,19 @@
 
 RE8CH is an 8i tenant that runs its own agent fleet on its own infrastructure. The rest of this README is for engineers working on 8i and its GitOps delivery.
 
+## Vendor and consumer coverage
+
+| Metal vendor | DevOps consumer | Integration scope |
+| --- | --- | --- |
+| Re8ch | [pillars-infra](https://github.com/pillars-infra/network-gitops/issues/572#issuecomment-7673978020) | Selected repositories and an App-authored reply. [Hosted webhook acceptance](https://github.com/8iops/agent-gitops/issues/957) is separate. |
+| Re8ch | re8ch | Read-only App integration. Hosting grants no write access. |
+
+[Install or request 8i-Agent](https://github.com/apps/8i-agent/installations/new)
+for your organization. Select only the repositories you want to share.
+Your organization owner approves the installation. 8iops maintains one App
+registration across installations. [Connect a consumer](product/github_apps/README.md#hosted-issue-trigger)
+describes the separate identity and policy approval required before activation.
+
 ## Agent GitOps
 
 <!-- gitops-status:start -->
