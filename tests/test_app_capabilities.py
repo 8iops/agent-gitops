@@ -76,15 +76,15 @@ def test_installer_requires_explicit_grant_for_each_extra_permission(monkeypatch
         api.assert_not_called()
 
 
-def test_registration_covers_active_role_catalog():
+def test_registration_matches_active_role_catalog():
     from product.github_apps.capabilities import CATALOG, agent_manifest
     request = agent_manifest("Example")
     assert len(request["default_permissions"]) == 22
     assert request["default_permissions"]["members"] == "read"
     assert request["default_events"] == []
     for slug in ("8i-pulsar", "8i-redshift"):
-        assert CATALOG["apps"][slug]["permissions"].items() <= dict(
-            request["default_permissions"], metadata="read").items()
+        assert CATALOG["apps"][slug]["permissions"] == dict(
+            request["default_permissions"], metadata="read")
 
 
 def test_agent_task_and_membership_never_imply_unrestricted_delivery():
