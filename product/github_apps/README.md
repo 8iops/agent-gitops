@@ -67,10 +67,12 @@ outside the sandbox and public Git:
 - EIGHTI_HOOK_SECRET_FILE and EIGHTI_APP_SIGNING_FILE reference the App
   webhook secret (at least 32 bytes, no trailing newline) and signing key.
 - EIGHTI_WORKLOAD_TOKEN_FILE references a rotating delegated workload JWT.
-  Use a dedicated EIGHTI_OIDC_AUDIENCE, EIGHTI_OIDC_ISSUER and HTTPS
+  Configure EIGHTI_OIDC_AUDIENCE, EIGHTI_OIDC_ISSUER and HTTPS
   EIGHTI_WORKLOAD_RESOLVER. The resolver receives a bearer-authenticated
-  POST with an empty JSON object and returns subject, organization and role
-  for an active delegation. Require the bound subject and an operator or
+  POST with an empty JSON object. Set EIGHTI_WORKLOAD_RESOLVER_FORMAT to
+  `biziops` for my_tenant_runtime_contexts (exactly one active organization
+  on a dedicated Agent account) or `principal` for a resolver returning
+  subject, organization and role for an active delegation. Require the bound subject and an operator or
   admin role. Never substitute a user's session or vendor runtime tenant.
 - Files must be regular, worker-owned and private. Rotate by atomic replacement.
   EIGHTI_RECEIPT_DIR must be an absolute private persistent directory shared

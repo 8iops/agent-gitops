@@ -101,7 +101,14 @@ func serve() error {
 	if err != nil {
 		return denied
 	}
-	auth.IdentityRPC = false
+	switch os.Getenv("EIGHTI_WORKLOAD_RESOLVER_FORMAT") {
+	case "principal":
+		auth.IdentityRPC = false
+	case "biziops":
+	// NewOIDC requires exactly one active organization for this workload.
+	default:
+		return denied
+	}
 	g := github{&http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	handler := hook(secret, b, func(ctx context.Context) error {
 		token, err := privateFile(os.Getenv("EIGHTI_WORKLOAD_TOKEN_FILE"))
