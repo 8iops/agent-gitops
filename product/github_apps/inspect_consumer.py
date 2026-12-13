@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 
-CATALOG = json.loads(Path(__file__).with_name("vendor.json").read_text())
+CATALOG = json.loads(Path(__file__).with_name("catalog.json").read_text())
 
 
 def github(path):
@@ -18,11 +18,11 @@ def inspect(org, slug, read=github):
         raise ValueError("Invalid organization")
     spec = CATALOG["apps"][slug]
     app = read(f"apps/{slug}")
-    if (app["owner"]["login"] != CATALOG["vendor"] or app["id"] != spec["id"]
+    if (app["owner"]["login"] != CATALOG["app_owner"] or app["id"] != spec["id"]
             or app["permissions"] != spec["permissions"]
             or sorted(app["events"]) != sorted(spec["events"])):
         raise ValueError("Vendor registration differs from catalog")
-    result = {"vendor": CATALOG["vendor"],
+    result = {"app_owner": CATALOG["app_owner"],
               "product_repository": CATALOG["product_repository"],
               "app": slug, "consumer": org,
               "install": f"https://github.com/apps/{slug}/installations/new"}

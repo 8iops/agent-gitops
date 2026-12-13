@@ -1,32 +1,39 @@
 # GitHub App distribution
 
-Roles are independent and may overlap.
-
-| Role | Scope |
+| Role | Authority |
 | --- | --- |
-| Vendor | The organization that owns the GitHub App and publishes its catalog |
-| Product repository | 8i source and releases, identified by `product_repository` |
-| Metal cluster GitOps repository | The cluster operator's desired state for installing 8i on its infrastructure |
-| Consumer | Any GitHub organization that installs the App, including the vendor itself |
+| Metal vendor | Supplies equipment and cluster capacity. The operator's GitOps repository declares installations on that cluster. |
+| App owner | Publishes [the App catalog](catalog.json) and manages GitHub registration. |
+| Product repository | Contains 8i source and releases. |
+| Consumer | Installs the App and controls repository access, identity and GitOps policy. |
 
-A cluster hosting 8i can serve multiple consuming organizations. Selecting the
-cluster GitOps repository for App access grants no cluster delivery rights.
-A consumer may select other repositories without supplying infrastructure.
-The inspection command reports GitHub installation state only. It never infers
-cluster ownership or a tenant from the selected repository.
+One cluster can host multiple consumers. The App owner may independently
+enroll as a consumer. Hosting, App ownership and installation confer no
+implicit access to each other's resources.
 
-The vendor publishes [the catalog](vendor.json) and owns the App registration.
-Each consumer organization [installs 8i-Agent](https://github.com/apps/8i-agent/installations/new)
-on selected repositories and can suspend, reconfigure or remove its own installation.
-Keep installation IDs, repository selections, tenant mappings and billing records
-in the consumer's private configuration. Do not commit inspection output.
+Consumers [install 8i-Agent](https://github.com/apps/8i-agent/installations/new)
+on selected repositories. Run `python product/github_apps/inspect_consumer.py ORGANIZATION`
+with an authorized GitHub CLI session to compare live permissions and events.
+The command exits nonzero for absent, suspended or divergent installations
+and API errors. The previous vendor field is now app_owner. An empty events
+list means no webhook subscriptions.
 
-Run `python product/github_apps/inspect_consumer.py ORGANIZATION` with a GitHub CLI
-session authorized to list that organization's installations. The read-only
-check compares registration and installation permissions and subscriptions.
-It exits nonzero for missing, suspended or divergent installations and API errors.
+## Optional consumer identity integration
 
-An installation does not imply repository access for a task. Require a live
-installation and repository grant before execution. A tenant binding must match
-the App, organization and installation IDs. Cluster access and reporting opt-in
-are independent. An empty event list means no webhook subscriptions.
+Keep each [Binding](consumer_policy.py) in the consumer's private configuration.
+Select it server-side from the authenticated installation context. Keep the
+metal vendor repository and credentials out of this policy. Do not commit
+inspection output or identity data to this public repository.
+
+The read interface accepts a trusted identity adapter, GitHub grant check and
+policy evaluator. An IdP adapter must verify issuer, signature, audience,
+lifetime and membership, mapping a stable subject into the configured tenant.
+A dedicated issuer or a shared broker with tenant isolation can implement it.
+A group name alone cannot establish membership.
+
+Resolve the policy from the consumer-approved repository ID, commit and path.
+Check the exact target repository ID, commit and path for every read. Pass only
+that file's contents to the agent. Never hand out an installation credential.
+Deny on missing bindings, stale grants, adapter errors or unavailable policy.
+This interface does not activate a runtime integration, grant write access or
+authorize cluster delivery.

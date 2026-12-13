@@ -1,5 +1,5 @@
 {
-  "vendor": "8iops",
+  "app_owner": "8iops",
   "product_repository": "8iops/agent-gitops",
   "apps": {
     "8i-agent": {
