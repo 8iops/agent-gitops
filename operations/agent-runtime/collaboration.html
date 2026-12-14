@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Town browser check</title>
+<style>body{margin:10vh auto;max-width:32em;font:20px system-ui;background:#f5faf8;color:#163f38}strong{letter-spacing:.2em}input,button{padding:.7em;font:inherit}button{background:#164c44;color:white;border:none}output{display:block;margin-top:1em}</style>
+<h1>Browser check</h1>
+<p>Enter the code <strong id="code"></strong> and select Verify.</p>
+<form><input aria-label="Challenge code" autocomplete="off" required maxlength="8">
+<button>Verify</button></form><output aria-live="polite"></output>
+<script>
+const challenge = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8,'0');
+document.querySelector('strong').textContent = challenge;
+document.querySelector('form').onsubmit = event => {
+  event.preventDefault();
+  const ok = document.querySelector('input').value === challenge;
+  document.querySelector('output').textContent = ok ? 'Accepted ' + challenge : 'Try again';
+  if (ok) document.querySelector('button').disabled = true;
+};
+</script></html>
