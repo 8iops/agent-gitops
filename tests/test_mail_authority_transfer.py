@@ -15,6 +15,10 @@ def test_mail_transfer_preserves_exact_accepted_objects_and_manager():
     original = list(yaml.safe_load_all(source))
     target = list(yaml.safe_load_all((ROOT / 'releases/agent-runtime-domain-mail-system/resources.yaml').read_text()))
     expected = copy.deepcopy(original)
+    # Only Atlantic may claim the public SMTP address.
+    direct = next(obj for obj in expected if obj['kind'] == 'Service'
+                  and obj['metadata']['name'] == 'stalwart-direct-mail')
+    assert direct['spec'].pop('externalIPs') == ['2.28.106.230']
     webmail = next(obj for obj in expected if obj['kind'] == 'Deployment' and obj['metadata']['name'] == 'stalwart-webmail')
     env = webmail['spec']['template']['spec']['containers'][0]['env']
     env.insert(0, env.pop(next(i for i, item in enumerate(env) if item['name'] == 'OAUTH_ONLY')))
