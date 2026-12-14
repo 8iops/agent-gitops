@@ -57,7 +57,7 @@ def installation_task(api, binding, action):
         desired = target["desired"] if action == "reconcile" else before
         if action == "verify":
             require(set(grant.repositories) == set(before))
-        require(grant.slug in ("8i-pulsar", "8i-redshift"))
+        require(grant.slug in CATALOG["apps"] and grant.slug != "8i-agent")
         def bounded(method, path, data):
             require(method == "GET" or (action in ("reconcile", "roundtrip") and method == "PATCH"))
             return api(method, path, data)
@@ -89,7 +89,7 @@ def installation_task(api, binding, action):
 
 
 def run(slug, binding, pem, action):
-    require(slug in ("8i-pulsar", "8i-redshift", "8i-installer") and binding["slug"] == slug)
+    require((slug == "8i-installer" or (slug in CATALOG["apps"] and slug != "8i-agent")) and binding["slug"] == slug)
     installer = slug == "8i-installer"
     app_id = binding["app_id"]
     installation = binding["installation_id"]
