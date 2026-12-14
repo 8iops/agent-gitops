@@ -28,7 +28,8 @@ def authorize(slug, binding):
         require(slug == "8i-pulsar" and not delivery)
     else:
         require(actor == "re8ch-enterprise-delivery[bot]" and
-                re.fullmatch(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", delivery))
+                os.environ["GITHUB_WORKFLOW_REF"] == "8iops/agent-gitops/.github/workflows/agent-town-task.yml@refs/heads/main" and
+                re.fullmatch(r"product-unit-[0-9a-f]{32}", delivery))
     opener = build_opener(NoRedirect())
     url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
     require(url.startswith("https://"))
