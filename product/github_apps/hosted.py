@@ -114,8 +114,10 @@ def run(slug, binding, pem, action):
         scope = {}
     else:
         require(inst["target_type"] == "Organization" and inst["account"]["id"] == binding["org_id"])
-        require(inst["account"]["login"] == binding["org"] and inst["repository_selection"] == "selected")
+        require(inst["account"]["login"] == binding["org"] and inst["repository_selection"] in ("selected", "all"))
         scope = {"repository_ids": [binding["repo_id"]], "permissions": {"issues": "write" if collaboration else "read"}}
+        if collaboration:
+            scope["permissions"].update({"pull_requests": "read", "actions": "read"})
     access = auth("POST", prefix + "/access_tokens", scope)
     require(access["token"])
     api = github_api(access["token"])
