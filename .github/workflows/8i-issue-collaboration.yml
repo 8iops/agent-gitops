@@ -2,15 +2,15 @@ name: 8i verified Issue collaboration
 on:
   workflow_dispatch:
     inputs:
-      delivery:
-        description: Signed Collaboration delivery ID, empty only for the initial label
+      issue_url:
+        description: GitHub Issue URL in the consumer installation
         type: string
-        default: ''
+        required: true
 permissions:
   contents: read
   id-token: write
 concurrency:
-  group: pillars-network-499
+  group: eighti-${{ inputs.issue_url }}
   cancel-in-progress: false
 jobs:
   pulsar:
@@ -25,7 +25,7 @@ jobs:
       - name: Verify pinned installation and execute protected task
         env:
           APP_IDENTITY: 8i-pulsar
-          DELIVERY: ${{ inputs.delivery }}
+          ISSUE_URL: ${{ inputs.issue_url }}
           APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
           APP_BINDING: ${{ secrets.APP_BINDING }}
           REQUESTED_ACTION: collaborate
@@ -44,7 +44,6 @@ jobs:
           if-no-files-found: error
   redshift:
     needs: pulsar
-    if: inputs.delivery != '' && github.actor == 're8ch-enterprise-delivery[bot]'
     environment: 8i-redshift
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -55,7 +54,7 @@ jobs:
       - name: Verify pinned installation and execute protected task
         env:
           APP_IDENTITY: 8i-redshift
-          DELIVERY: ${{ inputs.delivery }}
+          ISSUE_URL: ${{ inputs.issue_url }}
           APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
           APP_BINDING: ${{ secrets.APP_BINDING }}
           REQUESTED_ACTION: collaborate

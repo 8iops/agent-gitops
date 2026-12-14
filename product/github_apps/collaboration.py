@@ -7,29 +7,19 @@ from urllib.request import Request, build_opener
 
 from .installer import NoRedirect, require
 
-REPO = "pillars-infra/network-gitops"
-ROOT = "/repos/" + REPO
-ISSUE = ROOT + "/issues/499"
 AUD = "https://auth.re8ch.com/auth/v1/job-decision"
-MARK = "<!-- eighti:AT-007b927-05:580:v1 -->"
-PULSAR = "8i-pulsar[bot]"
-RED = "8i-redshift[bot]"
+
+
+def target(binding, url):
+    repo = binding["org"] + "/" + binding["repo"]
+    match = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/issues/([1-9][0-9]*)", url)
+    require(match and match[1] == repo)
+    return repo, int(match[2])
 
 
 def authorize(slug, binding):
-    require(slug in ("8i-pulsar", "8i-redshift"))
-    require(binding["org"] == "pillars-infra" and binding["repo"] == "network-gitops")
-    require(binding["repo_id"] == 1435935851 and binding["org_id"] == 334604858)
+    repo, number = target(binding, os.environ["ISSUE_URL"])
     require(os.environ["GITHUB_REF"] == "refs/heads/main")
-    actor = os.environ["GITHUB_ACTOR"]
-    wake = actor == "Woomou"
-    delivery = os.environ.get("DELIVERY", "")
-    if wake:
-        require(slug == "8i-pulsar" and not delivery)
-    else:
-        require(actor == "re8ch-enterprise-delivery[bot]" and
-                os.environ["GITHUB_WORKFLOW_REF"] == "8iops/agent-gitops/.github/workflows/agent-town-task.yml@refs/heads/main" and
-                re.fullmatch(r"(?:product-unit-[0-9a-f]{32}|collaboration-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})", delivery))
     opener = build_opener(NoRedirect())
     url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
     require(url.startswith("https://"))
@@ -40,60 +30,65 @@ def authorize(slug, binding):
     with opener.open(Request(AUD, data=b"", headers={"Authorization": "Bearer " + token}), timeout=15) as response:
         grant = json.load(response)
     require(grant == {"environment": slug, "run": os.environ["GITHUB_RUN_ID"],
-                      "sha": os.environ["GITHUB_SHA"], "consumer": "pillars-infra",
-                      "repository": REPO, "issue": "6836746671", "app": str(binding["app_id"]),
-                      "operation": "wake" if wake else "reply"})
-    return "wake" if wake else "reply"
+                      "sha": os.environ["GITHUB_SHA"], "consumer": binding["org"],
+                      "repository": repo, "issue": "*", "app": str(binding["app_id"]),
+                      "operation": "reply"})
+    return repo, number
 
 
-def handoff(api, slug, mode):
-    issue = api("GET", ISSUE, None)
-    require(issue["id"] == 6836746671 and issue["state"] == "open" and "pull_request" not in issue)
-    require("AT-007b927-05" in issue["body"])
-    labels = {v["name"] for v in issue["labels"]}
-    if mode == "wake":
-        require(slug == "8i-pulsar" and "agent:working" not in labels)
-        result = api("POST", ISSUE + "/labels", {"labels": ["agent:working"]})
-        require(any(v["name"] == "agent:working" for v in result))
-        return {"task": "wake", "issue": 499}
-    require(mode == "reply" and "agent:working" in labels)
-    require(issue["comments"] < 100)
-    rows = api("GET", ISSUE + "/comments?per_page=100", None)
-    require(len(rows) < 100)
-    def find(actor):
-        found = [v for v in rows if v["user"]["login"] == actor and v["body"].endswith(MARK)]
-        require(len(found) <= 1)
-        return found[0] if found else None
-    prior = find(slug + "[bot]")
-    if prior:
-        return {"task": "already-replied", "comment": prior["id"]}
-    def read(path):
-        with build_opener(NoRedirect()).open(Request("https://api.github.com" + ROOT + path,
-                 headers={"Accept": "application/vnd.github+json"}), timeout=15) as result:
-            return json.load(result)
-    pr = read("/pulls/580")
-    require(pr["base"]["repo"]["full_name"] == REPO and pr["base"]["ref"] == "main")
-    sha = pr["head"]["sha"]
-    require(re.fullmatch("[0-9a-f]{40}", sha))
-    files = {f["filename"] for f in read("/pulls/580/files?per_page=100")}
-    require("installer/src/customer_recipe_schema.rs" in files and
-            "installer/release/prepare_publicedge_api.py" in files)
+def pages(api, path):
+    page = 1
+    while True:
+        rows = api("GET", f"{path}?per_page=100&page={page}", None)
+        yield from rows
+        if len(rows) < 100:
+            break
+        page += 1
+
+
+def handoff(api, slug, task):
+    repo, number = task
+    root = "/repos/" + repo
+    path = root + "/issues/" + str(number)
+    issue = api("GET", path, None)
+    require(issue["number"] == number and issue["state"] == "open" and "pull_request" not in issue)
+    require(issue["html_url"] == f"https://github.com/{repo}/issues/{number}")
+    marker = f"<!-- eighti:issue:{issue['id']}:v1 -->"
+    previous = {row["user"]["login"]: row for row in pages(api, path + "/comments")
+                if row["body"].endswith(marker)}
+    actor = slug + "[bot]"
+    if actor in previous:
+        return {"task": "already-replied", "comment": previous[actor]["id"]}
     if slug == "8i-pulsar":
-        body = (f"AT-007b927-05 · 已核对 #580 的 `{sha[:12]}`。改动覆盖客户配方校验和 PublicEdge API 升级准备。"
-                "请 Redshift 复核同一提交的原生构建、测试及客户验收边界。来源 #498。")
+        related = set()
+        for event in pages(api, path + "/timeline"):
+            source = (event.get("source") or {}).get("issue") or {}
+            if source.get("pull_request") and source.get("repository_url") == "https://api.github.com" + root:
+                related.add(source["number"])
+        summary = []
+        for pr in sorted(related):
+            value = api("GET", root + "/pulls/" + str(pr), None)
+            summary.append(f"#{pr} " + ("已合并" if value.get("merged") else value["state"]))
+        scope = "关联 PR 的当前状态为 " + "、".join(summary) if summary else "时间线里还没有找到本仓库关联的 PR"
+        body = f"{scope}。请 Redshift 独立检查默认分支上的执行结果，确认还有哪些验证待做。"
     else:
-        previous = find(PULSAR)
-        require(slug == "8i-redshift" and previous and sha[:12] in previous["body"])
-        checks = read("/commits/" + sha + "/check-runs?per_page=100")["check_runs"]
-        relevant = [c for c in checks if c["name"] in ("rust","render") or c["name"].startswith("native (")]
-        require(relevant)
-        passed = sum(c["conclusion"] == "success" for c in relevant)
-        body = (f"AT-007b927-05 · 复核 [Pulsar 的交接](https://github.com/{REPO}/issues/499#issuecomment-{previous['id']})。"
-                f"#580 `{sha[:12]}` 的原生构建、Rust 和渲染检查中，{passed}/{len(relevant)} 项通过。"
-                "生产验收还需客户升级回执、权威 DNS 和公网 HTTPS 探测，暂不标记完成。")
-    body += "\n\n" + MARK
-    created = api("POST", ISSUE + "/comments", {"body": body})
-    row = api("GET", ROOT + "/issues/comments/" + str(created["id"]), None)
-    require(row["body"] == body and row["user"]["login"] == slug + "[bot]" and
-            row["issue_url"] == "https://api.github.com" + ISSUE)
-    return {"task": "reply", "comment": row["id"], "source": sha}
+        prior = previous.get("8i-pulsar[bot]")
+        require(slug == "8i-redshift" and prior)
+        branch = api("GET", root, None)["default_branch"]
+        runs = api("GET", root + "/actions/runs?" + urlencode({"branch": branch, "per_page": 20}), None)
+        latest = {}
+        for run in runs["workflow_runs"]:
+            latest.setdefault(run["workflow_id"], run)
+        passed = sum(r["conclusion"] == "success" for r in latest.values())
+        links = [f"[运行 {r['id']}](https://github.com/{repo}/actions/runs/{r['id']})"
+                 for r in latest.values() if r["conclusion"] != "success"]
+        body = (f"复核 [Pulsar 的交接]({issue['html_url']}#issuecomment-{prior['id']})。"
+                f"默认分支最近 20 次运行涉及 {len(latest)} 个工作流，其中 {passed} 个最近一次通过。"
+                + ("待核对 " + "、".join(links) + "。" if links else "")
+                + "这些结果只说明分支检查状态，本任务的验收仍需单独确认。")
+    body += "\n\n" + marker
+    created = api("POST", path + "/comments", {"body": body})
+    row = api("GET", root + "/issues/comments/" + str(created["id"]), None)
+    require(row["body"] == body and row["user"]["login"] == actor and
+            row["issue_url"] == "https://api.github.com" + path)
+    return {"task": "reply", "issue": number, "comment": row["id"]}

@@ -1,19 +1,20 @@
 import unittest
 from unittest.mock import Mock
-from product.github_apps.collaboration import handoff, MARK, RED, PULSAR
+from product.github_apps.collaboration import handoff, target
 
 
 class HandoffTests(unittest.TestCase):
-    def test_replay_is_read_only(self):
-        issue = {"id": 6836746671, "state":"open", "body":"AT-007b927-05",
-                 "labels":[{"name":"agent:working"}], "comments":1}
-        for actor in [PULSAR, RED]:
-            api = Mock(side_effect=[issue, [{"user":{"login": actor}, "body":MARK, "id":42}]])
-            self.assertEqual(handoff(api, actor[:-5], "reply")["comment"],42)
-            self.assertTrue(all(c.args[0]=="GET" for c in api.call_args_list))
+    def test_dynamic_issue_and_replay(self):
+        for n in (1, 575, 10001):
+            url = f"https://github.com/customer/project/issues/{n}"
+            task = target({"org": "customer", "repo": "project"}, url)
+            self.assertEqual(task, ("customer/project", n))
+            for role in ("8i-pulsar", "8i-redshift"):
+                api = Mock(side_effect=[{"number": n, "id": n, "state": "open", "html_url": url},
+                    [{"user": {"login": role + "[bot]"}, "body": f"<!-- eighti:issue:{n}:v1 -->", "id": 42}]])
+                self.assertEqual(handoff(api, role, task)["comment"], 42)
+                self.assertTrue(all(c.args[0] == "GET" for c in api.call_args_list))
 
-    def test_refuse_wrong_issue(self):
-        api=Mock(return_value={"id": 1})
+    def test_other_installation(self):
         with self.assertRaises(ValueError):
-            handoff(api,"8i-pulsar","wake")
-        api.assert_called_once()
+            target({"org": "customer", "repo": "project"}, "https://github.com/other/project/issues/1")
