@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
@@ -27,6 +29,19 @@ func registrationRequest(endpoint, domain, service, class string) (*http.Request
 	return req, nil
 }
 
+func registrationTransport(path string) (*http.Transport, error) {
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if path != "" {
+		ca, err := os.ReadFile(path)
+		roots := x509.NewCertPool()
+		if err != nil || !roots.AppendCertsFromPEM(ca) {
+			return nil, errors.New("customer public CA unavailable")
+		}
+		cfg.RootCAs = roots
+	}
+	return &http.Transport{TLSClientConfig: cfg}, nil
+}
+
 func registerService() (string, error) {
 	domain := os.Getenv("EIGHTI_PUBLIC_HOST")
 	req, err := registrationRequest(os.Getenv("EIGHTI_PUBLICEDGE_ORIGIN"), domain, os.Getenv("EIGHTI_PUBLICEDGE_SERVICE"), os.Getenv("EIGHTI_PUBLICEDGE_CLASS"))
@@ -38,7 +53,11 @@ func registerService() (string, error) {
 		return "", errors.New("installation projection unavailable")
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(raw)))
-	c := http.Client{Transport: &http.Transport{}, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	transport, err := registrationTransport(os.Getenv("EIGHTI_PUBLICEDGE_CA_FILE"))
+	if err != nil {
+		return "", err
+	}
+	c := http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := c.Do(req)
 	if err != nil {
 		return "", errors.New("registration transport failed")
