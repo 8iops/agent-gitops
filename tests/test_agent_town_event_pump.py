@@ -124,3 +124,47 @@ def test_managed_pump_skips_hosted_checkpoint_and_claims_only_cube(tmp_path, mon
         pump.cycle()
     assert claims == [cube['taskRef']]
     assert old.read_text() == 'must not read or overwrite'
+
+
+def test_short_managed_lease_renews_before_manifest(monkeypatch):
+    calls = []
+
+    def rpc(name, payload):
+        assert name == 'transition_agent_channel_task'
+        calls.append((payload['p_action'], payload['p_expected_revision']))
+        return {'claimRevision': 12}
+
+    monkeypatch.setattr(pump, 'rpc', rpc)
+    now = pump.dt.datetime.now(pump.dt.timezone.utc)
+    short = task(claimRevision=11, claimExpiresAt=(now + pump.dt.timedelta(seconds=30)).isoformat())
+    pump.prepare_admission(short, {'native_submit_started': True})
+    pump.prepare_admission(task(claimExpiresAt='2099-01-01T00:00:00Z'), {})
+    assert not calls
+    pump.prepare_admission(short, {})
+    assert calls == [('renew', 11)]
+    assert short['claimRevision'] == 12
+
+
+def test_renewal_denial_stops_first_submission(tmp_path, monkeypatch):
+    monkeypatch.setenv('AGENT_TOWN_EXECUTOR_TRANSPORT', 'managed-cube')
+    monkeypatch.setattr(pump, 'CHANNEL', 'pilot')
+    monkeypatch.setattr(pump, 'STATE', tmp_path)
+    monkeypatch.setattr(pump, 'TASK', '')
+    monkeypatch.setattr(pump, 'managed_credentials', lambda: None)
+    monkeypatch.setattr(pump, 'source_envelope', lambda _: {})
+    monkeypatch.setattr(pump, 'execute_managed', lambda *_: pytest.fail('unexpected submit'))
+    expires = pump.dt.datetime.now(pump.dt.timezone.utc) + pump.dt.timedelta(seconds=90)
+    current = task(state='in_progress', claimedBy=pump.AGENT, claimRevision=5,
+                   claimExpiresAt=expires.isoformat(), labels=['executor:managed-cube'])
+
+    def rpc(name, payload):
+        if name == 'agent_bulletin_for_agent':
+            return [current]
+        if name == 'record_agent_heartbeat':
+            return {}
+        assert payload['p_action'] == 'renew'
+        raise ValueError('revision changed')
+
+    monkeypatch.setattr(pump, 'rpc', rpc)
+    with pytest.raises(ValueError, match='revision changed'):
+        pump.cycle()
