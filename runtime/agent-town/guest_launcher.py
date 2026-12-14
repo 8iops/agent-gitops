@@ -47,7 +47,7 @@ def configuration():
 
 def validate(value):
     if (set(value) != {'agentRef', 'runtimeUID', 'userId', 'model', 'cutoff'}
-            or not re.fullmatch(r'centurion-[a-z]+', str(value['agentRef']))
+            or not re.fullmatch(r'centurion-[a-z]+|town-test-(?:courier|host|scout)', str(value['agentRef']))
             or not UUID.fullmatch(str(value['runtimeUID'])) or not UUID.fullmatch(str(value['userId']))
             or value['model'] not in {'gpt-6.1-sol', 'gpt-5.6-sol'}):
         raise ValueError('exact economical managed runtime configuration required')
@@ -93,7 +93,8 @@ def environment(value):
     return {'PATH': '/usr/bin:/bin', 'HOME': '/root', 'PYTHONDONTWRITEBYTECODE': '1',
             'PYTHONNOUSERSITE': '1', 'RE8CH_RELAY_UNIX': '1',
             'RE8CH_AGENT_USER_ID': value['userId'], 'RE8CH_AGENT_RUNTIME_UID': value['runtimeUID'],
-            'RE8CH_AGENT_CUSTODY_ORGANIZATION': 're8ch', 'RE8CH_MCP_ORGANIZATION': 'admin',
+            'RE8CH_AGENT_CUSTODY_ORGANIZATION': 're8ch',
+            'RE8CH_MCP_ORGANIZATION': 're8ch' if value['agentRef'].startswith('town-test-') else 'admin',
             'RE8CH_AGENT_SESSION_FILE': str(ROOT / 'session.json'),
             'RE8CH_TOOLS_ENDPOINT_FILE': str(ROOT / 'tools-endpoint.json'),
             'RE8CH_MODEL_CREDENTIAL_FILE': str(ROOT / 'model-credential.json'),
