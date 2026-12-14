@@ -123,3 +123,32 @@ def test_official_model_id_maps_only_to_its_selected_organization_route(monkeypa
     relay.request(json.dumps({'model':'gpt-6.1-sol'}).encode())
     assert json.loads(requests[0].data)['model']=='ruiqi/gpt-6.1-sol'
     with pytest.raises(ValueError):relay.request(json.dumps({'model':'gpt-6.2-astra'}).encode())
+
+
+@pytest.mark.parametrize('upstream,returned', [(404, 404), (402, 402), (500, 502)])
+def test_response_relay_preserves_upstream_not_found_without_body_or_retry(upstream, returned):
+    calls = []
+
+    class Relay:
+        def request(self, body):
+            calls.append(body)
+            raise urllib.error.HTTPError(module.UPSTREAM, upstream, 'private detail',
+                                         {'X-Debug': 'private'}, io.BytesIO(b'private payload'))
+
+    wire = io.BytesIO()
+
+    class Connection:
+        def makefile(self, mode, *args):
+            return io.BytesIO(b'POST /v1/responses HTTP/1.0\r\nContent-Type: application/json\r\n'
+                              b'Content-Length: 2\r\n\r\n{}')
+
+        def sendall(self, data):
+            wire.write(data)
+
+    module.handler(Relay())(Connection(), ('localhost', 0), None)
+    headers, body = wire.getvalue().split(b'\r\n\r\n', 1)
+    assert int(headers.split()[1]) == returned
+    assert b'private' not in wire.getvalue()
+    assert calls == [b'{}']
+    error = json.loads(body)['error']
+    assert error.get('code') == ('model_upstream_not_found' if upstream == 404 else None)
