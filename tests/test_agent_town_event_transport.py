@@ -18,6 +18,16 @@ t=importlib.util.module_from_spec(SPEC);SPEC.loader.exec_module(t)
 
 
 class PureBoundary(unittest.TestCase):
+ def test_tenant_proof_requires_both_tools(self):
+  ids=dict(runtimeUID='fixture',userId='one')
+  result=dict(readStatus='succeeded',organizationMatched=True,negativeAuthRejected=True)
+  for name in ['town-test-courier','town-test-host','town-test-scout']:
+   self.assertEqual(t.probe_scope(dict(ids,agentRef=name),ids),name)
+   with self.assertRaises(t.Rejected):t.checked_probe(result,name)
+   t.checked_probe(dict(result,sharedTools='mail_query+fetch_issue'),name)
+  with self.assertRaises(t.Rejected):t.probe_scope(dict(ids,agentRef='town-test-extra'),ids)
+  with self.assertRaises(t.Rejected):t.probe_scope(dict(ids,agentRef='town-test-host',userId='two'),ids)
+  self.assertEqual(t.probe_scope(dict(ids,agentRef='centurion-aurora'),ids),'')
  def test_usage_cannot_embed_text_or_credential_fields(self):
   self.assertEqual(t.usage({'total':{'inputTokens':3},'modelContextWindow':None}),{'total':{'inputTokens':3},'modelContextWindow':None})
   for value in ('private-text',{'x':'private-text'},{'x':-1},{'x':float('inf')}):
@@ -122,6 +132,7 @@ class PrivateEvent(unittest.TestCase):
   report=b'RESULT: READY\n';patch=b''
   self.write(records/(self.key+'.report.md'),report);self.write(records/(self.key+'.patch'),patch)
   row=dict(event_id=self.event,task_ref=self.m['taskRef'],source_repository=self.e['source_repository'],source_revision=self.e['source_revision'],source_url=self.e['source_url'],fingerprint=t.sha(json.dumps(self.e,sort_keys=True).encode()),status='completed',task_result='READY',report_sha256=t.sha(report),patch_sha256=t.sha(patch),access_token='must-not-return',token_usage={'total':{'inputTokens':2}})
+  self.write(self.root/'runtime-launcher.json',json.dumps(dict(userId=self.m['userId'],runtimeUID=self.m['runtimeUID'],agentRef='centurion-aurora')).encode())
   proof={**t.proof_binding(self.m),'manifestSHA256':t.sha((self.dir/'manifest.json').read_bytes()),'capturedProbe':{'readStatus':'succeeded','organizationMatched':True,'negativeAuthRejected':True}}
   self.write(self.dir/'tool-probe.json',json.dumps(proof).encode())
   self.write(records/(self.key+'.json'),json.dumps(row).encode());t.action(self.key,'result')

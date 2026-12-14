@@ -28,7 +28,7 @@ const issuer = "https://db-rw.re8ch.com/auth/v1"
 
 var uuid = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
 
-type binding struct{ File, User, Runtime, CustodyOrganization, ActiveOrganization string }
+type binding struct{ File, User, Runtime, CustodyOrganization, ActiveOrganization, TestAgent string }
 type sealed struct {
 	Session struct {
 		Access string `json:"access_token"`
@@ -114,6 +114,7 @@ func (t *authTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 type receipt struct {
+	SharedTools          string   `json:"sharedTools,omitempty"`
 	Tools                []string `json:"tools"`
 	ReadTool             string   `json:"readTool"`
 	ReadStatus           string   `json:"readStatus"`
@@ -197,6 +198,18 @@ func verify(ctx context.Context, b binding, upstream string, base http.RoundTrip
 		return receipt{}, errors.New("active tool organization differs")
 	}
 	out := receipt{Tools: names, ReadTool: "tenant_self_service_capabilities", ReadStatus: "succeeded", OrganizationMatched: true, AuditRefs: []string{}}
+	if b.TestAgent != "" {
+		if b.ActiveOrganization != "re8ch" || !validTestAgent(b.TestAgent) {
+			return receipt{}, errors.New("invalid test guest scope")
+		}
+		if err := checkMailbox(ctx, session, names, b.TestAgent); err != nil {
+			return receipt{}, err
+		}
+		if err := checkGitHub(ctx); err != nil {
+			return receipt{}, err
+		}
+		out.SharedTools = "mail_query+fetch_issue"
+	}
 	for _, key := range []string{"auditRef", "operationId"} {
 		if v, ok := value[key].(string); ok && len(v) < 256 {
 			out.AuditRefs = append(out.AuditRefs, v)
@@ -234,6 +247,7 @@ func main() {
 	flag.StringVar(&b.CustodyOrganization, "custody-organization", "re8ch", "reviewed runtime owner organization")
 	flag.StringVar(&b.ActiveOrganization, "active-organization", "admin", "reviewed active tool organization")
 	flag.StringVar(&endpointFile, "endpoint-file", "", "private native tools resolution metadata (restricted Sandbox)")
+	flag.StringVar(&b.TestAgent, "test-agent", "", "dedicated tenant collaboration role")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "unrecognized probe arguments")

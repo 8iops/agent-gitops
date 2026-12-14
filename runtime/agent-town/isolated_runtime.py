@@ -14,6 +14,8 @@ import threading
 from private_relay import PATHS, listener, root_directory
 
 PORTS = {8766: PATHS['mcp'], 8767: PATHS['model']}
+if os.getenv('AGENT_TOWN_AGENT_REF', '').startswith('town-test-'):
+    PORTS[8768] = '/root/.re8ch/relay/github.sock'
 CODE = Path('/opt/agent-town')
 HOME = Path('/state/aurora')
 

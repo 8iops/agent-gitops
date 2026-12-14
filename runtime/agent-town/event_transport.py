@@ -141,18 +141,30 @@ def usage(value,depth=0):
 def proof_binding(m):
  return {k:m[k] for k in ('eventId','eventSHA','envelopeSHA','authorizationId','runtimeUID','userId','taskRef','sourceRepository','sourceRevision')}
 
-def owned_probe(fd,m,fingerprint):
- binding=proof_binding(m);binding['manifestSHA256']=fingerprint
+def probe_scope(config,m):
+ need(config.get('runtimeUID')==m['runtimeUID'] and config.get('userId')==m['userId'])
+ name=config.get('agentRef','')
+ if name in ('town-test-courier','town-test-host','town-test-scout'):return name
+ need(re.fullmatch('centurion-[a-z]+',name))
+ return ''
+
+def checked_probe(result,agent):
+ need(result.get('readStatus')=='succeeded' and result.get('organizationMatched') is True and result.get('negativeAuthRejected') is True)
+ if agent:need(result.get('sharedTools')=='mail_query+fetch_issue')
+
+def owned_probe(fd,m,fingerprint,agent):
+ binding=proof_binding(m);binding['manifestSHA256']=fingerprint;binding['testAgent']=agent
  if exists(fd,'tool-probe.json'):
-  proof=json.loads(read_at(fd,'tool-probe.json',64000));need(all(proof.get(k)==v for k,v in binding.items()));return
+  proof=json.loads(read_at(fd,'tool-probe.json',64000));need(all(proof.get(k)==v for k,v in binding.items()));checked_probe(proof['capturedProbe'],agent);return
  binary=Path('/opt/agent-tools/agent-tool-probe');s=binary.lstat()
  need(stat.S_ISREG(s.st_mode) and s.st_uid==0 and not stat.S_IMODE(s.st_mode)&0o022)
  args=[str(binary),'--runtime-uid',m['runtimeUID'],'--user-id',m['userId'],'--custody-organization','re8ch',
-  '--active-organization','admin','--session-file',str(ROOT/'session.json'),'--endpoint-file',str(ROOT/'tools-endpoint.json')]
+  '--active-organization','re8ch' if agent else 'admin','--session-file',str(ROOT/'session.json'),'--endpoint-file',str(ROOT/'tools-endpoint.json')]
+ if agent:args+=['--test-agent',agent]
  cp=subprocess.run(args,env={'PATH':'/usr/bin:/bin','HOME':'/root'},cwd='/',stdin=subprocess.DEVNULL,
   stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=125)
  need(cp.returncode==0 and len(cp.stdout)<=48000)
- result=json.loads(cp.stdout);need(result.get('readStatus')=='succeeded' and result.get('organizationMatched') is True and result.get('negativeAuthRejected') is True)
+ result=json.loads(cp.stdout);checked_probe(result,agent)
  atomic(fd,'tool-probe.json',{**binding,'capturedProbe':result})
 
 def probe_commitment(root,m):
@@ -163,7 +175,8 @@ def probe_commitment(root,m):
    raw=read_at(event,'tool-probe.json',64000);proof=json.loads(raw)
    need(all(proof.get(k)==v for k,v in proof_binding(m).items()))
    manifest=read_at(event,'manifest.json',16000);need(proof.get('manifestSHA256')==sha(manifest))
-   result=proof['capturedProbe'];need(result.get('readStatus')=='succeeded' and result.get('organizationMatched') is True and result.get('negativeAuthRejected') is True)
+   agent=probe_scope(json.loads(read_at(root,'runtime-launcher.json',8192)),m)
+   need(proof.get('testAgent','')==agent);checked_probe(proof['capturedProbe'],agent)
    return 'own-mcp-read:'+sha(raw)
   finally:os.close(event)
  finally:os.close(events)
@@ -320,7 +333,7 @@ def execute_worker(event,global_lock,event_lock):
     env={'PATH':'/usr/bin:/bin','HOME':'/root'},cwd='/',stdin=subprocess.DEVNULL,
     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=35)
   need(started.returncode==0)
-  owned_probe(fd,m,fingerprint)
+  owned_probe(fd,m,fingerprint,probe_scope(config,m))
   atomic(fd,'dispatch.json',{'manifestSHA256':fingerprint,'requestSHA256':m['envelopeSHA']})
   atomic(fd,'transport-receipt.json',base_reply(m,'running',True))
   private_uds(e)

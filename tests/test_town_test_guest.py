@@ -37,11 +37,15 @@ def test_guest_scope(name):
     test = name.startswith('town-test-')
     assert env['RE8CH_MCP_ORGANIZATION'] == ('re8ch' if test else 'admin')
     env['AGENT_TOWN_RE8CH_MCP_URL'] = 'http://127.0.0.1:8766/mcp'
-    with patch.dict(os.environ, env, clear=True), patch.object(bridge.subprocess, 'Popen') as launch, \
+    if test:
+        env['AGENT_TOWN_ISOLATED_GUEST'] = '1'
+    with patch.dict(os.environ, env, clear=True), patch.object(os, 'geteuid', return_value=0), patch.object(bridge.subprocess, 'Popen') as launch, \
             patch.object(bridge.AppServer, 'request'), patch.object(bridge.AppServer, 'write'):
         bridge.AppServer()
         args = launch.call_args.args[0]
         assert 'mcp_servers.re8ch_tenant.required=true' in args
+        assert ('mcp_servers.github.required=true' in args) == test
+        assert ('mcp_servers.github.enabled_tools=["fetch_issue"]' in args) == test
         assert any('re8ch_admin' in a for a in args) == (not test)
         if test:
             os.environ['RE8CH_MCP_ORGANIZATION'] = 'admin'
