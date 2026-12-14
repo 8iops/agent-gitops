@@ -49,8 +49,9 @@ def sealed_session():
         raise BoundaryError('exact agent identity binding is required')
     if not all(re.fullmatch(r'[a-z][a-z0-9-]{0,62}', v) for v in (custody_org, organization)):
         raise BoundaryError('reviewed custody and tool organizations are required')
-    if custody_org != 're8ch' or organization != 'admin':
-        raise BoundaryError('reviewed RE8CH runtime/admin binding required')
+    tenant_only = os.getenv('AGENT_TOWN_AGENT_REF', '').startswith('town-test-')
+    if custody_org != 're8ch' or organization != ('re8ch' if tenant_only else 'admin'):
+        raise BoundaryError('reviewed RE8CH runtime binding required')
     filename = os.environ.get('RE8CH_AGENT_SESSION_FILE', '')
     if not filename or not Path(filename).is_absolute():
         raise BoundaryError('private session file is required')
@@ -118,8 +119,8 @@ class Proxy:
         if self.endpoint_file:
             from controlled_endpoint import lease
             lease(self.endpoint_file, 'tools.service.re8ch.com')
-        access, refresh, _ = sealed_session()
-        if organization not in CONTEXT_PATHS.values():
+        access, refresh, scope = sealed_session()
+        if organization not in CONTEXT_PATHS.values() or (scope == 're8ch' and organization != scope):
             raise BoundaryError('unreviewed tool organization')
         session_id = headers.get('Mcp-Session-Id')
         session_key = (organization, session_id)
