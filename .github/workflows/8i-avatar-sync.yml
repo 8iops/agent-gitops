@@ -1,0 +1,68 @@
+name: 8i Installer avatar sync
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - product/github_apps/catalog.json
+      - product/github_apps/avatars.py
+      - runtime/8i/internal/portrait/**
+      - .github/workflows/8i-avatar-sync.yml
+  schedule:
+    - cron: '27 2 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: eighti-avatar-sync
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.repository == '8iops/agent-gitops' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      drift: ${{ steps.check.outputs.drift }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y librsvg2-bin python3-pil
+      - id: check
+        env:
+          BROWSER_ENABLED: ${{ vars.EIGHTI_AVATAR_BROWSER }}
+        run: /usr/bin/python3 product/github_apps/avatars.py
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error
+  repair:
+    needs: inspect
+    if: needs.inspect.outputs.drift == 'true' && vars.EIGHTI_AVATAR_BROWSER == 'enabled'
+    runs-on: [self-hosted, eighti-avatar-browser]
+    environment: 8i-avatar-browser
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 product/github_apps/avatars.py --repair
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error
