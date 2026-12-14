@@ -29,7 +29,7 @@ def authorize(slug, binding):
     else:
         require(actor == "re8ch-enterprise-delivery[bot]" and
                 os.environ["GITHUB_WORKFLOW_REF"] == "8iops/agent-gitops/.github/workflows/agent-town-task.yml@refs/heads/main" and
-                re.fullmatch(r"product-unit-[0-9a-f]{32}", delivery))
+                re.fullmatch(r"(?:product-unit-[0-9a-f]{32}|collaboration-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})", delivery))
     opener = build_opener(NoRedirect())
     url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
     require(url.startswith("https://"))
