@@ -12,6 +12,15 @@ resources:
 - compocv-cube-test.yaml
 - dissosy-resources.yaml
 patches:
+# The retired compatibility service must not intercept the external MX address.
+- target:
+    version: v1
+    kind: Service
+    namespace: mail-system
+    name: stalwart-direct-mail
+  patch: |-
+    - op: remove
+      path: /spec/externalIPs
 - path: postgresql-provider-profile-image-patch.yaml
 - path: catalog-runtime-rotation-patch.yaml
 - path: agent-session-custody-env-patch.yaml
