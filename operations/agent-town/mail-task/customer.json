@@ -1,0 +1,17 @@
+{
+  "host": "id.re8ch.com",
+  "domain": "re8ch.com",
+  "reportOwner": "harry",
+  "peers": [
+    "aurora",
+    "eclipse",
+    "magnetar",
+    "nebula",
+    "pulsar",
+    "quasar",
+    "redshift",
+    "solaris",
+    "supernova",
+    "zenith"
+  ]
+}
