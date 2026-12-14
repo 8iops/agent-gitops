@@ -18,3 +18,17 @@ class HandoffTests(unittest.TestCase):
     def test_other_installation(self):
         with self.assertRaises(ValueError):
             target({"org": "customer", "repo": "project"}, "https://github.com/other/project/issues/1")
+
+    def test_address(self):
+        from product.github_apps.collaboration import addressed, BOTS
+        for a, b in (tuple(BOTS), tuple(reversed(BOTS))):
+            row = dict(body=f"@{b}[bot] review", user=dict(login=a+"[bot]", type="Bot", id=BOTS[a]))
+            self.assertEqual(addressed(row), b)
+            self.assertIsNone(addressed(dict(row, body="@"+a)))
+            self.assertIsNone(addressed(dict(row, body="> @"+b)))
+            row["user"]["id"] = 1
+            self.assertIsNone(addressed(row))
+            row.update(user=dict(type="User"), author_association="NONE")
+            self.assertIsNone(addressed(row))
+            row.update(author_association="MEMBER")
+            self.assertEqual(addressed(row), b)
