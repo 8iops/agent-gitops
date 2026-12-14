@@ -21,7 +21,7 @@ spec:
     metadata:
       labels: *id001
       annotations:
-        products.8iops.com/source-revision: 2515b055ee3bb7f40b41f98fe2c63c849cabb056
+        products.8iops.com/source-revision: bb244d76cefa78df0e0dcf3cfa000b2e20a461d3
     spec:
       nodeSelector:
         kubernetes.io/arch: amd64
@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: runtime
-        image: ghcr.io/8iops/8i-runtime@sha256:d3cfcb64c3d66af6d8d68a48f771963ee9d2fdb42b7d4a47740b3b64fb10c0bd
+        image: ghcr.io/8iops/8i-runtime@sha256:b6960837541f2563cf29746ee3e0f068f26afbba966dbce50e71709b61ecb89b
         ports:
         - name: http
           containerPort: 8080
