@@ -1,73 +1,26 @@
-name: 8i verified Issue collaboration
-on:
-  workflow_dispatch:
-    inputs:
-      issue_url:
-        description: GitHub Issue URL in the consumer installation
-        type: string
-        required: true
-permissions:
-  contents: read
-  id-token: write
-concurrency:
-  group: eighti-${{ inputs.issue_url }}
-  cancel-in-progress: false
+name: Export public agent portraits
+on: workflow_dispatch
+permissions: {contents: read}
 jobs:
-  pulsar:
-    if: github.ref == 'refs/heads/main' && github.repository == '8iops/agent-gitops'
-    environment: 8i-pulsar
+  export:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Verify pinned installation and execute protected task
-        env:
-          APP_IDENTITY: 8i-pulsar
-          ISSUE_URL: ${{ inputs.issue_url }}
-          APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
-          APP_BINDING: ${{ secrets.APP_BINDING }}
-          REQUESTED_ACTION: collaborate
-        run: python3 -m product.github_apps.hosted
-      - name: Preserve workflow failure evidence
-        if: failure()
-        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
-
-          '
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with: {go-version-file: runtime/8i/go.mod}
+      - run: |
+          set -eu
+          mkdir portraits
+          cd runtime/8i
+          PORTRAIT_EXPORT="$GITHUB_WORKSPACE/portraits" go test ./internal/portrait
+          cd "$GITHUB_WORKSPACE/portraits"
+          sudo apt-get update -qq
+          sudo apt-get install -y librsvg2-bin imagemagick
+          for f in *.svg; do rsvg-convert "$f" -o "${f%.svg}.png"; done
+          montage -font DejaVu-Sans -pointsize 18 -background '#0d1127' -fill white -label '%t' *.png -tile 5x2 -geometry 200x200+10+14 preview.jpg
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: failure()
         with:
-          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/workflow-failure.json
+          name: eighti-portraits
+          path: portraits/
           retention-days: 30
-          if-no-files-found: error
-  redshift:
-    needs: pulsar
-    environment: 8i-redshift
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Verify pinned installation and execute protected task
-        env:
-          APP_IDENTITY: 8i-redshift
-          ISSUE_URL: ${{ inputs.issue_url }}
-          APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
-          APP_BINDING: ${{ secrets.APP_BINDING }}
-          REQUESTED_ACTION: collaborate
-        run: python3 -m product.github_apps.hosted
-      - name: Preserve workflow failure evidence
-        if: failure()
-        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
-
-          '
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: failure()
-        with:
-          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/workflow-failure.json
-          retention-days: 30
-          if-no-files-found: error
