@@ -15,16 +15,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"time"
 )
 
-const origin = "https://id.re8ch.com"
 const base = "/root/.re8ch"
-
-var peers = map[string]bool{"aurora": true, "eclipse": true, "magnetar": true, "nebula": true, "pulsar": true, "quasar": true, "redshift": true, "solaris": true, "supernova": true, "zenith": true}
 
 type Credential struct{ Origin, Username, Password string }
 type Endpoint struct {
@@ -77,13 +73,13 @@ func privateJSON(path string, v any) error {
 	return json.NewDecoder(io.LimitReader(f, 65537)).Decode(v)
 }
 func validTask(t Task) error {
-	if !peers[t.Agent] || len(t.TaskRef) < 8 || len(t.TaskRef) > 128 || len(t.Subject) < 1 || len(t.Subject) > 180 || len(t.Text) < 1 || len(t.Text) > 32000 || len(t.To) < 1 || len(t.To) > 10 {
+	if !policy.allowed[t.Agent] || len(t.TaskRef) < 8 || len(t.TaskRef) > 128 || len(t.Subject) < 1 || len(t.Subject) > 180 || len(t.Text) < 1 || len(t.Text) > 32000 || len(t.To) < 1 || len(t.To) > 10 {
 		return errors.New("bounded task rejected")
 	}
 	seen := map[string]bool{}
 	for _, a := range t.To {
-		name := strings.TrimSuffix(a, "@re8ch.com")
-		if a != name+"@re8ch.com" || (!peers[name] && name != "harry") || seen[a] || name == t.Agent {
+		name := strings.TrimSuffix(a, suffix)
+		if a != name+suffix || (!policy.allowed[name] && name != policy.ReportOwner) || seen[a] || name == t.Agent {
 			return errors.New("recipient rejected")
 		}
 		seen[a] = true
@@ -91,7 +87,7 @@ func validTask(t Task) error {
 	return nil
 }
 func transport(e Endpoint, now time.Time) (*http.Client, error) {
-	if e.Hostname != "id.re8ch.com" || e.Port != 443 || len(e.Addresses) < 1 || len(e.Addresses) > 4 || !e.ExpiresAt.After(now) || e.ExpiresAt.Sub(now) > 120*time.Second {
+	if e.Hostname != policy.Host || e.Port != 443 || len(e.Addresses) < 1 || len(e.Addresses) > 4 || !e.ExpiresAt.After(now) || e.ExpiresAt.Sub(now) > 120*time.Second {
 		return nil, errors.New("fresh exact JMAP resolution required")
 	}
 	for _, a := range e.Addresses {
@@ -107,7 +103,7 @@ func transport(e Endpoint, now time.Time) (*http.Client, error) {
 		}
 	}
 	tr := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: e.Hostname}, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-		if address != "id.re8ch.com:443" || !time.Now().Before(e.ExpiresAt) {
+		if address != net.JoinHostPort(policy.Host, "443") || !time.Now().Before(e.ExpiresAt) {
 			return nil, errors.New("bounded dial rejected")
 		}
 		var last error
@@ -352,7 +348,7 @@ func (c *client) verify(r *Receipt) error {
 	return nil
 }
 func (c *client) receive(t Task) error {
-	if !regexp.MustCompile(`^<town-[a-f0-9]{64}@re8ch\.com>$`).MatchString(t.ReceiveMessageID) || !peers[t.Sender] || t.Sender == t.Agent {
+	if !messageID.MatchString(t.ReceiveMessageID) || !policy.allowed[t.Sender] || t.Sender == t.Agent {
 		return errors.New("peer receipt selector rejected")
 	}
 	d, e := c.call("Email/query", map[string]any{"filter": map[string]any{"header": []string{"Message-ID", t.ReceiveMessageID}}, "limit": 2})
@@ -376,7 +372,7 @@ func (c *client) receive(t Task) error {
 	sender, recipient := false, false
 	for _, value := range from {
 		m, _ := value.(map[string]any)
-		sender = sender || m["email"] == t.Sender+"@re8ch.com"
+		sender = sender || m["email"] == t.Sender+suffix
 	}
 	for _, value := range to {
 		m, _ := value.(map[string]any)
@@ -406,7 +402,7 @@ func run() error {
 	if e = privateJSON(base+"/jmap-credential.json", &credential); e != nil {
 		return e
 	}
-	if credential.Origin != origin || credential.Username != t.Agent+"@re8ch.com" || !strings.HasPrefix(credential.Password, "app_") {
+	if credential.Origin != origin || credential.Username != t.Agent+suffix || !strings.HasPrefix(credential.Password, "app_") {
 		return errors.New("mailbox credential owner rejected")
 	}
 	var endpoint Endpoint
@@ -427,7 +423,7 @@ func run() error {
 	}
 	sum := sha256.Sum256(raw)
 	digest := hex.EncodeToString(sum[:])
-	r := Receipt{TaskRef: t.TaskRef, Agent: t.Agent, MessageID: "<town-" + digest + "@re8ch.com>", State: "planned", Recipients: len(t.To), ContentHash: digest}
+	r := Receipt{TaskRef: t.TaskRef, Agent: t.Agent, MessageID: "<town-" + digest + suffix + ">", State: "planned", Recipients: len(t.To), ContentHash: digest}
 	if os.Args[1] == "check" {
 		return json.NewEncoder(os.Stdout).Encode(r)
 	}

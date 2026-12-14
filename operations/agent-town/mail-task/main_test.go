@@ -12,11 +12,11 @@ import (
 )
 
 func TestBoundedRecipients(t *testing.T) {
-	x := Task{Agent: "aurora", TaskRef: "issue-triage-740", To: []string{"harry@re8ch.com", "zenith@re8ch.com"}, Subject: "Task report", Text: "Evidence only"}
+	x := Task{Agent: policy.Peers[0], TaskRef: "issue-triage-740", To: []string{policy.ReportOwner + suffix}, Subject: "Task report", Text: "Evidence only"}
 	if e := validTask(x); e != nil {
 		t.Fatal(e)
 	}
-	for _, bad := range []string{"outside@example.com", "aurora@re8ch.com", "harry@re8ch.com\r\nBcc:outside@example.com"} {
+	for _, bad := range []string{"outside@invalid", x.Agent + suffix, policy.ReportOwner + suffix + "\r\nBcc:outside@example.com"} {
 		x.To = []string{bad}
 		if validTask(x) == nil {
 			t.Fatal("unbounded recipient accepted")
@@ -25,7 +25,7 @@ func TestBoundedRecipients(t *testing.T) {
 }
 func TestExactPublicDeadline(t *testing.T) {
 	now := time.Now()
-	x := Endpoint{Hostname: "id.re8ch.com", Port: 443, Addresses: []string{"8.8.8.8"}, ExpiresAt: now.Add(time.Minute)}
+	x := Endpoint{Hostname: policy.Host, Port: 443, Addresses: []string{"8.8.8.8"}, ExpiresAt: now.Add(time.Minute)}
 	if _, e := transport(x, now); e != nil {
 		t.Fatal(e)
 	}
@@ -46,7 +46,7 @@ func TestExactPublicDeadline(t *testing.T) {
 func TestPrivateCustodyRejectsSymlinkAndPermissions(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "credential")
-	if e := os.WriteFile(p, []byte(`{"Username":"aurora@re8ch.com"}`), 0644); e != nil {
+	if e := os.WriteFile(p, []byte(`{"Username":"one@example.org"}`), 0644); e != nil {
 		t.Fatal(e)
 	}
 	var c Credential
@@ -81,12 +81,30 @@ func TestUnknownSubmissionNeverResends(t *testing.T) {
 		body := `{"methodResponses":[["` + method + `",{"ids":[]},"task"]]}`
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
 	})}}
-	r := Receipt{State: "submission-attempted", EmailID: "original", MessageID: "<town-marker@re8ch.com>"}
+	r := Receipt{State: "submission-attempted", EmailID: "original", MessageID: "<town-marker@example.org>"}
 	e := c.deliver(Task{}, &r, filepath.Join(t.TempDir(), "receipt"))
 	if e == nil || !strings.Contains(e.Error(), "no automatic resend") {
 		t.Fatalf("unknown result was not retained: %v", e)
 	}
 	if len(calls) != 2 {
 		t.Fatalf("unexpected calls %v", calls)
+	}
+}
+
+func TestCustomerProfile(t *testing.T) {
+	const profile = `{"host":"jmap.example.org","domain":"example.net","reportOwner":"reports","peers":["one","two"]}`
+	p, err := parseProfile([]byte(profile))
+	if err != nil || !p.allowed["two"] || p.allowed["reports"] {
+		t.Fatal("independent customer rejected")
+	}
+	for _, bad := range []string{"127.0.0.1", "evil.example.org/path", "user@host.example", "host.example:443", "*.example.org"} {
+		if _, err := parseProfile([]byte(strings.Replace(profile, "jmap.example.org", bad, 1))); err == nil {
+			t.Fatal("invalid origin accepted")
+		}
+	}
+	other := "not-" + policy.Host
+	x := Endpoint{Hostname: other, Port: 443, Addresses: []string{"8.8.8.8"}, ExpiresAt: time.Now().Add(time.Minute)}
+	if _, err := transport(x, time.Now()); err == nil {
+		t.Fatal("task changed reviewed origin")
 	}
 }
