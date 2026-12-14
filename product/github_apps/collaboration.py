@@ -58,6 +58,8 @@ def addressed(row):
     user = row["user"]
     if user["type"] == "User" and row["author_association"] in {"OWNER", "MEMBER", "COLLABORATOR"}:
         return dest
+    if user["type"] != "Bot":
+        return None
     for name, uid in BOTS.items():
         if name != dest and user["login"] == name + "[bot]" and user["id"] == uid:
             return dest
