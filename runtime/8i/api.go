@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/8iops/agent-gitops/runtime/8i/internal/portrait"
 )
 
 type APIError struct {
@@ -268,7 +270,7 @@ func (r *Runtime) agents(ctx context.Context, p Principal) (any, error) {
 		if e = rows.Scan(&ref, &name, &cat, &at, &state, &started, &expires); e != nil {
 			return nil, e
 		}
-		out = append(out, map[string]any{"agentRef": ref, "displayName": name, "activityCategory": cat, "heartbeatAt": at, "state": state, "statusStartedAt": started, "expiresAt": expires})
+		out = append(out, map[string]any{"agentRef": ref, "displayName": name, "avatarUrl": portrait.URL(name), "activityCategory": cat, "heartbeatAt": at, "state": state, "statusStartedAt": started, "expiresAt": expires})
 	}
 	return map[string]any{"organizationRef": p.Organization, "agents": out}, rows.Err()
 }
