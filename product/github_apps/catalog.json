@@ -350,6 +350,42 @@
         "statuses": "write"
       },
       "events": []
+    },
+    "8i-courier": {
+      "id": 6221064,
+      "benchmark": true,
+      "permissions": {
+        "discussions": "write",
+        "issues": "write",
+        "metadata": "read",
+        "organization_projects": "write",
+        "pull_requests": "write"
+      },
+      "events": []
+    },
+    "8i-host": {
+      "id": 6221069,
+      "benchmark": true,
+      "permissions": {
+        "discussions": "write",
+        "issues": "write",
+        "metadata": "read",
+        "organization_projects": "write",
+        "pull_requests": "write"
+      },
+      "events": []
+    },
+    "8i-scout": {
+      "id": 6221075,
+      "benchmark": true,
+      "permissions": {
+        "discussions": "write",
+        "issues": "write",
+        "metadata": "read",
+        "organization_projects": "write",
+        "pull_requests": "write"
+      },
+      "events": []
     }
   }
 }

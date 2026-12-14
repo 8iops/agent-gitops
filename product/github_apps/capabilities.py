@@ -99,6 +99,8 @@ def overlay(inventory, prefix):
     for app in inventory:
         slug = app["app"]
         role = slug.removeprefix(prefix + "-") if slug.startswith(prefix + "-") else None
+        if CATALOG["apps"].get(slug, {}).get("benchmark"):
+            continue
         if slug in CATALOG["apps"] and slug != "8i-agent":
             role = "agent"
         if role not in profiles or role in ("installer", None) or app["suspended"]:
@@ -113,7 +115,8 @@ def overlay(inventory, prefix):
 def plan(inventory, prefix):
     """Recognize naming conventions for review only. Never use a slug as authorization."""
     roles = {prefix + "-" + role: role for role in blueprint() if role not in ("agent", "installer")}
-    roles.update({slug: "agent" for slug in CATALOG["apps"] if slug != "8i-agent"})
+    roles.update({slug: "agent" for slug, spec in CATALOG["apps"].items()
+                  if slug != "8i-agent" and not spec.get("benchmark")})
     matches = {roles[a["app"]]: a for a in inventory if a["app"] in roles
                and not a["suspended"] and roles[a["app"]] != "agent"}
     result = {}
