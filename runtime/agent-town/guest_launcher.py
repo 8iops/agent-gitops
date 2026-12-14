@@ -128,6 +128,31 @@ def terminate(children):
                 child.kill(); child.wait(timeout=3)
 
 
+def idle_reload(current, children):
+    """Drain only between events, under the same lock as event_transport."""
+    try:
+        candidate = configuration()
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        return current
+    if current == candidate or any(current[k] != candidate[k]
+                                   for k in ('agentRef', 'runtimeUID', 'userId')):
+        return current
+    fd = os.open(ROOT / 'event-agent.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (info.st_uid or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or stat.S_IMODE(info.st_mode) != 0o600):
+            raise ValueError('event lock custody differs')
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return current
+        terminate(children)
+        return candidate
+    finally:
+        os.close(fd)
+
+
 def ensure():
     value = configuration()
     # Only custody-owning processes validate these files; no credential is
@@ -170,6 +195,17 @@ def main():
         raise ValueError('fixed trusted guest launcher required')
     if sys.argv[1:2] == ['--configure']:
         configure(sys.argv[2:]); return
+    if sys.argv[1:] == ['--resume']:
+        # For a trusted post-boot hook. Endpoint leases may arrive after the guest.
+        deadline = time.monotonic() + 120
+        while True:
+            try:
+                ensure()
+                return
+            except Exception:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(5)
     if sys.argv[1:] not in ([], ['--ensure']):
         raise ValueError('fixed trusted guest launcher required')
     if sys.argv[1:] == ['--ensure']:
@@ -203,7 +239,15 @@ def main():
                     stderr=subprocess.DEVNULL, close_fds=True)
             snapshot(value, 'listening', children)
             while not STOP and all(p.poll() is None for p in children.values()):
-                snapshot(value, 'listening', children); time.sleep(5)
+                snapshot(value, 'listening', children)
+                time.sleep(5)
+                if not STOP:
+                    updated = idle_reload(value, children)
+                    if updated != value:
+                        value = updated
+                        env = environment(value)
+                        delay = 2
+                        break
         except Exception:
             snapshot(value, 'waiting-for-owned-custody', children)
         finally:
