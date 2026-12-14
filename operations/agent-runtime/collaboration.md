@@ -63,3 +63,19 @@ coverage. Adjacent intervals must touch exactly. Future endpoints, gaps,
 overlap, duration discrepancies and receipt reuse across subjects are invalid.
 All 51 cases must match with at least 86,400 seconds of common coverage.
 Per-subject scoring remains diagnostic. Do not publish the private stream.
+
+## Shared guest tools
+
+The three dedicated guests use their own RE8CH tenant sessions. Each host must
+project a separate authenticated GitHub plugin connection for that guest at
+`/root/.re8ch/relay/github.sock` (root, 0600, streamable HTTP at /mcp).
+Expose only fetch_issue for the approved collaboration repository at the host
+boundary. Never share a human token, a socket or a Codex home across guests.
+The model sees only guest loopback. Extra tenant tools can differ by grant.
+
+Before dispatch, the trusted probe requires one Ready workload connection for
+the exact role with mail.read and mail.send. It calls mail_query to list folders
+and fetch_issue to read the collaboration tracking issue. The receipt records
+no message contents, issue body or connection reference. Missing tools block
+dispatch. Sending mail, authenticated App attribution and mention delivery
+still require separate live evidence.
