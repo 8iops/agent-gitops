@@ -11,7 +11,11 @@
         "staleAfterHours": 24,
         "collectionEnabled": false
       },
-      "selectionRef": "modules/8i/components/customers/re8ch.json"
+      "selectionRef": "modules/8i/components/customers/re8ch.json",
+      "legacyDelivery": {
+        "workflow": "agent-runtime-reconcile.yml",
+        "staleAfterHours": 36
+      }
     },
     {
       "id": "atlantic",

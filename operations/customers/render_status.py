@@ -64,6 +64,77 @@ def project(customer,report,evidence,now):
         state='stale' if now-at>dt.timedelta(hours=customer['reporting']['staleAfterHours']+1) else 'reporting'
     return {'id':customer['id'],'name':customer['name'],'relationship':customer['relationship'],'requested':requested(customer),'reporting':state,'staleAfterHours':customer['reporting']['staleAfterHours'],'report':report if enabled else None,'evidenceURL':evidence if enabled else None}
 
+# Shields endpoint badges. Each badge states one fact; none is inferred from another.
+BADGE_CACHE_SECONDS=1800
+NATIVE={'off':('reporting off','lightgrey'),'not_reporting':('not reporting','lightgrey'),'error':('observation error','orange'),
+        'stale':('stale','lightgrey'),'no_receipt':('no native receipt','lightgrey'),'receipt_stale':('native receipt stale','lightgrey'),
+        'applied':('native reconcile applied','brightgreen'),'revoked':('revoked','lightgrey')}
+LEGACY={'delivered':('delivered','brightgreen'),'degraded':('delivered · gate failed','yellow'),'failing':('failing','red'),
+        'stale':('stale','lightgrey'),'unknown':('unknown','lightgrey')}
+
+def badge(label,message,color):
+    return {'schemaVersion':1,'label':label,'message':message,'color':color,'cacheSeconds':BADGE_CACHE_SECONDS}
+
+def hour_of(value):return dt.datetime.strptime(value,'%Y-%m-%dT%H:00Z').replace(tzinfo=dt.timezone.utc)
+
+def native_state(row,now):
+    """Last successful native apply. Observer freshness never refreshes the receipt hour."""
+    if row['reporting']!='reporting':return row['reporting']
+    receipt=row['report']['receipt']
+    if receipt is None:return 'no_receipt'
+    if receipt['outcome']=='revoked':return 'revoked'
+    if now-hour_of(receipt['observedHour'])>dt.timedelta(hours=row['staleAfterHours']+1):return 'receipt_stale'
+    return 'applied'
+
+def usage_message(report):
+    receipt=report['receipt'];parts=[]
+    if receipt and receipt['runtimeArtifact']:
+        source=receipt['runtimeArtifact']['sourceRevision'][:7]
+        parts.append('v'+receipt['installer']['version']+'+'+source)
+    parts.append(report['scope'])
+    parts.append('workload '+report['workloadReadiness'].replace('_',' '))
+    return ' · '.join(parts)
+
+def usage_badge(row):
+    name=row['name']+' usage'
+    if row['reporting']!='reporting':return badge(name,*NATIVE[row['reporting']])
+    return badge(name,usage_message(row['report']),'blue')
+
+def classify_legacy(run,jobs,customer,now,stale_after_hours):
+    """Latest completed main replay, reduced to this customer's delivery jobs."""
+    if not run:return 'unknown'
+    finished=dt.datetime.fromisoformat(run['updated_at'].replace('Z','+00:00'))
+    if now-finished>dt.timedelta(hours=stale_after_hours):return 'stale'
+    mine=[j for j in jobs if j.get('name','').startswith('reconcile (') and ', '+customer+',' in j['name']]
+    if not mine:return 'unknown'
+    bad={'failure','timed_out','cancelled','action_required','startup_failure'}
+    if any(j.get('conclusion') in bad for j in mine):return 'failing'
+    if all(j.get('conclusion')=='success' for j in mine):
+        return 'delivered' if run.get('conclusion')=='success' else 'degraded'
+    return 'unknown'
+
+def latest_legacy(customer,token):
+    if not token:return None,[]
+    def get(path):
+        req=urllib.request.Request('https://api.github.com/repos/8iops/agent-gitops/'+path,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json'})
+        with urllib.request.urlopen(req,timeout=20) as r:return json.load(r)
+    runs=get('actions/workflows/'+customer['legacyDelivery']['workflow']+'/runs?branch=main&status=completed&per_page=1')['workflow_runs']
+    if not runs:return None,[]
+    return runs[0],get('actions/runs/'+str(runs[0]['id'])+'/jobs?per_page=100')['jobs']
+
+def write_badges(out,customer,row,token,now):
+    state=native_state(row,now)
+    (out/(row['id']+'-native.json')).write_text(json.dumps(badge(row['name'],*NATIVE[state]),indent=2)+'\n')
+    (out/(row['id']+'-usage.json')).write_text(json.dumps(usage_badge(row),indent=2)+'\n')
+    row['native']=state
+    if 'legacyDelivery' in customer:
+        try:
+            run,jobs=latest_legacy(customer,token)
+            legacy=classify_legacy(run,jobs,customer['id'],now,customer['legacyDelivery']['staleAfterHours'])
+        except Exception:run,legacy=None,'unknown'
+        (out/(row['id']+'-delivery.json')).write_text(json.dumps(badge(row['name']+' legacy delivery',*LEGACY[legacy]),indent=2)+'\n')
+        row['legacyDelivery']={'state':legacy,'evidenceURL':run['html_url'] if run else None}
+
 def render(out,token,now):
     customers=[]
     for c in registry()['customers']:
@@ -73,7 +144,9 @@ def render(out,token,now):
             except Exception:failed=True
         row=project(c,report,evidence,now)
         if failed:row['reporting']='error'
-        customers.append(row)
+        customers.append((c,row))
     out.mkdir(parents=True,exist_ok=True)
+    for c,row in customers:write_badges(out,c,row,token,now)
+    customers=[row for _,row in customers]
     (out/'index.json').write_text(json.dumps({'schemaVersion':1,'customers':customers},indent=2)+'\n')
 if __name__=='__main__':render(Path(sys.argv[1]),os.environ.get('GH_TOKEN'),dt.datetime.now(dt.timezone.utc))
