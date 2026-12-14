@@ -38,7 +38,7 @@ concurrency:
 
 jobs:
   pulsar:
-    if: github.actor == 're8ch-enterprise-delivery[bot]' && inputs.task_ref == 'github:pillars-infra/network-gitops:499' && inputs.source_repository == 'pillars-infra/network-gitops' && inputs.source_url == 'https://github.com/pillars-infra/network-gitops/issues/499' && startsWith(inputs.run_ref, 'product-unit-') && github.ref == 'refs/heads/main' && github.repository == '8iops/agent-gitops'
+    if: github.actor == 're8ch-enterprise-delivery[bot]' && inputs.task_ref == 'github:pillars-infra/network-gitops:499' && inputs.source_repository == 'pillars-infra/network-gitops' && inputs.source_url == 'https://github.com/pillars-infra/network-gitops/issues/499' && (startsWith(inputs.run_ref, 'product-unit-') || startsWith(inputs.run_ref, 'collaboration-')) && github.ref == 'refs/heads/main' && github.repository == '8iops/agent-gitops'
     permissions: {contents: read, id-token: write}
     concurrency: {group: pillars-499-8i-pulsar, cancel-in-progress: false}
     environment: 8i-pulsar
@@ -101,6 +101,7 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   analyze:
+    if: "!startsWith(inputs.run_ref, 'collaboration-')"
     runs-on: ubuntu-24.04
     environment: re8ch-agent-town
     timeout-minutes: 30
