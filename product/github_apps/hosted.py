@@ -98,6 +98,10 @@ def run(slug, binding, pem, action):
         require(action == "verify" or binding.get("allowed_action") == action)
     if not installer:
         require(CATALOG["apps"][slug]["id"] == app_id)
+    collaboration = action == "collaborate"
+    if collaboration:
+        from .collaboration import authorize, handoff
+        mode = authorize(slug, binding)
     auth = github_api(assertion(pem, app_id))
     app = auth("GET", "/app", None)
     require(app["slug"] == slug and app["id"] == app_id)
@@ -111,7 +115,7 @@ def run(slug, binding, pem, action):
     else:
         require(inst["target_type"] == "Organization" and inst["account"]["id"] == binding["org_id"])
         require(inst["account"]["login"] == binding["org"] and inst["repository_selection"] == "selected")
-        scope = {"repository_ids": [binding["repo_id"]], "permissions": {"issues": "read"}}
+        scope = {"repository_ids": [binding["repo_id"]], "permissions": {"issues": "write" if collaboration else "read"}}
     access = auth("POST", prefix + "/access_tokens", scope)
     require(access["token"])
     api = github_api(access["token"])
@@ -119,8 +123,8 @@ def run(slug, binding, pem, action):
         if installer:
             result = installation_task(api, binding, action)
         else:
-            require(access["permissions"]["issues"] == "read")
-            result = issue_task(api, binding)
+            require(access["permissions"]["issues"] == ("write" if collaboration else "read"))
+            result = handoff(api, slug, mode) if collaboration else issue_task(api, binding)
     finally:
         api("DELETE", "/installation/token", None)
     return dict(result, actor=slug + "[bot]", authenticated=True, revoked=True)
