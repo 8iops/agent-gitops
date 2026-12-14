@@ -57,6 +57,27 @@
           "selectionRef": {
             "type": "string",
             "pattern": "^modules/8i/components/customers/[a-z0-9-]+\\.json$"
+          },
+          "legacyDelivery": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Separate legacy Actions replay shown only as migration history; never substituted for a native receipt.",
+            "properties": {
+              "workflow": {
+                "enum": [
+                  "agent-runtime-reconcile.yml"
+                ]
+              },
+              "staleAfterHours": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 168
+              }
+            },
+            "required": [
+              "workflow",
+              "staleAfterHours"
+            ]
           }
         },
         "required": [

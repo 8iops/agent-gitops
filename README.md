@@ -49,6 +49,29 @@ Your organization owner approves the installation. 8iops maintains one App
 registration across installations. [Connect a consumer](product/github_apps/README.md#hosted-issue-trigger)
 describes the separate identity and policy approval required before activation.
 
+## Customer deployments
+
+| Customer | Last successful native apply | Usage |
+| --- | --- | --- |
+| RE8CH | [![RE8CH native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-native.json)](https://8iops.github.io/agent-gitops/#customers) | [![RE8CH usage](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-usage.json)](customers/USAGE.md) |
+| Atlantic | [![Atlantic native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fatlantic-native.json)](https://8iops.github.io/agent-gitops/#customers) | [![Atlantic usage](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fatlantic-usage.json)](customers/USAGE.md) |
+
+<details>
+<summary>Migration history</summary>
+
+| Customer | Legacy delivery |
+| --- | --- |
+| RE8CH | [![RE8CH legacy delivery](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-delivery.json)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain) |
+| Atlantic | Not delivered by this repository. |
+
+</details>
+
+The native column records the last successful native apply. It does not show
+later attempts, workload health or API traffic. Usage shows only the declared
+coarse summary: installed version, scope and workload readiness. Customers are
+declared in [`customers/customers.json`](customers/customers.json); see the
+[observation contract](customers/USAGE.md).
+
 ## Agent GitOps
 
 <!-- gitops-status:start -->

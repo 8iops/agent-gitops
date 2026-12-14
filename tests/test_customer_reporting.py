@@ -170,3 +170,50 @@ def test_unactivated_collection_never_schedules_environment_or_oidc(tmp_path):
     env={k:v for k,v in os.environ.items() if not k.startswith('ACTIONS_ID_TOKEN') and not k.startswith('CUSTOMER_')}
     result=subprocess.run([sys.executable,'-c',code],cwd=ROOT,env=env,capture_output=True,text=True,check=True)
     assert 'count=0' in result.stdout and json.loads(result.stdout.splitlines()[0].split('=',1)[1])=={'include':[]}
+
+
+def _row(report,state='reporting'):
+    return {'id':'example','name':'Example','reporting':state,'staleAfterHours':24,'report':report}
+
+
+def test_native_badge_tracks_receipt_hour_not_observer_hour():
+    report=runtime_report.summarize(*fixtures()[:2],BINDING,'example',NOW)
+    assert render.native_state(_row(report),NOW)=='applied'
+    assert render.native_state(_row(report),NOW+dt.timedelta(hours=26))=='receipt_stale'
+    report['receipt']=None
+    assert render.native_state(_row(report),NOW)=='no_receipt'
+    for state in ('off','not_reporting','stale','error'):
+        assert render.native_state(_row(None,state),NOW)==state
+        assert render.NATIVE[state][1]!='brightgreen'
+
+
+def test_usage_badge_is_coarse_and_never_green_without_report():
+    report=runtime_report.summarize(*fixtures()[:2],BINDING,'example',NOW)
+    value=render.usage_badge(_row(report))
+    assert value=={'schemaVersion':1,'label':'Example usage','message':'v0.1.0+aaaaaaa · 8i-core · workload ready','color':'blue','cacheSeconds':1800}
+    for private in BINDING.values():assert private not in json.dumps(value)
+    assert render.usage_badge(_row(None,'not_reporting'))['message']=='not reporting'
+
+
+def test_legacy_delivery_reads_only_this_customers_jobs():
+    run={'updated_at':NOW.strftime('%Y-%m-%dT%H:%M:%SZ'),'conclusion':'failure'}
+    ok={'name':'reconcile (release-a, ns, example, agent-runtime)','conclusion':'success'}
+    other={'name':'reconcile (release-b, ns, other, agent-runtime)','conclusion':'failure'}
+    gate={'name':'selection-status','conclusion':'failure'}
+    assert render.classify_legacy(run,[ok,other,gate],'example',NOW,36)=='degraded'
+    assert render.classify_legacy({**run,'conclusion':'success'},[ok],'example',NOW,36)=='delivered'
+    assert render.classify_legacy(run,[{**ok,'conclusion':'failure'}],'example',NOW,36)=='failing'
+    assert render.classify_legacy(run,[other],'example',NOW,36)=='unknown'
+    assert render.classify_legacy(run,[ok],'example',NOW+dt.timedelta(hours=40),36)=='stale'
+    assert render.classify_legacy(None,[],'example',NOW,36)=='unknown'
+
+
+def test_readme_badges_point_at_rendered_endpoints(tmp_path,monkeypatch):
+    monkeypatch.setattr(render,'latest_legacy',lambda *_:(None,[]))
+    render.render(tmp_path,None,NOW)
+    readme=(ROOT/'README.md').read_text()
+    for path in sorted(tmp_path.glob('*-*.json')):
+        assert 'customer-status%2F'+path.name in readme
+        value=json.loads(path.read_text())
+        assert set(value)=={'schemaVersion','label','message','color','cacheSeconds'}
+        assert value['color']!='brightgreen'  # no token, no evidence, no success
