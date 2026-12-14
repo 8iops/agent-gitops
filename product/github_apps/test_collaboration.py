@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import Mock
-from .collaboration import handoff, MARK, RED, PULSAR
+from product.github_apps.collaboration import handoff, MARK, RED, PULSAR
 
 
 class HandoffTests(unittest.TestCase):
