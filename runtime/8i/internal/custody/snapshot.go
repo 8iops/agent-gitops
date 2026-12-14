@@ -73,9 +73,6 @@ func Prepare(source, destination string, names []string) (int, error) {
 		if err != nil || len(raw) == 0 || len(raw) > MaxFileBytes {
 			return 0, errors.New("custody input exceeds bounds")
 		}
-		if n == "agent-session-targets.json" && !validSessionTargets(raw) {
-			return 0, errors.New("invalid agent session targets")
-		}
 		data[n] = raw
 	}
 	for _, n := range names {

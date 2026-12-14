@@ -1,4 +1,8 @@
 import json
+import re
+import uuid
+
+import pytest
 from pathlib import Path
 
 import yaml
@@ -30,26 +34,84 @@ def test_custody_route_and_cube_ingress_are_exact():
             'ports': [{'protocol': 'TCP', 'port': port}]}]
 
 
+def unique_fields(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError('duplicate custody field')
+    return dict(pairs)
+
+
+def valid_registration(raw, names):
+    try:
+        targets = json.loads(raw, object_pairs_hook=unique_fields)
+        if not isinstance(targets, list) or len(targets) != len(names):
+            return False
+        seen = set()
+        for row in targets:
+            if set(row) - {'instance', 'mailboxInstance', 'target'}:
+                return False
+            agent = row['instance']
+            if agent not in names:
+                return False
+            target = row['target']
+            if set(target) != {'userId', 'expectedEmail', 'organizationRef',
+                               'runtimeUID', 'providerSandboxId', 'agentManaged'}:
+                return False
+            if target['organizationRef'] != 're8ch' or target['agentManaged'] is not True:
+                return False
+            if target['expectedEmail'] != agent.removeprefix('centurion-') + '@re8ch.com':
+                return False
+            for field in ('userId', 'runtimeUID'):
+                parsed = uuid.UUID(target[field])
+                if not parsed.int or str(parsed) != target[field]:
+                    return False
+            if not re.fullmatch('[A-Za-z0-9_-]{1,128}', target['providerSandboxId']):
+                return False
+            identities = {'instance': agent, **{k: target[k] for k in
+                          ('userId', 'runtimeUID', 'providerSandboxId')}}
+            if 'mailboxInstance' in row:
+                if not re.fullmatch('[a-z0-9-]{1,63}', row['mailboxInstance']):
+                    return False
+                identities['mailboxInstance'] = row['mailboxInstance']
+            if seen.intersection(identities.items()):
+                return False
+            seen.update(identities.items())
+        return True
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return False
+
+
 def test_custody_targets_are_nonsecret_and_identical_in_exact_owner():
-    patch = yaml.safe_load((ROOT / 'clusters/re8ch/agent-session-custody-env-patch.yaml').read_text())
-    expected = patch['spec']['template']['spec']['containers'][0]['env'][0]
-    deployment = yaml.safe_load((ROOT / 'releases/agent-runtime-exact-tenant-api-manager/tenant-api.yaml').read_text())
-    actual = next(e for c in deployment['spec']['template']['spec']['containers']
-                  for e in c.get('env', []) if e['name'] == expected['name'])
-    assert actual == expected
-    targets = json.loads(actual['value'])
-    assert {t['instance'] for t in targets} == {'centurion-' + n for n in
+    expected_names = {'centurion-' + n for n in
         ['aurora', 'eclipse', 'magnetar', 'nebula', 'pulsar', 'quasar',
          'redshift', 'solaris', 'supernova', 'zenith',
          'folding', 'karstification', 'orogeny', 'sedimentation',
          'seismicity', 'subduction', 'uplift', 'volcanism']}
-    assert len(targets) == 18
-    assert len({t['target']['userId'] for t in targets}) == 18
-    assert len({t['target']['runtimeUID'] for t in targets}) == 18
-    assert len({t['target']['providerSandboxId'] for t in targets}) == 18
-    assert all(set(t['target']) == {'userId', 'expectedEmail', 'organizationRef',
-        'runtimeUID', 'providerSandboxId', 'agentManaged'} for t in targets)
-    assert all(t['target']['organizationRef'] == 're8ch' and t['target']['agentManaged'] for t in targets)
+    values = []
+    for file in ('clusters/re8ch/agent-session-custody-env-patch.yaml',
+                 'releases/agent-runtime-exact-tenant-api-manager/tenant-api.yaml'):
+        doc = yaml.safe_load((ROOT / file).read_text())
+        values.extend(e for c in doc['spec']['template']['spec']['containers']
+                      if c['name'] == 'runtime' for e in c.get('env', [])
+                      if e['name'] == 'AGENT_SESSION_CUSTODY_TARGETS')
+        if len(values) != (1 if file.startswith('clusters/') else 2):
+            pytest.fail('expected one target declaration per runtime', pytrace=False)
+    # Avoid assertion introspection dumping customer mappings on a mismatch.
+    if values[0] != values[1] or not valid_registration(values[0].get('value'), expected_names):
+        pytest.fail('custody registration mismatch', pytrace=False)
+
+
+def test_registration_rejects_misbound_or_ambiguous_targets():
+    row = {'instance': 'centurion-demo', 'target': {
+        'userId': str(uuid.UUID(int=1)), 'runtimeUID': str(uuid.UUID(int=2)),
+        'agentManaged': True, 'organizationRef': 're8ch',
+        'expectedEmail': 'demo@re8ch.com', 'providerSandboxId': 'demo'}}
+    names = {row['instance']}
+    raw = json.dumps([row])
+    assert valid_registration(raw, names)
+    for invalid in (raw.replace('demo@', 'other@'), raw.replace('true', '1'),
+                    raw.replace('re8ch"', 'admin"'), raw.replace('{', '{"instance":"x",', 1),
+                    raw.replace('{', '{"extra":"x",', 1)):
+        assert not valid_registration(invalid, names)
 
 
 def test_managed_service_role_stays_in_native_provider():
