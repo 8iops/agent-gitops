@@ -287,6 +287,17 @@ def result_action(task, result):
     own_tools = not managed_transport() or bool(re.fullmatch(r'own-mcp-read:[a-f0-9]{64}', str(result.get('runtime_acceptance', ''))))
     return 'complete' if source_only and own_tools and result.get('status') == 'completed' and result.get('task_result') in {'READY', 'NO_ACTION'} else 'block'
 
+def prepare_admission(task, checkpoint):
+    # An existing native manifest binds its original revision. Never change
+    # that revision while recovering an uncertain submission.
+    if checkpoint.get('native_submit_started'):
+        return
+    expiry = dt.datetime.fromisoformat(task['claimExpiresAt'].replace('Z', '+00:00'))
+    # Allow 180s for native preparation and one 60s renewal interval.
+    if expiry <= dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=240):
+        transition(task, 'renew')
+
+
 def cycle():
     if not CHANNEL or AGENT not in CANONICAL_AGENTS:
         raise ValueError('explicit channel and registered agent identity required')
@@ -328,6 +339,8 @@ def cycle():
         heartbeat(task)
         admitted = threading.Event()
         managed = managed_transport()
+        if managed:
+            prepare_admission(task, checkpoint)
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(execute_managed, task, checkpoint, checkpoint_path, admitted) if managed else pool.submit(execute, checkpoint['envelope'])
             while True:
