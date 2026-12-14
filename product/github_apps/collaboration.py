@@ -46,6 +46,52 @@ def pages(api, path):
         page += 1
 
 
+
+BOTS = {"8i-pulsar": 368608246, "8i-redshift": 368608369}
+
+
+def addressed(row):
+    match = re.match(r"^@(8i-pulsar|8i-redshift)(?:\[bot\])?(?=\s|$)", row["body"].strip(), re.I)
+    if not match:
+        return None
+    dest = match[1].lower()
+    user = row["user"]
+    if user["type"] == "User" and row["author_association"] in {"OWNER", "MEMBER", "COLLABORATOR"}:
+        return dest
+    for name, uid in BOTS.items():
+        if name != dest and user["login"] == name + "[bot]" and user["id"] == uid:
+            return dest
+    return None
+
+
+def receipt(cid, slug):
+    return f"<!-- eighti:mention:{cid}:{slug} -->"
+
+
+def scan():
+    import datetime as dt
+    import subprocess
+    repo = "pillars-infra/network-gitops"
+    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=2)).isoformat(timespec="seconds")
+    def read(path):
+        return json.loads(subprocess.check_output(["gh", "api", "repos/" + repo + path]))
+    rows = read("/issues/comments?" + urlencode(dict(sort="created", direction="desc", since=since, per_page=100)))
+    for row in reversed(rows):
+        slug = addressed(row)
+        if not slug or row["created_at"] < since[:19]:
+            continue
+        if any(r["user"]["id"] == BOTS[slug] and r["body"].endswith(receipt(row["id"], slug)) for r in rows):
+            continue
+        number = int(row["issue_url"].split("/")[-1])
+        issue = read(f"/issues/{number}")
+        if issue["state"] != "open" or "pull_request" in issue:
+            continue
+        subprocess.run(["gh", "workflow", "run", "8i-issue-collaboration.yml", "--ref", "main",
+                        "-f", "mode=mention", "-f", "recipient=" + slug,
+                        "-f", "comment_id=" + str(row["id"]),
+                        "-f", f"issue_url=https://github.com/{repo}/issues/{number}"], check=True)
+
+
 def handoff(api, slug, task):
     repo, number = task
     root = "/repos/" + repo
@@ -54,6 +100,17 @@ def handoff(api, slug, task):
     require(issue["number"] == number and issue["state"] == "open" and "pull_request" not in issue)
     require(issue["html_url"] == f"https://github.com/{repo}/issues/{number}")
     marker = f"<!-- eighti:issue:{issue['id']}:v1 -->"
+    source = None
+    mode = os.environ.get("WAKE_MODE", "pair")
+    if mode == "mention":
+        cid = int(os.environ["SOURCE_COMMENT"])
+        source = api("GET", root + "/issues/comments/" + str(cid), None)
+        require(source["id"] == cid and source["issue_url"] == "https://api.github.com" + path
+                and addressed(source) == slug)
+        marker = receipt(cid, slug)
+    elif mode == "handoff":
+        require(slug == "8i-pulsar")
+        marker = f"<!-- eighti:handoff:{issue['id']} -->"
     previous = {row["user"]["login"]: row for row in pages(api, path + "/comments")
                 if row["body"].endswith(marker)}
     actor = slug + "[bot]"
@@ -72,7 +129,7 @@ def handoff(api, slug, task):
         scope = "关联 PR 的当前状态为 " + "、".join(summary) if summary else "时间线里还没有找到本仓库关联的 PR"
         body = f"{scope}。请 Redshift 独立检查默认分支上的执行结果，确认还有哪些验证待做。"
     else:
-        prior = previous.get("8i-pulsar[bot]")
+        prior = source or previous.get("8i-pulsar[bot]")
         require(slug == "8i-redshift" and prior)
         branch = api("GET", root, None)["default_branch"]
         runs = api("GET", root + "/actions/runs?" + urlencode({"branch": branch, "per_page": 20}), None)
@@ -82,10 +139,15 @@ def handoff(api, slug, task):
         passed = sum(r["conclusion"] == "success" for r in latest.values())
         links = [f"[运行 {r['id']}](https://github.com/{repo}/actions/runs/{r['id']})"
                  for r in latest.values() if r["conclusion"] != "success"]
-        body = (f"复核 [Pulsar 的交接]({issue['html_url']}#issuecomment-{prior['id']})。"
+        body = (f"复核 [原评论]({issue['html_url']}#issuecomment-{prior['id']})。"
                 f"默认分支最近 20 次运行涉及 {len(latest)} 个工作流，其中 {passed} 个最近一次通过。"
                 + ("待核对 " + "、".join(links) + "。" if links else "")
                 + "这些结果只说明分支检查状态，本任务的验收仍需单独确认。")
+    if mode == "handoff" or (source and source["user"]["type"] == "User"):
+        peer = next(name for name in BOTS if name != slug)
+        body = f"@{peer}[bot] " + body
+    elif source:
+        body = body.replace("。请 Redshift 独立检查默认分支上的执行结果，确认还有哪些验证待做。", "。")
     body += "\n\n" + marker
     created = api("POST", path + "/comments", {"body": body})
     row = api("GET", root + "/issues/comments/" + str(created["id"]), None)
