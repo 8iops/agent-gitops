@@ -122,8 +122,11 @@ def handler(relay):
         def log_message(self, *args):
             pass
 
-        def error(self, status):
-            body = json.dumps({'error': {'message': 'model relay admission unavailable', 'type': 'model_relay_boundary'}}).encode()
+        def error(self, status, *, upstream_missing=False):
+            detail = {'message': 'model relay admission unavailable', 'type': 'model_relay_boundary'}
+            if upstream_missing:
+                detail.update(code='model_upstream_not_found', message='model upstream returned 404')
+            body = json.dumps({'error': detail}).encode()
             self.send_response(status); self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
 
@@ -140,7 +143,9 @@ def handler(relay):
                     self.error(400); return
                 response, key, deadline, authorization = relay.request(body)
             except urllib.error.HTTPError as e:
-                self.error(e.code if e.code in (400, 401, 403, 402, 429) else 502); return
+                self.error(e.code if e.code in (400, 401, 402, 403, 404, 429) else 502,
+                           upstream_missing=e.code == 404)
+                return
             except Exception:
                 self.error(503); return
             try:
