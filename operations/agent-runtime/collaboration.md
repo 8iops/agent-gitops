@@ -54,3 +54,12 @@ principals, the expected subject and the operation result before export.
 This comparator checks consistency only. Matching synthetic or self-reported
 rows cannot establish a live pass. Missing observations exit nonzero.
 Remove test meetings, events, subscriptions and temporary access after the run.
+
+For final three-role acceptance run `python3 collaboration.py RUN < joint.jsonl`.
+Combine the private rows for courier, host and scout under one run. Each
+monitor row must also include intervals as an ordered array of half-open
+[start, end) pairs in Unix seconds from a trusted monitor. Export only actual
+coverage. Adjacent intervals must touch exactly. Future endpoints, gaps,
+overlap, duration discrepancies and receipt reuse across subjects are invalid.
+All 51 cases must match with at least 86,400 seconds of common coverage.
+Per-subject scoring remains diagnostic. Do not publish the private stream.
