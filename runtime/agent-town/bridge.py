@@ -292,12 +292,24 @@ def run_event(envelope):
         SERVER = None
         raise
 
+def recover_idle_server():
+    global SERVER
+    if not LOCK.acquire(blocking=False):
+        return
+    try:
+        if SERVER is None or SERVER.process.poll() is not None:
+            SERVER = AppServer()
+    finally:
+        LOCK.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != '/healthz':
             self.send_error(404)
             return
-        if SERVER is None or SERVER.process.poll() is not None:
+        server = SERVER
+        if server is None or server.process.poll() is not None:
             self.send_error(503, 'official app server is unavailable')
             return
         self.send_response(200)
@@ -337,4 +349,7 @@ if __name__ == '__main__':
     else:
         event_http = ThreadingHTTPServer(('127.0.0.1', 8765), Handler)
     SERVER = AppServer()
+    if os.getenv('AGENT_TOWN_EVENT_SOCKET_FD'):
+        # Reuse the existing HTTP loop. Failed initialization exits to the guest supervisor.
+        event_http.service_actions = recover_idle_server
     event_http.serve_forever()

@@ -67,3 +67,70 @@ def test_admin_route_denied_before_forwarding():
 def test_unregistered_test_name(name):
     with pytest.raises(ValueError):
         guest.validate(config(name))
+
+
+def test_configure_starts_driver_without_event(monkeypatch):
+    monkeypatch.setattr(guest.os, 'geteuid', lambda: 0)
+    monkeypatch.setattr(guest.sys, 'argv', ['launcher','--configure','--agent-ref','town-test-host'])
+    with patch.object(guest,'configure') as configure, patch.object(guest,'ensure') as ensure:
+        guest.main()
+        configure.assert_called_once_with(['--agent-ref','town-test-host'])
+        ensure.assert_called_once_with()
+
+
+def test_driver_recovery_only_when_idle(monkeypatch):
+    old = SimpleNamespace(process=SimpleNamespace(poll=lambda: 1))
+    running = SimpleNamespace(process=SimpleNamespace(poll=lambda: None))
+    monkeypatch.setattr(bridge,'SERVER',old)
+    with patch.object(bridge,'AppServer',return_value=running) as start:
+        with bridge.LOCK:
+            bridge.recover_idle_server()
+        start.assert_not_called()
+        bridge.recover_idle_server()
+        bridge.recover_idle_server()
+        start.assert_called_once_with()
+        assert bridge.SERVER is running
+
+
+@pytest.mark.parametrize('alive', [True, False])
+def test_private_http_readiness(alive, monkeypatch):
+    import socketserver
+    import tempfile
+    import threading
+    with tempfile.TemporaryDirectory(dir='/tmp') as directory:
+        monkeypatch.setattr(guest,'ROOT',Path(directory))
+        relay = guest.ROOT / 'relay'
+        relay.mkdir()
+        path = relay / 'event.sock'
+        monkeypatch.setattr(bridge,'SERVER',SimpleNamespace(
+            process=SimpleNamespace(poll=lambda: None if alive else 1)))
+        with socketserver.UnixStreamServer(str(path),bridge.Handler) as server:
+            worker = threading.Thread(target=server.handle_request,daemon=True)
+            server.timeout = 2
+            worker.start()
+            info = SimpleNamespace(st_uid=0, st_mode=stat.S_IFSOCK | 0o600)
+            with patch.object(Path,'lstat',return_value=info):
+                assert guest.app_ready() is alive
+            worker.join(3)
+            assert not worker.is_alive()
+
+
+def test_singleton_keeps_lock_during_start(tmp_path, monkeypatch):
+    path = tmp_path / 'launcher.lock'
+    inherited = []
+    def spawn(*args, **kwargs):
+        fd, = kwargs['pass_fds']
+        assert kwargs['env']['TOWN_LAUNCH_LOCK'] == str(fd)
+        inherited.append(os.dup(fd))
+    monkeypatch.setattr(guest, 'launcher_lock', lambda: os.open(path,os.O_RDWR | os.O_CREAT,0o600))
+    try:
+        with patch.object(guest.subprocess,'Popen',side_effect=spawn) as start:
+            guest.ensure_singleton()
+            guest.ensure_singleton()
+            start.assert_called_once()
+            os.close(inherited.pop())
+            guest.ensure_singleton()
+            assert start.call_count == 2
+    finally:
+        for fd in inherited:
+            os.close(fd)
