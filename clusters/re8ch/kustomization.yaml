@@ -2,6 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
 - resources.yaml
+- catalog-native-route.yaml
 - agent-session-custody-transport.yaml
 - tenant-runtime-authority-resources.yaml
 - independent-runtime-database-instances.yaml

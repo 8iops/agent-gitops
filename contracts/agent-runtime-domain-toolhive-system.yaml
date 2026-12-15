@@ -41,6 +41,7 @@ spec:
     objectNames:
     - admin-tools-public
     - admin-tools-re8ch-com
+    - catalog-native-probe
     - connectool-tools-re8ch-com
     - ops-admin-tools
     - ops-mcp-public
@@ -90,6 +91,7 @@ spec:
     - core/ServiceAccount/toolhive-system/re8ch-catalog-runtime-backend
     - core/ServiceAccount/toolhive-system/re8ch-plugin-runtime
     - gateway.networking.k8s.io/HTTPRoute/toolhive-system/admin-tools-public
+    - gateway.networking.k8s.io/HTTPRoute/toolhive-system/catalog-native-probe
     - gateway.networking.k8s.io/HTTPRoute/toolhive-system/toolhive-cloud-ui
     - networking.k8s.io/Ingress/toolhive-system/admin-tools-re8ch-com
     - networking.k8s.io/Ingress/toolhive-system/connectool-tools-re8ch-com
@@ -113,7 +115,7 @@ spec:
     - toolhive.stacklok.dev/MCPToolConfig/toolhive-system/ops-public-read-tools
     - toolhive.stacklok.dev/VirtualMCPServer/toolhive-system/re8ch-native
   inventory:
-    digest: sha256:80a82e405efaa9f566b5e44c57137b5ad5c5b680251fc4dbaa3426cef4dd83e4
+    digest: sha256:f9f1e1fe7e035d9b91e138062da071f14532c4b0db1691f965bd22ef1b3e82d4
   lifecycle:
     prune: true
     healthTimeoutSeconds: 300

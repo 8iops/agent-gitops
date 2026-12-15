@@ -1,0 +1,21 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: catalog-native-probe
+  namespace: toolhive-system
+spec:
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: service-wildcard-https
+  hostnames: [tools.service.re8ch.com]
+  rules:
+  - matches:
+    - path: {type: Exact, value: /tenant-native/toolhive-canary/mcp}
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path: {type: ReplaceFullPath, replaceFullPath: /mcp}
+    backendRefs:
+    - name: vmcp-re8ch-native
+      port: 4483
