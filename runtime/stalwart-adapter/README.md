@@ -6,7 +6,7 @@ endpoint is imported or required. Source hashes record provenance, not a runtime
 import. Fixed HTTPS customer origins and loopback HTTP protocol fixtures are
 supported; redirects and cross-origin references are rejected.
 
-`Handler` is an executable `http.Handler` with twenty typed read/mutation routes described
+`Handler` is an executable `http.Handler` with 21 typed read/mutation routes described
 by `api/product/stalwart/openapi.json`. The embedding 8i service supplies `Resolve`:
 it must authenticate the request, authorize the exact connection, resolve fresh
 scope/account/expiry/revocation and retrieve provider material through customer
@@ -81,7 +81,7 @@ See `api/product/stalwart/credential-profile.json` for the exact capability.
 
 Run `uv run --with schemathesis==4.29.1 python api/product/stalwart/qa/contract.py`
 from the repository root. It starts the real Go Handler and a local native
-JMAP/DAV provider fixture, tests all twenty operations with all thirteen registered
+JMAP/DAV provider fixture, tests all 21 operations with all thirteen registered
 checks, generated positive and negative cases and stateful plan/apply/replay.
 It does not claim production OAuth, custody, PG-journal or Stalwart acceptance.
 
@@ -100,7 +100,7 @@ not proven by management snapshot support.
 The opt-in `runtime/8i/qa/real_provider/check.py` targets an isolated, loopback-only
 Stalwart 1.0.1 stack and the product HTTP mount with verified OIDC, ordinary 0600
 customer credential files and a non-superuser PostgreSQL runtime. It exercises all
-20 operations and their schema checks; fixture-generated tests remain separate.
+21 operations and their schema checks; fixture-generated tests remain separate.
 The actual-provider profile uses inherited native AppPasswords. Credential
 rotation/revocation library routines are not mounted HTTP capabilities and are
 not included in this profile. They still require native state/conditional-write
@@ -111,3 +111,22 @@ The macOS acceptance launcher installs an explicit process-local test CA while
 retaining production identity/provider handlers. This does not prove the Linux
 image entrypoint, customer Secret projection or one-command installation; those
 require the separate deployment acceptance. No production credentials are inputs.
+
+### Atlantic account management
+
+Publish the authenticated 8i service with Pillars PublicEdge. The CLI discovers
+the same operations from its bundled copy of `/api/stalwart/openapi.json`.
+Keep provider credentials and origins in the installation binding.
+
+`admin_accounts_query` takes connectionRef, domainId, position and limit (1–50).
+The adapter checks every returned ID and domain before projecting the page.
+Use `admin_read` to fetch the exact account before planning a change.
+For ordinary users, `admin_update_plan` accepts complete same-domain alias and
+group maps, locale, timeZone and loginBlocked. Unblocking removes a local
+authenticate denial and leaves inherited policy in control. Custom permissions
+and administrator promotion cannot be set through this operation. Changes use
+the same approval, snapshot check and readback as quotas.
+Blocking new authentication does not revoke sessions or delete mailbox data.
+Live acceptance requires an authorized management connection and an independent
+user-level JMAP check. The existing runtime image remains unqualified for this
+component until the new interface is built and checked on the customer instance.

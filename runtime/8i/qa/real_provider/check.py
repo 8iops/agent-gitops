@@ -27,6 +27,7 @@ for path,body in {
  '/v1/calendar/read':{'id':s['eventId'],'timeZone':'UTC'},'/v1/calendar/calendars':{},
  '/v1/contacts/query':{'text':'8i'},'/v1/contacts/read':{'id':s['contactId']},'/v1/contacts/addressbooks':{},
  '/v1/files/list':{},'/v1/files/read':{'href':s['fileHref']},
+ '/v1/admin/accounts/query':{'domainId':'b','position':0,'limit':10},
  '/v1/admin/read':{'object':'Account','id':s['alice']['accountId']},
 }.items():call(path,body,'admin' if '/admin/' in path else 'bob' if path=='/v1/mail/read' else 'alice')
 for name,who,body in [
@@ -41,5 +42,5 @@ for name,who,body in [
  call('/v1/'+name+'/apply',apply,who,409)
 for path in schema.raw_schema['paths']:
  call(path,{'unexpected': True},'alice',400) if '/admin/' not in path else call(path,{'unexpected': True},'admin',400)
-assert len(covered)==20
+assert covered==set(schema.raw_schema['paths'])
 print(json.dumps({'actualProvider':True,'version':'Stalwart 1.0.1','operations':len(covered),'calls':count,'checks':schemathesis.checks.CHECKS.get_all_names(),'generatedCases':0,'scope':'isolated local canary; real OIDC/PG/JMAP/DAV; no production; no credential rotation HTTP'}))

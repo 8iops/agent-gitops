@@ -105,12 +105,14 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out, err = c.CalendarPlan(r.Context(), h.Journal, in.Connection, in.ID, in.Response)
 	case "/v1/calendar/respond/apply":
 		out, err = c.CalendarApply(r.Context(), h.Journal, in.Connection, in.PlanHash, in.IdempotencyKey)
-	case "/v1/admin/read", "/v1/admin/update/plan", "/v1/admin/update/apply", "/v1/admin/provision/plan", "/v1/admin/provision/apply":
+	case "/v1/admin/accounts/query", "/v1/admin/read", "/v1/admin/update/plan", "/v1/admin/update/apply", "/v1/admin/provision/plan", "/v1/admin/provision/apply":
 		admin := Admin{Data: c, ManagementScope: h.Management != nil && h.Management(r.Context(), p, in.Connection)}
 		if h.ManagementDomains != nil {
 			admin.AllowedDomains = h.ManagementDomains(r.Context(), p, in.Connection)
 		}
 		switch r.URL.Path {
+		case "/v1/admin/accounts/query":
+			out, err = admin.Accounts(r.Context(), in.DomainID, in.Position, in.Limit)
 		case "/v1/admin/provision/plan":
 			out, err = admin.ProvisionPlan(r.Context(), h.Journal, in.Connection, in.DomainID, in.Name, in.Description)
 		case "/v1/admin/provision/apply":
