@@ -6,6 +6,7 @@ provider credential and never starts an inference timer.
 import datetime as dt
 import argparse
 import fcntl
+import http.client
 import json
 import os
 from pathlib import Path
@@ -154,6 +155,34 @@ def idle_reload(current, children):
         os.close(fd)
 
 
+def launcher_lock(inherited=None):
+    fd = inherited if inherited is not None else os.open(ROOT / 'runtime-launcher.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    info = os.fstat(fd)
+    if info.st_uid != 0 or not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600:
+        raise ValueError('launcher lock custody differs')
+    current = (ROOT / 'runtime-launcher.lock').lstat()
+    if not os.path.samestat(info, current):
+        raise ValueError('launcher lock changed')
+    return fd
+
+
+def app_ready():
+    path = ROOT / 'relay/event.sock'
+    try:
+        info = path.lstat()
+        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600:
+            return False
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(1)
+            connection.connect(str(path))
+            connection.sendall(b'GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n')
+            with http.client.HTTPResponse(connection) as response:
+                response.begin()
+                return response.status == 200 and response.read(64) == b'official-codex-event-adapter\n'
+    except (OSError, http.client.HTTPException):
+        return False
+
+
 def ensure():
     value = configuration()
     # Only custody-owning processes validate these files; no credential is
@@ -164,39 +193,36 @@ def ensure():
     from model_relay import credential
     sealed_session(); lease(str(ROOT / 'tools-endpoint.json'), TOOLS_HOST)
     lease(str(ROOT / 'model-endpoint.json'), MODEL_HOST); credential()
-    fd = os.open(ROOT / 'runtime-launcher.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    info = os.fstat(fd)
-    if info.st_uid != 0 or not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600:
-        raise ValueError('launcher lock custody differs')
+    ensure_singleton()
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        if app_ready():
+            return
+        time.sleep(.25)
+    raise ValueError('private event driver startup unavailable')
+
+
+def ensure_singleton():
+    fd = launcher_lock()
     try:
         try: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError: pass
         else:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            # Keep the same locked file description across exec.
             subprocess.Popen(['/usr/bin/python3', '-s', '-B', str(CODE / 'guest_launcher.py')],
-                env={'PATH': '/usr/bin:/bin', 'HOME': '/root'}, cwd='/', close_fds=True,
+                env={'PATH': '/usr/bin:/bin', 'HOME': '/root', 'TOWN_LAUNCH_LOCK': str(fd)},
+                cwd='/', pass_fds=(fd,), close_fds=True,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=True)
     finally: os.close(fd)
-    deadline = time.monotonic() + 25
-    while time.monotonic() < deadline:
-        try:
-            path = ROOT / 'relay/event.sock'; info = path.lstat()
-            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600:
-                raise ValueError('private event listener differs')
-            with socket.socket(socket.AF_UNIX) as connection:
-                connection.settimeout(1); connection.connect(str(path))
-            return
-        except (OSError, ValueError): time.sleep(.25)
-    raise ValueError('private event driver startup unavailable')
 
 
 def main():
     if os.geteuid() != 0:
         raise ValueError('fixed trusted guest launcher required')
     if sys.argv[1:2] == ['--configure']:
-        configure(sys.argv[2:]); return
-    if sys.argv[1:] == ['--resume']:
+        configure(sys.argv[2:])
+    if sys.argv[1:] == ['--resume'] or sys.argv[1:2] == ['--configure']:
         # For a trusted post-boot hook. Endpoint leases may arrive after the guest.
         deadline = time.monotonic() + 120
         while True:
@@ -212,10 +238,9 @@ def main():
     if sys.argv[1:] == ['--ensure']:
         ensure(); return
     value = configuration(); env = environment(value)
-    fd = os.open(ROOT / 'runtime-launcher.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    info = os.fstat(fd)
-    if info.st_uid != 0 or not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600:
-        raise ValueError('launcher lock custody differs')
+    inherited = os.environ.pop('TOWN_LAUNCH_LOCK', None)
+    fd = launcher_lock(int(inherited) if inherited else None)
+    os.set_inheritable(fd, False)
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     def stop(*_):
         global STOP
@@ -238,9 +263,9 @@ def main():
                 children[name] = subprocess.Popen(['/usr/bin/python3', '-s', '-B', str(CODE / name)],
                     env=env, cwd='/', stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL, close_fds=True)
-            snapshot(value, 'listening', children)
+            snapshot(value, 'starting', children)
             while not STOP and all(p.poll() is None for p in children.values()):
-                snapshot(value, 'listening', children)
+                snapshot(value, 'listening' if app_ready() else 'starting', children)
                 time.sleep(5)
                 if not STOP:
                     updated = idle_reload(value, children)
