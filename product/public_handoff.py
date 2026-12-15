@@ -13,6 +13,7 @@ from product.tool_handoff import InvocationDenied, require
 
 USER = ('db-rw.re8ch.com', '/auth/v1/user')
 PLUGIN = ('tools.service.re8ch.com', '/tenant-plugin/mcp')
+CONTEXT = ('api.re8ch.com', '/auth/v2/catalog-context')
 CATALOG = ('api.re8ch.com', '/commerce/v1/catalog/tools')
 VERSION = '2025-06-18'
 LIMIT = 1 << 20
@@ -127,6 +128,12 @@ class Caller:
     def call(self, name, args):
         if name == 'bifurcate_catalog_action':
             require(self.agent != 'town-test-scout', 'consumer mutation')
+            context, _ = exchange(CONTEXT, self.commerce)
+            require(context.get('userId') == self.subject and
+                    context.get('activeTenantRef') == 're8ch', 'commerce identity drift')
+            memberships = [m for m in context['memberships'] if m.get('tenantRef') == 're8ch']
+            require(len(memberships) == 1 and memberships[0].get('status') == 'active'
+                    and memberships[0].get('role') in ('owner', 'admin'), 'commerce grant')
             return exchange(CATALOG, self.commerce, args)[0]
         result = self.rpc('tools/call', {'name':name, 'arguments':args})
         require(result.get('isError', False) is False, 'tool failure')
@@ -154,7 +161,7 @@ def sessions():
     require(not sys.stdin.isatty(), 'private pipe required')
     cfg = json.load(sys.stdin)
     callers = [Caller(cfg[k], cfg.get('apiKey'), a) for k,a in
-               [('courier','town-test-courier'),('reviewer',None),('scout','town-test-scout')]]
+               [('courier','town-test-courier'),('reviewer','town-test-host'),('scout','town-test-scout')]]
     require(len({c.token for c in callers}) == len({c.subject for c in callers}) == 3,
             'distinct callers')
     try:

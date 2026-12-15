@@ -57,9 +57,14 @@ object supplies slug, server, number and optional previous as described above.
 The adapter sends only HTTPS requests to the fixed identity, tenant Plugin
 and Commerce origins without redirects or credential forwarding. It requires
 a GoTrue JWT subject accepted by the Plugin, verified user readback, the
-active re8ch organization and distinct persistent MCP sessions. Courier and
+active re8ch organization and distinct persistent MCP sessions. Courier, Host (reviewer) and
 Scout each require a single matching ready workload collaboration binding.
 An opaque unbound token, expired session, partial connection list, unexpected
 response or ambiguous denial fails the run. Cached denial requires JSON-RPC
 error data with the exact tool name in tool and revoked or unauthorized in
 reason. Real authorization and a reviewed echo service are prerequisites.
+
+Before every Commerce call, the adapter reads the public catalog context
+using the Commerce bearer. The expected subject must have exactly one active
+owner or admin membership for the selected re8ch tenant. No context switch
+is attempted. A mismatch blocks even cleanup, requiring operator reconciliation.

@@ -22,6 +22,9 @@ def test_fixed_audiences(monkeypatch):
                 'truncated':False, 'connections':[dict(state='Ready',agentIdentityRef='workload:town-test-courier')]}
             return dict(id=body['id'],jsonrpc='2.0', result={'structuredContent':data}),session
         assert token == 'identity'
+        if target == p.CONTEXT:
+            return dict(userId=cfg['subject'], activeTenantRef='re8ch', memberships=[
+                dict(tenantRef='re8ch', status='active', role='owner')]), None
         return ({'id':cfg['subject']} if target == p.USER else {'ok':True}),None
     monkeypatch.setattr(p,'exchange',exchange)
     c=p.Caller(cfg,None,'town-test-courier')
@@ -53,3 +56,37 @@ def test_denial(monkeypatch,reason):
     monkeypatch.setattr(p,'exchange',exchange)
     with pytest.raises(p.InvocationDenied if reason in ('revoked','unauthorized') else RuntimeError):
         c.call('hc_echo_x',{})
+
+
+@pytest.mark.parametrize('case', ['subject', 'tenant', 'inactive', 'missing', 'member', 'duplicate', 'drift'])
+def test_commerce_guard(monkeypatch, case):
+    cfg = caller()
+    c = p.Caller(cfg, None, 'town-test-host')
+    member = dict(tenantRef='re8ch', status='active', role='admin')
+    context = dict(userId=cfg['subject'], activeTenantRef='re8ch', memberships=[member])
+    writes = []
+    def exchange(target, token, body=None):
+        assert token == cfg['identityToken']
+        if target == p.CONTEXT:
+            return context, None
+        assert target == p.CATALOG
+        writes.append(body)
+        return {}, None
+    monkeypatch.setattr(p, 'exchange', exchange)
+    if case == 'drift':
+        c.call('bifurcate_catalog_action', {'action':'validate'})
+    if case == 'subject':
+        context['userId'] = str(uuid.uuid4())
+    elif case in ('tenant', 'drift'):
+        context['activeTenantRef'] = 'other'
+    elif case == 'inactive':
+        member['status'] = 'suspended'
+    elif case == 'member':
+        member['role'] = 'member'
+    elif case == 'missing':
+        context['memberships'] = []
+    else:
+        context['memberships'].append(member)
+    with pytest.raises(RuntimeError):
+        c.call('bifurcate_catalog_action', {'action':'approve'})
+    assert len(writes) == int(case == 'drift')

@@ -18,6 +18,7 @@ def handoff(publisher, reviewer, consumer, fixture, timeout=5):
     require(len({r['organization'] for r in identities}) == 1 and
             identities[0]['organization'], 'organization')
     require(identities[0]['agent'] == 'town-test-courier' and
+            identities[1]['agent'] == 'town-test-host' and
             identities[2]['agent'] == 'town-test-scout', 'agent bindings')
     name = 'hc_echo_' + secrets.token_hex(10)
     require(name not in consumer.tools(), 'baseline')

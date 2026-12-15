@@ -42,7 +42,7 @@ class Session:
             return dict(nonce=args['nonce'], revision=r.revision)
         assert name == 'bifurcate_catalog_action'
         verb = args['action']
-        assert self.who == ('courier' if verb in ('submit','request') else 'review')
+        assert self.who == ('courier' if verb in ('submit','request') else 'host')
         if verb in ('activate','withdraw'):
             r.visible = verb == 'activate'
         return verb
@@ -55,7 +55,7 @@ def test_handoff(case):
     def fixture(name):
         state.append(Run(name))
         return state[0]
-    a, b, c = [Session(s, state) for s in ('courier','review','scout')]
+    a, b, c = [Session(s, state) for s in ('courier','host','scout')]
     if case == 'shared':
         c = a
     if case == 'stale':
@@ -99,7 +99,7 @@ def test_deadlines_and_cached_calls(monkeypatch, phase):
                 raise TimeoutError
             return super().call(name, args)
 
-    args = (Session('courier', state), Session('review', state),
+    args = (Session('courier', state), Session('host', state),
             Scout('scout', state), fixture)
     if phase == 'trace':
         assert handoff(*args)['revoked']
@@ -130,7 +130,7 @@ def test_register(fault):
             r = runs[0]
             verb, data = args['action'], args['input']
             calls.append(verb)
-            assert self.who == ('courier' if verb in ('register', 'validate', 'status') else 'review')
+            assert self.who == ('courier' if verb in ('register', 'validate', 'status') else 'host')
             if verb == 'register':
                 assert set(data) == {'name', 'operationKey', 'revisionNumber', 'tools'}
                 assert data['tools'][0]['name'] == r.name
@@ -156,7 +156,7 @@ def test_register(fault):
     if fault == 'wrong_revision':
         original = consumer.call
         consumer.call = lambda *a: dict(original(*a), revision=previous)
-    args = Catalog('courier', runs), Catalog('review', runs), consumer, fixture
+    args = Catalog('courier', runs), Catalog('host', runs), consumer, fixture
     if fault == 'ok':
         assert handoff(*args)['called']
         assert calls == ['register','validate','approve','publish','activate','withdraw','status']
@@ -164,3 +164,9 @@ def test_register(fault):
         with pytest.raises(RuntimeError):
             handoff(*args)
     assert not runs[0].visible
+
+
+def test_unbound_reviewer():
+    sessions = [Session(name, []) for name in ('courier','review','scout')]
+    with pytest.raises(RuntimeError, match='agent bindings'):
+        handoff(*sessions, lambda _: pytest.fail('unexpected fixture'))
