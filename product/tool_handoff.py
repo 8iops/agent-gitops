@@ -51,11 +51,17 @@ def handoff(publisher, reviewer, consumer, fixture, timeout=5):
             return
         raise RuntimeError('cached invocation still accepted')
 
+    single = getattr(run, 'single_step', False)
     activated = False
     try:
-        action(publisher, 'submit')
-        action(publisher, 'request')
-        for verb in ('validate', 'approve', 'publish', 'activate'):
+        if single:
+            action(publisher, 'register')
+            action(publisher, 'validate')
+        else:
+            action(publisher, 'submit')
+            action(publisher, 'request')
+            action(reviewer, 'validate')
+        for verb in ('approve', 'publish', 'activate'):
             action(reviewer, verb)
         activated = True
         discovery_ms = visible(True, time.monotonic())
@@ -77,6 +83,8 @@ def handoff(publisher, reviewer, consumer, fixture, timeout=5):
         else:
             require(not activated, 'withdrawal unavailable')
         require(consumer.identity() == identities[2], 'consumer changed')
+        if single and run.ref:
+            action(publisher, 'status')
         require(run.cleaned(), 'cleanup')
     return {'discovered': True, 'called': True, 'revoked': True,
             'discovery_ms': discovery_ms, 'removal_ms': removal_ms}

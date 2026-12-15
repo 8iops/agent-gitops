@@ -24,3 +24,20 @@ activation acknowledgement and echo a new nonce with the expected revision.
 After withdrawal, the cached call must be denied before refreshing the list
 and again after removal. Removal has a separate five-second limit.
 No outcome from offline tests is a live receipt.
+
+## Catalog public v1 register
+
+Use a dedicated pre-provisioned echo server that accepts the generated
+tool name, echoes the exact nonce and returns its active revision reference.
+The fixture factory for a session adapter can be configured with
+`functools.partial(EchoRegistration, slug=slug, server=server_ref, number=next_number, previous=prior_revision)`
+from `product.catalog_fixture`. Obtain the next revision number and previous
+revision from the trusted installation. Never target a shared production
+server. Withdrawal does not restore an earlier active revision.
+
+Courier calls register and validate. The independent reviewer approves,
+publishes, activates and withdraws. Scout remains on its original session.
+Courier verifies inactive status after removal. The fixture validates
+server, registration, revision and state receipts and rejects a replay.
+Reconcile an ambiguous registration by its operation key before retrying.
+Legacy fixtures without single_step retain submit and request.
