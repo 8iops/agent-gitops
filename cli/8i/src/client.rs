@@ -49,6 +49,7 @@ pub struct ProductClient {
     client: Client,
     origin: reqwest::Url,
     document: Value,
+    identity: bool,
     token_file: PathBuf,
 }
 fn no_remote_refs(v: &Value) -> bool {
@@ -63,6 +64,7 @@ fn no_remote_refs(v: &Value) -> bool {
 impl ProductClient {
     pub fn document(service: &str) -> Result<Value> {
         let source = match service {
+            "biziops" => include_str!("../spec/biziops.json"),
             "agent" => include_str!("../spec/agent.json"),
             "stalwart" => include_str!("../spec/stalwart.json"),
             _ => anyhow::bail!("unknown fixed product service"),
@@ -98,6 +100,7 @@ impl ProductClient {
             client: builder.build()?,
             origin,
             document: Self::document(service)?,
+            identity: service == "biziops",
             token_file: PathBuf::from(connection.token_file),
         })
     }
@@ -210,7 +213,13 @@ impl ProductClient {
             }
         }
         ensure!(
-            !rendered.contains('{') && !rendered.contains('}') && rendered.starts_with("/v1/"),
+            !rendered.contains('{')
+                && !rendered.contains('}')
+                && if self.identity {
+                    rendered == "/auth/v2/users" || rendered.starts_with("/auth/v2/users/")
+                } else {
+                    rendered.starts_with("/v1/")
+                },
             "unresolved or non-product operation path"
         );
         let body = &input["body"];

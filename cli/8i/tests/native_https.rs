@@ -179,6 +179,42 @@ async fn fixture() -> Fixture {
                 } else if !auth {
                     code = 401;
                     json!({})
+                } else if s.product_mode == 9 {
+                    s.writes.push((method.to_string(), path.clone()));
+                    let uid = "062cb4e0-f1fb-4ccc-ad1c-5b4bdcb8bed5";
+                    let email = "courier@example.test";
+                    match path.as_str() {
+                        "/v1/admin/read" if body["object"] == "Domain" => {
+                            json!({"list":[{"id":"d","name":"example.test","enable":true}]})
+                        }
+                        "/v1/admin/read" => {
+                            json!({"list":[{"id":"m","@type":"User","name":"courier","domainId":"d","emailAddress":email}]})
+                        }
+                        "/v1/admin/provision/plan" => {
+                            json!({"operation":"admin.provision","connectionRef":"mail","planHash":"a".repeat(64),"arguments":body})
+                        }
+                        "/v1/admin/provision/apply" => json!({"status":"verified","id":"m"}),
+                        "/auth/v2/users"
+                            if body == json!({"email":email,"emailConfirmed":true}) =>
+                        {
+                            json!({"id":uid})
+                        }
+                        p if p == format!("/auth/v2/users/{uid}/bind-managed-email")
+                            && body == json!({"mailboxRef":"m","expectedEmail":email}) =>
+                        {
+                            json!({"userId":uid,"verified":true,"bound":true,"email":email,"mailboxRef":"m"})
+                        }
+                        p if p == format!("/auth/v2/users/{uid}") => {
+                            let bound = s.writes.iter().any(|(_, p)| {
+                                p.ends_with("/users") || p.ends_with("bind-managed-email")
+                            });
+                            json!({"id":uid,"email":if bound{email}else{""},"emailConfirmed":bound,"deleted":false})
+                        }
+                        _ => {
+                            code = 400;
+                            json!({})
+                        }
+                    }
                 } else if method == "GET" {
                     s.objects.get(&path).cloned().unwrap_or_else(|| {
                         code = 404;
@@ -954,4 +990,62 @@ async fn legacy_revoke_does_not_invent_an_installed_artifact() {
     let plan = i.plan("revoke").await.unwrap();
     let revoked = i.execute("revoke", &commitment(&plan)).await.unwrap();
     assert!(revoked["runtimeReceipt"]["runtimeArtifact"].is_null());
+}
+
+#[tokio::test]
+async fn mailbox_enrollment_tls() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = fixture().await;
+    let config: Value = serde_json::from_slice(&std::fs::read(f.file.path()).unwrap()).unwrap();
+    let ca = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(
+        ca.path(),
+        STANDARD
+            .decode(
+                config["clusters"][0]["cluster"]["certificate-authority-data"]
+                    .as_str()
+                    .unwrap(),
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    let token = tempfile::NamedTempFile::new().unwrap();
+    std::fs::set_permissions(token.path(), std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::fs::write(token.path(), "fixture-customer-token").unwrap();
+
+    let config_file = tempfile::NamedTempFile::new().unwrap();
+    let path = config_file.path();
+    std::fs::write(path,json!({"origin":config["clusters"][0]["cluster"]["server"],"caPemFile":ca.path(),"tokenFile":token.path()}).to_string()).unwrap();
+    let uid = "062cb4e0-f1fb-4ccc-ad1c-5b4bdcb8bed5";
+    f.state.lock().await.product_mode = 9;
+    let mut input = json!({"uid":"new","email":"courier@example.test","connectionRef":"mail","domainId":"d","idempotencyKey":"case-one"});
+    let created = eighti::mailbox::provision(path, path, input.clone())
+        .await
+        .unwrap();
+    assert_eq!(created["userId"], uid);
+    assert_eq!(created["loginVerified"], false);
+    f.state.lock().await.writes.clear();
+    input["uid"] = json!(uid);
+    input["resumeMailboxRef"] = json!("m");
+    let resumed = eighti::mailbox::provision(path, path, input.clone())
+        .await
+        .unwrap();
+    assert_eq!(created, resumed);
+    assert!(!f
+        .state
+        .lock()
+        .await
+        .writes
+        .iter()
+        .any(|(_, p)| p.contains("/provision/")));
+    f.state.lock().await.writes.clear();
+    input["resumeMailboxRef"] = json!("wrong");
+    assert!(eighti::mailbox::provision(path, path, input).await.is_err());
+    assert!(!f
+        .state
+        .lock()
+        .await
+        .writes
+        .iter()
+        .any(|(m, p)| m == "POST" && p.starts_with("/auth/")));
 }

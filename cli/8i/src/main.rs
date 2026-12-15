@@ -55,6 +55,26 @@ async fn main() -> Result<()> {
         );
         return Ok(());
     }
+    if action == "agent-mailbox" {
+        ensure!(
+            flags
+                .keys()
+                .all(|k| ["--stalwart", "--idp", "--input", "--approve"].contains(&k.as_str())),
+            "unknown mailbox option"
+        );
+        ensure!(
+            flags.contains_key("--approve"),
+            "explicit --approve required"
+        );
+        let receipt = eighti::mailbox::provision(
+            required("--stalwart")?.as_ref(),
+            required("--idp")?.as_ref(),
+            read(required("--input")?)?,
+        )
+        .await?;
+        println!("{}", serde_json::to_string_pretty(&receipt)?);
+        return Ok(());
+    }
     if action == "api" {
         let service = required("--service")?;
         if flags.contains_key("--list") {
