@@ -68,8 +68,40 @@ def inspect():
     return summary
 
 
+def transport():
+    result = {}
+    for kind, name in [('httproute', 'catalog-native-probe'), ('virtualmcpserver', 're8ch-native'),
+                       ('mcpserver', 're8ch-catalog-runtime-backend')]:
+        ok, raw, status = read(['get', kind, name, '-o', 'json'])
+        result[kind] = {'read': status}
+        if not ok:
+            continue
+        obj = json.loads(raw)
+        observed = obj.get('status') or {}
+        conditions = list(observed.get('conditions') or [])
+        for parent in observed.get('parents') or []:
+            conditions.extend(parent.get('conditions') or [])
+        result[kind]['conditions'] = [
+            {k: c[k] for k in ('type', 'status', 'reason', 'observedGeneration') if k in c}
+            for c in conditions]
+        result[kind]['generation'] = obj['metadata'].get('generation')
+        if kind == 'virtualmcpserver':
+            result[kind]['audience'] = obj['spec']['incomingAuth']['oidcConfigRef'].get('audience')
+            result[kind]['serviceMatches'] = 'vmcp-re8ch-native' in (observed.get('url') or '')
+    request = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+               'params': {'protocolVersion': '2025-03-26', 'capabilities': {},
+                          'clientInfo': {'name': 'native-hotcheck', 'version': '1'}}}
+    reply = subprocess.run(['curl', '-q', '--max-time', '15', '--silent', '--output', '/dev/null',
+                            '--write-out', '%{http_code}', '-H', 'Content-Type: application/json',
+                            '-H', 'Accept: application/json, text/event-stream', '--data', json.dumps(request),
+                            'https://tools.service.re8ch.com/tenant-native/toolhive-canary/mcp'],
+                           capture_output=True, text=True, timeout=20)
+    result['anonymousInitialize'] = {'curlExit': reply.returncode, 'http': reply.stdout.strip()}
+    return result
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    args.output.write_text(json.dumps(inspect(), sort_keys=True) + '\n')
+    args.output.write_text(json.dumps(dict(inspect(), transport=transport()), sort_keys=True) + '\n')
