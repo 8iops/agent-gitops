@@ -8,8 +8,9 @@ def require(ok, step):
         raise RuntimeError(step)
 
 
-def handoff(publisher, reviewer, consumer, fixture, timeout=30):
+def handoff(publisher, reviewer, consumer, fixture, timeout=5):
     """Each adapter verifies identity and returns normalized, redacted MCP results."""
+    require(0 < timeout <= 5, 'invalid deadline')
     identities = [s.identity() for s in (publisher, reviewer, consumer)]
     for key in ('subject', 'session'):
         require(all(r.get(key) for r in identities) and
@@ -25,22 +26,39 @@ def handoff(publisher, reviewer, consumer, fixture, timeout=30):
     run = fixture(name)
     require(run.name == name, 'fixture')
     def action(actor, verb):
+        expected = identities[0] if actor is publisher else identities[1]
+        require(actor.identity() == expected, 'actor changed')
         result = actor.call('bifurcate_catalog_action',
                             {'action': verb, 'input': run.payload(verb)})
         require(run.accept(verb, result), verb)
 
-    def visible(expected):
-        limit = time.monotonic() + timeout
-        while (name in consumer.tools()) != expected:
-            require(time.monotonic() < limit, 'projection')
-            time.sleep(0.25)
+    def visible(expected, start):
+        while True:
+            found = name in consumer.tools()
+            elapsed = time.monotonic() - start
+            require(elapsed <= timeout, 'projection deadline')
+            if found == expected:
+                return round(elapsed * 1000, 3)
+            require(elapsed < timeout, 'projection deadline')
+            time.sleep(min(0.1, timeout - elapsed))
 
-    action(publisher, 'submit')
+    def reject_cached():
+        require(consumer.identity() == identities[2], 'consumer changed')
+        # Call the cached name directly. Never infer denial from tools/list.
+        try:
+            consumer.call(name, {'nonce': secrets.token_hex(24)})
+        except InvocationDenied:
+            return
+        raise RuntimeError('cached invocation still accepted')
+
+    activated = False
     try:
+        action(publisher, 'submit')
         action(publisher, 'request')
         for verb in ('validate', 'approve', 'publish', 'activate'):
             action(reviewer, verb)
-        visible(True)
+        activated = True
+        discovery_ms = visible(True, time.monotonic())
         require(consumer.identity() == identities[2], 'consumer changed')
         challenge = secrets.token_hex(24)
         result = consumer.call(name, {'nonce': challenge})
@@ -50,9 +68,19 @@ def handoff(publisher, reviewer, consumer, fixture, timeout=30):
         # Adapter verifies run ownership and reconciles ambiguous outcomes.
         if run.withdrawable():
             action(reviewer, 'withdraw')
-        visible(False)
-        require(consumer.denied(name, {'nonce': secrets.token_hex(24)}),
-                'cached invocation still accepted')
+            withdrawn = time.monotonic()
+            if activated:
+                reject_cached()
+            removal_ms = visible(False, withdrawn)
+            if activated:
+                reject_cached()
+        else:
+            require(not activated, 'withdrawal unavailable')
         require(consumer.identity() == identities[2], 'consumer changed')
         require(run.cleaned(), 'cleanup')
-    return {'discovered': True, 'called': True, 'revoked': True}
+    return {'discovered': True, 'called': True, 'revoked': True,
+            'discovery_ms': discovery_ms, 'removal_ms': removal_ms}
+
+
+class InvocationDenied(Exception):
+    """Only an authenticated server denial of this exact withdrawn tool."""
