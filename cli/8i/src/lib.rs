@@ -4,6 +4,7 @@ pub mod client;
 pub mod delivery;
 pub mod installer;
 pub mod kube;
+pub mod mailbox;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 pub fn commitment(v: &Value) -> String {

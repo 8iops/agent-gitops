@@ -1,0 +1,125 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "RE8CH platform identity user administration",
+    "version": "1.2.0",
+    "description": "Admin login session required. User creation is unverified by default; an administrator may explicitly confirm a single created user. Existing-user confirmation requires an exact UUID and expected email. Confirmation does not initialize a password or IdP login. Delete soft-deletes via GoTrue after dependency checks; it is not an erasure/export workflow."
+  },
+  "paths": {
+    "/auth/v2/users": {
+      "post": {
+        "operationId": "createUser",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "pattern": "^[^\\u0000]*[^\\u0000\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000][^\\u0000]*$"
+                  },
+                  "emailConfirmed": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Explicitly confirm this one newly created email identity. Omission leaves it unverified."
+                  }
+                }
+              },
+              "example": {
+                "email": "contract-example@example.com",
+                "displayName": "Contract example"
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {
+            "description": "Validated by the mailbox enrollment client"
+          }
+        }
+      }
+    },
+    "/auth/v2/users/{userId}": {
+      "parameters": [
+        {
+          "name": "userId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getUser",
+        "responses": {
+          "default": {
+            "description": "Validated by the mailbox enrollment client"
+          }
+        }
+      }
+    },
+    "/auth/v2/users/{userId}/bind-managed-email": {
+      "parameters": [
+        {
+          "name": "userId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "bindManagedUserEmail",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "expectedEmail",
+                  "mailboxRef"
+                ],
+                "properties": {
+                  "expectedEmail": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "mailboxRef": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "default": {
+            "description": "Validated by the mailbox enrollment client"
+          }
+        }
+      }
+    }
+  }
+}

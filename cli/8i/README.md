@@ -100,3 +100,34 @@ Do not silently disable reasoning to make a modern model fit the legacy route.
 Responses IDs from the actual response body have a separate 2048-byte ASCII
 bound so LiteLLM routing IDs remain linked. Header IDs retain their 128-byte
 bound; the CLI never fabricates a request ID from a completion/response ID.
+
+### Assign an agent mailbox
+
+Run `eighti agent-mailbox --stalwart mail.json --idp identity.json --input enrollment.json --approve`
+from an administrator workstation. Use two HTTPS connection files as described above.
+The first targets the 8i Stalwart adapter with a domain-scoped management connection.
+The second targets the BiziOps origin with a platform administrator session.
+Keep both sessions outside the agent sandbox.
+
+```json
+{
+  "uid": "new",
+  "connectionRef": "tenant-mail-admin",
+  "domainId": "domain-id",
+  "email": "courier@example.test",
+  "idempotencyKey": "courier-enrollment-01"
+}
+```
+
+Use an existing UUID instead of `new` to attach the mailbox to an active account.
+Serialize assignments for each UID. The CLI checks the domain, provisions an ordinary
+Stalwart user, and reads back the exact account and address before asking the IdP
+to confirm the address without OTP. The IdP trusts the platform administrator's
+attestation. A different existing login address stops enrollment.
+
+The two services commit independently. If provisioning succeeds and the IdP call
+fails, inspect both services before retrying. Add the emitted `resumeMailboxRef`
+to the input to recheck the existing mailbox without creating another one.
+After an uncertain create, use the recovered UUID. The CLI never removes a
+mailbox on failure. A verified address grants no mailbox password or delegated
+session. Test login and delivery separately.

@@ -10,5 +10,12 @@
     "sha256": "450503a1168a7aa0e7be6ed3021939878f654db922d3f524ecf6a639e8d96af6",
     "source": "api/product/stalwart/openapi.json",
     "scope": "canonical source snapshot; producer build lock must be updated with reviewed spec changes"
+  },
+  "biziops": {
+    "path": "spec/biziops.json",
+    "sha256": "67be6802a570b3c8143235ab9c616001794aee7ce9bfb96cbad54397cc0e7fa5",
+    "source": "biziops/identity-gitops/openapi/identity-users.yaml",
+    "sourceSha256": "d7b981824463d783c4a7642cf891b29d9ae1b644ab95d31b2057f5e6f111b9f0",
+    "scope": "Enrollment operation request projection mounted under /auth"
   }
 }
