@@ -10,8 +10,11 @@ import (
 // Only an exact authorized domain can be queried. A provider filter alone
 // isn't sufficient to establish ownership of any returned account.
 func (a Admin) Accounts(ctx context.Context, domain string, position, limit int) (map[string]any, error) {
-	if !slices.Contains(a.AllowedDomains, domain) || collaborationID(domain) != nil || position < 0 || position > 100000 || limit < 1 || limit > 50 {
-		return nil, newOperationError("invalid management domain or page")
+	if !a.ManagementScope || !slices.Contains(a.AllowedDomains, domain) {
+		return nil, &OperationError{Status: 403, Code: "permission_denied", message: "account domain denied"}
+	}
+	if collaborationID(domain) != nil || position < 0 || position > 100000 || limit < 1 || limit > 50 {
+		return nil, &OperationError{Status: 400, Code: "invalid_request", message: "invalid management domain or page"}
 	}
 	result, err := a.method(ctx, "Account", "query", map[string]any{"filter": map[string]any{"domainId": domain}, "position": position, "limit": limit})
 	if err != nil {

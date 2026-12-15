@@ -37,7 +37,7 @@ func testNativeMail(t *testing.T, lost bool) {
 			return
 		}
 		if req.URL.Path == "/jmap/session" {
-			JSON(w, map[string]any{"apiUrl": "/jmap/", "capabilities": map[string]any{"urn:ietf:params:jmap:mail": map[string]any{}, "urn:ietf:params:jmap:submission": map[string]any{}}, "accounts": map[string]any{"acct": map[string]any{"accountCapabilities": map[string]any{"urn:ietf:params:jmap:mail": map[string]any{}, "urn:ietf:params:jmap:submission": map[string]any{}}}}})
+			JSON(w, map[string]any{"apiUrl": "/jmap/", "capabilities": map[string]any{"urn:stalwart:jmap": map[string]any{}, "urn:ietf:params:jmap:mail": map[string]any{}, "urn:ietf:params:jmap:submission": map[string]any{}}, "accounts": map[string]any{"acct": map[string]any{"accountCapabilities": map[string]any{"urn:ietf:params:jmap:mail": map[string]any{}, "urn:ietf:params:jmap:submission": map[string]any{}}}}})
 			return
 		}
 		var call struct {
@@ -52,6 +52,12 @@ func testNativeMail(t *testing.T, lost bool) {
 		json.Unmarshal(call.Calls[0][0], &method)
 		out := map[string]any{"accountId": "acct"}
 		switch method {
+		case "x:Account/query":
+			JSON(w, map[string]any{"methodResponses": []any{[]any{method, map[string]any{"ids": []string{"acct"}}, "admin"}}})
+			return
+		case "x:Account/get":
+			JSON(w, map[string]any{"methodResponses": []any{[]any{method, map[string]any{"list": []any{map[string]any{"id": "acct", "name": "fixture", "domainId": "test", "credentials": "secret-fixture"}}}, "admin"}}})
+			return
 		case "Identity/get":
 			out["list"] = []any{map[string]any{"id": "sender", "email": "alice@example.test"}}
 		case "Mailbox/get":
@@ -87,8 +93,40 @@ func testNativeMail(t *testing.T, lost bool) {
 		t.Fatal(e)
 	}
 
-	server := httptest.NewServer(r.Handler(authFunc(func(_ context.Context, s string) (Principal, error) { return Principal{s, "customer", "operator"}, nil })))
-	defer server.Close()
+	projection.Subject = "manager"
+	projection.CredentialRef = "credential://stalwart/customer/" + strings.Repeat("d", 32)
+	projection.Scopes = []string{"admin.manage"}
+	projection.ManagementDomains = []string{"test"}
+	raw, _ = json.Marshal(projection)
+	managerFile := filepath.Join(t.TempDir(), "admin.json")
+	if err := os.WriteFile(managerFile, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	r.stalwart.CredentialFiles[projection.CredentialRef] = managerFile
+	manager, err := r.registerConnection(context.Background(), Principal{"manager", "customer", "admin"}, projection.CredentialRef, projection.Scopes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(r.Handler(authFunc(func(_ context.Context, s string) (Principal, error) {
+		if s == "manager" {
+			return Principal{s, "customer", "admin"}, nil
+		}
+		return Principal{s, "customer", "operator"}, nil
+	})))
+	t.Cleanup(server.Close)
+	admin := mailClient(t, server.URL, "manager")
+	query := map[string]any{"connectionRef": manager.Ref, "domainId": "test", "position": 0, "limit": 5}
+	page := callMailTool(t, admin, "admin_accounts_query", query, 200)
+	if page["count"] != float64(1) || strings.Contains(fmt.Sprint(page), "secret-fixture") {
+		t.Fatal("account projection")
+	}
+	query["domainId"] = "outside"
+	callMailTool(t, admin, "admin_accounts_query", query, 403)
+	owner := mailClient(t, server.URL, "owner")
+	args := map[string]any{"connectionRef": connection.Ref}
+	checkMailDiscovery(t, owner, connection.Ref, true)
+	callMailTool(t, owner, "mail_mailboxes", args, 200)
+	callMailTool(t, mailClient(t, server.URL, "other"), "mail_mailboxes", args, 403)
 	call := func(path, body string) *http.Response {
 		request, _ := http.NewRequest("POST", server.URL+path, strings.NewReader(body))
 		request.Header.Set("Authorization", "Bearer owner")
@@ -107,6 +145,16 @@ func testNativeMail(t *testing.T, lost bool) {
 	}
 	if drafts.Load() != 0 || sends.Load() != 0 {
 		t.Fatal("plan wrote provider")
+	}
+	if !lost {
+		mail := map[string]any{"from": "alice@example.test", "to": []map[string]string{{"email": "bob@example.test"}}, "subject": "MCP", "text": "canary"}
+		preview := callMailTool(t, owner, "mail_send_plan", map[string]any{"connectionRef": connection.Ref, "mail": mail}, 200)
+		apply := map[string]any{"connectionRef": connection.Ref, "planHash": preview["planHash"], "idempotencyKey": "mcp-mail-canary-01"}
+		callMailTool(t, owner, "mail_send_apply", apply, 200)
+		callMailTool(t, owner, "mail_send_apply", apply, 409)
+		if drafts.Swap(0) != 1 || sends.Swap(0) != 1 {
+			t.Fatal("MCP send was replayed")
+		}
 	}
 	body := `{"connectionRef":"` + connection.Ref + `","planHash":"` + plan.Hash + `","idempotencyKey":"independent-mail-` + fmt.Sprint(lost) + `-0001"}`
 	response := call("/v1/mail/send/apply", body)
@@ -138,6 +186,8 @@ func testNativeMail(t *testing.T, lost bool) {
 	}
 	response = call("/v1/mail/mailboxes", `{"connectionRef":"`+connection.Ref+`"}`)
 	response.Body.Close()
+	checkMailDiscovery(t, owner, connection.Ref, false)
+	callMailTool(t, owner, "mail_mailboxes", args, 403)
 	if response.StatusCode != 403 {
 		t.Fatalf("fresh revoked binding %d", response.StatusCode)
 	}
