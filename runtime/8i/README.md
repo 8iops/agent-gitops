@@ -200,3 +200,45 @@ a second copied path/method inventory. Credential snapshots also remain explicit
 a short-lived upstream service bearer can expire while core APIs stay healthy;
 renew the customer credential and reconcile a new snapshot before a safe retry.
 The runtime does not impersonate an interactive user or silently refresh custody.
+
+### External mail discovery
+
+When Stalwart is configured, the authenticated `/mcp` endpoint adds
+`stalwart_connections` and the mounted operations from
+`/api/stalwart/openapi.json`. Names use `stalwart_` plus the exact OpenAPI
+operationId. The input is the JSON request body. An operation returns its
+operationId, HTTP status and response. The CLI wraps the same body in
+`{"body": ...}` and requires `--approve` on POST.
+
+Use this as a caller-authenticated Catalog endpoint. Require a verified user
+subject, active organization and audience on every request. A shared service
+token cannot represent the mailbox owner. Avoid publishing a second descriptor
+under an existing tool name. Validate the chosen installation and audience
+with a real consumer before activating a replacement. An unconfigured core
+continues to expose only its five core tools.
+
+| Surface | Operations | Required authority |
+| --- | --- | --- |
+| Instance lifecycle | Plan, create, update, suspend, resume, delete | Service Instance operator, outside the mailbox data API |
+| Account and domain | Account query, metadata read, account provision and updates | Admin session, admin.manage connection, exact authorized domain |
+| Connection | Register, list and revoke under /v1/connections | Caller-owned credential reference and granted scopes |
+| Mail | Mailboxes, query, read, send plan and apply | mail.read or mail.send |
+| Calendar | Calendars, query, read, RSVP plan and apply | calendar.read or calendar.respond |
+| Contacts and files | Address books, queries, contact read, file list and read | contacts.read or files.read |
+
+Keep management credentials separate from individual connections. Resolve
+the active connection with `stalwart_connections` before each workflow.
+The 8i reference is local to this installation. A Re8ch adoption receipt
+must be verified independently by that user through the Re8ch connector.
+Neither connector can import a credential by replaying the other's reference.
+
+For acceptance, list tools as an ordinary user and an admin. Verify the
+15 data tools and six admin-only tools against the published schemas.
+Read a mailbox as its owner, reject another user and reject an ungranted
+domain. Send a unique test message between dedicated accounts with an
+approved plan and one idempotency key. Read the marker in the recipient
+mailbox and check the reply in the sender mailbox. A submission ID alone
+does not establish delivery. Check calendar, contact and file reads using
+dedicated fixtures. For an isolated disposable connection, revoke, verify
+that discovery removes it and check that a stale call is denied. Keep
+the production mailboxes running. Record only operation IDs and outcomes.

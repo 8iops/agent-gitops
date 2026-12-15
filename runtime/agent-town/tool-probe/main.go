@@ -202,7 +202,7 @@ func verify(ctx context.Context, b binding, upstream string, base http.RoundTrip
 		if b.ActiveOrganization != "re8ch" || !validTestAgent(b.TestAgent) {
 			return receipt{}, errors.New("invalid test guest scope")
 		}
-		if err := checkMailbox(ctx, session, names, b.TestAgent); err != nil {
+		if err := checkMailbox(ctx, session, names, b.User); err != nil {
 			return receipt{}, err
 		}
 		if err := checkGitHub(ctx); err != nil {

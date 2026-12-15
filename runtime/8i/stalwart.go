@@ -76,80 +76,85 @@ func (r *Runtime) componentEndpoint(auth Authenticator) http.Handler {
 			componentError(w, 401, id, "identity_denied")
 			return
 		}
-		if r.stalwart == nil {
-			componentError(w, 503, id, "component_not_configured")
-			return
-		}
-		_, e = r.s.db.ExecContext(req.Context(), `INSERT INTO eighti.operations(operation_id,tenant,subject,method,path,state) VALUES($1,$2,$3,$4,$5,'Pending')`, id, p.Organization, p.Subject, req.Method, req.URL.Path)
-		if e != nil {
-			componentError(w, 503, id, "operation_store_unavailable")
-			return
-		}
-		var resolved providerAccess
-		handler := stalwart.Handler{Origin: r.stalwart.Origin, Journal: stalwartJournal{r.MutationJournal()}, Resolve: func(ctx context.Context, incoming *http.Request, connection string) (stalwart.Principal, stalwart.Access, error) {
-			var err error
-			resolved, err = r.resolveBinding(ctx, p, connection)
-			if err != nil {
-				return stalwart.Principal{}, stalwart.Access{}, err
-			}
-			return stalwart.Principal{Tenant: p.Organization, Subject: p.Subject}, resolved.Access, nil
-		}, Management: func(context.Context, stalwart.Principal, string) bool {
-			return p.Role == "admin" && resolved.Management
-		}, ManagementDomains: func(context.Context, stalwart.Principal, string) []string {
-			if p.Role == "admin" && resolved.Management {
-				return resolved.ManagementDomains
-			}
-			return nil
-		}}
-		recorder := &componentResponse{header: make(http.Header), Code: 200}
-		handler.ServeHTTP(recorder, req)
-		var output any
-		invalidOutput := recorder.Code < 400 && json.Unmarshal(recorder.Body.Bytes(), &output) != nil
-		if recorder.overflow || invalidOutput {
-			recorder.Code = 502
-		}
-		var problem struct {
-			Error string `json:"error"`
-		}
-		_ = json.Unmarshal(recorder.Body.Bytes(), &problem)
-		state := "Completed"
-		if recorder.Code >= 400 {
-			state = "Rejected"
-			if recorder.Code >= 500 || problem.Error == "operation_unconfirmed" || problem.Error == "rotation_unknown" || problem.Error == "revocation_unknown" {
-				state = "Unknown"
-			}
-		}
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(req.Context()), 3*time.Second)
-		defer cancel()
-		_, e = r.s.db.ExecContext(ctx, `UPDATE eighti.operations SET state=$1,status=$2,response='{"outputRetained":false}'::jsonb,finished_at=now() WHERE operation_id=$3`, state, recorder.Code, id)
-		if e != nil {
-			componentError(w, 503, id, "operation_outcome_unknown")
-			return
-		}
-		if recorder.overflow {
-			componentError(w, 502, id, "provider_response_too_large")
-			return
-		}
-		if recorder.Code >= 400 {
-
-			allowed := map[string]bool{"plan_stale": true, "operation_unconfirmed": true, "rotation_unknown": true, "revocation_unknown": true, "invalid_request": true, "connection_denied": true, "binding_invalid": true, "provider_operation_failed": true, "not_found": true, "invalid_arguments": true, "permission_denied": true, "not_permitted": true, "conflict": true, "not_supported": true}
-			if !allowed[problem.Error] {
-				problem.Error = "component_request_rejected"
-			}
-			componentError(w, recorder.Code, id, problem.Error)
-			return
-		}
-		if invalidOutput {
-			componentError(w, 502, id, "provider_response_invalid")
-			return
-		}
-		for _, secret := range []string{resolved.Access.Bearer, resolved.Access.Password} {
-			if secret != "" {
-				output = redactCredential(output, secret)
-			}
-		}
-		JSONStatus(w, recorder.Code, output)
+		r.serveStalwart(w, req, p, id)
 	})
+}
+
+// REST and MCP share binding resolution, authorization, operation receipts and journal.
+func (r *Runtime) serveStalwart(w http.ResponseWriter, req *http.Request, p Principal, id string) {
+	if r.stalwart == nil {
+		componentError(w, 503, id, "component_not_configured")
+		return
+	}
+	_, e := r.s.db.ExecContext(req.Context(), `INSERT INTO eighti.operations(operation_id,tenant,subject,method,path,state) VALUES($1,$2,$3,$4,$5,'Pending')`, id, p.Organization, p.Subject, req.Method, req.URL.Path)
+	if e != nil {
+		componentError(w, 503, id, "operation_store_unavailable")
+		return
+	}
+	var resolved providerAccess
+	handler := stalwart.Handler{Origin: r.stalwart.Origin, Journal: stalwartJournal{r.MutationJournal()}, Resolve: func(ctx context.Context, incoming *http.Request, connection string) (stalwart.Principal, stalwart.Access, error) {
+		var err error
+		resolved, err = r.resolveBinding(ctx, p, connection)
+		if err != nil {
+			return stalwart.Principal{}, stalwart.Access{}, err
+		}
+		return stalwart.Principal{Tenant: p.Organization, Subject: p.Subject}, resolved.Access, nil
+	}, Management: func(context.Context, stalwart.Principal, string) bool {
+		return p.Role == "admin" && resolved.Management
+	}, ManagementDomains: func(context.Context, stalwart.Principal, string) []string {
+		if p.Role == "admin" && resolved.Management {
+			return resolved.ManagementDomains
+		}
+		return nil
+	}}
+	recorder := &componentResponse{header: make(http.Header), Code: 200}
+	handler.ServeHTTP(recorder, req)
+	var output any
+	invalidOutput := recorder.Code < 400 && json.Unmarshal(recorder.Body.Bytes(), &output) != nil
+	if recorder.overflow || invalidOutput {
+		recorder.Code = 502
+	}
+	var problem struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(recorder.Body.Bytes(), &problem)
+	state := "Completed"
+	if recorder.Code >= 400 {
+		state = "Rejected"
+		if recorder.Code >= 500 || problem.Error == "operation_unconfirmed" || problem.Error == "rotation_unknown" || problem.Error == "revocation_unknown" {
+			state = "Unknown"
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(req.Context()), 3*time.Second)
+	defer cancel()
+	_, e = r.s.db.ExecContext(ctx, `UPDATE eighti.operations SET state=$1,status=$2,response='{"outputRetained":false}'::jsonb,finished_at=now() WHERE operation_id=$3`, state, recorder.Code, id)
+	if e != nil {
+		componentError(w, 503, id, "operation_outcome_unknown")
+		return
+	}
+	if recorder.overflow {
+		componentError(w, 502, id, "provider_response_too_large")
+		return
+	}
+	if recorder.Code >= 400 {
+
+		allowed := map[string]bool{"plan_stale": true, "operation_unconfirmed": true, "rotation_unknown": true, "revocation_unknown": true, "invalid_request": true, "connection_denied": true, "binding_invalid": true, "provider_operation_failed": true, "not_found": true, "invalid_arguments": true, "permission_denied": true, "not_permitted": true, "conflict": true, "not_supported": true}
+		if !allowed[problem.Error] {
+			problem.Error = "component_request_rejected"
+		}
+		componentError(w, recorder.Code, id, problem.Error)
+		return
+	}
+	if invalidOutput {
+		componentError(w, 502, id, "provider_response_invalid")
+		return
+	}
+	for _, secret := range []string{resolved.Access.Bearer, resolved.Access.Password} {
+		if secret != "" {
+			output = redactCredential(output, secret)
+		}
+	}
+	JSONStatus(w, recorder.Code, output)
 }
 func JSONStatus(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")

@@ -25,8 +25,11 @@ func readTool(ctx context.Context, s *mcp.ClientSession, name string, args map[s
 	return capability(r)
 }
 
-func checkMailbox(ctx context.Context, s *mcp.ClientSession, names []string, agent string) error {
+func checkMailbox(ctx context.Context, s *mcp.ClientSession, names []string, subject string) error {
 	bad := errors.New("own mailbox tool unavailable")
+	if !uuid.MatchString(subject) {
+		return bad
+	}
 	for _, name := range []string{"collaboration_connection", "mail_query", "mail_read", "stalwart_mail_send"} {
 		if !slices.Contains(names, name) {
 			return bad
@@ -40,7 +43,7 @@ func checkMailbox(ctx context.Context, s *mcp.ClientSession, names []string, age
 	ref := ""
 	for _, row := range rows {
 		c, _ := row.(map[string]any)
-		if c["agentIdentityRef"] != "workload:"+agent || c["state"] != "Ready" {
+		if c["agentIdentityRef"] != subject || c["bindingOwner"] != "current_authenticated_subject" || c["state"] != "Ready" {
 			continue
 		}
 		if ref != "" || c["refreshRequired"] == true {

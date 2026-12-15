@@ -121,7 +121,18 @@ func (w *sessionWriter) Flush() {
 }
 func (r *Runtime) Handler(auth Authenticator) http.Handler {
 	ms := r.MCP()
-	transport := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return ms }, &mcp.StreamableHTTPOptions{JSONResponse: true, SessionTimeout: 2 * time.Minute})
+	admin := ms
+	if r.stalwart != nil {
+		admin = r.MCP()
+		r.addStalwartTools(ms, false)
+		r.addStalwartTools(admin, true)
+	}
+	transport := mcp.NewStreamableHTTPHandler(func(req *http.Request) *mcp.Server {
+		if principal(req.Context()).Role == "admin" {
+			return admin
+		}
+		return ms
+	}, &mcp.StreamableHTTPOptions{JSONResponse: true, SessionTimeout: 2 * time.Minute})
 	var mu sync.Mutex
 	sessions := map[string]boundSession{}
 	mux := http.NewServeMux()
