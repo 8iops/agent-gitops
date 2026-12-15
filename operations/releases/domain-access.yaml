@@ -1405,6 +1405,7 @@ rules:
   resources:
   - configmaps
   resourceNames:
+  - catalog-session
   - ops-mcp-server-code
   - re8ch-approved-tool-catalog
   - re8ch-plugin-definitions
@@ -1438,6 +1439,7 @@ rules:
   resources:
   - services
   resourceNames:
+  - catalog-session
   - re8ch-plugin-runtime
   - toolhive-cloud-ui
   verbs:
@@ -1474,6 +1476,7 @@ rules:
   resources:
   - networkpolicies
   resourceNames:
+  - catalog-session
   - re8ch-plugin-runtime
   - vmcp-internal-backends
   verbs:
@@ -1496,6 +1499,7 @@ rules:
   resources:
   - mcpexternalauthconfigs
   resourceNames:
+  - catalog-session
   - vmcp-admin-backend-auth
   - vmcp-observe-backend-auth
   verbs:
@@ -1507,6 +1511,7 @@ rules:
   resources:
   - mcpgroups
   resourceNames:
+  - catalog-session
   - platform-admin-public
   - platform-operate-public
   - platform-tools-public
@@ -1532,6 +1537,7 @@ rules:
   resources:
   - mcpservers
   resourceNames:
+  - catalog-session
   - mobile-control-gateway-backend
   - re8ch-catalog-runtime-backend
   verbs:
