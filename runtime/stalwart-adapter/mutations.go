@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -72,7 +72,7 @@ func (c *Client) CalendarApply(ctx context.Context, j Journal, connection, hash,
 	return out, nil
 }
 
-var accountFields = []string{"id", "@type", "name", "domainId", "emailAddress", "description", "createdAt", "quotas", "usedDiskQuota"}
+var accountFields = []string{"id", "@type", "name", "domainId", "emailAddress", "aliases", "memberGroupIds", "locale", "timeZone", "roles", "permissions", "description", "createdAt", "quotas", "usedDiskQuota"}
 var domainFields = []string{"id", "name", "enable", "description", "createdAt"}
 
 const managementCapability = "urn:stalwart:jmap"
@@ -192,6 +192,22 @@ func projectManagement(object string, value map[string]any) map[string]any {
 			continue
 		}
 		switch key {
+		case "roles":
+			if v := collaborationString(collaborationMap(raw), "@type"); v == "User" || v == "Admin" || v == "Custom" {
+				out[key] = map[string]any{"@type": v}
+			}
+		case "permissions":
+			if policy, ok := safePermissions(raw); ok {
+				out[key] = policy
+			}
+		case "aliases":
+			if validAliases(raw) && localAliases(raw, collaborationString(value, "domainId")) {
+				out[key] = raw
+			}
+		case "memberGroupIds":
+			if validMembers(raw) {
+				out[key] = raw
+			}
 		case "quotas":
 			quotas := map[string]any{}
 			for _, name := range []string{"maxDiskQuota", "maxEmails", "maxMailboxes", "maxCalendars", "maxCalendarEvents", "maxFiles", "maxFolders"} {
@@ -224,6 +240,26 @@ func validateAdminPatch(object string, patch map[string]any) error {
 		return newOperationError("empty or oversized patch")
 	}
 	for key, value := range patch {
+		if object == "Account" {
+			switch key {
+			case "loginBlocked":
+				if _, ok := value.(bool); ok {
+					continue
+				}
+			case "aliases":
+				if validAliases(value) {
+					continue
+				}
+			case "memberGroupIds":
+				if validMembers(value) {
+					continue
+				}
+			case "locale", "timeZone":
+				if text, ok := value.(string); ok && len(text) > 0 && len(text) <= 100 && !strings.ContainsAny(text, "\r\n") {
+					continue
+				}
+			}
+		}
 		if key == "description" {
 			text, ok := value.(string)
 			if !ok || len(text) > 512 {
@@ -258,6 +294,10 @@ func snapshotHash(value any) string {
 func approvedSnapshot(object string, row, patch map[string]any) map[string]any {
 	before := map[string]any{}
 	for key := range patch {
+		if key == "loginBlocked" {
+			before[key] = row["permissions"]
+			continue
+		}
 		if strings.HasPrefix(key, "quotas/") {
 			before[key] = collaborationMap(row["quotas"])[strings.TrimPrefix(key, "quotas/")]
 		} else {
@@ -284,6 +324,9 @@ func (a Admin) Plan(ctx context.Context, j Journal, connection, object, id strin
 		if !valid || used > quota {
 			return Plan{}, newOperationError("disk quota below current use")
 		}
+	}
+	if _, err := a.accountPatch(ctx, row, patch); err != nil {
+		return Plan{}, err
 	}
 	snapshot := approvedSnapshot(object, row, patch)
 	return a.Data.plan(ctx, j, connection, "admin.update", map[string]any{"object": object, "id": id, "patch": patch, "approvedSnapshot": snapshot, "snapshotHash": snapshotHash(snapshot), "consistency": snapshotConsistency()})
@@ -317,7 +360,11 @@ func (a Admin) Apply(ctx context.Context, j Journal, connection, hash, key strin
 			return nil, &OperationError{Status: 409, Code: "plan_stale", message: "quota use changed"}
 		}
 	}
-	result, err := a.method(ctx, object, "set", map[string]any{"update": map[string]any{id: patch}})
+	native, err := a.accountPatch(ctx, collaborationMap(items[0]), patch)
+	if err != nil {
+		return nil, err
+	}
+	result, err := a.method(ctx, object, "set", map[string]any{"update": map[string]any{id: native}})
 	if err != nil {
 		_ = j.Finish(ctx, hash, "outcome_unknown", nil)
 		return nil, newOperationError("management outcome unknown; inspect before retry")
@@ -336,14 +383,14 @@ func (a Admin) Apply(ctx context.Context, j Journal, connection, hash, key strin
 		return nil, newOperationError("update readback missing")
 	}
 	row := collaborationMap(values[0])
-	for k, want := range patch {
+	for k, want := range native {
 		var actual any
 		if strings.HasPrefix(k, "quotas/") {
 			actual = collaborationMap(row["quotas"])[strings.TrimPrefix(k, "quotas/")]
 		} else {
 			actual = row[k]
 		}
-		if fmt.Sprint(actual) != fmt.Sprint(want) {
+		if !reflect.DeepEqual(actual, want) {
 			_ = j.Finish(ctx, hash, "readback_mismatch", nil)
 			return nil, newOperationError("update readback differs")
 		}

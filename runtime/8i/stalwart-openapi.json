@@ -4274,6 +4274,65 @@
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 1099511627776
+                      },
+                      "loginBlocked": {
+                        "type": "boolean",
+                        "description": "Set or remove the local authenticate deny for an ordinary user"
+                      },
+                      "locale": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "timeZone": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "aliases": {
+                        "type": "object",
+                        "propertyNames": {
+                          "pattern": "^[0-9]{1,10}$"
+                        },
+                        "maxProperties": 100,
+                        "additionalProperties": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "enabled",
+                            "name",
+                            "domainId"
+                          ],
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9._-]{1,64}$"
+                            },
+                            "domainId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1024,
+                              "pattern": "^[^\\r\\n\u0000]+$"
+                            },
+                            "description": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 512
+                            }
+                          }
+                        }
+                      },
+                      "memberGroupIds": {
+                        "type": "object",
+                        "maxProperties": 100,
+                        "additionalProperties": {
+                          "const": true
+                        }
                       }
                     }
                   }
@@ -5574,6 +5633,275 @@
           }
         },
         "x-requires-durable-journal": true,
+        "x-management-authorization": true
+      }
+    },
+    "/v1/admin/accounts/query": {
+      "post": {
+        "operationId": "admin_accounts_query",
+        "summary": "List accounts within a single authorized domain",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "connectionRef",
+                  "domainId",
+                  "position",
+                  "limit"
+                ],
+                "properties": {
+                  "connectionRef": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "^[^\\r\\n\u0000]+$"
+                  },
+                  "domainId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024,
+                    "pattern": "^[^\\r\\n\u0000]+$"
+                  },
+                  "position": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Native result or persisted plan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "headers": {
+              "X-Operation-ID": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^op_[a-f0-9]{32}$"
+                },
+                "description": "Product operation lookup link"
+              }
+            }
+          },
+          "400": {
+            "description": "Product boundary error; inspect operationId and error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductError"
+                }
+              }
+            },
+            "headers": {
+              "X-Operation-ID": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^op_[a-f0-9]{32}$"
+                },
+                "description": "Product operation lookup link"
+              }
+            }
+          },
+          "403": {
+            "description": "Product boundary error; inspect operationId and error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductError"
+                }
+              }
+            },
+            "headers": {
+              "X-Operation-ID": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^op_[a-f0-9]{32}$"
+                },
+                "description": "Product operation lookup link"
+              }
+            }
+          },
+          "404": {
+            "description": "Product boundary error; inspect operationId and error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductError"
+                }
+              }
+            },
+            "headers": {
+              "X-Operation-ID": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^op_[a-f0-9]{32}$"
+                },
+                "description": "Product operation lookup link"
+              }
+            }
+          },
+          "405": {
+            "description": "Product boundary error; inspect operationId and error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductError"
+                }
+              }
+            },
+            "headers": {
+              "X-Operation-ID": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^op_[a-f0-9]{32}$"
+                },
+                "description": "Product operation lookup link"
+              }
+            }
+          },
+          "409": {
+            "description": "Product boundary error; inspect operationId and error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductError"
+                }
+              }
+            },
+            "headers": {
+              "X-Operation-ID": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^op_[a-f0-9]{32}$"
+                },
+                "description": "Product operation lookup link"
+              }
+            }
+          },
+          "415": {
+            "description": "JSON required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Operation-ID": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^op_[a-f0-9]{32}$"
+                },
+                "description": "Product operation lookup link"
+              }
+            }
+          },
+          "502": {
+            "description": "Product boundary error; inspect operationId and error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductError"
+                }
+              }
+            },
+            "headers": {
+              "X-Operation-ID": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^op_[a-f0-9]{32}$"
+                },
+                "description": "Product operation lookup link"
+              }
+            }
+          },
+          "503": {
+            "description": "Product boundary error; inspect operationId and error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductError"
+                }
+              }
+            },
+            "headers": {
+              "X-Operation-ID": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^op_[a-f0-9]{32}$"
+                },
+                "description": "Product operation lookup link"
+              }
+            }
+          },
+          "401": {
+            "description": "Product boundary error; inspect operationId and error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductError"
+                }
+              }
+            },
+            "headers": {
+              "X-Operation-ID": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^op_[a-f0-9]{32}$"
+                },
+                "description": "Product operation lookup link"
+              }
+            }
+          },
+          "500": {
+            "description": "Product boundary error; inspect operationId and error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductError"
+                }
+              }
+            },
+            "headers": {
+              "X-Operation-ID": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^op_[a-f0-9]{32}$"
+                },
+                "description": "Product operation lookup link"
+              }
+            }
+          }
+        },
+        "x-requires-durable-journal": false,
         "x-management-authorization": true
       }
     }

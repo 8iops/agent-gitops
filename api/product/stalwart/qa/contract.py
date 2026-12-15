@@ -43,6 +43,7 @@ def main():
     '/v1/calendar/read':{**base,'id':'event','timeZone':'Etc/UTC'},'/v1/calendar/calendars':base,
     '/v1/contacts/query':{**base,'text':'fixture','position':0,'limit':10},'/v1/contacts/read':{**base,'id':'contact'},'/v1/contacts/addressbooks':base,
     '/v1/files/list':{**base,'href':'/dav/file/alice/'},'/v1/files/read':{**base,'href':'/dav/file/alice/readme.txt'},
+    '/v1/admin/accounts/query':{**base,'domainId':'domain','position':0,'limit':10},
     '/v1/admin/read':{**base,'object':'Account','id':'account'},
    }
    for path,body in cases.items():call(path,body)

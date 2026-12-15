@@ -50,7 +50,7 @@ func (j stalwartJournal) Finish(ctx context.Context, hash, state string, out map
 	return j.journal.Finish(ctx, hash, state, out)
 }
 
-var stalwartPaths = []string{"/v1/mail/query", "/v1/mail/read", "/v1/mail/mailboxes", "/v1/mail/send/plan", "/v1/mail/send/apply", "/v1/calendar/query", "/v1/calendar/read", "/v1/calendar/calendars", "/v1/calendar/respond/plan", "/v1/calendar/respond/apply", "/v1/contacts/query", "/v1/contacts/read", "/v1/contacts/addressbooks", "/v1/files/list", "/v1/files/read", "/v1/admin/read", "/v1/admin/update/plan", "/v1/admin/update/apply", "/v1/admin/provision/plan", "/v1/admin/provision/apply"}
+var stalwartPaths = []string{"/v1/mail/query", "/v1/mail/read", "/v1/mail/mailboxes", "/v1/mail/send/plan", "/v1/mail/send/apply", "/v1/calendar/query", "/v1/calendar/read", "/v1/calendar/calendars", "/v1/calendar/respond/plan", "/v1/calendar/respond/apply", "/v1/contacts/query", "/v1/contacts/read", "/v1/contacts/addressbooks", "/v1/files/list", "/v1/files/read", "/v1/admin/accounts/query", "/v1/admin/read", "/v1/admin/update/plan", "/v1/admin/update/apply", "/v1/admin/provision/plan", "/v1/admin/provision/apply"}
 
 func (r *Runtime) stalwartRoutes(mux *http.ServeMux, auth Authenticator) {
 	mux.HandleFunc("GET /api/stalwart/openapi.json", func(w http.ResponseWriter, _ *http.Request) {

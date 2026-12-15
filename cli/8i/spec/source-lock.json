@@ -7,7 +7,7 @@
   },
   "stalwart": {
     "path": "spec/stalwart.json",
-    "sha256": "450503a1168a7aa0e7be6ed3021939878f654db922d3f524ecf6a639e8d96af6",
+    "sha256": "afdcc21f2bad6e41296e2303649d8954677b0460ecea41cee9eb464915938306",
     "source": "api/product/stalwart/openapi.json",
     "scope": "canonical source snapshot; producer build lock must be updated with reviewed spec changes"
   },

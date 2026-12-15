@@ -399,7 +399,7 @@ func TestCollaborationFileDiscoveryUsesNativePrincipalAndOwnCollection(t *testin
 			t.Fatalf("unexpected discovery path: %s %s", r.Method, r.URL.Path)
 		}
 		w.WriteHeader(207)
-		fmt.Fprint(w, `<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/file/</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><d:current-user-principal><d:href>/dav/pal/alice%40example.com/</d:href></d:current-user-principal></d:prop></d:propstat></d:response><d:response><d:href>/dav/file/alice%40example.com/</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response><d:response><d:href>/dav/file/bob%40example.com/</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response></d:multistatus>`)
+		fmt.Fprintf(w, "%s", `<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/file/</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><d:current-user-principal><d:href>/dav/pal/alice%40example.com/</d:href></d:current-user-principal></d:prop></d:propstat></d:response><d:response><d:href>/dav/file/alice%40example.com/</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response><d:response><d:href>/dav/file/bob%40example.com/</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response></d:multistatus>`)
 	})
 	c.access.FileRoots = nil
 	result, err := c.FilesList(context.Background(), "")
