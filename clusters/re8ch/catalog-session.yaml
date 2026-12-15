@@ -1,0 +1,189 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalog-session
+  namespace: toolhive-system
+spec:
+  podSelector:
+    matchLabels:
+      app: catalog-session
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          toolhive-name: re8ch-native
+          app: virtualmcpserver
+    - podSelector:
+        matchLabels:
+          toolhive-name: catalog-session
+    ports:
+    - protocol: TCP
+      port: 18449
+    - protocol: TCP
+      port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-session
+  namespace: toolhive-system
+spec:
+  selector:
+    app: catalog-session
+  ports:
+  - port: 18449
+    targetPort: 18449
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catalog-session
+  namespace: toolhive-system
+data:
+  session.py: "\"\"\"Private vMCP session adapter. Catalog authenticates each original\
+    \ request.\"\"\"\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\n\
+    from http.client import HTTPConnection\nimport json\nimport re\nimport time\n\
+    import secrets\nfrom threading import Lock\nfrom urllib.parse import parse_qs\n\
+    \nAUDIENCE = 'urn:re8ch:catalog:session'\nUPSTREAM = 're8ch-catalog-runtime.tenant-infrastructure.svc.cluster.local'\n\
+    TTL = 90\nsessions = {}\nlock = Lock()\n\n\nclass Session(BaseHTTPRequestHandler):\n\
+    \    def log_message(self, *args):\n        pass\n\n    def setup(self):\n   \
+    \     super().setup()\n        self.connection.settimeout(65)\n\n    def reply(self,\
+    \ code, data):\n        body = json.dumps(data).encode()\n        if self.command\
+    \ == 'POST':\n            print('exchange' if self.path == '/token' else 'session',\
+    \ code, flush=True)\n        self.send_response(code)\n        self.send_header('Content-Type',\
+    \ 'application/json')\n        self.send_header('Cache-Control', 'no-store')\n\
+    \        self.send_header('Content-Length', str(len(body)))\n        self.end_headers()\n\
+    \        self.wfile.write(body)\n\n    def exchange(self, body):\n        params\
+    \ = parse_qs(body.decode('ascii'), max_num_fields=12)\n        token, = params.get('subject_token',\
+    \ [''])\n        if (params.get('grant_type') != ['urn:ietf:params:oauth:grant-type:token-exchange']\n\
+    \                or params.get('audience') != [AUDIENCE]\n                or params.get('subject_token_type')\
+    \ != ['urn:ietf:params:oauth:token-type:access_token']\n                or not\
+    \ re.fullmatch(r'[A-Za-z0-9._~+/=-]{16,16384}', token)):\n            return self.reply(400,\
+    \ {'error': 'invalid_request'})\n        # Only the dedicated vMCP can obtain\
+    \ or redeem a handle. It confers no tool grant.\n        now = time.monotonic()\n\
+    \        with lock:\n            for key in [k for k, (_, expiry) in sessions.items()\
+    \ if expiry <= now]:\n                del sessions[key]\n            if len(sessions)\
+    \ >= 2048:\n                return self.reply(503, {'error': 'temporarily_unavailable'})\n\
+    \            handle = secrets.token_urlsafe(32)\n            sessions[handle]\
+    \ = token, now + TTL\n        self.reply(200, {'access_token': handle, 'token_type':\
+    \ 'Bearer', 'expires_in': TTL,\n                         'issued_token_type':\
+    \ 'urn:ietf:params:oauth:token-type:access_token'})\n\n    def serve(self):\n\
+    \        length = self.headers.get('Content-Length', '0')\n        if not length.isdigit()\
+    \ or len(length) > 8 or int(length) > 1048576 or self.headers.get('Transfer-Encoding'):\n\
+    \            return self.reply(400, {})\n        body = self.rfile.read(int(length))\n\
+    \        if self.path == '/token' and self.command == 'POST':\n            try:\n\
+    \                return self.exchange(body)\n            except ValueError:\n\
+    \                return self.reply(400, {'error': 'invalid_request'})\n      \
+    \  if self.path != '/mcp':\n            return self.reply(404, {})\n        auth\
+    \ = self.headers.get('Authorization', '')\n        with lock:\n            token,\
+    \ expiry = sessions.get(auth.removeprefix('Bearer '), ('', 0))\n        rpc =\
+    \ {}\n        if self.command == 'POST':\n            try:\n                rpc\
+    \ = json.loads(body)\n            except ValueError:\n                return self.reply(400,\
+    \ {})\n            if not isinstance(rpc, dict):\n                return self.reply(400,\
+    \ {})\n        if not auth.startswith('Bearer ') or expiry <= time.monotonic():\n\
+    \            if not auth and rpc.get('method') == 'initialize':\n            \
+    \    return self.reply(200, {'jsonrpc':'2.0','id':rpc.get('id'),\n           \
+    \         'result':{'protocolVersion':'2025-03-26','capabilities':{},\n      \
+    \                        'serverInfo':{'name':'catalog-session','version':'1.0'}}})\n\
+    \            return self.reply(401, {})\n        headers = {k: self.headers[k]\
+    \ for k in ('Mcp-Session-Id','Mcp-Protocol-Version','Mcp-Method','Mcp-Name',\n\
+    \                   'Last-Event-ID','Accept','Content-Type') if k in self.headers}\n\
+    \        if headers.get('Mcp-Protocol-Version') == '2026-07-28' and isinstance(rpc.get('method'),\
+    \ str) and re.fullmatch(r'[A-Za-z0-9_./-]+', rpc['method']):\n            headers.setdefault('Mcp-Method',\
+    \ rpc['method'])\n            if rpc['method'] == 'tools/call':\n            \
+    \    name = rpc.get('params', {}).get('name', '')\n                if isinstance(name,\
+    \ str) and re.fullmatch(r'[a-zA-Z0-9_.:-]{1,128}', name):\n                  \
+    \  headers.setdefault('Mcp-Name', name)\n        headers['Authorization'] = 'Bearer\
+    \ ' + token\n        upstream = HTTPConnection(UPSTREAM, 19448, timeout=65)\n\
+    \        try:\n            upstream.request(self.command, '/mcp', body=body, headers=headers)\n\
+    \            response = upstream.getresponse()\n            if self.command ==\
+    \ 'POST':\n                try:\n                    method = json.loads(body).get('method')\n\
+    \                except (ValueError, AttributeError):\n                    method\
+    \ = None\n                print(method if method in ('initialize','server/discover','notifications/initialized','tools/list','tools/call')\
+    \ else 'other', response.status, flush=True)\n            self.send_response(response.status)\n\
+    \            for k in ('Content-Type','Mcp-Session-Id','Mcp-Protocol-Version','Mcp-Method','Mcp-Name','Content-Length'):\n\
+    \                if response.getheader(k):\n                    self.send_header(k,\
+    \ response.getheader(k))\n            self.send_header('Cache-Control', 'no-store')\n\
+    \            self.end_headers()\n            while chunk := response.read1(65536):\n\
+    \                self.wfile.write(chunk)\n        finally:\n            upstream.close()\n\
+    \n    do_GET = do_POST = do_DELETE = serve\n\n\nclass Local(ThreadingHTTPServer):\n\
+    \    def handle_error(self, *args):\n        print('Catalog transport failure',\
+    \ flush=True)\n\n    def service_actions(self):\n        with lock:\n        \
+    \    for key in [k for k, (_, expiry) in sessions.items() if expiry <= time.monotonic()]:\n\
+    \                del sessions[key]\n\n\nLocal(('0.0.0.0', 18449), Session).serve_forever()\n"
+---
+apiVersion: toolhive.stacklok.dev/v1beta1
+kind: MCPGroup
+metadata:
+  name: catalog-session
+  namespace: toolhive-system
+spec:
+  description: Native Catalog session only
+---
+apiVersion: toolhive.stacklok.dev/v1beta1
+kind: MCPExternalAuthConfig
+metadata:
+  name: catalog-session
+  namespace: toolhive-system
+spec:
+  type: tokenExchange
+  tokenExchange:
+    tokenUrl: http://catalog-session.toolhive-system.svc.cluster.local:18449/token
+    audience: urn:re8ch:catalog:session
+    subjectTokenType: access_token
+---
+apiVersion: toolhive.stacklok.dev/v1beta1
+kind: MCPServer
+metadata:
+  name: catalog-session
+  namespace: toolhive-system
+spec:
+  image: docker.io/library/python@sha256:ee1a30c36c5cf43df939eb664489fb167e1bbe07cd884ea694054f6aff4dd9d9
+  groupRef:
+    name: catalog-session
+  transport: streamable-http
+  mcpPort: 18449
+  proxyPort: 8080
+  replicas: 1
+  backendReplicas: 1
+  resources: &id001
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 500m
+      memory: 128Mi
+  podTemplateSpec:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: mcp
+        image: docker.io/library/python@sha256:ee1a30c36c5cf43df939eb664489fb167e1bbe07cd884ea694054f6aff4dd9d9
+        command:
+        - python3
+        - -I
+        - -B
+        - /opt/session/session.py
+        resources: *id001
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 1000
+          capabilities:
+            drop:
+            - ALL
+          seccompProfile:
+            type: RuntimeDefault
+        volumeMounts:
+        - name: catalog-session
+          mountPath: /opt/session
+          readOnly: true
+      volumes:
+      - name: catalog-session
+        configMap:
+          name: catalog-session
+      nodeSelector:
+        kubernetes.io/hostname: r640

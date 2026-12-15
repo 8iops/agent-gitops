@@ -26,8 +26,9 @@ def test_toolhive_catalog_uses_canonical_openoauth_resource():
 
 def test_native_toolhive_instance_matches_pg_identity_oauth_chain():
     documents = [item for item in yaml.safe_load_all((ROOT / "clusters/re8ch/resources.yaml").read_text()) if item]
+    documents.extend(yaml.safe_load_all((ROOT / 'clusters/re8ch/catalog-session.yaml').read_text()))
     by_identity = {(item["kind"], item["metadata"]["name"]): item for item in documents}
-    group = by_identity[("MCPGroup", "tenant-public")]
+    group = by_identity[("MCPGroup", "catalog-session")]
     issuer = by_identity[("MCPOIDCConfig", "re8ch-native-issuer")]
     native = by_identity[("VirtualMCPServer", "re8ch-native")]
 
@@ -42,9 +43,12 @@ def test_native_toolhive_instance_matches_pg_identity_oauth_chain():
     assert oidc["audience"] == "authenticated"
     assert native["spec"]["incomingAuth"]["type"] == "oidc"
     assert oidc["resourceUrl"] == "https://tools.service.re8ch.com/tenant-native/mcp"
-    assert native["spec"]["config"]["aggregation"]["tools"] == [{"workload": "re8ch-catalog-runtime-backend"}]
+    assert native["spec"]["config"]["aggregation"]["tools"] == [{"workload": "catalog-session"}]
     assert native["spec"]["config"]["operational"]["listChanged"]["disabledWorkloads"] == []
-    assert native["spec"]["outgoingAuth"]["default"]["externalAuthConfigRef"]["name"] == "tenant-vmcp-backend-auth"
+    assert native["spec"]["outgoingAuth"]["default"]["externalAuthConfigRef"]["name"] == "catalog-session"
+    assert native["spec"]["groupRef"]["name"] == "catalog-session"
+    assert by_identity[("MCPExternalAuthConfig", "catalog-session")]["spec"]["tokenExchange"]["audience"] == "urn:re8ch:catalog:session"
+    assert by_identity[("MCPServer", "catalog-session")]["spec"]["groupRef"]["name"] == "catalog-session"
 
     backend = by_identity[("MCPServer", "re8ch-catalog-runtime-backend")]
     assert backend["metadata"]["labels"]["re8ch.com/publication-stage"] == "active"

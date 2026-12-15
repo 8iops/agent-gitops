@@ -9095,7 +9095,7 @@ metadata:
     ai.connectool.io/distribution-plane: toolhive
     ai.connectool.io/identity-provider: oidc
 spec:
-  groupRef: {name: tenant-public}
+  groupRef: {name: catalog-session}
   replicas: 1
   sessionAffinity: ClientIP
   sessionStorage: {provider: memory}
@@ -9112,12 +9112,12 @@ spec:
       inline: {policies: ["permit(principal, action, resource);"]}
   outgoingAuth:
     source: inline
-    default: {type: externalAuthConfigRef, externalAuthConfigRef: {name: tenant-vmcp-backend-auth}}
+    default: {type: externalAuthConfigRef, externalAuthConfigRef: {name: catalog-session}}
   config:
     aggregation:
-      conflictResolution: prefix
-      conflictResolutionConfig: {prefixFormat: "{workload}_"}
-      tools: [{workload: re8ch-catalog-runtime-backend}]
+      conflictResolution: priority
+      conflictResolutionConfig: {priorityOrder: [catalog-session]}
+      tools: [{workload: catalog-session}]
     operational:
       failureHandling:
         partialFailureMode: best_effort

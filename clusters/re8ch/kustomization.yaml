@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
 - resources.yaml
 - catalog-native-route.yaml
+- catalog-session.yaml
 - agent-session-custody-transport.yaml
 - tenant-runtime-authority-resources.yaml
 - independent-runtime-database-instances.yaml

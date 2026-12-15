@@ -42,6 +42,7 @@ spec:
     - admin-tools-public
     - admin-tools-re8ch-com
     - catalog-native-probe
+    - catalog-session
     - connectool-tools-re8ch-com
     - ops-admin-tools
     - ops-mcp-public
@@ -76,10 +77,12 @@ spec:
     forceConflictObjects:
     - apps/Deployment/toolhive-system/re8ch-plugin-runtime
     - apps/Deployment/toolhive-system/toolhive-cloud-ui
+    - core/ConfigMap/toolhive-system/catalog-session
     - core/ConfigMap/toolhive-system/ops-mcp-server-code
     - core/ConfigMap/toolhive-system/re8ch-approved-tool-catalog
     - core/ConfigMap/toolhive-system/re8ch-plugin-definitions
     - core/ConfigMap/toolhive-system/re8ch-plugin-operation-catalog
+    - core/Service/toolhive-system/catalog-session
     - core/Service/toolhive-system/re8ch-plugin-runtime
     - core/Service/toolhive-system/toolhive-cloud-ui
     - core/ServiceAccount/toolhive-system/ops-mcp-public
@@ -97,17 +100,21 @@ spec:
     - networking.k8s.io/Ingress/toolhive-system/connectool-tools-re8ch-com
     - networking.k8s.io/Ingress/toolhive-system/toolhive-cloud-ui
     - networking.k8s.io/Ingress/toolhive-system/tools-re8ch-com
+    - networking.k8s.io/NetworkPolicy/toolhive-system/catalog-session
     - networking.k8s.io/NetworkPolicy/toolhive-system/re8ch-plugin-runtime
     - networking.k8s.io/NetworkPolicy/toolhive-system/vmcp-internal-backends
     - policy/PodDisruptionBudget/toolhive-system/re8ch-plugin-runtime
     - policy/PodDisruptionBudget/toolhive-system/toolhive-operator
+    - toolhive.stacklok.dev/MCPExternalAuthConfig/toolhive-system/catalog-session
     - toolhive.stacklok.dev/MCPExternalAuthConfig/toolhive-system/vmcp-admin-backend-auth
     - toolhive.stacklok.dev/MCPExternalAuthConfig/toolhive-system/vmcp-observe-backend-auth
+    - toolhive.stacklok.dev/MCPGroup/toolhive-system/catalog-session
     - toolhive.stacklok.dev/MCPGroup/toolhive-system/platform-admin-public
     - toolhive.stacklok.dev/MCPGroup/toolhive-system/platform-operate-public
     - toolhive.stacklok.dev/MCPGroup/toolhive-system/platform-tools-public
     - toolhive.stacklok.dev/MCPGroup/toolhive-system/tenant-public
     - toolhive.stacklok.dev/MCPOIDCConfig/toolhive-system/re8ch-native-issuer
+    - toolhive.stacklok.dev/MCPServer/toolhive-system/catalog-session
     - toolhive.stacklok.dev/MCPServer/toolhive-system/re8ch-catalog-runtime-backend
     - toolhive.stacklok.dev/MCPTelemetryConfig/toolhive-system/platform-tools-telemetry
     - toolhive.stacklok.dev/MCPToolConfig/toolhive-system/ops-admin-tools
@@ -115,7 +122,7 @@ spec:
     - toolhive.stacklok.dev/MCPToolConfig/toolhive-system/ops-public-read-tools
     - toolhive.stacklok.dev/VirtualMCPServer/toolhive-system/re8ch-native
   inventory:
-    digest: sha256:f9f1e1fe7e035d9b91e138062da071f14532c4b0db1691f965bd22ef1b3e82d4
+    digest: sha256:7e493552509c824a0a59e7b2b6327ffffc8f7cd197adce3938465955aa362893
   lifecycle:
     prune: true
     healthTimeoutSeconds: 300
