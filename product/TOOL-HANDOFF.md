@@ -41,3 +41,25 @@ Courier verifies inactive status after removal. The fixture validates
 server, registration, revision and state receipts and rejects a replay.
 Reconcile an ambiguous registration by its operation key before retrying.
 Legacy fixtures without single_step retain submit and request.
+
+## Public HTTPS adapter
+
+Run `python3 -m product.check_handoff product.public_handoff` with a private
+stdin pipe from the caller's credential broker. Never supply secrets in
+arguments, logs, committed examples or shell history. The JSON input contains
+`courier`, `reviewer`, `scout`, `binding` and optional public `apiKey`.
+Each caller object supplies an expected UUID `subject`, `identityToken` for
+the user endpoint and a separately authorized `pluginToken` for MCP.
+Courier and reviewer must also explicitly supply `commerceToken` equal to
+their identity bearer authorized for Commerce. Scout omits it. The binding
+object supplies slug, server, number and optional previous as described above.
+
+The adapter sends only HTTPS requests to the fixed identity, tenant Plugin
+and Commerce origins without redirects or credential forwarding. It requires
+a GoTrue JWT subject accepted by the Plugin, verified user readback, the
+active re8ch organization and distinct persistent MCP sessions. Courier and
+Scout each require a single matching ready workload collaboration binding.
+An opaque unbound token, expired session, partial connection list, unexpected
+response or ambiguous denial fails the run. Cached denial requires JSON-RPC
+error data with the exact tool name in tool and revoked or unauthorized in
+reason. Real authorization and a reviewed echo service are prerequisites.
