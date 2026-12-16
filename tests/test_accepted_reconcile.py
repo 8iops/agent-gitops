@@ -109,3 +109,13 @@ def test_static_release_has_exact_atlantic_execution_profile():
     workflow = (ROOT / '.github/workflows/static-release.yml').read_text()
     assert workflow.count('EXECUTOR_TOKEN="$token" python operations/releases/kube_endpoint.py') == 2
     assert workflow.count("TARGET_CLUSTER: '${{ needs.validate.outputs.cluster }}'") == 2
+
+
+def test_replay_denials_check_subresources_instead_of_named_parent_objects():
+    workflow = yaml.safe_load((ROOT / '.github/workflows/agent-runtime-reconcile.yml').read_text())
+    step = next(s for s in workflow['jobs']['reconcile']['steps']
+                if s.get('name') == 'Acquire exact OIDC identity and prove denials')
+    for verb, resource, subresource in [('get', 'pods', 'log'), ('create', 'serviceaccounts', 'token')]:
+        assert f'{verb} {resource} --subresource={subresource} -n $TARGET_NAMESPACE' in step['run']
+        assert f'{verb} {resource}/{subresource}' not in step['run']
+    assert 'test "$(kubectl auth can-i "${request[@]}")" = no' in step['run']
