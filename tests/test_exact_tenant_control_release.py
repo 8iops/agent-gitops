@@ -70,6 +70,10 @@ def test_generated_domain_excludes_only_controller_and_keeps_other_objects():
     policy, = docs("releases/agent-runtime-exact-tenant-api-manager/tenant-api-network-policy.yaml")
     policy["spec"]["ingress"].pop()  # Only the dedicated worker allowance is new.
     route, = docs("releases/agent-runtime-exact-agent-custody-route/resources.yaml")
+    # Remove only the post-handoff independent enrollment selector.
+    independent, legacy = route["spec"]["rules"]
+    assert independent["backendRefs"] == [{"name": "session-custody", "port": 80}]
+    route["spec"]["rules"] = [legacy]
     assert not any(x["kind"] == "HTTPRoute" and x["metadata"]["name"] == "agent-session-custody" for x in remaining)
     # The independent provider image has a subsequent reviewed overlay. Restore
     # its historical image only while reconstructing the original handoff bytes.
