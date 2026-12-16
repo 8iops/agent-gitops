@@ -1,5 +1,7 @@
 """One isolated process per end of one Cube GitHub installation channel."""
 import http.client
+import signal
+import subprocess
 import os
 import re
 import socket
@@ -80,7 +82,51 @@ def forward(client, upstream):
                    b'Connection: close\r\nContent-Length: ' + str(len(body)).encode() + b'\r\n\r\n' + body)
 
 
-def serve(host):
+MCP = Path('/opt/agent-tools/github-socket')
+CLEAN = {'PATH': '/usr/bin:/bin', 'HOME': '/root'}
+
+# Keep the sealed session and its refresh material out of both relay processes.
+ADMISSION = """
+import datetime as dt, os, sys
+sys.path.insert(0, '/opt/agent-town')
+import guest_launcher as launcher
+value = launcher.configuration()
+os.environ.clear()
+os.environ.update(launcher.environment(value))
+from mcp_proxy import sealed_session
+if not value['agentRef'].startswith('town-test-') or sealed_session()[2] != 're8ch':
+    sys.exit(1)
+if dt.datetime.fromisoformat(value['cutoff'].replace('Z', '+00:00')) <= dt.datetime.now(dt.timezone.utc):
+    sys.exit(1)
+"""
+
+
+def admit():
+    check = subprocess.run(['/usr/bin/python3', '-I', '-B', '-c', ADMISSION],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, env=CLEAN, cwd='/', timeout=3)
+    require(check.returncode == 0)
+
+
+def start_mcp():
+    require(os.geteuid() == 0)
+    for path in (MCP.parent, MCP, Path('/opt/agent-town'), Path('/opt/agent-town/guest_launcher.py')):
+        info = path.lstat()
+        require(info.st_uid == 0 and not info.st_mode & 0o022)
+        require(stat.S_ISDIR(info.st_mode) if path in (MCP.parent, Path('/opt/agent-town'))
+                else stat.S_ISREG(info.st_mode))
+    admit()
+    return subprocess.Popen([str(MCP)], cwd='/', env=CLEAN, stdin=subprocess.DEVNULL)
+
+
+def serve(host, paired=False):
+    require(not (paired and host))
+    child = None
+    if paired:
+        require(os.geteuid() == 0)
+        for directory in (GUEST.parent.parent, GUEST.parent):
+            meta = directory.lstat()
+            require(meta.st_uid == 0 and meta.st_mode == stat.S_IFDIR | 0o700)
     os.umask(0o177)
     root = Path('/run/8i-channel') if host else GUEST.parent / 'channel'
     info = root.lstat()
@@ -92,8 +138,16 @@ def serve(host):
         info = bind.lstat()
         try:
             listener.listen(4)
+            if paired:
+                context(root, False)
+                child = start_mcp()
+                listener.settimeout(2)
             while True:
-                client, _ = listener.accept()
+                require(child is None or child.poll() is None)
+                try:
+                    client, _ = listener.accept()
+                except TimeoutError:
+                    continue
                 with client:
                     client.settimeout(12)
                     try:
@@ -106,18 +160,28 @@ def serve(host):
                                     forward(tls, worker)
                         else:
                             peer(client, 0)
+                            if paired:
+                                admit()
                             with socket.socket(socket.AF_VSOCK) as vm:
                                 vm.settimeout(10)
                                 vm.connect((socket.VMADDR_CID_HOST, PORT))
                                 with context(root, False).wrap_socket(vm, server_hostname='installation') as tls:
                                     forward(client, tls)
-                    except (OSError, ValueError, http.client.HTTPException):
+                    except (OSError, ValueError, http.client.HTTPException, subprocess.TimeoutExpired):
                         print('channel request denied', file=sys.stderr, flush=True)
         finally:
+            if child is not None and child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
             if os.path.samestat(info, bind.lstat()):
                 bind.unlink()
 
 
 if __name__ == '__main__':
-    require(sys.argv[1:] in (['host'], ['guest']))
-    serve(sys.argv[1] == 'host')
+    require(sys.argv[1:] in (['host'], ['guest'], ['guest-pair']))
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    serve(sys.argv[1] == 'host', sys.argv[1] == 'guest-pair')

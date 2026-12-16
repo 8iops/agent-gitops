@@ -22,3 +22,15 @@ The channel reopens trust material per request, accepts only the original
 read paths and discards caller headers. Revoke at the reader first. Stop
 the pair before replacing the VM or reader. Inspect an existing socket
 before restarting. A transport test alone cannot establish an Agent receipt.
+
+## Pair an installed guest MCP worker
+
+After the provider has admitted the guest and supplied the verified launcher,
+active private session, GitHub binding and trust files, the guest's existing
+supervisor can run `/usr/bin/python3 -I -B channel.py guest-pair` as root
+instead of starting `guest` and `github-socket` separately. Use the verified
+script in a root-only directory and a clean environment. The pair checks local
+session custody and the launcher cutoff at startup and before each forwarded
+request. Host authorization is still required. It terminates the child on
+normal shutdown and exits on child failure. Only the existing supervisor
+owns restart and stale socket recovery. No launcher or session is created.
