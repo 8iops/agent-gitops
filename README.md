@@ -51,6 +51,19 @@ describes the separate identity and policy approval required before activation.
 
 ## Customer deployments
 
+### RE8CH · 8i core runtime
+
+[![RE8CH 8i Install](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-8i-install.json)](https://github.com/8iops/agent-gitops/actions/workflows/static-release.yml?query=branch%3Amain)
+[![RE8CH 8i Reconcile](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-8i-reconcile.json)](https://github.com/8iops/agent-gitops/actions/workflows/static-release.yml?query=branch%3Amain)
+
+Install shows the latest recorded apply, including repairs. Reconcile shows
+the latest recorded replay of an accepted artifact. Both use only the 8i
+core release. Green requires a successful run, matching digests and healthy
+readiness at apply time within 24 hours. Attempts without a result receipt
+are outside this view. The domain-wide Reconcile below covers other releases too.
+
+### Optional native customer reports
+
 | Customer | Last successful native apply | Usage |
 | --- | --- | --- |
 | RE8CH | [![RE8CH native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-native.json)](https://8iops.github.io/agent-gitops/#customers) | [![RE8CH usage](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-usage.json)](customers/USAGE.md) |

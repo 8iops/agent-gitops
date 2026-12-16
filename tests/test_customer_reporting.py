@@ -217,3 +217,33 @@ def test_readme_badges_point_at_rendered_endpoints(tmp_path,monkeypatch):
         value=json.loads(path.read_text())
         assert set(value)=={'schemaVersion','label','message','color','cacheSeconds'}
         assert value['color']!='brightgreen'  # no token, no evidence, no success
+
+
+def test_core_receipts_keep_failed_apply_separate_from_replay(monkeypatch):
+    digest = 'sha256:' + 'b' * 64
+    result = dict(releaseId='agent-runtime-exact-eighti-runtime', outcome='applied',
+                  approvedDigest=digest, observedDigest=digest, finishedAt=NOW.isoformat(),
+                  health={'status': 'healthy'})
+    run = dict(path='.github/workflows/static-release.yml', head_branch='main',
+               head_repository={'full_name': '8iops/agent-gitops'}, event='workflow_dispatch',
+               status='completed', run_attempt=1, conclusion='success')
+    import io
+    def response(request, **kwargs):
+        path = request.full_url.split('/actions/')[1]
+        if path.startswith('workflows/'):
+            data = {'workflow_runs': [dict(run, id=3), dict(run, id=2, conclusion='failure'), dict(run, id=1)]}
+        elif path.endswith('/artifacts'):
+            data = {'artifacts': [dict(name='static-release-result-' + path.split('/')[1], expired=False)]}
+        else:
+            data = {'jobs': [dict(name='execute', conclusion='success'),
+                             dict(name='compile-sign', conclusion='skipped' if path=='runs/1/jobs' else 'success')]}
+        return io.BytesIO(json.dumps(data).encode())
+    monkeypatch.setattr(render.urllib.request, 'urlopen', response)
+    monkeypatch.setattr(render, 'read_artifact', lambda a,*_: dict(result, releaseId='other')
+                        if a['name'].endswith('3') else result)
+    receipts = render.runtime_receipts('test', NOW)
+    assert receipts['install'][1] == 'red'
+    assert receipts['reconcile'][1] == 'brightgreen'
+    assert render.runtime_receipts('test', NOW + dt.timedelta(hours=25))['reconcile'][0] == 'stale'
+    result['observedDigest'] = ''
+    assert render.runtime_receipts('test', NOW)['reconcile'][0] == 'unverified'

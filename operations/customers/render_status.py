@@ -24,6 +24,11 @@ def latest(customer,token):
     if not artifacts or artifacts[0].get('expired'):return None,None
     artifact=artifacts[0];run=get('actions/runs/'+str(artifact['workflow_run']['id']))
     if not trusted(run):raise ValueError('untrusted report provenance')
+    report=runtime_report.validate(read_artifact(artifact, token, 'report.json'))
+    if report['customer']!=customer:raise ValueError('customer report mismatch')
+    return report,'https://github.com/8iops/agent-gitops/actions/runs/'+str(run['id'])
+
+def read_artifact(artifact, token, filename):
     archive_url=artifact['archive_download_url']
     if not re.fullmatch(r'https://api\.github\.com/repos/8iops/agent-gitops/actions/artifacts/[0-9]+/zip',archive_url):raise ValueError('untrusted archive transport')
     req=urllib.request.Request(archive_url,headers={'Authorization':'Bearer '+token})
@@ -37,10 +42,74 @@ def latest(customer,token):
     with urllib.request.urlopen(location,timeout=20) as r:raw=r.read(2*1024*1024+1)
     if len(raw)>2*1024*1024:raise ValueError('report archive too large')
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-        if archive.namelist()!=['report.json'] or archive.getinfo('report.json').file_size>65536:raise ValueError('unexpected artifact files')
-        report=runtime_report.validate(json.loads(archive.read('report.json')))
-    if report['customer']!=customer:raise ValueError('customer report mismatch')
-    return report,'https://github.com/8iops/agent-gitops/actions/runs/'+str(run['id'])
+        if archive.namelist()!=[filename] or archive.getinfo(filename).file_size>65536:raise ValueError('unexpected artifact files')
+        return json.loads(archive.read(filename))
+
+def runtime_receipts(token, now):
+    """Newest exact apply receipt and newest accepted-artifact replay receipt."""
+    if not token:
+        return {}
+    base = 'https://api.github.com/repos/8iops/agent-gitops/actions/'
+    def get(path):
+        request = urllib.request.Request(base + path, headers={'Authorization': 'Bearer ' + token})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return json.load(response)
+
+    found = {}
+    runs = get('workflows/static-release.yml/runs?branch=main&event=workflow_dispatch&per_page=30')
+    for run in runs['workflow_runs']:
+        if (run['path'] != '.github/workflows/static-release.yml' or
+                run['head_repository']['full_name'] != '8iops/agent-gitops' or
+                run['head_branch'] != 'main' or run['event'] != 'workflow_dispatch' or
+                run['status'] != 'completed'):
+            continue
+        rid = str(run['id'])
+        artifacts = get('runs/' + rid + '/artifacts')['artifacts']
+        matches = [a for a in artifacts if a['name'] == 'static-release-result-' + rid]
+        if not matches:
+            continue
+        if len(matches) != 1 or matches[0]['expired'] or run['run_attempt'] != 1:
+            break
+        result = read_artifact(matches[0], token, 'static-release-result.json')
+        if result['releaseId'] != 'agent-runtime-exact-eighti-runtime':
+            continue
+        jobs = {j['name']: j['conclusion'] for j in get('runs/' + rid + '/jobs')['jobs']}
+        if jobs.get('execute') not in ('success', 'failure'):
+            break
+        status = runtime_status(result, run, jobs, now)
+        found.setdefault('install', status)
+        # execute requires compile-sign success except in reconcile mode.
+        if jobs.get('compile-sign') == 'skipped':
+            found['reconcile'] = status
+            break
+    return found
+
+
+def runtime_status(result, run, jobs, now):
+    digest = result.get('approvedDigest')
+    if (result.get('outcome') != 'applied' or not re.fullmatch('sha256:[a-f0-9]{64}', digest or '')
+            or digest != result.get('observedDigest')):
+        return 'unverified', 'orange'
+    age = now - dt.datetime.fromisoformat(result['finishedAt'].replace('Z', '+00:00'))
+    if age < dt.timedelta() or age > dt.timedelta(hours=24):
+        return 'stale', 'lightgrey'
+    if run['conclusion'] != 'success' or jobs['execute'] != 'success':
+        return 'run failed', 'red'
+    if result.get('health', {}).get('status') != 'healthy':
+        return 'readiness unknown', 'orange'
+    return 'applied and healthy', 'brightgreen'
+
+
+def write_runtime_badges(out, token, now):
+    try:
+        receipts = runtime_receipts(token, now)
+    except Exception as exc:
+        print('Runtime receipt lookup failed:', type(exc).__name__, file=sys.stderr)
+        receipts = {}
+    for key in ('install', 'reconcile'):
+        value = badge('RE8CH 8i ' + key.title(), *receipts.get(key, ('unknown', 'lightgrey')))
+        (out / ('re8ch-8i-' + key + '.json')).write_text(json.dumps(value, indent=2) + '\n')
+
 
 def requested(customer):
     # The selector is the only component truth source. Never publish its private
@@ -146,6 +215,7 @@ def render(out,token,now):
         if failed:row['reporting']='error'
         customers.append((c,row))
     out.mkdir(parents=True,exist_ok=True)
+    write_runtime_badges(out, token, now)
     for c,row in customers:write_badges(out,c,row,token,now)
     customers=[row for _,row in customers]
     (out/'index.json').write_text(json.dumps({'schemaVersion':1,'customers':customers},indent=2)+'\n')
