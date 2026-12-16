@@ -30,7 +30,7 @@ func checkMailbox(ctx context.Context, s *mcp.ClientSession, names []string, sub
 	if !uuid.MatchString(subject) {
 		return bad
 	}
-	for _, name := range []string{"collaboration_connection", "mail_query", "mail_read", "stalwart_mail_send"} {
+	for _, name := range []string{"collaboration_connection", "mail_query", "mail_read"} {
 		if !slices.Contains(names, name) {
 			return bad
 		}
@@ -50,7 +50,7 @@ func checkMailbox(ctx context.Context, s *mcp.ClientSession, names []string, sub
 			return bad
 		}
 		scopes, _ := c["scopes"].([]any)
-		if !slices.Contains(scopes, any("mail.read")) || !slices.Contains(scopes, any("mail.send")) {
+		if !slices.Contains(scopes, any("mail.read")) {
 			return bad
 		}
 		ref, _ = c["connectionRef"].(string)

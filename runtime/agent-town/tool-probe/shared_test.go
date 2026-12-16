@@ -47,7 +47,7 @@ func TestOwnMailboxOnly(t *testing.T) {
 			if args["action"] != "list" {
 				t.Error("not list")
 			}
-			return nil, map[string]any{"truncated": false, "connections": []any{map[string]any{"state": "Ready", "agentIdentityRef": agent, "bindingOwner": "current_authenticated_subject", "connectionRef": "fixture", "scopes": []string{"mail.read", "mail.send"}}}}, nil
+			return nil, map[string]any{"truncated": false, "connections": []any{map[string]any{"state": "Ready", "agentIdentityRef": agent, "bindingOwner": "current_authenticated_subject", "connectionRef": "fixture", "scopes": []string{"mail.read"}}}}, nil
 		})
 		mcp.AddTool(server, &mcp.Tool{Name: "mail_query", Description: "list"}, func(_ context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
 			if args["action"] != "list" || args["connectionRef"] != "fixture" {
@@ -63,8 +63,8 @@ func TestOwnMailboxOnly(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		names := []string{"mail_query", "collaboration_connection", "mail_read", "stalwart_mail_send"}
-		if checkMailbox(ctx, s, names, agent) != nil || checkMailbox(ctx, s, names, "44444444-4444-4444-8444-444444444444") == nil || checkMailbox(ctx, s, names[:3], agent) == nil {
+		names := []string{"mail_query", "collaboration_connection", "mail_read"}
+		if checkMailbox(ctx, s, names, agent) != nil || checkMailbox(ctx, s, names, "44444444-4444-4444-8444-444444444444") == nil || checkMailbox(ctx, s, names[:2], agent) == nil {
 			t.Fatal("wrong mailbox outcome")
 		}
 		s.Close()

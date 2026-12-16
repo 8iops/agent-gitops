@@ -74,7 +74,7 @@ boundary. Never share a human token, a socket or a Codex home across guests.
 The model sees only guest loopback. Extra tenant tools can differ by grant.
 
 Before dispatch, the trusted probe requires one Ready workload connection for
-the exact role with mail.read and mail.send. It calls mail_query to list folders
+the exact role with mail.read. It calls mail_query to list folders
 and fetch_issue to read the collaboration tracking issue. The receipt records
 no message contents, issue body or connection reference. Missing tools block
 dispatch. Sending mail, authenticated App attribution and mention delivery
