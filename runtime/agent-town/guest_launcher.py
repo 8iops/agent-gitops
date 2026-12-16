@@ -6,6 +6,7 @@ provider credential and never starts an inference timer.
 import datetime as dt
 import argparse
 import fcntl
+import hashlib
 import http.client
 import json
 import os
@@ -218,8 +219,16 @@ def app_ready():
         return False
 
 
-def ensure():
-    value = configuration()
+def admission(value):
+    # A renewed session is published by the owner. Never cache or refresh its
+    # token here. Refuse a changed identity even across a child crash.
+    current = configuration()
+    for field in ('agentRef', 'userId', 'runtimeUID', 'tenantOnly'):
+        if current.get(field) != value.get(field):
+            raise ValueError('launcher identity changed')
+    for marker in ('session.managed-pending', 'managed-session.lock'):
+        if os.path.lexists(ROOT / marker):
+            raise ValueError('custody transition in progress')
     # Only custody-owning processes validate these files; no credential is
     # returned to the provider, event envelope or model environment.
     os.environ.clear(); os.environ.update(environment(value))
@@ -227,7 +236,16 @@ def ensure():
     from mcp_proxy import sealed_session
     from model_relay import credential
     sealed_session(); lease(str(ROOT / 'tools-endpoint.json'), TOOLS_HOST)
-    lease(str(ROOT / 'model-endpoint.json'), MODEL_HOST); credential()
+    lease(str(ROOT / 'model-endpoint.json'), MODEL_HOST)
+    _, _, grant = credential()
+    if not UUID.fullmatch(grant) or os.path.lexists(
+            ROOT / ('managed-revoked-' + hashlib.sha256(grant.encode()).hexdigest())):
+        raise ValueError('managed grant invalidated')
+
+
+def ensure():
+    value = configuration()
+    admission(value)
     ensure_singleton()
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
@@ -268,7 +286,19 @@ def main():
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(5)
-    if sys.argv[1:] not in ([], ['--ensure']):
+    if sys.argv[1:] == ['--boot']:
+        # Run in the foreground under this guest's trusted boot hook. The
+        # launcher lock remains the only process owner, even on repeated boot.
+        while True:
+            try:
+                boot = configuration()
+            except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                time.sleep(10)
+                continue
+            if environment(boot)['RE8CH_MCP_ORGANIZATION'] != 're8ch':
+                raise ValueError('tenant-only boot required')
+            break
+    elif sys.argv[1:] not in ([], ['--ensure']):
         raise ValueError('fixed trusted guest launcher required')
     if sys.argv[1:] == ['--ensure']:
         ensure(); return
@@ -276,7 +306,8 @@ def main():
     fd = launcher_lock(int(inherited) if inherited else None)
     os.set_inheritable(fd, False)
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    value = configuration(); env = environment(value)
+    value = boot if sys.argv[1:] == ['--boot'] else configuration()
+    env = environment(value)
     def stop(*_):
         global STOP
         STOP = True
@@ -285,6 +316,8 @@ def main():
     while not STOP:
         children = {}
         try:
+            value = idle_reload(value, children)
+            env = environment(value)
             for name in ('mcp_proxy.py', 'model_relay.py', 'isolated_runtime.py'):
                 if name == 'isolated_runtime.py':
                     deadline = time.monotonic() + 15
@@ -295,12 +328,19 @@ def main():
                             break
                         time.sleep(.25)
                     else: raise ValueError('private relay startup unavailable')
+                admission(value)
+                if STOP:
+                    break
                 children[name] = subprocess.Popen(['/usr/bin/python3', '-s', '-B', str(CODE / name)],
                     env=env, cwd='/', stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL, close_fds=True)
             snapshot(value, 'starting', children)
             while not STOP and all(p.poll() is None for p in children.values()):
-                snapshot(value, 'listening' if app_ready() else 'starting', children)
+                admission(value)
+                ready = app_ready()
+                if ready:
+                    delay = 2
+                snapshot(value, 'listening' if ready else 'starting', children)
                 time.sleep(5)
                 if not STOP:
                     updated = idle_reload(value, children)
