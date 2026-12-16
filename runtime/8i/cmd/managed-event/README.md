@@ -42,3 +42,23 @@ Verify denied human and cross-tenant calls, a genuine worker read, duplicate
 submission recovery and revocation on the target before enabling delivery.
 Only one consumer may own each channel. To stop, drain the worker, preserve
 state for reconciliation and withdraw the private listener installation.
+
+## Tenant grant enforcement
+
+Use `/managed-event tenant-worker` for ordinary tenant Agents. It requires
+`EIGHTI_MANAGED_PERMIT_SOCKET` in a separate private directory. The original
+no-argument mode remains available for existing independent installations.
+The tenant worker checks the live permit before dispatch and again before
+returning a receipt. An expired or revoked grant denies further reads.
+The execution provider still checks the grant when it acts.
+
+Run `/managed-event permit-provider` separately in the Identity trust boundary.
+Give it the same tenant and permit socket settings. Share only this mode 0600
+Unix socket via a mode 0700 directory owned by the same service UID. Configure
+`EIGHTI_PERMIT_ORIGIN` as the approved HTTPS Identity origin and
+`EIGHTI_PERMIT_CREDENTIAL_FILE` as the provider's private regular bearer file
+in another mode 0700 directory. The provider reads that file on each check.
+Never mount it into the worker, execution provider or guest. Only this
+provider calls POST /identity/rest/v1/rpc/tenant_agent_session_permit.
+It requires the existing Identity authorization migration and an independent
+owner grant bound to a live sealed session. It cannot grant or renew access.
