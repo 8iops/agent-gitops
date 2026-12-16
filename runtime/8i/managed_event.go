@@ -24,12 +24,12 @@ type ManagedEvent struct {
 
 type ManagedEnvelope struct {
 	ID         string `json:"event_id"`
-	Task       string `json:"task_ref"`
 	Repository string `json:"source_repository"`
 	Commit     string `json:"source_revision"`
 	URL        string `json:"source_url"`
 	Title      string `json:"task_title"`
 	Context    string `json:"task_context"`
+	Task       string `json:"task_ref"`
 }
 
 // ManagedTarget is compared across the active grant, live provider inventory

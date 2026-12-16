@@ -41,7 +41,7 @@ func TestManagedEventAdmission(t *testing.T) {
 			task := "guest-" + agent
 			updated := "2026-01-01T00:00:00Z"
 			digest := sha256.Sum256([]byte(agent + "\x1f" + task + "\x1f" + updated))
-			e := ManagedEnvelope{fmt.Sprintf("codex-%x", digest[:20]), task, "example/product", strings.Repeat("a", 40), "https://github.com/example/product/issues/7#issuecomment-1", "test", "test"}
+			e := ManagedEnvelope{fmt.Sprintf("codex-%x", digest[:20]), "example/product", strings.Repeat("a", 40), "https://github.com/example/product/issues/7#issuecomment-1", "test", "test", task}
 			a := ManagedAuthority{Grant: target, Live: target, Claim: target, Channel: agent, WorkerSubject: "pump-" + agent, ClaimedBy: agent, SourceUpdatedAt: updated, AuthorizationID: "grant", SessionID: "session", ClaimRevision: 2, Envelope: e, LeaseUntil: until, GrantUntil: until, SessionUntil: until, ModelUntil: until, BudgetUntil: now.Add(time.Minute)}
 			p := Principal{Subject: a.WorkerSubject, Organization: "tenant", Role: "operator"}
 			in := ManagedEvent{"submit", agent, task, 2, e}
