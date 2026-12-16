@@ -20,13 +20,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
       - name: Build and publish official runtime
         id: image
         run: |
           set -euo pipefail
           image=ghcr.io/8iops/agent-town-runtime
-          docker buildx build --platform linux/amd64 --build-arg TARGETARCH=amd64 --file runtime/agent-town/Dockerfile --tag "$image:$GITHUB_SHA" --push --metadata-file "$RUNNER_TEMP/image.json" .
+          docker buildx build --builder default --platform linux/amd64 --build-arg TARGETARCH=amd64 --file runtime/agent-town/Dockerfile --tag "$image:$GITHUB_SHA" --push --metadata-file "$RUNNER_TEMP/image.json" .
           digest=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$RUNNER_TEMP/image.json")
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "$image@$digest" >> "$GITHUB_STEP_SUMMARY"
@@ -57,7 +56,7 @@ jobs:
       - name: Export the static agent-owned tool probe
         run: |
           set -euo pipefail
-          docker buildx build --platform linux/amd64 --file runtime/agent-town/Dockerfile --target tool-probe-artifact --output "type=local,dest=$RUNNER_TEMP/tool-probe" .
+          docker buildx build --builder default --platform linux/amd64 --file runtime/agent-town/Dockerfile --target tool-probe-artifact --output "type=local,dest=$RUNNER_TEMP/tool-probe" .
           gzip -n -9 -c "$RUNNER_TEMP/tool-probe/agent-tool-probe" > "$RUNNER_TEMP/tool-probe/agent-tool-probe.gz"
           (cd "$RUNNER_TEMP/tool-probe" && sha256sum agent-tool-probe agent-tool-probe.gz > SHA256SUMS)
       - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
