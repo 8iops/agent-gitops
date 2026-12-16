@@ -302,7 +302,8 @@ GUEST_CHANNELS = frozenset({"town-test-courier", "town-test-host", "town-test-sc
 
 
 def guest_source(task):
-    return (task.get("sourceRepo") == "8iops/agent-gitops"
+    return (task.get("channelRef") == AGENT
+            and task.get("sourceRepo") == "8iops/agent-gitops"
             and re.fullmatch(r"https://github\.com/8iops/agent-gitops/issues/999(?:#issuecomment-[1-9][0-9]*)?",
                              str(task.get("sourceUrl") or "")) is not None)
 
@@ -345,7 +346,7 @@ def cycle():
         if task.get('state') == 'open' or task.get('claimedBy') != AGENT or expired:
             claimed = rpc('claim_agent_channel_task', {'p_agent_ref': AGENT, 'p_task_ref': task['taskRef'], 'p_event_id': event_id('claim', AGENT, task['taskRef'], task['claimRevision']), 'p_lease_seconds': LEASE_SECONDS})
             if guest and any(claimed.get(k, task[k]) != task[k] for k in
-                             ('taskRef', 'sourceRepo', 'sourceUrl', 'sourceUpdatedAt', 'labels')):
+                             ('channelRef', 'taskRef', 'sourceRepo', 'sourceUrl', 'sourceUpdatedAt', 'labels')):
                 raise ValueError('guest source changed during claim')
             task.update(claimed)
         if task.get('claimedBy') != AGENT:

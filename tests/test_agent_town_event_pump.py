@@ -179,7 +179,7 @@ def test_guest_claim_isolated_by_channel_and_source(agent, tmp_path, monkeypatch
     monkeypatch.setattr(pump, 'TASK', '')
     monkeypatch.setattr(pump, 'managed_credentials', lambda: None)
     url = 'https://github.com/8iops/agent-gitops/issues/999'
-    valid = task(sourceRepo='8iops/agent-gitops', sourceUrl=url+'#issuecomment-123',
+    valid = task(channelRef=agent, sourceRepo='8iops/agent-gitops', sourceUrl=url+'#issuecomment-123',
                  taskRef=agent+':999', labels=['executor:managed-cube'])
     assert pump.guest_source(dict(valid, sourceUrl=url))
     claims = []
@@ -188,7 +188,8 @@ def test_guest_claim_isolated_by_channel_and_source(agent, tmp_path, monkeypatch
         assert payload['p_agent_ref'] == agent
         if name == 'agent_bulletin_for_agent':
             assert payload['p_channel_ref'] == agent
-            return [dict(valid, taskRef='other', sourceRepo='example/other'),
+            return [dict(valid, taskRef='foreign', channelRef='production'),
+                    dict(valid, taskRef='other', sourceRepo='example/other'),
                     dict(valid, taskRef='wrong-issue', sourceUrl=url+'0'),
                     dict(valid, taskRef='hosted', labels=['executor:arc']), valid]
         assert name == 'claim_agent_channel_task'
