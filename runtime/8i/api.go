@@ -163,7 +163,9 @@ func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 		return v, nil
 	}))
 	mux.Handle("POST /v1/workflows/review", r.endpoint(auth, r.reviewWorkflow))
-	mux.Handle("GET /v1/agents", r.endpoint(auth, func(ctx context.Context, _ *http.Request, p Principal) (any, error) { return r.agents(ctx, p) }))
+	mux.Handle("GET /v1/agents", r.endpoint(auth, func(ctx context.Context, req *http.Request, p Principal) (any, error) {
+		return r.agents(directoryContext(ctx, auth, req.Header.Get("Authorization")), p)
+	}))
 	mux.Handle("POST /v1/sessions", r.endpoint(auth, func(ctx context.Context, req *http.Request, p Principal) (any, error) {
 		var in describeInput
 		if e := decode(req, &in); e != nil {
@@ -284,7 +286,10 @@ func (r *Runtime) agents(ctx context.Context, p Principal) (any, error) {
 		}
 		out = append(out, map[string]any{"agentRef": ref, "displayName": name, "avatarUrl": portrait.URL(name), "activityCategory": cat, "heartbeatAt": at, "state": state, "statusStartedAt": started, "expiresAt": expires})
 	}
-	return map[string]any{"organizationRef": p.Organization, "agents": out}, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return directoryResult(ctx, p.Organization, out), nil
 }
 func (r *Runtime) describe(ctx context.Context, p Principal, ref string, in describeInput) (any, error) {
 	if strings.ContainsRune(in.DisplayName, 0) || len(strings.TrimSpace(in.DisplayName)) < 1 || utf8.RuneCountInString(in.DisplayName) > 120 || !activityCategories[in.ActivityCategory] {
