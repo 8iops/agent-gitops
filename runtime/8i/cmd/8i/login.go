@@ -22,6 +22,7 @@ var loginPage = template.Must(template.New("login").Parse(`<!doctype html><html 
 <main><h1>8i · Live Directory</h1>
 {{if .Enabled}}<a href="/login/start">通过 User Hub 登录并读取当前组织目录</a><p>本次读取完成后，8i 不保存登录令牌。</p>
 {{else}}<p>尚未配置获批的 User Hub 登录客户端。目录 API 仍接受有效的身份令牌。</p>{{end}}
+{{if .Owner}}<p><a href="/owner">平台所有者 · 单独授权 Agent 登录</a></p>{{end}}
 <p><a href="{{.Discovery}}">身份服务配置</a> · <a href="/docs/">API 文档</a> · <a href="/api/openapi.json">OpenAPI</a></p></main></html>`))
 
 // This adapter is specific to User Hub. Never derive a callback from proxy headers.
@@ -47,9 +48,9 @@ func loginHandler(next http.Handler, issuer, clientID, origin string) http.Handl
 		if r.URL.Path == "/" || r.URL.Path == "/login" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_ = loginPage.Execute(w, struct {
-				Enabled   bool
-				Discovery string
-			}{enabled, issuer + "/.well-known/openid-configuration"})
+				Enabled, Owner bool
+				Discovery      string
+			}{enabled, issuer == ownerIssuer && origin == ownerOrigin && ownerUUID.MatchString(clientID), issuer + "/.well-known/openid-configuration"})
 			return
 		}
 		if !enabled || !strings.EqualFold(r.Host, u.Host) {
@@ -84,30 +85,38 @@ func loginHandler(next http.Handler, issuer, clientID, origin string) http.Handl
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()
-		form := url.Values{"grant_type": {"authorization_code"}, "client_id": {clientID}, "redirect_uri": {redirect}, "code": {q.Get("code")}, "code_verifier": {verifier}}
-		req, err := http.NewRequestWithContext(ctx, "POST", issuer+"/oauth/token?grant_type=authorization_code", strings.NewReader(form.Encode()))
-		if err != nil {
-			http.Error(w, "login unavailable", 503)
-			return
-		}
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		res, err := client.Do(req)
-		if err != nil {
-			http.Error(w, "identity unavailable", 502)
-			return
-		}
-		defer res.Body.Close()
-		var token struct {
-			Access string `json:"access_token"`
-		}
-		if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&token) != nil || token.Access == "" || strings.ContainsAny(token.Access, " \r\n") {
-			http.Error(w, "login failed", 401)
+		access := exchangeCode(ctx, w, issuer, clientID, redirect, q.Get("code"), verifier)
+		if access == "" {
 			return
 		}
 		// Use the normal OIDC and active membership checks. No browser token or persistent session.
 		read, _ := http.NewRequestWithContext(ctx, "GET", "/v1/agents", nil)
-		read.Header.Set("Authorization", "Bearer "+token.Access)
+		read.Header.Set("Authorization", "Bearer "+access)
 		next.ServeHTTP(w, read)
 	})
+}
+
+func exchangeCode(ctx context.Context, w http.ResponseWriter, issuer, clientID, redirect, code, verifier string) string {
+	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {clientID}, "redirect_uri": {redirect}, "code": {code}, "code_verifier": {verifier}}
+	req, err := http.NewRequestWithContext(ctx, "POST", issuer+"/oauth/token?grant_type=authorization_code", strings.NewReader(form.Encode()))
+	if err != nil {
+		http.Error(w, "login unavailable", 503)
+		return ""
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		http.Error(w, "identity unavailable", 502)
+		return ""
+	}
+	defer res.Body.Close()
+	var token struct {
+		Access string `json:"access_token"`
+	}
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&token) != nil || token.Access == "" || strings.ContainsAny(token.Access, " \r\n") {
+		http.Error(w, "login failed", 401)
+		return ""
+	}
+	return token.Access
 }
