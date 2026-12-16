@@ -138,6 +138,20 @@ def usage(value,depth=0):
  need(isinstance(value,dict) and len(value)<=32)
  return {k:usage(v,depth+1) for k,v in value.items() if re.fullmatch('[A-Za-z][A-Za-z0-9_]{0,63}',k)}
 
+ASSIGNMENT_COMMENT=7775398842
+ASSIGNMENT_URL=f'https://github.com/8iops/agent-gitops/issues/999#issuecomment-{ASSIGNMENT_COMMENT}'
+
+def assignment_scope(e,agent):
+ if e['source_url']!=ASSIGNMENT_URL:return False
+ need(agent in ('town-test-courier','town-test-host','town-test-scout'))
+ return True
+
+def verified_probe(result,agent,assignment):
+ checked_probe(result,agent)
+ if assignment:
+  need(type(result.get('assignmentCommentId')) is int and result['assignmentCommentId']==ASSIGNMENT_COMMENT)
+  need(isinstance(result.get('mailProof'),str) and HEX.fullmatch(result['mailProof']))
+
 def proof_binding(m):
  return {k:m[k] for k in ('eventId','eventSHA','envelopeSHA','authorizationId','runtimeUID','userId','taskRef','sourceRepository','sourceRevision')}
 
@@ -152,22 +166,22 @@ def checked_probe(result,agent):
  need(result.get('readStatus')=='succeeded' and result.get('organizationMatched') is True and result.get('negativeAuthRejected') is True)
  if agent:need(result.get('sharedTools')=='mail_query+fetch_issue')
 
-def owned_probe(fd,m,fingerprint,agent):
+def owned_probe(fd,m,fingerprint,agent,assignment):
  binding=proof_binding(m);binding['manifestSHA256']=fingerprint;binding['testAgent']=agent
  if exists(fd,'tool-probe.json'):
-  proof=json.loads(read_at(fd,'tool-probe.json',64000));need(all(proof.get(k)==v for k,v in binding.items()));checked_probe(proof['capturedProbe'],agent);return
+  proof=json.loads(read_at(fd,'tool-probe.json',64000));need(all(proof.get(k)==v for k,v in binding.items()));verified_probe(proof['capturedProbe'],agent,assignment);return
  binary=Path('/opt/agent-tools/agent-tool-probe');s=binary.lstat()
  need(stat.S_ISREG(s.st_mode) and s.st_uid==0 and not stat.S_IMODE(s.st_mode)&0o022)
- args=[str(binary),'--runtime-uid',m['runtimeUID'],'--user-id',m['userId'],'--custody-organization','re8ch',
+ args=[str(binary),*(['--assignment-hc352'] if assignment else []),'--runtime-uid',m['runtimeUID'],'--user-id',m['userId'],'--custody-organization','re8ch',
   '--active-organization','re8ch' if agent else 'admin','--session-file',str(ROOT/'session.json'),'--endpoint-file',str(ROOT/'tools-endpoint.json')]
  if agent:args+=['--test-agent',agent]
  cp=subprocess.run(args,env={'PATH':'/usr/bin:/bin','HOME':'/root'},cwd='/',stdin=subprocess.DEVNULL,
   stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=125)
  need(cp.returncode==0 and len(cp.stdout)<=48000)
- result=json.loads(cp.stdout);checked_probe(result,agent)
+ result=json.loads(cp.stdout);verified_probe(result,agent,assignment)
  atomic(fd,'tool-probe.json',{**binding,'capturedProbe':result})
 
-def probe_commitment(root,m):
+def probe_commitment(root,m,e):
  events=directory('events',dir_fd=root)
  try:
   event=directory(m['eventSHA'],dir_fd=events)
@@ -176,7 +190,7 @@ def probe_commitment(root,m):
    need(all(proof.get(k)==v for k,v in proof_binding(m).items()))
    manifest=read_at(event,'manifest.json',16000);need(proof.get('manifestSHA256')==sha(manifest))
    agent=probe_scope(json.loads(read_at(root,'runtime-launcher.json',8192)),m)
-   need(proof.get('testAgent','')==agent);checked_probe(proof['capturedProbe'],agent)
+   need(proof.get('testAgent','')==agent);verified_probe(proof['capturedProbe'],agent,assignment_scope(e,agent))
    return 'own-mcp-read:'+sha(raw)
   finally:os.close(event)
  finally:os.close(events)
@@ -200,7 +214,7 @@ def checkpoint(root,m,e):
    if 'token_usage' in r:clean['token_usage']=usage(r['token_usage'])
    if r.get('status') in {'completed','failed'} and all(HEX.fullmatch(str(r.get(k,''))) for k in ('report_sha256','patch_sha256')):
     for suffix,k in (('.report.md','report_sha256'),('.patch','patch_sha256')):need(sha(read_at(records,m['eventSHA']+suffix,512*1024))==r[k])
-    clean['runtime_acceptance']=probe_commitment(root,m)
+    clean['runtime_acceptance']=probe_commitment(root,m,e)
     out=base_reply(m,'completed',True);out.update(receipt=clean,reportSHA256=r['report_sha256'],patchSHA256=r['patch_sha256']);return out
    out=base_reply(m,'running' if r.get('status')=='running' else 'unknown',True);out['receipt']=clean;return out
   finally:os.close(records)
@@ -329,11 +343,14 @@ def execute_worker(event,global_lock,event_lock):
   need(stat.S_ISREG(code.st_mode) and code.st_uid==0 and not stat.S_IMODE(code.st_mode)&0o022)
   config=json.loads(read_at(root,'runtime-launcher.json',8192))
   need(config.get('runtimeUID')==m['runtimeUID'] and config.get('userId')==m['userId'] and config.get('model') in {'gpt-6.1-sol','gpt-5.6-sol'})
+  agent=probe_scope(config,m);assignment=assignment_scope(e,agent)
   started=subprocess.run(['/usr/bin/python3','-s','-B',str(launcher),'--ensure'],
     env={'PATH':'/usr/bin:/bin','HOME':'/root'},cwd='/',stdin=subprocess.DEVNULL,
     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=35)
   need(started.returncode==0)
-  owned_probe(fd,m,fingerprint,probe_scope(config,m))
+  session(root,m,True)
+  owned_probe(fd,m,fingerprint,agent,assignment)
+  session(root,m,True)
   atomic(fd,'dispatch.json',{'manifestSHA256':fingerprint,'requestSHA256':m['envelopeSHA']})
   atomic(fd,'transport-receipt.json',base_reply(m,'running',True))
   private_uds(e)
