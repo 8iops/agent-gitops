@@ -26,7 +26,10 @@ var rejected = errors.New("guest preflight rejected")
 var uuid = regexp.MustCompile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 var role = regexp.MustCompile("^town-test-(courier|host|scout)$")
 
+var centurion = regexp.MustCompile("^centurion-[a-z]+$")
+
 type identity struct {
+	TenantOnly bool `json:"tenantOnly,omitempty"`
 	AgentRef   string
 	RuntimeUID string
 	UserID     string
@@ -44,7 +47,8 @@ type request struct {
 }
 
 func validate(g grant, r request, now time.Time) error {
-	if g.identity != r.identity || !role.MatchString(g.AgentRef) || !uuid.MatchString(g.UserID) || !uuid.MatchString(g.RuntimeUID) || !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(g.SandboxID) ||
+	allowed := role.MatchString(g.AgentRef) && !g.TenantOnly || centurion.MatchString(g.AgentRef) && g.TenantOnly
+	if g.identity != r.identity || !allowed || !uuid.MatchString(g.UserID) || !uuid.MatchString(g.RuntimeUID) || !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(g.SandboxID) ||
 		g.Tenant != "re8ch" || g.State != "running" || g.NetworkClass != "restricted" ||
 		g.Model != r.Model || (r.Model != "gpt-5.6-sol" && r.Model != "gpt-6.1-sol") ||
 		!r.Cutoff.After(now) || r.Cutoff.After(g.Cutoff) {
