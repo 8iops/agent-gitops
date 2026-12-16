@@ -266,13 +266,19 @@ components:
     Grant:
       type: object
       additionalProperties: false
-      required: [grantee, resource, operation, expiresAt]
+      required: [grantee, resource, operation]
+      oneOf:
+        - required: [expiresAt]
+        - required: [lifetime]
       properties:
         grantee: { $ref: '#/components/schemas/Resource' }
         resource: { $ref: '#/components/schemas/Resource' }
         operation: { $ref: '#/components/schemas/MetaOperation' }
         expiresAt: {type: string, format: date-time}
-        delegable: {type: boolean, default: false}
+        lifetime:
+          const: untilRevoked
+          description: Explicit continuing permission for self-definition only, tied to this publication revision.
+        delegable: {const: false}
     Bind:
       oneOf:
         - type: object
