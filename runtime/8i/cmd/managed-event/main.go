@@ -19,14 +19,14 @@ import (
 	"time"
 )
 
-type config struct{ issuer, audience, resolver, tenant, namespace, state, listen, provider string }
+type config struct{ issuer, audience, resolver, tenant, namespace, state, listen, provider, permit string }
 
 var label = regexp.MustCompile("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
 var badConfig = errors.New("invalid managed event configuration")
 
 func load(get func(string) string) (config, error) {
 	env := func(name string) string { return get("EIGHTI_MANAGED_" + name) }
-	c := config{env("ISSUER"), env("AUDIENCE"), env("RESOLVER"), env("TENANT"), env("NAMESPACE"), env("STATE"), env("LISTEN"), env("PROVIDER")}
+	c := config{env("ISSUER"), env("AUDIENCE"), env("RESOLVER"), env("TENANT"), env("NAMESPACE"), env("STATE"), env("LISTEN"), env("PROVIDER"), env("PERMIT_SOCKET")}
 	if env("ENABLED") != "true" || !label.MatchString(c.namespace) || !label.MatchString(c.tenant) || c.issuer == "" || c.resolver == "" || c.audience != "eighti-managed-event" {
 		return config{}, badConfig
 	}
@@ -34,6 +34,9 @@ func load(get func(string) string) (config, error) {
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p || p == "/" {
 			return config{}, badConfig
 		}
+	}
+	if c.permit != "" && (!filepath.IsAbs(c.permit) || filepath.Clean(c.permit) != c.permit || filepath.Dir(c.permit) == filepath.Dir(c.provider) || filepath.Dir(c.permit) == filepath.Dir(c.listen) || filepath.Dir(c.permit) == c.state) {
+		return config{}, badConfig
 	}
 	if c.listen == c.provider || filepath.Dir(c.listen) == filepath.Dir(c.provider) || filepath.Dir(c.listen) == c.state || filepath.Dir(c.provider) == c.state {
 		return config{}, badConfig
@@ -80,7 +83,14 @@ func serve(ctx context.Context, c config, auth eighti.Authenticator) error {
 	if err = os.Chmod(c.listen, 0600); err != nil {
 		return err
 	}
-	s := http.Server{Handler: eighti.ManagedEventHandler(workloads{auth, c}, b), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 190 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 32768, BaseContext: func(net.Listener) context.Context { return ctx }}
+	var backend eighti.ManagedBackend = b
+	if c.permit != "" {
+		if !privateDir(filepath.Dir(c.permit)) || !privateSocket(c.permit) {
+			return badConfig
+		}
+		backend = guardedBackend{b, c.permit}
+	}
+	s := http.Server{Handler: eighti.ManagedEventHandler(workloads{auth, c}, backend), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 190 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 32768, BaseContext: func(net.Listener) context.Context { return ctx }}
 	stop := context.AfterFunc(ctx, func() { s.Close() })
 	defer stop()
 	err = s.Serve(ln)
@@ -90,6 +100,16 @@ func serve(ctx context.Context, c config, auth eighti.Authenticator) error {
 	return err
 }
 func run(ctx context.Context) error {
+	if len(os.Args) == 2 && os.Args[1] == "permit-provider" {
+		return permitService(ctx)
+	}
+	if len(os.Args) == 2 && os.Args[1] == "tenant-worker" {
+		if os.Getenv("EIGHTI_MANAGED_PERMIT_SOCKET") == "" {
+			return badConfig
+		}
+	} else if len(os.Args) != 1 {
+		return badConfig
+	}
 	c, err := load(os.Getenv)
 	if err != nil {
 		return err
