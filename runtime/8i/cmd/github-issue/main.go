@@ -95,6 +95,10 @@ func sign(raw []byte, now time.Time, slug string) (string, error) {
 	if issuer == 0 {
 		return "", denied
 	}
+	return signIssuer(raw, now, issuer)
+}
+
+func signIssuer(raw []byte, now time.Time, issuer int64) (string, error) {
 	block, _ := pem.Decode(raw)
 	if block == nil {
 		return "", denied
@@ -209,8 +213,7 @@ func (g github) runGuarded(ctx context.Context, auth eighti.Authenticator, beare
 	if comment != "" {
 		perm = "write"
 	}
-	if inst.ID != p.InstallationID || inst.AppID != issuer || inst.Account.Type != "Organization" || inst.Account.ID != p.OrganizationID || !strings.EqualFold(inst.Account.Login, p.Owner) || inst.SuspendedAt != nil || inst.Selection != "selected" ||
-		(inst.Permissions["issues"] != perm && inst.Permissions["issues"] != "write") {
+	if !matchesInstallation(inst, p, issuer, perm) {
 		return result, denied
 	}
 	var access struct {
@@ -224,19 +227,7 @@ func (g github) runGuarded(ctx context.Context, auth eighti.Authenticator, beare
 	if access.Token == "" {
 		return result, denied
 	}
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		req, _ := http.NewRequestWithContext(cleanup, "DELETE", "https://api.github.com/installation/token", nil)
-		req.Header.Set("Authorization", "Bearer "+access.Token)
-		res, err := g.client.Do(req)
-		if err == nil {
-			res.Body.Close()
-		}
-		if err != nil || res.StatusCode != 204 {
-			fmt.Fprintln(os.Stderr, "installation token revocation unconfirmed")
-		}
-	}()
+	defer g.revoke(access.Token)
 	if access.Permissions["issues"] != perm {
 		return result, denied
 	}
@@ -280,7 +271,29 @@ func (g github) runGuarded(ctx context.Context, auth eighti.Authenticator, beare
 	result.CommentID = reply.ID
 	return result, nil
 }
+func matchesInstallation(inst installation, p policy, issuer int64, perm string) bool {
+	return !(inst.ID != p.InstallationID || inst.AppID != issuer || inst.Account.Type != "Organization" || inst.Account.ID != p.OrganizationID || !strings.EqualFold(inst.Account.Login, p.Owner) || inst.SuspendedAt != nil || inst.Selection != "selected" ||
+		(inst.Permissions["issues"] != perm && inst.Permissions["issues"] != "write"))
+}
+
+func (g github) revoke(token string) {
+	cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(cleanup, "DELETE", "https://api.github.com/installation/token", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := g.client.Do(req)
+	if err == nil {
+		res.Body.Close()
+	}
+	if err != nil || res.StatusCode != 204 {
+		fmt.Fprintln(os.Stderr, "installation token revocation unconfirmed")
+	}
+}
+
 func execute() error {
+	if len(os.Args) == 2 && os.Args[1] == "guest-read" {
+		return guestRead()
+	}
 	if len(os.Args) == 2 && os.Args[1] == "serve" {
 		return serve()
 	}
