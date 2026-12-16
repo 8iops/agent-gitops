@@ -32,7 +32,7 @@
       "core": {
         "path": "/api/openapi.json",
         "operations": 22,
-        "canonicalJSONSHA256": "da5a072393fc88a8c1fb6c96537e02875c03e52ff071beb8789bed621be3e7f1"
+        "canonicalJSONSHA256": "8dae55bb0f9b81ce674046249664fbf980551528ba710fbb993e5eaba21c758b"
       },
       "provider": {
         "path": "/api/stalwart/openapi.json",
