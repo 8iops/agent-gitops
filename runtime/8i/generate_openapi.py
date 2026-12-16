@@ -47,7 +47,16 @@ REVISION={"type":"string","pattern":"^rev_[a-f0-9]{64}$"}
 SEQ={"type":"integer","minimum":0,"maximum":9007199254740991}
 ORG={"type":"string","pattern":"^[a-z0-9][a-z0-9_-]{0,127}$"}
 resultTypes['CatalogSchema']=obj({"type":{"enum":["string","number","integer","boolean","object","array","null"]},"properties":{"type":"object","propertyNames":{"pattern":"^[^\\u0000]*$"},"additionalProperties":ref('CatalogSchema')},"items":ref('CatalogSchema'),"required":{"type":"array","uniqueItems":True,"items":{"type":"string","pattern":"^[^\\u0000]*$"}},"additionalProperties":{"type":"boolean"},"description":meaningful(2048)})
-DEFINITION=obj({"class":{"type":"string","pattern":"^integration\\.mcp\\.[a-z][a-z0-9._-]{0,95}$"},"endpoint":{"type":"string","format":"uri","pattern":"^https://[^/?#@]+(?:/[^?#]*)?$"},"protocol":{"const":"streamable-http"},"authMode":{"const":"binding-reference"},"bindingRef":{"type":"string","minLength":1,"maxLength":256,"pattern":"^[^\\u0000\\r\\n]*$"}},('class','endpoint','protocol','authMode','bindingRef'))
+UPSTREAM=obj({"class":{"type":"string","pattern":"^integration\\.mcp\\.[a-z][a-z0-9._-]{0,95}$"},"endpoint":{"type":"string","format":"uri","pattern":"^https://[^/?#@]+(?:/[^?#]*)?$"},"protocol":{"const":"streamable-http"},"authMode":{"const":"binding-reference"},"bindingRef":{"type":"string","minLength":1,"maxLength":256,"pattern":"^[^\\u0000\\r\\n]*$"}},('class','endpoint','protocol','authMode','bindingRef'))
+UPSTREAM["properties"]["class"]["not"]={"const":"integration.mcp.meta"}
+LOCAL_META=obj({
+ "class":{"const":"integration.mcp.meta"},
+ "endpoint":{"const":"/v1/meta/operations"},
+ "protocol":{"const":"local-openapi"},
+ "authMode":{"const":"caller"},
+ "bindingRef":UPSTREAM["properties"]["bindingRef"]
+},UPSTREAM["required"])
+DEFINITION={"oneOf":[UPSTREAM,LOCAL_META]}
 TOOL=obj({"name":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$"},"upstreamName":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$"},"inputSchema":{"allOf":[ref('CatalogSchema'),{"type":"object","required":["type"],"properties":{"type":{"const":"object"}}}]}},('name','upstreamName','inputSchema'))
 resultTypes['CatalogRevision']=obj({"serverRef":CATALOG_NAME,"revisionRef":REVISION,"sequence":SEQ,"revoked":{"type":"boolean"}},('serverRef','revisionRef','sequence','revoked'))
 resultTypes['CatalogChange']=obj({"serverRef":CATALOG_NAME,"revisionRef":REVISION,"sequence":SEQ,"active":{"type":"boolean"}},('serverRef','revisionRef','sequence','active'))

@@ -254,7 +254,7 @@ current binding permits one instance per tenant in the product database.
 
 `POST /v1/meta/operations` reads the active Catalog head and audience on every
 request. Publish the exact instance binding under `integration.mcp.meta`.
-Use identical tool and upstream names. The local handler never forwards the
+Use protocol `local-openapi`, endpoint `/v1/meta/operations`, auth mode `caller` and identical tool and upstream names. External Catalog invocation rejects this class. The local handler never forwards the
 caller token. Discovery returns only the active, authorized subset. The initial
 implementation supports `agent.register` for an existing active account subject,
 `definition.update` for the display name, and administrator `access.grant`

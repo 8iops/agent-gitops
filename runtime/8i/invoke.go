@@ -101,6 +101,10 @@ func (r *Runtime) invokeCatalog(ctx context.Context, req *http.Request, p Princi
 	if compiled.Validate(in.Arguments) != nil {
 		return nil, fail(400, "invalid_tool_arguments")
 	}
+	// Meta operations must pass the local plan and grant checks, even for old revisions.
+	if definition.Class == "integration.mcp.meta" {
+		return nil, fail(403, "upstream_binding_denied")
+	}
 	binding, ok := r.upstreams[definition.Binding]
 	if !ok || binding.OwnerOrganization != owner || binding.Endpoint != definition.Endpoint || !strings.HasPrefix(definition.Class, "integration.mcp.") || definition.Protocol != "streamable-http" || definition.AuthMode != "binding-reference" {
 		return nil, fail(403, "upstream_binding_denied")

@@ -1554,38 +1554,76 @@
                     "pattern": "^[a-z][a-z0-9-]{1,63}$"
                   },
                   "definition": {
-                    "type": "object",
-                    "properties": {
-                      "class": {
-                        "type": "string",
-                        "pattern": "^integration\\.mcp\\.[a-z][a-z0-9._-]{0,95}$"
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "class": {
+                            "type": "string",
+                            "pattern": "^integration\\.mcp\\.[a-z][a-z0-9._-]{0,95}$",
+                            "not": {
+                              "const": "integration.mcp.meta"
+                            }
+                          },
+                          "endpoint": {
+                            "type": "string",
+                            "format": "uri",
+                            "pattern": "^https://[^/?#@]+(?:/[^?#]*)?$"
+                          },
+                          "protocol": {
+                            "const": "streamable-http"
+                          },
+                          "authMode": {
+                            "const": "binding-reference"
+                          },
+                          "bindingRef": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "pattern": "^[^\\u0000\\r\\n]*$"
+                          }
+                        },
+                        "required": [
+                          "class",
+                          "endpoint",
+                          "protocol",
+                          "authMode",
+                          "bindingRef"
+                        ],
+                        "additionalProperties": false
                       },
-                      "endpoint": {
-                        "type": "string",
-                        "format": "uri",
-                        "pattern": "^https://[^/?#@]+(?:/[^?#]*)?$"
-                      },
-                      "protocol": {
-                        "const": "streamable-http"
-                      },
-                      "authMode": {
-                        "const": "binding-reference"
-                      },
-                      "bindingRef": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 256,
-                        "pattern": "^[^\\u0000\\r\\n]*$"
+                      {
+                        "type": "object",
+                        "properties": {
+                          "class": {
+                            "const": "integration.mcp.meta"
+                          },
+                          "endpoint": {
+                            "const": "/v1/meta/operations"
+                          },
+                          "protocol": {
+                            "const": "local-openapi"
+                          },
+                          "authMode": {
+                            "const": "caller"
+                          },
+                          "bindingRef": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "pattern": "^[^\\u0000\\r\\n]*$"
+                          }
+                        },
+                        "required": [
+                          "class",
+                          "endpoint",
+                          "protocol",
+                          "authMode",
+                          "bindingRef"
+                        ],
+                        "additionalProperties": false
                       }
-                    },
-                    "required": [
-                      "class",
-                      "endpoint",
-                      "protocol",
-                      "authMode",
-                      "bindingRef"
-                    ],
-                    "additionalProperties": false
+                    ]
                   },
                   "tools": {
                     "type": "array",
@@ -3569,38 +3607,76 @@
                   "type": "boolean"
                 },
                 "definition": {
-                  "type": "object",
-                  "properties": {
-                    "class": {
-                      "type": "string",
-                      "pattern": "^integration\\.mcp\\.[a-z][a-z0-9._-]{0,95}$"
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "class": {
+                          "type": "string",
+                          "pattern": "^integration\\.mcp\\.[a-z][a-z0-9._-]{0,95}$",
+                          "not": {
+                            "const": "integration.mcp.meta"
+                          }
+                        },
+                        "endpoint": {
+                          "type": "string",
+                          "format": "uri",
+                          "pattern": "^https://[^/?#@]+(?:/[^?#]*)?$"
+                        },
+                        "protocol": {
+                          "const": "streamable-http"
+                        },
+                        "authMode": {
+                          "const": "binding-reference"
+                        },
+                        "bindingRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "pattern": "^[^\\u0000\\r\\n]*$"
+                        }
+                      },
+                      "required": [
+                        "class",
+                        "endpoint",
+                        "protocol",
+                        "authMode",
+                        "bindingRef"
+                      ],
+                      "additionalProperties": false
                     },
-                    "endpoint": {
-                      "type": "string",
-                      "format": "uri",
-                      "pattern": "^https://[^/?#@]+(?:/[^?#]*)?$"
-                    },
-                    "protocol": {
-                      "const": "streamable-http"
-                    },
-                    "authMode": {
-                      "const": "binding-reference"
-                    },
-                    "bindingRef": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 256,
-                      "pattern": "^[^\\u0000\\r\\n]*$"
+                    {
+                      "type": "object",
+                      "properties": {
+                        "class": {
+                          "const": "integration.mcp.meta"
+                        },
+                        "endpoint": {
+                          "const": "/v1/meta/operations"
+                        },
+                        "protocol": {
+                          "const": "local-openapi"
+                        },
+                        "authMode": {
+                          "const": "caller"
+                        },
+                        "bindingRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "pattern": "^[^\\u0000\\r\\n]*$"
+                        }
+                      },
+                      "required": [
+                        "class",
+                        "endpoint",
+                        "protocol",
+                        "authMode",
+                        "bindingRef"
+                      ],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": [
-                    "class",
-                    "endpoint",
-                    "protocol",
-                    "authMode",
-                    "bindingRef"
-                  ],
-                  "additionalProperties": false
+                  ]
                 },
                 "tools": {
                   "type": "array",
