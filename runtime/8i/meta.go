@@ -213,7 +213,8 @@ func (s *metaScope) resolve(ctx context.Context, raw json.RawMessage, replayRevo
 		return fail(503, "meta_store_unavailable")
 	}
 	if self == s.target && s.Role != "admin" {
-		e = s.tx.QueryRowContext(ctx, `SELECT ref FROM eighti.meta_objects WHERE tenant=$1 AND instance_ref=$2 AND kind='grant' AND NOT revoked AND expires_at>clock_timestamp()
+		e = s.tx.QueryRowContext(ctx, `SELECT ref FROM eighti.meta_objects WHERE tenant=$1 AND instance_ref=$2 AND kind='grant' AND NOT revoked
+   AND (expires_at>clock_timestamp() OR (expires_at IS NULL AND definition->>'lifetime'='untilRevoked' AND NOT (definition ? 'expiresAt')))
    AND definition->'grantee'=definition->'resource' AND definition->'operation'->>'toolName'='definition.update'
    AND definition->'operation'->>'serverRef'=$6 AND definition->'resource'->>'ref'=$3 AND definition->'resource'->>'kind'=$4 AND definition->'operation'->>'revisionRef'=$5
    ORDER BY ref LIMIT 1 FOR SHARE`, s.Organization, s.instance, self.Ref, self.Kind, s.revision, s.server).Scan(&s.grant)
@@ -306,12 +307,22 @@ func (s *metaScope) effect(ctx context.Context, in metaRequest) (metaRef, string
 			Grantee, Resource metaRef
 			Operation         metaTool
 			ExpiresAt         time.Time
+			Lifetime          string
 		}
 		raw, _ := json.Marshal(in.Args)
-		if json.Unmarshal(raw, &g) == nil && len(in.Args) == 4 && g.Resource == g.Grantee && g.Resource.Kind == "agent" && g.Operation == (metaTool{s.server, s.revision, "definition.update"}) && g.ExpiresAt.After(time.Now()) && g.ExpiresAt.Before(time.Now().Add(24*time.Hour)) {
+		if json.Unmarshal(raw, &g) != nil {
+			return metaRef{}, "", bad
+		}
+		bounded := g.ExpiresAt.After(time.Now()) && g.ExpiresAt.Before(time.Now().Add(24*time.Hour))
+		continuing := g.Lifetime == "untilRevoked"
+		if (bounded || continuing) && g.Resource == g.Grantee && g.Resource.Kind == "agent" && g.Operation == (metaTool{s.server, s.revision, "definition.update"}) {
 			var sub string
 			if e := s.tx.QueryRowContext(ctx, `SELECT subject FROM eighti.meta_objects WHERE tenant=$1 AND instance_ref=$2 AND kind='agent' AND ref=$3 AND NOT revoked`, s.Organization, s.instance, g.Resource.Ref).Scan(&sub); e != nil || sub == s.Subject {
 				return metaRef{}, "", fail(403, "invalid_grantee")
+			}
+			// Regranting after revocation must not revive plans referencing the old grant.
+			if continuing {
+				raw = append(raw, []byte(":"+s.version)...)
 			}
 			sum := sha256.Sum256(raw)
 			return metaRef{"grant", "grant_" + hex.EncodeToString(sum[:])}, "grant", nil

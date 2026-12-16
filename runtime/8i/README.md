@@ -258,7 +258,10 @@ Use identical tool and upstream names. The local handler never forwards the
 caller token. Discovery returns only the active, authorized subset. The initial
 implementation supports `agent.register` for an existing active account subject,
 `definition.update` for the display name, and administrator `access.grant`
-and `access.revoke` for nondelegable agent self-renames up to 24 hours.
+and `access.revoke` for nondelegable agent self-renames. Specify either an expiry
+within 24 hours or explicit `lifetime: untilRevoked`. The latter survives
+session loss and still requires the original tenant, instance, subject and
+Catalog revision. Revocation invalidates pending changes.
 Provider account creation and installation changes remain disabled.
 
 Agent registration labels existing live sessions. It cannot create a heartbeat.

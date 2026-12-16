@@ -158,6 +158,26 @@ func TestMetaHotReload(t *testing.T) {
 	if describe("reader", "self", 200)["definition"].(M)["displayName"] != "Updated" {
 		t.Fatal("revoked mutation applied")
 	}
+	standing := M{"grantee": agent, "resource": agent, "operation": op("definition.update"), "lifetime": "untilRevoked"}
+	standing["expiresAt"] = time.Now().UTC().Add(time.Hour)
+	plan("admin", instance, "access.grant", standing, 400)
+	delete(standing, "expiresAt")
+	issue := func(key string) any {
+		preview := plan("admin", instance, "access.grant", standing, 200)
+		apply("admin", preview, key, 200)
+		return preview["changes"].([]any)[0].(M)["resource"]
+	}
+	first := issue("standing-01")
+	if _, err := db.Exec("DELETE FROM eighti.agent_sessions WHERE tenant=$1", tenant); err != nil {
+		t.Fatal(err)
+	}
+	restore := plan("reader", "self", "definition.update", M{"displayName": "Restored"}, 200)
+	apply("reader", restore, "restore-01", 200)
+	blocked := plan("reader", "self", "definition.update", update, 200)
+	apply("admin", plan("admin", first, "access.revoke", M{}, 200), "withdraw-01", 200)
+	apply("reader", blocked, "blocked-01", 403)
+	issue("standing-02")
+	apply("reader", blocked, "blocked-01", 409)
 	pending := plan("admin", instance, "definition.update", M{"displayName": "Stale"}, 200)
 	call("admin", "catalog/revoke", M{"serverRef": "registry", "revisionRef": rev, "expectedSequence": 2}, 200)
 	apply("admin", pending, "stale-001", 404)

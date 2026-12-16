@@ -4175,8 +4175,19 @@
         "required": [
           "grantee",
           "resource",
-          "operation",
-          "expiresAt"
+          "operation"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "expiresAt"
+            ]
+          },
+          {
+            "required": [
+              "lifetime"
+            ]
+          }
         ],
         "properties": {
           "grantee": {
@@ -4192,9 +4203,12 @@
             "type": "string",
             "format": "date-time"
           },
+          "lifetime": {
+            "const": "untilRevoked",
+            "description": "Explicit continuing permission for self-definition only, tied to this publication revision."
+          },
           "delegable": {
-            "type": "boolean",
-            "default": false
+            "const": false
           }
         }
       },
