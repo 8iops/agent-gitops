@@ -15,9 +15,10 @@ import (
 )
 
 type Runtime struct {
-	s         *server
-	upstreams map[string]UpstreamBinding
-	stalwart  *StalwartConfig
+	installation *InstallationAuthority
+	s            *server
+	upstreams    map[string]UpstreamBinding
+	stalwart     *StalwartConfig
 }
 type searchInput struct {
 	Query string `json:"query"`
