@@ -73,7 +73,11 @@ func main() {
 	if addr == "" {
 		addr = ":8080"
 	}
-	log.Fatal((&http.Server{Addr: addr, Handler: r.Handler(auth), ReadHeaderTimeout: 5 * time.Second}).ListenAndServe())
+	handler, e := r.WithDirectoryInvocation(r.Handler(auth), os.Getenv("EIGHTI_DIRECTORY_AUTHORITY"))
+	if e != nil {
+		log.Fatal(e)
+	}
+	log.Fatal((&http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}).ListenAndServe())
 }
 
 func credentialFiles() map[string]string {
