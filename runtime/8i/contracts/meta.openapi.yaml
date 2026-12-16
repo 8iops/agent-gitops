@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: 8i instance and agent meta operations
-  version: 0.1.0-draft
+  version: 0.1.0
   description: |
-    Proposed contract only. A Service Instance resolves its own identity from
+    A Service Instance resolves its own identity from
     the authenticated endpoint. The verified subject and active organization
     come from Identity. The effective actor is the instance, agent or user
     bound to that subject. No fallback to the installer's authority is allowed.
@@ -131,7 +131,7 @@ components:
       properties:
         phase: {const: describe}
         target: { $ref: '#/components/schemas/Target' }
-    Operation:
+    MetaOperation:
       type: object
       additionalProperties: false
       required: [serverRef, revisionRef, toolName]
@@ -147,10 +147,18 @@ components:
         phase: {const: plan}
         target: { $ref: '#/components/schemas/Target' }
         expectedRevision: { $ref: '#/components/schemas/Ref' }
-        operation: { $ref: '#/components/schemas/Operation' }
+        operation: { $ref: '#/components/schemas/MetaOperation' }
         arguments:
           type: object
           description: Validated against the discovered operation's closed input schema.
+          anyOf:
+            - $ref: '#/components/schemas/Define'
+            - $ref: '#/components/schemas/RegisterAgent'
+            - $ref: '#/components/schemas/Grant'
+            - $ref: '#/components/schemas/Empty'
+            - $ref: '#/components/schemas/CreateAccount'
+            - $ref: '#/components/schemas/Bind'
+            - $ref: '#/components/schemas/Verify'
     Apply:
       type: object
       additionalProperties: false
@@ -179,7 +187,7 @@ components:
             additionalProperties: false
             required: [operation, inputSchema, approval]
             properties:
-              operation: { $ref: '#/components/schemas/Operation' }
+              operation: { $ref: '#/components/schemas/MetaOperation' }
               inputSchema: {type: object, description: Published JSON Schema 2020-12 with closed object fields.}
               approval: {enum: [policy, independent]}
     Preview:
@@ -190,7 +198,7 @@ components:
         phase: {const: plan}
         target: { $ref: '#/components/schemas/Resource' }
         expectedRevision: { $ref: '#/components/schemas/Ref' }
-        operation: { $ref: '#/components/schemas/Operation' }
+        operation: { $ref: '#/components/schemas/MetaOperation' }
         planHash: { $ref: '#/components/schemas/Hash' }
         expiresAt: {type: string, format: date-time}
         approval: {enum: [policy, independent]}
@@ -232,7 +240,7 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
-        displayName: {type: string, minLength: 1, maxLength: 80}
+        displayName: {type: string, minLength: 1, maxLength: 80, pattern: '^[^\u0000]*$'}
         instructionRef: { $ref: '#/components/schemas/Ref' }
         modelRef: { $ref: '#/components/schemas/Ref' }
         bindingRefs:
@@ -245,7 +253,7 @@ components:
       additionalProperties: false
       required: [displayName, identityProviderRef]
       properties:
-        displayName: {type: string, minLength: 1, maxLength: 80}
+        displayName: {type: string, minLength: 1, maxLength: 80, pattern: '^[^\u0000]*$'}
         identityProviderRef: { $ref: '#/components/schemas/Ref' }
     RegisterAgent:
       type: object
@@ -262,7 +270,7 @@ components:
       properties:
         grantee: { $ref: '#/components/schemas/Resource' }
         resource: { $ref: '#/components/schemas/Resource' }
-        operation: { $ref: '#/components/schemas/Operation' }
+        operation: { $ref: '#/components/schemas/MetaOperation' }
         expiresAt: {type: string, format: date-time}
         delegable: {type: boolean, default: false}
     Bind:
@@ -298,7 +306,7 @@ components:
       maxProperties: 0
 x-meta-profile:
   description: |
-    Proposed operation definitions. Apply both the Catalog input schema and the
+    Operation profiles. Only the subset returned by describe is enabled. Apply both the Catalog input schema and the
     stricter profile below. Reject unsupported schema features at publication.
     A tool name alone must never dispatch an operation. Resolve its trusted
     owner, server and revision before matching the profile. Names are discoverable

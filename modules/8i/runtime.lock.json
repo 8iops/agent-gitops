@@ -31,8 +31,8 @@
     "openAPIContracts": {
       "core": {
         "path": "/api/openapi.json",
-        "operations": 21,
-        "canonicalJSONSHA256": "9c844c8f89639cbb8f90bf99ebc74ae5ecd14ff1dc9f32f540f9956cd3719420"
+        "operations": 22,
+        "canonicalJSONSHA256": "da5a072393fc88a8c1fb6c96537e02875c03e52ff071beb8789bed621be3e7f1"
       },
       "provider": {
         "path": "/api/stalwart/openapi.json",
@@ -44,7 +44,8 @@
   "qualificationGaps": [
     "Customer-specific authenticated business acceptance remains mandatory; one independent customer acceptance does not qualify other customer configurations",
     "Stalwart customer component, credential lifecycle and data preservation acceptance remain incomplete",
-    "Agenttown customer component lifecycle acceptance remains incomplete"
+    "Agenttown customer component lifecycle acceptance remains incomplete",
+    "The source interface includes operateMeta. The pinned release predates this extension. Require a verified replacement image, migration 004 and an authorized Catalog binding before enabling it."
   ],
   "sourceEvidence": "No tenant-mcp/shared host runtime may be installed as the 8i product.",
   "schemaVersion": 2,
