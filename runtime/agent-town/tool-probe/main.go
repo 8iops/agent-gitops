@@ -28,7 +28,10 @@ const issuer = "https://db-rw.re8ch.com/auth/v1"
 
 var uuid = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
 
-type binding struct{ File, User, Runtime, CustodyOrganization, ActiveOrganization, TestAgent, Challenge string }
+type binding struct {
+	File, User, Runtime, CustodyOrganization, ActiveOrganization, TestAgent, Challenge string
+	Assignment                                                                         bool
+}
 type sealed struct {
 	Session struct {
 		Access string `json:"access_token"`
@@ -114,6 +117,7 @@ func (t *authTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 type receipt struct {
+	AssignmentCommentID  int64    `json:"assignmentCommentId,omitempty"`
 	MailProof            string   `json:"mailProof,omitempty"`
 	SharedTools          string   `json:"sharedTools,omitempty"`
 	Tools                []string `json:"tools"`
@@ -203,17 +207,20 @@ func verify(ctx context.Context, b binding, upstream string, base http.RoundTrip
 		if b.ActiveOrganization != "re8ch" || !validTestAgent(b.TestAgent) {
 			return receipt{}, errors.New("invalid test guest scope")
 		}
+		if err := checkGitHub(ctx, b); err != nil {
+			return receipt{}, err
+		}
+		if b.Assignment {
+			out.AssignmentCommentID = assignmentComment
+		}
 		if err := inspectMailbox(ctx, session, names, b.User, func(ref string) error {
-			if b.Challenge == "" {
+			if b.Challenge == "" && !b.Assignment {
 				return nil
 			}
 			proof, err := verifyChallenge(ctx, session, ref, b)
 			out.MailProof = proof
 			return err
 		}); err != nil {
-			return receipt{}, err
-		}
-		if err := checkGitHub(ctx); err != nil {
 			return receipt{}, err
 		}
 		out.SharedTools = "mail_query+fetch_issue"
@@ -257,7 +264,12 @@ func main() {
 	flag.StringVar(&endpointFile, "endpoint-file", "", "private native tools resolution metadata (restricted Sandbox)")
 	flag.StringVar(&b.TestAgent, "test-agent", "", "dedicated tenant collaboration role")
 	flag.StringVar(&b.Challenge, "mail-challenge", "", "optional dedicated HC challenge identifier")
+	flag.BoolVar(&b.Assignment, "assignment-hc352", false, "verify the fixed assignment and prior unread challenge")
 	flag.Parse()
+	if b.Assignment && (!validTestAgent(b.TestAgent) || b.ActiveOrganization != "re8ch" || b.Challenge != "") {
+		fmt.Fprintln(os.Stderr, "invalid assignment scope")
+		os.Exit(2)
+	}
 	if b.Challenge != "" && (!validTestAgent(b.TestAgent) || !challengePattern.MatchString(b.Challenge)) {
 		fmt.Fprintln(os.Stderr, "invalid challenge scope")
 		os.Exit(2)

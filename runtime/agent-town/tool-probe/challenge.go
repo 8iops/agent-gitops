@@ -17,12 +17,18 @@ var noProof = errors.New("mail challenge could not be verified")
 // Only an exact, unique, unread challenge may be opened. Never return message data.
 func verifyChallenge(ctx context.Context, s *mcp.ClientSession, ref string, b binding) (string, error) {
 	parts := challengePattern.FindStringSubmatch(b.Challenge)
-	if parts == nil || !validTestAgent(b.TestAgent) || b.ActiveOrganization != "re8ch" || ref == "" {
+	if (parts == nil && !b.Assignment) || !validTestAgent(b.TestAgent) || b.ActiveOrganization != "re8ch" || ref == "" {
 		return "", noProof
 	}
-	subject := "[8i " + parts[1] + "] " + strings.TrimPrefix(b.TestAgent, "town-test-") + " " + parts[2]
+	role := strings.TrimPrefix(b.TestAgent, "town-test-")
+	search := "[8i HC351] " + role
+	subject := ""
+	if !b.Assignment {
+		subject = "[8i " + parts[1] + "] " + role + " " + parts[2]
+		search = subject
+	}
 	lookup := func() string {
-		data, err := readTool(ctx, s, "mail_query", map[string]any{"connectionRef": ref, "action": "search", "text": subject, "limit": 10, "position": 0})
+		data, err := readTool(ctx, s, "mail_query", map[string]any{"connectionRef": ref, "action": "search", "text": search, "limit": 10, "position": 0})
 		items, _ := data["items"].([]any)
 		if err != nil || data["mayHaveMore"] != false || data["truncated"] != false || len(items) != 1 {
 			return ""
@@ -30,6 +36,15 @@ func verifyChallenge(ctx context.Context, s *mcp.ClientSession, ref string, b bi
 		row, _ := items[0].(map[string]any)
 		flags, _ := row["keywords"].(map[string]any)
 		id, _ := row["id"].(string)
+		if b.Assignment && subject == "" {
+			candidate, _ := row["subject"].(string)
+			suffix, ok := strings.CutPrefix(candidate, search+" ")
+			if !ok || !challengePattern.MatchString("HC351-"+suffix) {
+				return ""
+			}
+			subject = candidate
+			b.Challenge = "HC351-" + suffix
+		}
 		if flags == nil || row["subject"] != subject || len(id) > 255 {
 			return ""
 		}

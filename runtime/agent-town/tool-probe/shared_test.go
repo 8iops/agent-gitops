@@ -35,7 +35,7 @@ func TestGitHubToolRead(t *testing.T) {
 			}
 			h.ServeHTTP(w, r)
 		})}
-		if (githubRead(context.Background(), tr) == nil) != good {
+		if (githubRead(context.Background(), tr, binding{}) == nil) != good {
 			t.Fatal("wrong GitHub outcome")
 		}
 	}
@@ -71,5 +71,39 @@ func TestOwnMailboxOnly(t *testing.T) {
 			t.Fatal("wrong mailbox outcome")
 		}
 		s.Close()
+	}
+}
+
+func TestAssignedCommentRead(t *testing.T) {
+	for _, role := range []string{"courier", "host", "scout"} {
+		for _, mode := range []string{"ok", "wrong-role", "wrong-id", "wrong-parent", "wrong-task", "missing"} {
+			t.Run(role+"/"+mode, func(t *testing.T) {
+				server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+				mcp.AddTool(server, &mcp.Tool{Name: "fetch_issue", Description: "read"}, func(_ context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, map[string]any, error) {
+					if len(args) != 3 || args["repository_full_name"] != "8iops/agent-gitops" || args["issue_number"] != float64(999) || args["comment_id"] != float64(7775398842) {
+						t.Error("invalid assignment request")
+					}
+					c := map[string]any{"id": int64(7775398842), "url": assignmentURL, "body": "HC352 @8i-" + role + "[bot]"}
+					switch mode {
+					case "wrong-role":
+						c["body"] = "HC352 @8i-" + role + "[bot]other"
+					case "wrong-id":
+						c["id"] = int64(7775398841)
+					case "wrong-parent":
+						c["url"] = "https://github.com/8iops/agent-gitops/issues/998#issuecomment-7775398842"
+					case "wrong-task":
+						c["body"] = "HC351 @8i-" + role + "[bot]"
+					case "missing":
+						c = nil
+					}
+					return nil, map[string]any{"url": "https://github.com/8iops/agent-gitops/issues/999", "issue": map[string]any{"issue_number": 999}, "comment": c}, nil
+				})
+				h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+				err := githubRead(context.Background(), testTransport{h}, binding{TestAgent: "town-test-" + role, ActiveOrganization: "re8ch", Assignment: true})
+				if (err == nil) != (mode == "ok") {
+					t.Fatalf("unexpected assignment outcome: %v", err)
+				}
+			})
+		}
 	}
 }

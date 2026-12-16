@@ -10,14 +10,22 @@ import (
 )
 
 func TestChallenge(t *testing.T) {
-	for _, mode := range []string{"ok", "seen", "changed", "wrong-body", "missing", "wrong-id", "ambiguous", "truncated", "wrong-role"} {
+	for _, mode := range []string{"ok", "assignment", "seen", "changed", "wrong-body", "missing", "wrong-id", "ambiguous", "truncated", "wrong-role"} {
 		t.Run(mode, func(t *testing.T) {
 			server := mcp.NewServer(&mcp.Implementation{Name: "mail", Version: "1"}, nil)
 			var calls, reads atomic.Int32
 			subject := "[8i HC123] courier TEST"
+			search, challenge := "", "HC123-TEST"
+			if mode == "assignment" {
+				subject = "[8i HC351] courier TEST"
+				search = "[8i HC351] courier"
+				challenge = ""
+			} else {
+				search = subject
+			}
 			mcp.AddTool(server, &mcp.Tool{Name: "mail_query", Description: "search"}, func(_ context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
 				n := calls.Add(1)
-				if args["action"] != "search" || args["connectionRef"] != "own" || args["text"] != subject {
+				if args["action"] != "search" || args["connectionRef"] != "own" || args["text"] != search {
 					t.Error("invalid search")
 				}
 				flags := map[string]any{}
@@ -43,6 +51,9 @@ func TestChallenge(t *testing.T) {
 					t.Error("invalid read")
 				}
 				value, id := "untrusted HC123-TEST in body", "one"
+				if mode == "assignment" {
+					value = "HC351-TEST"
+				}
 				if mode == "wrong-body" {
 					value = "HC123-TESTX"
 				}
@@ -60,8 +71,8 @@ func TestChallenge(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer s.Close()
-			proof, err := verifyChallenge(ctx, s, "own", binding{TestAgent: "town-test-courier", ActiveOrganization: "re8ch", Challenge: "HC123-TEST", User: "subject", Runtime: "runtime"})
-			if mode == "ok" {
+			proof, err := verifyChallenge(ctx, s, "own", binding{TestAgent: "town-test-courier", ActiveOrganization: "re8ch", Challenge: challenge, Assignment: mode == "assignment", User: "subject", Runtime: "runtime"})
+			if mode == "ok" || mode == "assignment" {
 				if err != nil || len(proof) != 64 || calls.Load() != 2 || reads.Load() != 1 {
 					t.Fatalf("read: %v", err)
 				}

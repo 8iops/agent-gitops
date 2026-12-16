@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -77,7 +78,7 @@ func inspectMailbox(ctx context.Context, s *mcp.ClientSession, names []string, s
 
 // The guest host supplies its own installation-bound MCP socket. Never forward
 // the tenant bearer or a caller-selected URL to the GitHub connector.
-func checkGitHub(ctx context.Context) error {
+func checkGitHub(ctx context.Context, b binding) error {
 	const path = "/root/.re8ch/relay/github.sock"
 	bad := errors.New("guest GitHub MCP unavailable")
 	info, err := os.Lstat(path)
@@ -88,10 +89,13 @@ func checkGitHub(ctx context.Context) error {
 		return (&net.Dialer{}).DialContext(ctx, "unix", path)
 	}}
 	defer transport.CloseIdleConnections()
-	return githubRead(ctx, transport)
+	return githubRead(ctx, transport, b)
 }
 
-func githubRead(ctx context.Context, transport http.RoundTripper) error {
+const assignmentComment int64 = 7775398842
+const assignmentURL = "https://github.com/8iops/agent-gitops/issues/999#issuecomment-7775398842"
+
+func githubRead(ctx context.Context, transport http.RoundTripper, b binding) error {
 	bad := errors.New("GitHub issue tool unavailable")
 	client := &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "agent-github-probe", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: "http://127.0.0.1:8768/mcp", HTTPClient: client, DisableStandaloneSSE: true}, nil)
@@ -112,10 +116,26 @@ func githubRead(ctx context.Context, transport http.RoundTripper) error {
 	if !found {
 		return bad
 	}
-	v, err := readTool(ctx, session, "fetch_issue", map[string]any{"repository_full_name": "8iops/agent-gitops", "issue_number": 999})
+	args := map[string]any{"repository_full_name": "8iops/agent-gitops", "issue_number": 999}
+	if b.Assignment {
+		if !validTestAgent(b.TestAgent) || b.ActiveOrganization != "re8ch" {
+			return bad
+		}
+		args["comment_id"] = assignmentComment
+	}
+	v, err := readTool(ctx, session, "fetch_issue", args)
 	issue, _ := v["issue"].(map[string]any)
 	if err != nil || issue["issue_number"] != float64(999) || v["url"] != "https://github.com/8iops/agent-gitops/issues/999" {
 		return bad
+	}
+	if b.Assignment {
+		c, _ := v["comment"].(map[string]any)
+		body, _ := c["body"].(string)
+		mention := "@8i-" + strings.TrimPrefix(b.TestAgent, "town-test-") + "[bot]"
+		fields := strings.Fields(body)
+		if c["id"] != float64(assignmentComment) || c["url"] != assignmentURL || !slices.Contains(fields, "HC352") || !slices.Contains(fields, mention) {
+			return bad
+		}
 	}
 	return nil
 }
