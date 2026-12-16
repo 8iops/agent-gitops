@@ -28,6 +28,10 @@ class PureBoundary(unittest.TestCase):
   with self.assertRaises(t.Rejected):t.probe_scope(dict(ids,agentRef='town-test-extra'),ids)
   with self.assertRaises(t.Rejected):t.probe_scope(dict(ids,agentRef='town-test-host',userId='two'),ids)
   self.assertEqual(t.probe_scope(dict(ids,agentRef='centurion-aurora'),ids),'')
+  scope=t.probe_scope(dict(ids,agentRef='centurion-pulsar',tenantOnly=True),ids)
+  self.assertEqual(scope,'centurion-pulsar')
+  t.checked_probe(dict(readStatus='succeeded',organizationMatched=True,negativeAuthRejected=True),scope)
+  with self.assertRaises(t.Rejected):t.probe_scope(dict(ids,agentRef='centurion-pulsar',tenantOnly=False),ids)
  def test_usage_cannot_embed_text_or_credential_fields(self):
   self.assertEqual(t.usage({'total':{'inputTokens':3},'modelContextWindow':None}),{'total':{'inputTokens':3},'modelContextWindow':None})
   for value in ('private-text',{'x':'private-text'},{'x':-1},{'x':float('inf')}):

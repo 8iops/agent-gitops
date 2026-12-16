@@ -47,7 +47,10 @@ def configuration():
 
 
 def validate(value):
-    if (set(value) != {'agentRef', 'runtimeUID', 'userId', 'model', 'cutoff'}
+    if ('tenantOnly' in value and (value['tenantOnly'] is not True
+            or not str(value.get('agentRef')).startswith('centurion-'))):
+        raise ValueError('explicit Centurion tenant restriction required')
+    if (set(value) - {'tenantOnly'} != {'agentRef', 'runtimeUID', 'userId', 'model', 'cutoff'}
             or not re.fullmatch(r'centurion-[a-z]+|town-test-(?:courier|host|scout)', str(value['agentRef']))
             or not UUID.fullmatch(str(value['runtimeUID'])) or not UUID.fullmatch(str(value['userId']))
             or value['model'] not in {'gpt-6.1-sol', 'gpt-5.6-sol'}):
@@ -68,12 +71,41 @@ def configure(arguments):
     parser = argparse.ArgumentParser()
     for name in ('agent-ref', 'runtime-uid', 'user-id', 'model', 'cutoff'):
         parser.add_argument('--' + name, required=True)
+    parser.add_argument('--tenant-only', action='store_true')
     args = parser.parse_args(arguments)
     value = {'agentRef': args.agent_ref, 'runtimeUID': args.runtime_uid,
              'userId': args.user_id, 'model': args.model, 'cutoff': args.cutoff}
+    if args.tenant_only:
+        value['tenantOnly'] = True
     private(ROOT, True); validate(value)
+    if args.tenant_only:
+        # A running legacy driver must never be reused as a tenant-only one.
+        lock = launcher_lock()
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            save_configuration(value)
+        finally:
+            os.close(lock)
+    else:
+        save_configuration(value)
+
+
+def save_configuration(value):
+    # Serialize refreshes with the first restriction so a stale refresh cannot
+    # restore the previous scope after another writer commits.
+    directory = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        store_configuration(value)
+    finally:
+        os.close(directory)
+
+
+def store_configuration(value):
     if os.path.lexists(CONFIG):
         old = configuration()
+        if old.get('tenantOnly'):
+            value['tenantOnly'] = True
         if any(old[k] != value[k] for k in ('agentRef', 'runtimeUID', 'userId')):
             raise ValueError('existing launcher identity differs')
     os.environ.clear(); os.environ.update(environment(value))
@@ -95,7 +127,8 @@ def environment(value):
             'PYTHONNOUSERSITE': '1', 'RE8CH_RELAY_UNIX': '1',
             'RE8CH_AGENT_USER_ID': value['userId'], 'RE8CH_AGENT_RUNTIME_UID': value['runtimeUID'],
             'RE8CH_AGENT_CUSTODY_ORGANIZATION': 're8ch',
-            'RE8CH_MCP_ORGANIZATION': 're8ch' if value['agentRef'].startswith('town-test-') else 'admin',
+            'RE8CH_MCP_ORGANIZATION': 're8ch' if value['agentRef'].startswith('town-test-') or value.get('tenantOnly') else 'admin',
+            **({'AGENT_TOWN_TENANT_ONLY': '1'} if value.get('tenantOnly') else {}),
             'RE8CH_AGENT_SESSION_FILE': str(ROOT / 'session.json'),
             'RE8CH_TOOLS_ENDPOINT_FILE': str(ROOT / 'tools-endpoint.json'),
             'RE8CH_MODEL_CREDENTIAL_FILE': str(ROOT / 'model-credential.json'),
@@ -135,6 +168,8 @@ def idle_reload(current, children):
     try:
         candidate = configuration()
     except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        return current
+    if current.get('tenantOnly') != candidate.get('tenantOnly'):
         return current
     if current == candidate or any(current[k] != candidate[k]
                                    for k in ('agentRef', 'runtimeUID', 'userId')):
@@ -237,11 +272,11 @@ def main():
         raise ValueError('fixed trusted guest launcher required')
     if sys.argv[1:] == ['--ensure']:
         ensure(); return
-    value = configuration(); env = environment(value)
     inherited = os.environ.pop('TOWN_LAUNCH_LOCK', None)
     fd = launcher_lock(int(inherited) if inherited else None)
     os.set_inheritable(fd, False)
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    value = configuration(); env = environment(value)
     def stop(*_):
         global STOP
         STOP = True

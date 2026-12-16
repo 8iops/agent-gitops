@@ -144,13 +144,16 @@ def proof_binding(m):
 def probe_scope(config,m):
  need(config.get('runtimeUID')==m['runtimeUID'] and config.get('userId')==m['userId'])
  name=config.get('agentRef','')
+ if 'tenantOnly' in config:
+  need(config['tenantOnly'] is True and re.fullmatch('centurion-[a-z]+',name))
+  return name
  if name in ('town-test-courier','town-test-host','town-test-scout'):return name
  need(re.fullmatch('centurion-[a-z]+',name))
  return ''
 
 def checked_probe(result,agent):
  need(result.get('readStatus')=='succeeded' and result.get('organizationMatched') is True and result.get('negativeAuthRejected') is True)
- if agent:need(result.get('sharedTools')=='mail_query+fetch_issue')
+ if agent.startswith('town-test-'):need(result.get('sharedTools')=='mail_query+fetch_issue')
 
 def owned_probe(fd,m,fingerprint,agent):
  binding=proof_binding(m);binding['manifestSHA256']=fingerprint;binding['testAgent']=agent
@@ -160,7 +163,7 @@ def owned_probe(fd,m,fingerprint,agent):
  need(stat.S_ISREG(s.st_mode) and s.st_uid==0 and not stat.S_IMODE(s.st_mode)&0o022)
  args=[str(binary),'--runtime-uid',m['runtimeUID'],'--user-id',m['userId'],'--custody-organization','re8ch',
   '--active-organization','re8ch' if agent else 'admin','--session-file',str(ROOT/'session.json'),'--endpoint-file',str(ROOT/'tools-endpoint.json')]
- if agent:args+=['--test-agent',agent]
+ if agent.startswith('town-test-'):args+=['--test-agent',agent]
  cp=subprocess.run(args,env={'PATH':'/usr/bin:/bin','HOME':'/root'},cwd='/',stdin=subprocess.DEVNULL,
   stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=125)
  need(cp.returncode==0 and len(cp.stdout)<=48000)

@@ -60,7 +60,7 @@ class Bridge(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 
 def child_environment(event_fd):
-    allowed = {'AGENT_TOWN_COLLEAGUE_EXPIRES_AT', 'AGENT_TOWN_AGENT_REF', 'AGENT_TOWN_MODEL', 'AGENT_TOWN_MODEL_ROUTE'}
+    allowed = {'AGENT_TOWN_TENANT_ONLY', 'AGENT_TOWN_COLLEAGUE_EXPIRES_AT', 'AGENT_TOWN_AGENT_REF', 'AGENT_TOWN_MODEL', 'AGENT_TOWN_MODEL_ROUTE'}
     env = {k: v for k, v in os.environ.items() if k in allowed}
     if not env.get('AGENT_TOWN_COLLEAGUE_EXPIRES_AT'):
         raise ValueError('bounded inference cutoff required')
