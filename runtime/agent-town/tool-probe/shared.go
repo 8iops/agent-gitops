@@ -25,7 +25,7 @@ func readTool(ctx context.Context, s *mcp.ClientSession, name string, args map[s
 	return capability(r)
 }
 
-func checkMailbox(ctx context.Context, s *mcp.ClientSession, names []string, subject string) error {
+func inspectMailbox(ctx context.Context, s *mcp.ClientSession, names []string, subject string, inspect func(string) error) error {
 	bad := errors.New("own mailbox tool unavailable")
 	if !uuid.MatchString(subject) {
 		return bad
@@ -69,7 +69,7 @@ func checkMailbox(ctx context.Context, s *mcp.ClientSession, names []string, sub
 	for _, item := range items {
 		box, _ := item.(map[string]any)
 		if id, _ := box["id"].(string); id != "" {
-			return nil
+			return inspect(ref)
 		}
 	}
 	return bad
