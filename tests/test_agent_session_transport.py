@@ -16,7 +16,19 @@ def test_custody_route_and_cube_ingress_are_exact():
     assert route['spec']['hostnames'] == ['tools.service.re8ch.com']
     assert route['spec']['parentRefs'] == [{'name': 're8ch-gateway-canary',
         'namespace': 'kube-system', 'sectionName': 'service-wildcard-https'}]
-    assert route['spec']['rules'] == [{'matches': [{'path': {'type': 'Exact',
+    exact = ROOT / 'releases/agent-runtime-exact-agent-custody-route/resources.yaml'
+    assert yaml.safe_load(exact.read_text()) == route
+    independent, legacy = route['spec']['rules']
+    assert independent == {
+        'matches': [{
+            'method': 'POST',
+            'path': {'type': 'Exact', 'value': '/internal/agent-session-custody'},
+            'headers': [{'type': 'Exact', 'name': 'X-RE8CH-Enrollment-Receiver',
+                         'value': 'independent-v1'}],
+        }],
+        'backendRefs': [{'name': 'session-custody', 'port': 80}],
+    }
+    assert [legacy] == [{'matches': [{'path': {'type': 'Exact',
         'value': '/internal/agent-session-custody'}}, {'path': {'type': 'Exact',
         'value': '/internal/managed-agent-session-custody'}}, {'path': {'type': 'Exact',
         'value': '/internal/managed-agent-event'}, 'method': 'POST'}],

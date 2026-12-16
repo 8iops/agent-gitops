@@ -12,6 +12,18 @@ spec:
     sectionName: service-wildcard-https
   rules:
   - backendRefs:
+    - name: session-custody
+      port: 80
+    matches:
+    - headers:
+      - name: X-RE8CH-Enrollment-Receiver
+        type: Exact
+        value: independent-v1
+      method: POST
+      path:
+        type: Exact
+        value: /internal/agent-session-custody
+  - backendRefs:
     - name: tenant-api
       port: 80
     matches:
