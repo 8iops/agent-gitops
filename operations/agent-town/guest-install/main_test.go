@@ -162,3 +162,36 @@ func TestOffLineChecksums(t *testing.T) {
 		t.Fatal("accepted substituted dependencies")
 	}
 }
+
+func TestLocalPackageAcquisition(t *testing.T) {
+	args := strings.Join(offlineArgs([]string{"/opt/.town-incoming/debs/fixture.deb"}), " ")
+	if !strings.Contains(args, "Dir::Etc::sourcelist=/dev/null") || !strings.Contains(args, "Dir::Etc::sourceparts=-") || !strings.Contains(args, "--no-remove") || strings.Contains(args, "--no-download") {
+		t.Fatal("repository or local acquisition policy drift")
+	}
+	if (stageError{"apt-install", 100}).Error() != "stage=apt-install exit=100" {
+		t.Fatal("unexpected receipt")
+	}
+}
+
+func TestDefaultCAOnlyWhenAbsent(t *testing.T) {
+	d := t.TempDir()
+	path := filepath.Join(d, "cert.pem")
+	if err := linkDefaultCA(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(path); err != nil || got != "/etc/ssl/certs/ca-certificates.crt" {
+		t.Fatal(got, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("custom-bundle", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkDefaultCA(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(path); err != nil || got != "custom-bundle" {
+		t.Fatal("custom trust replaced")
+	}
+}

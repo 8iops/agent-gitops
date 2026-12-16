@@ -224,7 +224,12 @@ func main() {
 		os.Exit(2)
 	}
 	if err := install("/opt", os.Args[1] == "install", dependencies); err != nil {
-		fmt.Fprintln(os.Stderr, "guest installation rejected")
+		var stage stageError
+		if errors.As(err, &stage) {
+			fmt.Fprintln(os.Stderr, "guest installation rejected", stage)
+		} else {
+			fmt.Fprintln(os.Stderr, "guest installation rejected stage=authority-or-placement")
+		}
 		os.Exit(1)
 	}
 	fmt.Println("software-" + os.Args[1] + "-ok")

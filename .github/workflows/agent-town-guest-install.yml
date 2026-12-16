@@ -41,13 +41,12 @@ jobs:
         retention-days: 30
         if-no-files-found: error
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     needs: test
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      id-token: write
-      attestations: write
+      attestations: read
       packages: read
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -101,8 +100,44 @@ jobs:
         (root/".town-incoming/request.json").write_text(json.dumps(request))
         (root/".town-authority.json").write_text(json.dumps(dict(request, tenant="re8ch", state="running", networkClass="restricted")))
         PY
+        if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          docker run --rm --network=none -v "$PWD/smoke:/input:ro" ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb \
+            /bin/sh -ec 'cp -R /input/. /opt/; chmod 0700 /opt/.town-incoming; set -- /opt/.town-incoming/debs/*.deb; apt-get --simulate --no-download --no-remove --no-install-recommends -y install "$@" >/dev/null; if apt-get --no-download --no-remove --no-install-recommends -y install "$@" >/dev/null; then echo legacy-apt-ok; else echo "legacy-apt-failed exit=$?"; fi'
+        fi
         docker run --rm --network=none -v "$PWD/smoke:/input:ro" ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb \
-          /bin/sh -ec 'cp -R /input/. /opt/; chmod -R go-w /opt; chmod 0700 /opt/.town-incoming; chmod 0600 /opt/.town-authority.json /opt/.town-incoming/request.json; /opt/guest-install check; /opt/guest-install install; test -x /opt/agent-tools/github-socket; /opt/codex-cli-0.174.0/bin/codex --version'
+          /bin/sh -ec 'cp -R /input/. /opt/; chmod -R go-w /opt; chmod 0700 /opt/.town-incoming; chmod 0600 /opt/.town-authority.json /opt/.town-incoming/request.json; /opt/guest-install check; /opt/guest-install install || { dpkg-query -W python3 ca-certificates libpython3.10-stdlib || true; ls -l /etc/ssl/certs/ca-certificates.crt /usr/bin/python3 || true; /usr/bin/python3 -I -c "import ssl,socket,fcntl,http.server; print(ssl.get_default_verify_paths()); print(ssl.create_default_context().cert_store_stats())"; exit 1; }; test -x /opt/agent-tools/github-socket; /opt/codex-cli-0.174.0/bin/codex --version'
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: github.ref == 'refs/heads/main'
+      with:
+        name: unsigned-guest-install-${{ github.run_id }}-${{ github.run_attempt }}
+        path: dist/
+        if-no-files-found: error
+        retention-days: 1
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: |
+        python -c 'import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))' > "$RUNNER_TEMP/workflow-failure.json"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error
+  sign:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: unsigned-guest-install-${{ github.run_id }}-${{ github.run_attempt }}
+        path: dist
+    - run: cd dist && sha256sum --strict -c SHA256SUMS
     - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
       with:
         subject-path: dist/*
