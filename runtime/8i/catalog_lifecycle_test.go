@@ -38,3 +38,25 @@ func TestSchemaPropertyNamesAreNotResourceDirectives(t *testing.T) {
 		t.Fatal("ordinary property confused with schema directive")
 	}
 }
+
+func TestLocalMetaPublication(t *testing.T) {
+	p := catalogPublish{Server: "registry", Definition: CatalogDefinition{Class: "integration.mcp.meta", Endpoint: "/v1/meta/operations", Protocol: "local-openapi", AuthMode: "caller", Binding: "product"}, Tools: []CatalogTool{{Name: "definition.update", UpstreamName: "definition.update", InputSchema: map[string]any{"type": "object"}}}}
+	if !validPublication(p) {
+		t.Fatal("local meta definition rejected")
+	}
+	for _, mutate := range []func(*catalogPublish){
+		func(x *catalogPublish) { x.Definition.Class = "integration.mcp.other" },
+		func(x *catalogPublish) { x.Definition.Endpoint = "https://upstream.test/mcp" },
+		func(x *catalogPublish) { x.Definition.Protocol = "streamable-http" },
+		func(x *catalogPublish) { x.Definition.AuthMode = "binding-reference" },
+		func(x *catalogPublish) { x.Tools[0].UpstreamName = "agent.register" },
+		func(x *catalogPublish) { x.Tools[0].Name = "unknown"; x.Tools[0].UpstreamName = "unknown" },
+	} {
+		x := p
+		x.Tools = append([]CatalogTool(nil), p.Tools...)
+		mutate(&x)
+		if validPublication(x) {
+			t.Fatalf("unsafe publication accepted: %v", x)
+		}
+	}
+}

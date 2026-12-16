@@ -121,7 +121,7 @@ func TestMetaHotReload(t *testing.T) {
 	for _, n := range []string{"agent.register", "definition.update", "access.grant", "access.revoke"} {
 		tools = append(tools, M{"name": n, "upstreamName": n, "inputSchema": M{"type": "object"}})
 	}
-	rev := call("admin", "catalog/revisions", M{"serverRef": "registry", "definition": M{"class": "integration.mcp.meta", "endpoint": "https://service.test/mcp", "protocol": "streamable-http", "bindingRef": "product", "authMode": "binding-reference"}, "tools": tools}, 200)["revisionRef"]
+	rev := call("admin", "catalog/revisions", M{"serverRef": "registry", "definition": M{"class": "integration.mcp.meta", "endpoint": "/v1/meta/operations", "protocol": "local-openapi", "bindingRef": "product", "authMode": "caller"}, "tools": tools}, 200)["revisionRef"]
 	call("admin", "catalog/audiences", M{"serverRef": "registry", "revisionRef": rev, "expectedSequence": 0, "audiences": []string{tenant}}, 200)
 	call("admin", "catalog/activate", M{"serverRef": "registry", "revisionRef": rev, "expectedSequence": 1}, 200)
 	op := func(n string) M { return M{"serverRef": "registry", "revisionRef": rev, "toolName": n} }

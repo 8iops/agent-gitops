@@ -44,12 +44,33 @@ var catalogToolName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
 func catalogName(s string) bool { return slug.MatchString(s) }
 func validPublication(in catalogPublish) bool {
-	u, e := url.Parse(in.Definition.Endpoint)
-	if !catalogName(in.Server) || e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !strings.HasPrefix(in.Definition.Class, "integration.mcp.") || len(in.Definition.Class) > 128 || in.Definition.Protocol != "streamable-http" || in.Definition.AuthMode != "binding-reference" || len(in.Definition.Binding) < 1 || len(in.Definition.Binding) > 256 || strings.ContainsAny(in.Definition.Binding, "\x00\r\n") || len(in.Tools) < 1 || len(in.Tools) > 64 {
+	d := in.Definition
+	if !catalogName(in.Server) || len(d.Binding) < 1 || len(d.Binding) > 256 || strings.ContainsAny(d.Binding, "\x00\r\n") || len(in.Tools) < 1 || len(in.Tools) > 64 {
 		return false
+	}
+	local := d.Class == "integration.mcp.meta"
+	if local {
+		if d.Endpoint != "/v1/meta/operations" || d.Protocol != "local-openapi" || d.AuthMode != "caller" {
+			return false
+		}
+	} else {
+		u, e := url.Parse(d.Endpoint)
+		if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !strings.HasPrefix(d.Class, "integration.mcp.") || len(d.Class) > 128 || d.Protocol != "streamable-http" || d.AuthMode != "binding-reference" {
+			return false
+		}
 	}
 	seen := map[string]bool{}
 	for _, t := range in.Tools {
+		if local {
+			if t.UpstreamName != t.Name {
+				return false
+			}
+			switch t.Name {
+			case "definition.update", "agent.register", "access.grant", "access.revoke":
+			default:
+				return false
+			}
+		}
 		if !catalogToolName.MatchString(t.Name) || !catalogToolName.MatchString(t.UpstreamName) || seen[t.Name] || t.InputSchema == nil || t.InputSchema["type"] != "object" {
 			return false
 		}
@@ -62,7 +83,7 @@ func validPublication(in catalogPublish) bool {
 		if c.AddResource("urn:eighti:tool", t.InputSchema) != nil {
 			return false
 		}
-		if _, e = c.Compile("urn:eighti:tool"); e != nil {
+		if _, e := c.Compile("urn:eighti:tool"); e != nil {
 			return false
 		}
 	}

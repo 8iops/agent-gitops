@@ -1547,95 +1547,297 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "serverRef": {
-                    "type": "string",
-                    "pattern": "^[a-z][a-z0-9-]{1,63}$"
-                  },
-                  "definition": {
+                "oneOf": [
+                  {
                     "type": "object",
                     "properties": {
-                      "class": {
+                      "serverRef": {
                         "type": "string",
-                        "pattern": "^integration\\.mcp\\.[a-z][a-z0-9._-]{0,95}$"
+                        "pattern": "^[a-z][a-z0-9-]{1,63}$"
                       },
-                      "endpoint": {
-                        "type": "string",
-                        "format": "uri",
-                        "pattern": "^https://[^/?#@]+(?:/[^?#]*)?$"
+                      "definition": {
+                        "type": "object",
+                        "properties": {
+                          "class": {
+                            "type": "string",
+                            "pattern": "^integration\\.mcp\\.[a-z][a-z0-9._-]{0,95}$",
+                            "not": {
+                              "const": "integration.mcp.meta"
+                            }
+                          },
+                          "endpoint": {
+                            "type": "string",
+                            "format": "uri",
+                            "pattern": "^https://[^/?#@]+(?:/[^?#]*)?$"
+                          },
+                          "protocol": {
+                            "const": "streamable-http"
+                          },
+                          "authMode": {
+                            "const": "binding-reference"
+                          },
+                          "bindingRef": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "pattern": "^[^\\u0000\\r\\n]*$"
+                          }
+                        },
+                        "required": [
+                          "class",
+                          "endpoint",
+                          "protocol",
+                          "authMode",
+                          "bindingRef"
+                        ],
+                        "additionalProperties": false
                       },
-                      "protocol": {
-                        "const": "streamable-http"
-                      },
-                      "authMode": {
-                        "const": "binding-reference"
-                      },
-                      "bindingRef": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 256,
-                        "pattern": "^[^\\u0000\\r\\n]*$"
+                      "tools": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+                            },
+                            "upstreamName": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+                            },
+                            "inputSchema": {
+                              "allOf": [
+                                {
+                                  "$ref": "#/components/schemas/CatalogSchema"
+                                },
+                                {
+                                  "type": "object",
+                                  "required": [
+                                    "type"
+                                  ],
+                                  "properties": {
+                                    "type": {
+                                      "const": "object"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "upstreamName",
+                            "inputSchema"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
-                      "class",
-                      "endpoint",
-                      "protocol",
-                      "authMode",
-                      "bindingRef"
+                      "serverRef",
+                      "definition",
+                      "tools"
                     ],
                     "additionalProperties": false
                   },
-                  "tools": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 64,
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "name": {
-                          "type": "string",
-                          "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+                  {
+                    "type": "object",
+                    "properties": {
+                      "serverRef": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,63}$"
+                      },
+                      "definition": {
+                        "type": "object",
+                        "properties": {
+                          "class": {
+                            "const": "integration.mcp.meta"
+                          },
+                          "endpoint": {
+                            "const": "/v1/meta/operations"
+                          },
+                          "protocol": {
+                            "const": "local-openapi"
+                          },
+                          "authMode": {
+                            "const": "caller"
+                          },
+                          "bindingRef": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "pattern": "^[^\\u0000\\r\\n]*$"
+                          }
                         },
-                        "upstreamName": {
-                          "type": "string",
-                          "pattern": "^[A-Za-z0-9_.-]{1,128}$"
-                        },
-                        "inputSchema": {
-                          "allOf": [
+                        "required": [
+                          "class",
+                          "endpoint",
+                          "protocol",
+                          "authMode",
+                          "bindingRef"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "tools": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "items": {
+                          "oneOf": [
                             {
-                              "$ref": "#/components/schemas/CatalogSchema"
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "const": "definition.update"
+                                },
+                                "upstreamName": {
+                                  "const": "definition.update"
+                                },
+                                "inputSchema": {
+                                  "allOf": [
+                                    {
+                                      "$ref": "#/components/schemas/CatalogSchema"
+                                    },
+                                    {
+                                      "type": "object",
+                                      "required": [
+                                        "type"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "const": "object"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "upstreamName",
+                                "inputSchema"
+                              ],
+                              "additionalProperties": false
                             },
                             {
                               "type": "object",
-                              "required": [
-                                "type"
-                              ],
                               "properties": {
-                                "type": {
-                                  "const": "object"
+                                "name": {
+                                  "const": "agent.register"
+                                },
+                                "upstreamName": {
+                                  "const": "agent.register"
+                                },
+                                "inputSchema": {
+                                  "allOf": [
+                                    {
+                                      "$ref": "#/components/schemas/CatalogSchema"
+                                    },
+                                    {
+                                      "type": "object",
+                                      "required": [
+                                        "type"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "const": "object"
+                                        }
+                                      }
+                                    }
+                                  ]
                                 }
-                              }
+                              },
+                              "required": [
+                                "name",
+                                "upstreamName",
+                                "inputSchema"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "const": "access.grant"
+                                },
+                                "upstreamName": {
+                                  "const": "access.grant"
+                                },
+                                "inputSchema": {
+                                  "allOf": [
+                                    {
+                                      "$ref": "#/components/schemas/CatalogSchema"
+                                    },
+                                    {
+                                      "type": "object",
+                                      "required": [
+                                        "type"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "const": "object"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "upstreamName",
+                                "inputSchema"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "const": "access.revoke"
+                                },
+                                "upstreamName": {
+                                  "const": "access.revoke"
+                                },
+                                "inputSchema": {
+                                  "allOf": [
+                                    {
+                                      "$ref": "#/components/schemas/CatalogSchema"
+                                    },
+                                    {
+                                      "type": "object",
+                                      "required": [
+                                        "type"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "const": "object"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "upstreamName",
+                                "inputSchema"
+                              ],
+                              "additionalProperties": false
                             }
                           ]
                         }
-                      },
-                      "required": [
-                        "name",
-                        "upstreamName",
-                        "inputSchema"
-                      ],
-                      "additionalProperties": false
-                    }
+                      }
+                    },
+                    "required": [
+                      "serverRef",
+                      "definition",
+                      "tools"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "serverRef",
-                  "definition",
-                  "tools"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }
@@ -3569,38 +3771,76 @@
                   "type": "boolean"
                 },
                 "definition": {
-                  "type": "object",
-                  "properties": {
-                    "class": {
-                      "type": "string",
-                      "pattern": "^integration\\.mcp\\.[a-z][a-z0-9._-]{0,95}$"
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "class": {
+                          "type": "string",
+                          "pattern": "^integration\\.mcp\\.[a-z][a-z0-9._-]{0,95}$",
+                          "not": {
+                            "const": "integration.mcp.meta"
+                          }
+                        },
+                        "endpoint": {
+                          "type": "string",
+                          "format": "uri",
+                          "pattern": "^https://[^/?#@]+(?:/[^?#]*)?$"
+                        },
+                        "protocol": {
+                          "const": "streamable-http"
+                        },
+                        "authMode": {
+                          "const": "binding-reference"
+                        },
+                        "bindingRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "pattern": "^[^\\u0000\\r\\n]*$"
+                        }
+                      },
+                      "required": [
+                        "class",
+                        "endpoint",
+                        "protocol",
+                        "authMode",
+                        "bindingRef"
+                      ],
+                      "additionalProperties": false
                     },
-                    "endpoint": {
-                      "type": "string",
-                      "format": "uri",
-                      "pattern": "^https://[^/?#@]+(?:/[^?#]*)?$"
-                    },
-                    "protocol": {
-                      "const": "streamable-http"
-                    },
-                    "authMode": {
-                      "const": "binding-reference"
-                    },
-                    "bindingRef": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 256,
-                      "pattern": "^[^\\u0000\\r\\n]*$"
+                    {
+                      "type": "object",
+                      "properties": {
+                        "class": {
+                          "const": "integration.mcp.meta"
+                        },
+                        "endpoint": {
+                          "const": "/v1/meta/operations"
+                        },
+                        "protocol": {
+                          "const": "local-openapi"
+                        },
+                        "authMode": {
+                          "const": "caller"
+                        },
+                        "bindingRef": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "pattern": "^[^\\u0000\\r\\n]*$"
+                        }
+                      },
+                      "required": [
+                        "class",
+                        "endpoint",
+                        "protocol",
+                        "authMode",
+                        "bindingRef"
+                      ],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": [
-                    "class",
-                    "endpoint",
-                    "protocol",
-                    "authMode",
-                    "bindingRef"
-                  ],
-                  "additionalProperties": false
+                  ]
                 },
                 "tools": {
                   "type": "array",

@@ -82,6 +82,8 @@ func (s *metaScope) run(ctx context.Context, in metaRequest) (any, error) {
  JOIN eighti.catalog_audiences a USING(owner_org,server_ref,revision_ref)
  WHERE i.tenant=$1 AND a.audience_org=i.tenant AND h.active AND NOT v.revoked
  AND v.definition->>'class'='integration.mcp.meta' AND v.definition->>'bindingRef'=i.instance_ref
+ AND v.definition->>'endpoint'='/v1/meta/operations' AND v.definition->>'protocol'='local-openapi'
+ AND v.definition->>'authMode'='caller'
  FOR SHARE OF h,v,a`, s.Organization).Scan(&s.instance, &s.service, &s.owner, &s.server, &s.revision, &s.sequence, &tools)
 	if errors.Is(e, sql.ErrNoRows) {
 		return nil, fail(404, "meta_instance_not_found")
