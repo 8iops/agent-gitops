@@ -25,19 +25,26 @@ def config(name):
                 model='gpt-5.6-sol', cutoff='2030-01-01T00:00:00Z')
 
 
+@pytest.mark.parametrize('restricted', [False, True])
 @pytest.mark.parametrize('name', ['town-test-courier', 'town-test-host', 'town-test-scout',
-                                  'centurion-aurora'])
-def test_guest_scope(name):
+                                  'centurion-aurora', 'centurion-pulsar'])
+def test_guest_scope(name, restricted):
     cfg = config(name)
+    if restricted:
+        cfg['tenantOnly'] = True
+        if name.startswith('town-test-'):
+            with pytest.raises(ValueError):
+                guest.validate(cfg)
+            return
     directory = SimpleNamespace(st_uid=0, st_mode=stat.S_IFDIR | 0o755)
     installed = SimpleNamespace(st_uid=0, st_mode=stat.S_IFREG | 0o644)
     with patch.object(Path, 'lstat', side_effect=[directory] + [installed] * len(guest.FILES)):
         guest.validate(cfg)
     env = guest.environment(cfg)
     test = name.startswith('town-test-')
-    assert env['RE8CH_MCP_ORGANIZATION'] == ('re8ch' if test else 'admin')
+    assert env['RE8CH_MCP_ORGANIZATION'] == ('re8ch' if test or restricted else 'admin')
     env['AGENT_TOWN_RE8CH_MCP_URL'] = 'http://127.0.0.1:8766/mcp'
-    if test:
+    if test or restricted:
         env['AGENT_TOWN_ISOLATED_GUEST'] = '1'
     with patch.dict(os.environ, env, clear=True), patch.object(os, 'geteuid', return_value=0), patch.object(bridge.subprocess, 'Popen') as launch, \
             patch.object(bridge.AppServer, 'request'), patch.object(bridge.AppServer, 'write'):
@@ -46,8 +53,8 @@ def test_guest_scope(name):
         assert 'mcp_servers.re8ch_tenant.required=true' in args
         assert ('mcp_servers.github.required=true' in args) == test
         assert ('mcp_servers.github.enabled_tools=["fetch_issue"]' in args) == test
-        assert any('re8ch_admin' in a for a in args) == (not test)
-        if test:
+        assert any('re8ch_admin' in a for a in args) == (not test and not restricted)
+        if test or restricted:
             os.environ['RE8CH_MCP_ORGANIZATION'] = 'admin'
             with pytest.raises(proxy.BoundaryError, match='binding'):
                 proxy.sealed_session()
@@ -134,3 +141,23 @@ def test_singleton_keeps_lock_during_start(tmp_path, monkeypatch):
     finally:
         for fd in inherited:
             os.close(fd)
+
+
+def test_profile_requires_explicit_true_and_inactive_launcher(tmp_path, monkeypatch):
+    import fcntl
+    cfg = config('centurion-pulsar')
+    for value in [False, 1, 'true', None]:
+        with pytest.raises(ValueError):
+            guest.validate(dict(cfg, tenantOnly=value))
+    with patch.object(guest, 'configuration', return_value=dict(cfg, tenantOnly=True)):
+        assert guest.idle_reload(cfg, {}) == cfg
+    lock = tmp_path / 'lock'
+    with lock.open('w') as active:
+        fcntl.flock(active, fcntl.LOCK_EX)
+        monkeypatch.setattr(guest, 'launcher_lock', lambda: os.open(lock, os.O_RDWR))
+        with patch.object(guest, 'validate'), patch.object(guest, 'private'), \
+                patch.object(guest, 'save_configuration') as save, pytest.raises(BlockingIOError):
+            guest.configure(['--agent-ref', cfg['agentRef'], '--runtime-uid', cfg['runtimeUID'],
+                             '--user-id', cfg['userId'], '--model', cfg['model'],
+                             '--cutoff', cfg['cutoff'], '--tenant-only'])
+        save.assert_not_called()

@@ -49,7 +49,8 @@ def sealed_session():
         raise BoundaryError('exact agent identity binding is required')
     if not all(re.fullmatch(r'[a-z][a-z0-9-]{0,62}', v) for v in (custody_org, organization)):
         raise BoundaryError('reviewed custody and tool organizations are required')
-    tenant_only = os.getenv('AGENT_TOWN_AGENT_REF', '').startswith('town-test-')
+    tenant_only = (os.getenv('AGENT_TOWN_AGENT_REF', '').startswith('town-test-')
+                   or os.getenv('AGENT_TOWN_TENANT_ONLY') == '1')
     if custody_org != 're8ch' or organization != ('re8ch' if tenant_only else 'admin'):
         raise BoundaryError('reviewed RE8CH runtime binding required')
     filename = os.environ.get('RE8CH_AGENT_SESSION_FILE', '')
