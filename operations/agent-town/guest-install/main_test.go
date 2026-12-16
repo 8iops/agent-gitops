@@ -1,0 +1,104 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fixture() (grant, request) {
+	g := grant{identity{"town-test-host", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", strings.Repeat("c", 32)}, "re8ch", "running", "restricted", "gpt-5.6-sol", time.Now().UTC().Add(time.Hour)}
+	return g, request{g.identity, g.Model, g.Cutoff}
+}
+
+func TestPreflight(t *testing.T) {
+	g, r := fixture()
+	for _, name := range []string{"town-test-host", "town-test-courier", "town-test-scout"} {
+		g.AgentRef = name
+		r.AgentRef = name
+		if validate(g, r, time.Now()) != nil {
+			t.Fatal(name)
+		}
+	}
+	for _, change := range []func(*grant){
+		func(g *grant) { g.AgentRef = "centurion-aurora" },
+		func(g *grant) { g.UserID = g.RuntimeUID },
+		func(g *grant) { g.SandboxID = strings.Repeat("d", 32) },
+		func(g *grant) { g.State = "paused" },
+		func(g *grant) { g.Tenant = "admin" },
+		func(g *grant) { g.Cutoff = time.Now() },
+		func(g *grant) { g.Model = "other" },
+	} {
+		x := g
+		change(&x)
+		if validate(x, r, time.Now()) == nil {
+			t.Fatal("accepted mismatch")
+		}
+	}
+}
+
+func TestPlacement(t *testing.T) {
+	original := hashes
+	defer func() { hashes = original }()
+	base := t.TempDir()
+	stage := filepath.Join(base, ".town-incoming")
+	write := func(path string, data []byte) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g, r := fixture()
+	a, _ := json.Marshal(g)
+	b, _ := json.Marshal(r)
+	write(filepath.Join(base, ".town-authority.json"), a)
+	write(filepath.Join(stage, "request.json"), b)
+	hashes = ""
+	for _, line := range strings.Split(strings.TrimSpace(original), "\n") {
+		_, name, _ := strings.Cut(line, "  ")
+		write(filepath.Join(stage, name), []byte(name))
+		hashes += fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(name)), name)
+	}
+	if err := install(base, false); err != nil {
+		t.Fatal(err)
+	}
+	target := "agent-town/guest_launcher.py"
+	src := filepath.Join(stage, target)
+	write(src, []byte("broken"))
+	if install(base, true) == nil {
+		t.Fatal("accepted drift")
+	}
+	if _, err := os.Stat(filepath.Join(base, "agent-tools")); !os.IsNotExist(err) {
+		t.Fatal("early publish")
+	}
+	if err := os.Remove(src); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("bridge.py", src); err != nil {
+		t.Fatal(err)
+	}
+	if install(base, true) == nil {
+		t.Fatal("accepted link")
+	}
+	if err := os.Remove(src); err != nil {
+		t.Fatal(err)
+	}
+	write(src, []byte(target))
+	if err := install(base, true); err != nil {
+		t.Fatal(err)
+	}
+	if install(base, true) == nil {
+		t.Fatal("replaced installed guest")
+	}
+	if err := trusted(filepath.Join(base, target), false); err != nil {
+		t.Fatal(err)
+	}
+}
