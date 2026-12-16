@@ -252,3 +252,30 @@ event payloads or guest files. An exception denies projection. Discard any
 previous records on failure. Use only the tools and model records up to their
 native expiry. This read-only adapter installs no network policy or credentials.
 Aurora continues to use its separate fixed CLI.
+
+## Replacement node review
+
+For an unmodified recovery node, stream the named Pod GET into
+`python3 recovery_preview.py` in the trusted executor. Retain only its hashed
+baseline in private operator storage. Compare a second fresh GET with
+`python3 recovery_preview.py --baseline FILE`. The report commits to a
+single network-agent image delta and preserves the rest of the Pod spec.
+It grants no authority, issues no requests and emits no patch. The older
+single-use Job and its role remain tied to the previous Pod.
+
+Before any activation, independently qualify the complete VM inventory,
+native network state, listener compatibility, image provenance and rollback
+availability. Require exact new authorization and compare the server dry-run
+spec to the report. Stop on drift or an uncertain write. Network-agent
+replacement affects every VM on that Pod. A separate proxy or helper addition
+cannot be reversed by an image downgrade. This review excludes those Pods.
+
+For rollback review, retain the trusted original preview and pass a fresh
+upgraded Pod GET to `rollback`. Its installation-owned `read_drain` must
+establish a continuing node-wide refresh fence, count at least 120 quiet
+seconds on a monotonic clock and inspect every live TAP in native mapdump
+after the wait. Bind complete inventory and zero active L7 entries to the
+same snapshot. Never accept task-supplied evidence. Missing native evidence,
+an unhealthy component or a changed Pod requires holding the image and
+escalating recovery. Keep the fence through any separately authorized
+rollback and post-change readback. There is no automatic rollback writer.
