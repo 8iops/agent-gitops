@@ -213,9 +213,13 @@ def test_readme_badges_point_at_rendered_endpoints(tmp_path,monkeypatch):
     render.render(tmp_path,None,NOW)
     readme=(ROOT/'README.md').read_text()
     assert '| Atlantic |' not in readme
+    visible = {'re8ch-8i-install.json', 're8ch-8i-reconcile.json', 're8ch-usage.json'}
+    assert all((tmp_path / name).is_file() for name in visible)
+    assert 'migration history' not in readme.lower()
+    assert '/badge.svg' not in readme
+    assert readme.count('img.shields.io/') == len(visible)
     for path in sorted(tmp_path.glob('*-*.json')):
-        # A registry entry alone does not establish a deployment.
-        assert ('customer-status%2F'+path.name in readme) == path.name.startswith('re8ch-')
+        assert ('customer-status%2F'+path.name in readme) == (path.name in visible)
         value=json.loads(path.read_text())
         assert set(value)=={'schemaVersion','label','message','color','cacheSeconds'}
         assert value['color']!='brightgreen'  # no token, no evidence, no success
