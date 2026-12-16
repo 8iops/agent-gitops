@@ -1,4 +1,14 @@
-"""Score private, independently collected paired observations. No network or writes."""
+"""Score private, independently collected paired observations. No network or writes.
+
+Read-only profiles require JSONL from trusted, independent observers. Each pair
+shares a run, subject, case, binding and correlation. Binding commits to the
+verified tenant, subject, runtime UID and sandbox. Correlation commits to the
+run, binding, case and provider challenge. Both are SHA-256 hex, as is the
+distinct receipt for each observation. observedAt is Unix seconds. Record
+first successful reads and peer observations before starting monitor coverage.
+Monitor rows also require zero sent and markedRead counts for the whole window.
+The verifier checks consistency, not signatures or source authenticity.
+"""
 import argparse
 import json
 import re
@@ -27,13 +37,29 @@ CASES = {
 }
 
 
-def score(run, subject, rows):
+SUBJECTS = ('courier', 'host', 'scout')
+READ_ONLY = {
+    'mail': ('mailbox', 'challenge-read', 'unread-preserved'),
+    'issue': ('github', 'issue-read', 'installation-matched'),
+    'comment': ('github', 'comment-read', 'delivery-matched'),
+    **{f'directory-{peer}': ('directory', 'activity-seen', 'activity-matched')
+       for peer in SUBJECTS},
+}
+CONTINUOUS = {
+    **READ_ONLY,
+    'renewal': ('issuer', 'renewed', 'same-principal'),
+    'recovery': ('supervisor', 'checkpoint-resumed', 'no-replay'),
+    'soak': CASES['soak'],
+}
+
+
+def score(run, subject, rows, cases=CASES):
     seen = set()
     evidence = {}
     for row in rows:
         case = row['case']
         role = row['role']
-        observer, action, result = CASES[case]
+        observer, action, result = cases[case]
         key = (case, role)
         if (row['run'] != run or row['subject'] != subject or
                 role not in ('agent', observer) or key in evidence or
@@ -49,7 +75,7 @@ def score(run, subject, rows):
                              ('lost', 'duplicateEffects', 'idleTurns', 'unauthorized')))
         evidence[key] = (row['correlation'], good)
     report = {}
-    for case, (observer, _, _) in CASES.items():
+    for case, (observer, _, _) in cases.items():
         pair = [evidence.get((case, role)) for role in ('agent', observer)]
         if any(entry and not entry[1] for entry in pair):
             report[case] = 'failed'
@@ -60,9 +86,12 @@ def score(run, subject, rows):
     return report
 
 
-def joint_score(run, rows):
+def joint_score(run, rows, profile='full'):
     """Compare one private run, including simultaneous monitor coverage."""
-    groups = {role: [] for role in ('courier', 'host', 'scout')}
+    cases = {'full': CASES, 'read-only': READ_ONLY, 'read-only-24h': CONTINUOUS}[profile]
+    groups = {role: [] for role in SUBJECTS}
+    bindings, correlations = {}, {}
+    ready_at = 0
     receipts = set()
     windows = {}
     now = int(time.time())
@@ -70,6 +99,21 @@ def joint_score(run, rows):
         subject = row['subject']
         if subject not in groups or row['receipt'] in receipts:
             raise ValueError('unknown subject or reused receipt')
+        if profile != 'full':
+            # Exporters hash stable principal bindings and case-specific challenges.
+            binding = row['binding']
+            if (not re.fullmatch('[0-9a-f]{64}', binding)
+                    or bindings.setdefault(subject, binding) != binding
+                    or len(set(bindings.values())) != len(bindings)):
+                raise ValueError('shared or changed principal')
+            pair = (subject, row['case'])
+            if correlations.setdefault(row['correlation'], pair) != pair:
+                raise ValueError('replayed challenge')
+            observed = row['observedAt']
+            if type(observed) is not int or not 0 < observed <= now:
+                raise ValueError('invalid observation time')
+            if row['case'] in READ_ONLY:
+                ready_at = max(ready_at, observed)
         groups[subject].append(row)
         receipts.add(row['receipt'])
         if (row['case'], row['role']) != ('soak', 'monitor'):
@@ -91,9 +135,22 @@ def joint_score(run, rows):
         if end - first != row['coveredSeconds']:
             raise ValueError('duration mismatch')
         windows[subject] = first, end
-    report = {role: score(run, role, group) for role, group in groups.items()}
+        if profile == 'read-only-24h':
+            if end > observed or any(type(row[k]) is not int or row[k] != 0
+                                     for k in ('sent', 'markedRead')):
+                raise ValueError('invalid read-only monitor evidence')
+    report = {role: score(run, role, group, cases) for role, group in groups.items()}
     if len(windows) == len(groups):
-        common = min(b for a, b in windows.values()) - max(a for a, b in windows.values())
+        start = max(ready_at, max(a for a, b in windows.values()))
+        stop = min(b for a, b in windows.values())
+        common = stop - start
+        if profile == 'read-only-24h':
+            if any(a < ready_at for a, _ in windows.values()):
+                raise ValueError('monitor started before joint readiness')
+            for subject, group in groups.items():
+                for row in group:
+                    if row['case'] in ('renewal', 'recovery') and not start <= row['observedAt'] < stop:
+                        report[subject][row['case']] = 'failed'
         if common < 86400:
             for result in report.values():
                 result['soak'] = 'failed'
@@ -104,11 +161,14 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run')
     parser.add_argument('subject', nargs='?', help='omit for all three test roles')
+    parser.add_argument('--profile', choices=('full', 'read-only', 'read-only-24h'), default='full')
     args = parser.parse_args()
+    if args.profile != 'full' and args.subject is not None:
+        parser.error('read-only profiles require all three subjects')
     try:
         rows = (json.loads(line) for line in sys.stdin)
         if args.subject is None:
-            report = joint_score(args.run, rows)
+            report = joint_score(args.run, rows, args.profile)
             results = report.values()
         else:
             report = score(args.run, args.subject, rows)
