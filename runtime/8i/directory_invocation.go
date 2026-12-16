@@ -18,8 +18,8 @@ import (
 
 // Operator-owned public pins. Removal or rotation requires an updated deployment.
 type directoryAuthority struct {
-	Issuer, Audience, Owner, Tenant, Binding string
-	JWKS                                     jose.JSONWebKeySet
+	Issuer, Audience, Owner, Tenant, Binding, MetaBinding string
+	JWKS                                                  jose.JSONWebKeySet
 }
 type directoryClaims struct {
 	jwt.Claims
@@ -34,6 +34,19 @@ var directoryID = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0
 var denyDirectory = errors.New("directory delegation rejected")
 
 func (a directoryAuthority) Authenticate(_ context.Context, raw string) (Principal, error) {
+	return a.verify(raw, a.Binding, "tool://8iops/agent-directory", "agents.read")
+}
+
+type metaAuthority struct{ directoryAuthority }
+
+func (a metaAuthority) Authenticate(_ context.Context, raw string) (Principal, error) {
+	if a.MetaBinding == "" || a.MetaBinding == a.Binding {
+		return Principal{}, denyDirectory
+	}
+	return a.verify(raw, a.MetaBinding, "tool://8iops/agent-meta", "agents.self.manage")
+}
+
+func (a directoryAuthority) verify(raw, binding, tool, scope string) (Principal, error) {
 	token, err := jwt.ParseSigned(raw, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil || len(token.Headers) != 1 || token.Headers[0].KeyID == "" {
 		return Principal{}, denyDirectory
@@ -47,15 +60,15 @@ func (a directoryAuthority) Authenticate(_ context.Context, raw string) (Princip
 	if token.Claims(keys[0].Key, &c) != nil || c.ValidateWithLeeway(jwt.Expected{Issuer: a.Issuer, Time: now}, 0) != nil ||
 		len(c.Audience) != 1 || c.Audience[0] != a.Audience || c.Subject == "00000000-0000-0000-0000-000000000000" || !directoryID.MatchString(c.Subject) || !directoryID.MatchString(c.ID) ||
 		c.IssuedAt == nil || c.Expiry == nil || !c.Expiry.Time().After(now) || c.Expiry.Time().Sub(c.IssuedAt.Time()) > 300*time.Second ||
-		c.Tenant != a.Tenant || c.Owner != a.Owner || c.Binding != a.Binding || c.Tool != "tool://8iops/agent-directory" ||
-		len(c.Scopes) != 1 || c.Scopes[0] != "agents.read" {
+		c.Tenant != a.Tenant || c.Owner != a.Owner || c.Binding != binding || c.Tool != tool ||
+		len(c.Scopes) != 1 || c.Scopes[0] != scope {
 		return Principal{}, denyDirectory
 	}
 	return Principal{Subject: c.Subject, Organization: c.Tenant, Role: "viewer"}, nil
 }
 
 // Unverified hints only select a stricter verifier. They never grant identity.
-func directoryDispatch(native, delegated http.Handler) http.Handler {
+func directoryDispatch(native, delegated, meta http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := r.Header.Values("Authorization")
 		if len(h) > 1 {
@@ -68,6 +81,10 @@ func directoryDispatch(native, delegated http.Handler) http.Handler {
 				data, _ := base64.RawURLEncoding.DecodeString(parts[1])
 				var hints map[string]json.RawMessage
 				if json.Unmarshal(data, &hints) == nil && (hints["binding_ref"] != nil || hints["tool_ref"] != nil) {
+					if meta != nil && r.Method == "POST" && r.URL.RequestURI() == "/v1/meta/operations" {
+						meta.ServeHTTP(w, r)
+						return
+					}
 					if r.Method != "GET" || r.URL.RequestURI() != "/v1/agents" || r.ContentLength != 0 {
 						w.WriteHeader(http.StatusForbidden)
 						return
@@ -104,5 +121,12 @@ func (r *Runtime) WithDirectoryInvocation(native http.Handler, config string) (h
 		}
 	}
 	read := r.endpoint(a, func(ctx context.Context, _ *http.Request, p Principal) (any, error) { return r.agents(ctx, p) })
-	return directoryDispatch(native, read), nil
+	var meta http.Handler
+	if a.MetaBinding != "" {
+		if a.MetaBinding == a.Binding || !regexp.MustCompile("^toolbind_[0-9a-f]{32}$").MatchString(a.MetaBinding) {
+			return nil, denyDirectory
+		}
+		meta = r.endpoint(metaAuthority{a}, r.metaOperation)
+	}
+	return directoryDispatch(native, read, meta), nil
 }
