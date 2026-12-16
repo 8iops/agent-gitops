@@ -10,7 +10,7 @@ reset role;
 do $$
 declare
  h uuid:=gen_random_uuid(); sid uuid:=gen_random_uuid(); u uuid:=gen_random_uuid(); r uuid:=gen_random_uuid();
- expiry timestamptz:=now()+interval '2 days'; p jsonb; a uuid; ref text:='town-test-example';
+ expiry timestamptz:=now()+interval '2 days'; p jsonb; a uuid; ref text:='town-test-host';
  url text:='https://github.com/8iops/agent-gitops/issues/999#issuecomment-27';
 begin
  assert not has_function_privilege('service_role','api.provision_tenant_agent_channel(uuid)','execute');

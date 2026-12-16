@@ -24,7 +24,7 @@ begin
  select split_part(target->>'expectedEmail','@',1) into ref
  from core.agent_session_bootstraps where user_id=g.subject_id and actor_id=actor
  and created_at=g.seal_generation and state='sealed' and target->>'loginMethod'='one-time-link'
- and target->>'expectedEmail' ~ '^town-test-[a-z0-9][a-z0-9-]{0,51}[a-z0-9]@re8ch[.]com$';
+ and target->>'expectedEmail' ~ '^town-test-(courier|host|scout)@re8ch[.]com$';
  if ref is null then raise exception 'dedicated tenant channel required' using errcode='42501'; end if;
  binding:='tenant-agent:'||encode(sha256(convert_to(jsonb_build_array(g.tenant_ref,g.subject_id,g.runtime_uid,g.sandbox_id)::text,'UTF8')),'hex');
  perform pg_advisory_xact_lock(hashtextextended(ref,103));
@@ -55,7 +55,7 @@ language plpgsql security definer set search_path=pg_catalog,pg_temp as $$
 begin
  if exists(select from core.agent_session_bootstraps where user_id=new.subject_id
     and created_at=new.seal_generation and target->>'loginMethod'='one-time-link'
-    and target->>'expectedEmail' like 'town-test-%@re8ch.com') then
+    and target->>'expectedEmail' ~ '^town-test-(courier|host|scout)@re8ch[.]com$') then
    perform api.provision_tenant_agent_channel(new.id);
  end if;
  return new;
@@ -70,7 +70,7 @@ for each row when (new.tenant_ref='re8ch') execute function core.provision_chann
 alter table core.agent_channel_tasks drop constraint agent_channel_tasks_source_url_check,
  add constraint agent_channel_tasks_source_url_check check (
  source_url is null or source_url ~ '^https://github.com/[^/]+/[^/]+/(issues|pull)/[0-9]+$' or
- (tenant_ref='re8ch' and channel_ref like 'town-test-%' and source_kind='manual'
+ (tenant_ref='re8ch' and channel_ref in ('town-test-courier','town-test-host','town-test-scout') and source_kind='manual'
   and source_number is null and source_repo is not distinct from '8iops/agent-gitops'
   and labels='["executor:managed-cube"]'::jsonb
   and source_url ~ '^https://github[.]com/8iops/agent-gitops/issues/999#issuecomment-[1-9][0-9]{0,18}$'
