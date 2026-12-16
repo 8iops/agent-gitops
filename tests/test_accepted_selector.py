@@ -71,7 +71,7 @@ def test_selection_does_not_retry_authorization_failure(tmp_path):
     def runner(argv,**kwargs):
         calls.append(argv);return subprocess.CompletedProcess(argv,1,'','forbidden')
     selected,skipped,invalid=selector.select([entry],tmp_path,runner,sleeper=lambda _:None)
-    assert not selected and not skipped and invalid==[('demo','state-read-failed')]
+    assert not selected and not skipped and invalid==[('demo','state-read-forbidden')]
     assert len(calls)==1
 
 
@@ -144,3 +144,26 @@ def test_domain_outage_is_bounded_by_four_exact_reads(tmp_path):
     matrix=[{'release-id':f'demo-{i}','namespace':'demo','contract':'contract.yaml'} for i in range(8)]
     selected,skipped,invalid=selector.select(matrix,tmp_path,runner,sleeper=lambda _:None)
     assert maximum==4 and not selected and not invalid and len(skipped)==8
+
+
+@pytest.mark.parametrize('failure', ['no', 'error', 'timeout', 'malformed'])
+def test_named_patch_review_is_scoped_and_does_not_hide_other_releases(failure):
+    entries = [{'release-id': name, 'namespace': 'test'} for name in ['first', 'second']]
+    def runner(argv, **kwargs):
+        assert argv[:4] == ['kubectl', 'auth', 'can-i', 'patch']
+        assert argv[5:] == ['-n', 'test']
+        if argv[4] == 'configmap/ssa-state-second':
+            return subprocess.CompletedProcess(argv, 0, 'yes\n', '')
+        assert argv[4] == 'configmap/ssa-state-first'
+        if failure == 'timeout':
+            raise subprocess.TimeoutExpired(argv, 10)
+        return subprocess.CompletedProcess(argv, int(failure != 'malformed'), failure, 'private')
+    allowed, invalid = selector.check_state_patch(entries, runner)
+    assert allowed == entries[1:]
+    assert invalid == [('first', 'state-patch-denied' if failure == 'no' else 'state-patch-check-unavailable')]
+
+
+def test_state_read_errors_are_redacted():
+    assert selector.read_failure('private x509: private') == 'state-read-tls'
+    assert selector.read_failure('Unauthorized private') == 'state-read-unauthenticated'
+    assert selector.read_failure('private') == 'state-read-failed'
