@@ -298,8 +298,23 @@ def prepare_admission(task, checkpoint):
         transition(task, 'renew')
 
 
+GUEST_CHANNELS = frozenset({"town-test-courier", "town-test-host", "town-test-scout"})
+
+
+def guest_source(task):
+    return (task.get("channelRef") == AGENT
+            and task.get("sourceRepo") == "8iops/agent-gitops"
+            and re.fullmatch(r"https://github\.com/8iops/agent-gitops/issues/999(?:#issuecomment-[1-9][0-9]*)?",
+                             str(task.get("sourceUrl") or "")) is not None)
+
+
 def cycle():
-    if not CHANNEL or AGENT not in CANONICAL_AGENTS:
+    guest = AGENT in GUEST_CHANNELS
+    if guest:
+        # A single shared claim would let the first reader consume a peer's event.
+        if CHANNEL != AGENT or not managed_transport():
+            raise ValueError("dedicated guest channel and managed transport required")
+    elif not CHANNEL or CHANNEL in GUEST_CHANNELS or AGENT not in CANONICAL_AGENTS:
         raise ValueError('explicit channel and registered agent identity required')
     if managed_transport():
         managed_credentials()
@@ -313,6 +328,8 @@ def cycle():
             if not isinstance(labels, list) or not all(isinstance(label, str) for label in labels):
                 continue
             if {label for label in labels if label.startswith('executor:')} != {'executor:managed-cube'}:
+                continue
+            if guest and not guest_source(task):
                 continue
         if TASK and task.get('taskRef') != TASK:
             continue
@@ -328,6 +345,9 @@ def cycle():
             continue
         if task.get('state') == 'open' or task.get('claimedBy') != AGENT or expired:
             claimed = rpc('claim_agent_channel_task', {'p_agent_ref': AGENT, 'p_task_ref': task['taskRef'], 'p_event_id': event_id('claim', AGENT, task['taskRef'], task['claimRevision']), 'p_lease_seconds': LEASE_SECONDS})
+            if guest and any(claimed.get(k, task[k]) != task[k] for k in
+                             ('channelRef', 'taskRef', 'sourceRepo', 'sourceUrl', 'sourceUpdatedAt', 'labels')):
+                raise ValueError('guest source changed during claim')
             task.update(claimed)
         if task.get('claimedBy') != AGENT:
             raise ValueError('task lease is not owned by this worker')

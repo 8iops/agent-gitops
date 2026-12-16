@@ -168,3 +168,56 @@ def test_renewal_denial_stops_first_submission(tmp_path, monkeypatch):
     monkeypatch.setattr(pump, 'rpc', rpc)
     with pytest.raises(ValueError, match='revision changed'):
         pump.cycle()
+
+
+@pytest.mark.parametrize('agent', ['town-test-courier', 'town-test-host', 'town-test-scout'])
+def test_guest_claim_isolated_by_channel_and_source(agent, tmp_path, monkeypatch):
+    monkeypatch.setenv('AGENT_TOWN_EXECUTOR_TRANSPORT', 'managed-cube')
+    monkeypatch.setattr(pump, 'AGENT', agent)
+    monkeypatch.setattr(pump, 'CHANNEL', agent)
+    monkeypatch.setattr(pump, 'STATE', tmp_path)
+    monkeypatch.setattr(pump, 'TASK', '')
+    monkeypatch.setattr(pump, 'managed_credentials', lambda: None)
+    url = 'https://github.com/8iops/agent-gitops/issues/999'
+    valid = task(channelRef=agent, sourceRepo='8iops/agent-gitops', sourceUrl=url+'#issuecomment-123',
+                 taskRef=agent+':999', labels=['executor:managed-cube'])
+    assert pump.guest_source(dict(valid, sourceUrl=url))
+    claims = []
+
+    def rpc(name, payload):
+        assert payload['p_agent_ref'] == agent
+        if name == 'agent_bulletin_for_agent':
+            assert payload['p_channel_ref'] == agent
+            return [dict(valid, taskRef='foreign', channelRef='production'),
+                    dict(valid, taskRef='other', sourceRepo='example/other'),
+                    dict(valid, taskRef='wrong-issue', sourceUrl=url+'0'),
+                    dict(valid, taskRef='hosted', labels=['executor:arc']), valid]
+        assert name == 'claim_agent_channel_task'
+        claims.append(payload['p_task_ref'])
+        return {'claimedBy': 'another-worker'}
+
+    monkeypatch.setattr(pump, 'rpc', rpc)
+    with pytest.raises(ValueError, match='lease is not owned'):
+        pump.cycle()
+    assert claims == [valid['taskRef']]
+    monkeypatch.setattr(pump, 'rpc', lambda name, _: [valid] if name == 'agent_bulletin_for_agent'
+                        else {'claimedBy': agent, 'sourceUrl': url+'0'})
+    with pytest.raises(ValueError, match='source changed'):
+        pump.cycle()
+
+
+@pytest.mark.parametrize('agent,channel,transport', [
+    ('town-test-host', 'town-test-host', 'local-pod'),
+    ('town-test-host', 'town-test-scout', 'managed-cube'),
+    ('town-test-host', 'production', 'managed-cube'),
+    ('centurion-aurora', 'town-test-host', 'managed-cube'),
+    ('town-test-other', 'town-test-other', 'managed-cube'),
+])
+def test_reject_misrouted_pump_before_credentials(agent, channel, transport, monkeypatch):
+    monkeypatch.setenv('AGENT_TOWN_EXECUTOR_TRANSPORT', transport)
+    monkeypatch.setattr(pump, 'AGENT', agent)
+    monkeypatch.setattr(pump, 'CHANNEL', channel)
+    monkeypatch.setattr(pump, 'managed_credentials', lambda: pytest.fail('credential access'))
+    monkeypatch.setattr(pump, 'rpc', lambda *_: pytest.fail('queue access'))
+    with pytest.raises(ValueError):
+        pump.cycle()
