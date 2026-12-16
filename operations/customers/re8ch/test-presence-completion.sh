@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 timeout 10s docker info >/dev/null
 name="eighti-completion-$RANDOM-$RANDOM"
 cleanup(){ original=$?; timeout 20s docker rm -f "$name" >/dev/null 2>&1 || exit 1; exit "$original"; }
-timeout 45s docker run -d --name "$name" -e POSTGRES_HOST_AUTH_METHOD=trust postgres@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5 >/dev/null
+timeout 45s docker run -d --name "$name" -e POSTGRES_HOST_AUTH_METHOD=trust public.ecr.aws/docker/library/postgres@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5 >/dev/null
 trap cleanup EXIT
 for i in {1..100}; do timeout 3s docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep .1; done
 sql(){ timeout 30s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U "${1:-supabase_admin}" -d re8ch_billing >/dev/null; }
