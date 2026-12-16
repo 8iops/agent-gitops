@@ -128,6 +128,7 @@ func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 	r.stalwartRoutes(mux, auth)
 	r.connectionRoutes(mux, auth)
 	r.presenceRoutes(mux, auth)
+	mux.Handle("POST /v1/meta/operations", r.endpoint(auth, r.metaOperation))
 	r.catalogLifecycleRoutes(mux, auth)
 	mux.Handle("GET /v1/skills", r.endpoint(auth, func(ctx context.Context, req *http.Request, p Principal) (any, error) {
 		v, e := r.s.search(request{Tenant: p.Organization, Subject: p.Subject, Query: req.URL.Query().Get("query")})
@@ -258,7 +259,18 @@ func (r *Runtime) reviewWorkflow(ctx context.Context, req *http.Request, p Princ
 	return map[string]any{"skillRef": in.SkillRef, "status": status}, nil
 }
 func (r *Runtime) agents(ctx context.Context, p Principal) (any, error) {
-	rows, e := r.s.db.QueryContext(ctx, `SELECT session_ref,display_name,activity_category,heartbeat_at,reported_state,status_started_at,expires_at FROM eighti.agent_sessions WHERE tenant=$1 AND expires_at>now() ORDER BY session_ref`, p.Organization)
+	// A registration changes the public label, never the session heartbeat or expiry.
+	query := `SELECT session_ref,display_name,activity_category,heartbeat_at,reported_state,status_started_at,expires_at FROM eighti.agent_sessions WHERE tenant=$1 AND expires_at>now() ORDER BY session_ref`
+	var installed bool
+	if err := r.s.db.QueryRowContext(ctx, "SELECT to_regclass('eighti.meta_objects') IS NOT NULL").Scan(&installed); err != nil {
+		return nil, err
+	}
+	if installed {
+		query = `SELECT a.session_ref,coalesce(m.definition->>'displayName',a.display_name),a.activity_category,a.heartbeat_at,a.reported_state,a.status_started_at,a.expires_at
+   FROM eighti.agent_sessions a LEFT JOIN eighti.meta_objects m ON m.tenant=a.tenant AND m.subject=a.subject AND m.kind='agent' AND NOT m.revoked
+   WHERE a.tenant=$1 AND a.expires_at>now() ORDER BY a.session_ref`
+	}
+	rows, e := r.s.db.QueryContext(ctx, query, p.Organization)
 	if e != nil {
 		return nil, e
 	}

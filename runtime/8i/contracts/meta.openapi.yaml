@@ -1,0 +1,329 @@
+openapi: 3.1.0
+info:
+  title: 8i instance and agent meta operations
+  version: 0.1.0
+  description: |
+    A Service Instance resolves its own identity from
+    the authenticated endpoint. The verified subject and active organization
+    come from Identity. The effective actor is the instance, agent or user
+    bound to that subject. No fallback to the installer's authority is allowed.
+    Every lookup, plan, receipt and effect is scoped to that organization
+    and Service Instance. Network reachability confers no permission.
+security:
+  - bearerAuth: []
+paths:
+  /v1/meta/operations:
+    post:
+      operationId: operateMeta
+      summary: Discover, plan or apply a versioned operation on self or a managed resource
+      description: |
+        Resolve self to the authenticated principal's resource. A user acting
+        on an instance supplies its explicit reference. Explicit references
+        receive the same object and field checks as self. Unknown or ambiguous
+        bindings fail closed. Check authorization independently at each phase.
+
+        Describe returns only visible state and currently authorized operations
+        from the active Catalog audience. Validate arguments against the exact
+        published JSON Schema and resolve every referenced resource under the
+        same authority. Unknown operations, properties and raw credentials are
+        rejected. Never accept a caller-supplied transport, handler or endpoint.
+
+        Plan is side-effect free for the target. Resolve defaults and compute
+        the exact change, including additions to effective permissions. Require
+        distinct delegation authority for grants. A grant cannot exceed its
+        issuer's delegable scope, lifetime or audience. Reject direct and
+        indirect self-escalation, including changes to the actor's trust roots,
+        identity mapping, grant evaluator, audit controls or approval policy.
+        A self-definition may select only already authorized capabilities.
+        A new account or agent starts with no implicit grants.
+
+        Bind the server-held plan to tenant, instance, actor, resolved target,
+        target revision, Catalog operation and revision, normalized arguments,
+        authorization revision and expiry (at most 15 minutes). A hash identifies
+        the plan and grants no authority. When independent approval is required,
+        verify an unexpired decision by a distinct authorized principal for this
+        exact hash. Apply must recheck current permissions, bindings, approvals
+        and revisions before atomically claiming the plan once. Reject stale
+        plans. Never accept replacement arguments at apply.
+
+        Scope idempotency to tenant, instance and actor. The same key and plan
+        return the original receipt. A different plan with the same key conflicts.
+        After ambiguous execution consult GET /v1/operations/{operationId} under
+        the same principal. Never retry an uncertain external effect blindly.
+        Audit the decision, actor, target, revision and operation ID without
+        secrets. Report observed state separately from intended configuration.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/Describe'
+                - $ref: '#/components/schemas/Plan'
+                - $ref: '#/components/schemas/Apply'
+      responses:
+        '200':
+          description: Scoped description, immutable preview or operation receipt
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [operationId, result]
+                properties:
+                  operationId: { $ref: '#/components/schemas/Ref' }
+                  result:
+                    oneOf:
+                      - $ref: '#/components/schemas/Description'
+                      - $ref: '#/components/schemas/Preview'
+                      - $ref: '#/components/schemas/Receipt'
+        '400': { $ref: '#/components/responses/Rejected' }
+        '401': { $ref: '#/components/responses/Rejected' }
+        '403': { $ref: '#/components/responses/Rejected' }
+        '404': { $ref: '#/components/responses/Rejected' }
+        '409': { $ref: '#/components/responses/Rejected' }
+        '503': { $ref: '#/components/responses/Rejected' }
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  responses:
+    Rejected:
+      description: |
+        400 malformed input, 401 missing identity, 403 denied or missing approval,
+        404 invisible target, 409 stale plan or conflicting replay, 503 unavailable authority.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [operationId, error]
+            properties:
+              operationId: { $ref: '#/components/schemas/Ref' }
+              error:
+                type: object
+                additionalProperties: false
+                required: [code, message]
+                properties:
+                  code: {type: string}
+                  message: {type: string}
+  schemas:
+    Ref:
+      type: string
+      minLength: 1
+      maxLength: 256
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]*$'
+    Hash: {type: string, pattern: '^[a-f0-9]{64}$', maxLength: 64}
+    Resource:
+      type: object
+      additionalProperties: false
+      required: [kind, ref]
+      properties:
+        kind: {enum: [instance, agent, account, grant, binding]}
+        ref: { $ref: '#/components/schemas/Ref' }
+    Target:
+      oneOf:
+        - {const: self}
+        - $ref: '#/components/schemas/Resource'
+    Describe:
+      type: object
+      additionalProperties: false
+      required: [phase, target]
+      properties:
+        phase: {const: describe}
+        target: { $ref: '#/components/schemas/Target' }
+    MetaOperation:
+      type: object
+      additionalProperties: false
+      required: [serverRef, revisionRef, toolName]
+      properties:
+        serverRef: {type: string, pattern: '^[a-z][a-z0-9-]{1,63}$'}
+        revisionRef: {type: string, pattern: '^rev_[a-f0-9]{64}$', maxLength: 68}
+        toolName: {type: string, pattern: '^[A-Za-z0-9_.-]{1,128}$'}
+    Plan:
+      type: object
+      additionalProperties: false
+      required: [phase, target, expectedRevision, operation, arguments]
+      properties:
+        phase: {const: plan}
+        target: { $ref: '#/components/schemas/Target' }
+        expectedRevision: { $ref: '#/components/schemas/Ref' }
+        operation: { $ref: '#/components/schemas/MetaOperation' }
+        arguments:
+          type: object
+          description: Validated against the discovered operation's closed input schema.
+          anyOf:
+            - $ref: '#/components/schemas/Define'
+            - $ref: '#/components/schemas/RegisterAgent'
+            - $ref: '#/components/schemas/Grant'
+            - $ref: '#/components/schemas/Empty'
+            - $ref: '#/components/schemas/CreateAccount'
+            - $ref: '#/components/schemas/Bind'
+            - $ref: '#/components/schemas/Verify'
+    Apply:
+      type: object
+      additionalProperties: false
+      required: [phase, planHash, idempotencyKey]
+      properties:
+        phase: {const: apply}
+        planHash: { $ref: '#/components/schemas/Hash' }
+        idempotencyKey: {type: string, minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9._-]+$'}
+        approvalRef: { $ref: '#/components/schemas/Ref' }
+    Description:
+      type: object
+      additionalProperties: false
+      required: [phase, target, revision, definition, operations]
+      properties:
+        phase: {const: describe}
+        target: { $ref: '#/components/schemas/Resource' }
+        revision: { $ref: '#/components/schemas/Ref' }
+        definition: {type: object, description: Authorized non-secret configuration only.}
+        observations:
+          type: array
+          items: { $ref: '#/components/schemas/Observation' }
+        operations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [operation, inputSchema, approval]
+            properties:
+              operation: { $ref: '#/components/schemas/MetaOperation' }
+              inputSchema: {type: object, description: Published JSON Schema 2020-12 with closed object fields.}
+              approval: {enum: [policy, independent]}
+    Preview:
+      type: object
+      additionalProperties: false
+      required: [phase, target, expectedRevision, operation, planHash, expiresAt, approval, changes]
+      properties:
+        phase: {const: plan}
+        target: { $ref: '#/components/schemas/Resource' }
+        expectedRevision: { $ref: '#/components/schemas/Ref' }
+        operation: { $ref: '#/components/schemas/MetaOperation' }
+        planHash: { $ref: '#/components/schemas/Hash' }
+        expiresAt: {type: string, format: date-time}
+        approval: {enum: [policy, independent]}
+        changes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [resource, effect, summary]
+            properties:
+              resource: { $ref: '#/components/schemas/Resource' }
+              effect: {enum: [create, update, remove, grant, revoke, bind, unbind, verify]}
+              summary: {type: string, minLength: 1, maxLength: 1024}
+    Observation:
+      type: object
+      additionalProperties: false
+      required: [check, outcome, observedAt, evidenceRef]
+      properties:
+        check: { $ref: '#/components/schemas/Ref' }
+        outcome: {enum: [passed, failed, unknown]}
+        observedAt: {type: string, format: date-time}
+        evidenceRef: { $ref: '#/components/schemas/Ref' }
+    Receipt:
+      type: object
+      additionalProperties: false
+      required: [phase, target, planHash, state]
+      properties:
+        phase: {const: apply}
+        target: { $ref: '#/components/schemas/Resource' }
+        planHash: { $ref: '#/components/schemas/Hash' }
+        state: {enum: [Pending, Completed, Rejected, Unknown]}
+        revision: { $ref: '#/components/schemas/Ref' }
+        observations:
+          type: array
+          items: { $ref: '#/components/schemas/Observation' }
+    Define:
+      description: A partial update. Omitted fields remain unchanged. No identity or policy mutation.
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        displayName: {type: string, minLength: 1, maxLength: 80, pattern: '^[^\u0000]*$'}
+        instructionRef: { $ref: '#/components/schemas/Ref' }
+        modelRef: { $ref: '#/components/schemas/Ref' }
+        bindingRefs:
+          type: array
+          uniqueItems: true
+          maxItems: 64
+          items: { $ref: '#/components/schemas/Ref' }
+    CreateAccount:
+      type: object
+      additionalProperties: false
+      required: [displayName, identityProviderRef]
+      properties:
+        displayName: {type: string, minLength: 1, maxLength: 80, pattern: '^[^\u0000]*$'}
+        identityProviderRef: { $ref: '#/components/schemas/Ref' }
+    RegisterAgent:
+      type: object
+      additionalProperties: false
+      required: [accountRef, runtimeRef, definition]
+      properties:
+        accountRef: { $ref: '#/components/schemas/Ref' }
+        runtimeRef: { $ref: '#/components/schemas/Ref' }
+        definition: { $ref: '#/components/schemas/Define' }
+    Grant:
+      type: object
+      additionalProperties: false
+      required: [grantee, resource, operation, expiresAt]
+      properties:
+        grantee: { $ref: '#/components/schemas/Resource' }
+        resource: { $ref: '#/components/schemas/Resource' }
+        operation: { $ref: '#/components/schemas/MetaOperation' }
+        expiresAt: {type: string, format: date-time}
+        delegable: {type: boolean, default: false}
+    Bind:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [provider, appRef, installationRef, repositoryRef]
+          properties:
+            provider: {const: github}
+            appRef: { $ref: '#/components/schemas/Ref' }
+            installationRef: { $ref: '#/components/schemas/Ref' }
+            repositoryRef: { $ref: '#/components/schemas/Ref' }
+        - type: object
+          additionalProperties: false
+          required: [provider, mailboxRef, connectionRef]
+          properties:
+            provider: {const: mail}
+            mailboxRef: { $ref: '#/components/schemas/Ref' }
+            connectionRef: { $ref: '#/components/schemas/Ref' }
+    Verify:
+      type: object
+      additionalProperties: false
+      required: [checks]
+      properties:
+        checks:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {enum: [directory, heartbeat, githubRead, mailRead]}
+    Empty:
+      type: object
+      additionalProperties: false
+      maxProperties: 0
+x-meta-profile:
+  description: |
+    Operation profiles. Only the subset returned by describe is enabled. Apply both the Catalog input schema and the
+    stricter profile below. Reject unsupported schema features at publication.
+    A tool name alone must never dispatch an operation. Resolve its trusted
+    owner, server and revision before matching the profile. Names are discoverable
+    capabilities, never implicit grants. Parent instance is the target for creation.
+    Every referenced binding must resolve to the intended owner and current grant.
+    Verify GitHub App identity, consumer organization, live installation and repository
+    access independently for every organization, including the vendor's own.
+    Reuse the App registration, never an installation credential across consumers.
+    Mail bindings require the exact agent account, active connection and workload.
+    Binding a provider grants no additional permissions. Read probes use the agent's
+    own session and do not mark mail read. Missing evidence is unknown.
+  operations:
+    account.create: {targets: [instance], arguments: '#/components/schemas/CreateAccount'}
+    agent.register: {targets: [instance], arguments: '#/components/schemas/RegisterAgent'}
+    definition.update: {targets: [instance, agent], arguments: '#/components/schemas/Define'}
+    access.grant: {targets: [instance], arguments: '#/components/schemas/Grant'}
+    access.revoke: {targets: [grant], arguments: '#/components/schemas/Empty'}
+    binding.attach: {targets: [agent], arguments: '#/components/schemas/Bind'}
+    binding.detach: {targets: [binding], arguments: '#/components/schemas/Empty'}
+    agent.verify: {targets: [agent], arguments: '#/components/schemas/Verify'}

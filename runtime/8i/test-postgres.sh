@@ -26,11 +26,12 @@ CREATE ROLE eighti_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATI
 GRANT USAGE ON SCHEMA eighti TO eighti_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA eighti TO eighti_runtime;
 SQL
-for migration in migrations/002_presence.sql migrations/003_catalog.sql; do
+for migration in migrations/002_presence.sql migrations/003_catalog.sql migrations/004_meta.sql; do
  timeout 15s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U eighti_migrator -d eighti_test < "$migration" >/dev/null
 done
 timeout 10s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d eighti_test >/dev/null <<'SQL'
 GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA eighti TO eighti_runtime;
+REVOKE INSERT,UPDATE,DELETE ON eighti.meta_instances FROM eighti_runtime;
 SQL
 port=$(timeout 5s docker port "$name" 5432/tcp | sed 's/.*://')
 export EIGHTI_TEST_DATABASE_URL="postgres://eighti_runtime@127.0.0.1:$port/eighti_test?sslmode=disable"

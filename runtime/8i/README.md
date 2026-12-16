@@ -242,3 +242,27 @@ does not establish delivery. Check calendar, contact and file reads using
 dedicated fixtures. For an isolated disposable connection, revoke, verify
 that discovery removes it and check that a stale call is denied. Keep
 the production mailboxes running. Record only operation IDs and outcomes.
+
+### Instance and agent meta operations
+
+Apply the optional additive migration `004_meta.sql` with the installation
+authority. Give the runtime SELECT on `meta_instances` and SELECT, INSERT,
+UPDATE on `meta_objects`. Only the installer may bind the verified service
+subject, instance reference, Catalog owner and server to the active tenant.
+Provision its matching instance object with a non-secret definition. The
+current binding permits one instance per tenant in the product database.
+
+`POST /v1/meta/operations` reads the active Catalog head and audience on every
+request. Publish the exact instance binding under `integration.mcp.meta`.
+Use identical tool and upstream names. The local handler never forwards the
+caller token. Discovery returns only the active, authorized subset. The initial
+implementation supports `agent.register` for an existing active account subject,
+`definition.update` for the display name, and administrator `access.grant`
+and `access.revoke` for nondelegable agent self-renames up to 24 hours.
+Provider account creation and installation changes remain disabled.
+
+Agent registration labels existing live sessions. It cannot create a heartbeat.
+The task runtime and identity authority still own execution and authentication.
+Plans expire in five minutes. Recheck the operation receipt before retrying an
+ambiguous request. TestMetaHotReload exercises the real HTTP and PostgreSQL
+path with a disposable issuer key and a local TLS identity resolver.

@@ -71,6 +71,13 @@ doc['components']['schemas'].update(resultTypes)
 operation('/v1/connections','post','registerConnection','Connection',obj({'credentialRef':nonempty,'scopes':{'type':'array','minItems':1,'items':text}},('credentialRef','scopes')))
 operation('/v1/connections','get','listConnections','Connections')
 operation('/v1/connections/revoke','post','revokeConnection','RevokedConnection',obj({'connectionRef':nonempty},('connectionRef',)))
+import yaml
+meta=yaml.safe_load((ROOT/'contracts/meta.openapi.yaml').read_text())
+assert not set(meta['components']['schemas']).intersection(doc['components']['schemas'])
+doc['components']['schemas'].update(meta['components']['schemas'])
+doc['components']['responses']=meta['components']['responses']
+doc['paths'].update(meta['paths'])
+doc['x-meta-profile']=meta['x-meta-profile']
 output=json.dumps(doc,indent=2)+'\n'
 # The product mounts adapter successes unchanged, while product boundary errors
 # use the same durable operation/error envelope as core.
