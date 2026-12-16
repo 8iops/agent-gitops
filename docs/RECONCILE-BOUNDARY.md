@@ -100,3 +100,13 @@ before runtime execution; source presence does not establish live permission.
 Publish and verify the immutable image once, then preview/execute the exact
 contract. Gateway route status or Namespace readiness does not replace external
 HTTP v1/v2, rejection and cleanup acceptance.
+
+## Scheduled state reader
+
+The [bootstrap manifest](../operations/releases/scheduled-state-read-access.yaml)
+grants the existing RE8CH Agent executor group one named ConfigMap GET in each
+of two namespaces. It creates no release state. The cluster owner must preview
+the two Roles and bindings through the reviewed bootstrap path and check the
+existing group mapping before applying them. Verify the resulting selector
+under its own workflow identity. An absent state remains unaccepted. A valid
+state still requires separate executor permissions before replay.

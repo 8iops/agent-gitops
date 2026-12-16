@@ -1,0 +1,57 @@
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: agent-runtime-scheduled-state-reader
+  namespace: api-conformance-runners
+kind: Role
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-agent-runtime-exact-api-conformance-runner-bootstrap
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: agent-runtime-scheduled-state-reader
+  namespace: api-conformance-runners
+kind: RoleBinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-runtime-scheduled-state-reader
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:agent-runtime
+---
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: agent-runtime-scheduled-state-reader
+  namespace: tenant-infrastructure
+kind: Role
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - ssa-state-agent-runtime-tenant-crd-authority
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: agent-runtime-scheduled-state-reader
+  namespace: tenant-infrastructure
+kind: RoleBinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-runtime-scheduled-state-reader
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: re8ch:release-executor:agent-runtime
