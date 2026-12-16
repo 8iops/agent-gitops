@@ -382,7 +382,10 @@ def cycle():
         evidence = [task['sourceUrl']]
         if re.fullmatch('[a-f0-9]{64}', str(result.get('report_sha256') or '')):
             evidence.append('urn:sha256:' + result['report_sha256'])
-        transition(task, result_action(task, result), evidence)
+        action = result_action(task, result)
+        transition(task, action, evidence)
+        if guest and action == 'complete':
+            checkpoint['completed_guest'] = AGENT
         checkpoint['result_applied'] = True
         checkpoint['task_revision'] = task['claimRevision']
         atomic(checkpoint_path, checkpoint)

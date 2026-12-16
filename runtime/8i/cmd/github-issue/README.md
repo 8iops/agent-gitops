@@ -24,3 +24,29 @@ admin membership, the exact approved UTF-8 body digest, an open issue and
 Issues write on that installation. Check the receipt for the bot login and
 comment ID. Do not retry a post automatically. If delivery is uncertain,
 reconcile the GitHub thread first. No Discussion, Project or PR writes.
+
+## Approved native handoff
+
+Only the isolated host worker can invoke `github-issue role-reply`. Its private
+stdin contains the current operator session in `Bearer` only. No guest or
+webhook can submit a body or select a role through the generic writer.
+
+For the [follow-up assignment](https://github.com/8iops/agent-gitops/issues/999#issuecomment-7775398842)
+the worker must receive two immutable private projections from trusted
+custody. Set `EIGHTI_PUMP_CHECKPOINT` to the final applied pump checkpoint and
+`EIGHTI_TOOL_PROBE` to the original event tool-probe.json bytes. Do not
+reserialize, accept agent-supplied files or reconstruct a missing proof.
+
+`EIGHTI_ISSUE_POLICY` must hold a private roleApproval object. Its nested
+`Policy` binds the re8ch approver, installation, role App and exact SHA-256 of
+the reviewed UTF-8 handoff in role.go without a trailing newline. Pin
+`UserID`, `RuntimeUID`, `AuthorizationID` and `TaskRef` from the approved
+workload grant and task. Pin `MailProof` from the independently verified
+prior unread challenge for that guest and `CheckpointSHA256` from the
+trusted finalized checkpoint. Set a short RFC3339 `ExpiresAt`.
+
+All invocations must share one durable, worker-owned 0700 directory
+`/var/lib/8i/issue-999/7775398842` supporting exclusive creation and directory
+fsync. Keep each per-role reservation permanently, including after a lost
+response. Reconcile uncertain delivery against the thread. Never retry by
+resetting or replacing the volume.
