@@ -8,7 +8,7 @@ def sql(statement):
     if result.returncode: raise RuntimeError(result.stderr)
     return result.stdout.strip()
 try:
-    subprocess.run(['docker','run','-d','--name',name,'-e','POSTGRES_HOST_AUTH_METHOD=trust','postgres:16'],check=True,capture_output=True)
+    subprocess.run(['docker','run','-d','--name',name,'-e','POSTGRES_HOST_AUTH_METHOD=trust','public.ecr.aws/docker/library/postgres@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811'],check=True,capture_output=True)
     for attempt in range(100):
         ready=subprocess.run(['docker','exec',name,'pg_isready','-h','127.0.0.1','-U','postgres'],capture_output=True)
         if ready.returncode==0: break

@@ -7,8 +7,8 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGES = {'16':'postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a',
-          '18':'postgres@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42'}
+IMAGES = {'16':'public.ecr.aws/docker/library/postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a',
+          '18':'public.ecr.aws/docker/library/postgres@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42'}
 IMAGE = IMAGES[os.getenv('CATALOG_HANDOFF_PG_VERSION','18')]
 name = 'catalog-owner-' + uuid.uuid4().hex[:10]
 
