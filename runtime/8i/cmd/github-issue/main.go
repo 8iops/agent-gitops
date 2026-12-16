@@ -74,6 +74,9 @@ type receipt struct {
 var denied = errors.New("identity, policy or installation denied")
 
 func privateFile(path string) ([]byte, error) {
+	return boundedPrivateFile(path, 32768)
+}
+func boundedPrivateFile(path string, limit int64) ([]byte, error) {
 	fd, e := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if e != nil {
 		return nil, errors.New("worker custody unavailable")
@@ -81,14 +84,18 @@ func privateFile(path string) ([]byte, error) {
 	f := os.NewFile(uintptr(fd), path)
 	defer f.Close()
 	info, e := f.Stat()
-	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 32768 {
+	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > limit {
 		return nil, denied
 	}
 	owner, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || owner.Uid != uint32(os.Geteuid()) {
 		return nil, denied
 	}
-	return io.ReadAll(io.LimitReader(f, 32768))
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil, denied
+	}
+	return data, nil
 }
 func sign(raw []byte, now time.Time, slug string) (string, error) {
 	issuer, _ := actor(slug)
@@ -185,8 +192,12 @@ func (g github) run(ctx context.Context, auth eighti.Authenticator, bearer strin
 	return g.runGuarded(ctx, auth, bearer, p, comment, signer, func(issue) error { return nil })
 }
 func (g github) runGuarded(ctx context.Context, auth eighti.Authenticator, bearer string, p policy, comment string, signer func() (string, error), beforeWrite func(issue) error) (receipt, error) {
-	var result receipt
 	issuer, expectedBot := actor(p.App)
+	return g.runActor(ctx, auth, bearer, p, comment, signer, beforeWrite, issuer, expectedBot)
+}
+
+func (g github) runActor(ctx context.Context, auth eighti.Authenticator, bearer string, p policy, comment string, signer func() (string, error), beforeWrite func(issue) error, issuer int64, expectedBot string) (receipt, error) {
+	var result receipt
 	if issuer == 0 {
 		return result, denied
 	}
@@ -304,9 +315,15 @@ func execute() error {
 		return e
 	}
 	var p policy
+	var approval roleApproval
+	var target any = &p
+	role := len(os.Args) == 2 && os.Args[1] == "role-reply"
+	if role {
+		target = &approval
+	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF {
+	if d.Decode(target) != nil || d.Decode(new(any)) != io.EOF {
 		return denied
 	}
 	auth, e := eighti.NewOIDC(ctx, os.Getenv("EIGHTI_OIDC_ISSUER"), os.Getenv("EIGHTI_OIDC_AUDIENCE"), os.Getenv("EIGHTI_ORGANIZATION_RESOLVER"))
@@ -318,6 +335,12 @@ func execute() error {
 		return denied
 	}
 	g := github{&http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	if role {
+		if in.Comment != "" {
+			return denied
+		}
+		return g.reply(ctx, auth, in.Bearer, approval)
+	}
 	receipt, e := g.run(ctx, auth, in.Bearer, p, in.Comment, func() (string, error) {
 		key, e := privateFile(os.Getenv("EIGHTI_APP_SIGNING_FILE"))
 		if e != nil {
