@@ -181,7 +181,7 @@ func (r *Runtime) Handler(auth Authenticator) http.Handler {
 			sessions[id] = boundSession{p, time.Now().Add(2 * time.Minute)}
 			mu.Unlock()
 		}}
-		transport.ServeHTTP(&writer, req.WithContext(context.WithValue(req.Context(), principalKey{}, p)))
+		transport.ServeHTTP(&writer, req.WithContext(context.WithValue(directoryContext(req.Context(), auth, h), principalKey{}, p)))
 		if req.Method == http.MethodDelete && id != "" {
 			mu.Lock()
 			delete(sessions, id)
