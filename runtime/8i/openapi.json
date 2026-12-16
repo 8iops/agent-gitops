@@ -1547,15 +1547,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "serverRef": {
-                    "type": "string",
-                    "pattern": "^[a-z][a-z0-9-]{1,63}$"
-                  },
-                  "definition": {
-                    "oneOf": [
-                      {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "serverRef": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,63}$"
+                      },
+                      "definition": {
                         "type": "object",
                         "properties": {
                           "class": {
@@ -1592,7 +1592,64 @@
                         ],
                         "additionalProperties": false
                       },
-                      {
+                      "tools": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+                            },
+                            "upstreamName": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+                            },
+                            "inputSchema": {
+                              "allOf": [
+                                {
+                                  "$ref": "#/components/schemas/CatalogSchema"
+                                },
+                                {
+                                  "type": "object",
+                                  "required": [
+                                    "type"
+                                  ],
+                                  "properties": {
+                                    "type": {
+                                      "const": "object"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "upstreamName",
+                            "inputSchema"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "serverRef",
+                      "definition",
+                      "tools"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "serverRef": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,63}$"
+                      },
+                      "definition": {
                         "type": "object",
                         "properties": {
                           "class": {
@@ -1622,58 +1679,165 @@
                           "bindingRef"
                         ],
                         "additionalProperties": false
-                      }
-                    ]
-                  },
-                  "tools": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 64,
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "name": {
-                          "type": "string",
-                          "pattern": "^[A-Za-z0-9_.-]{1,128}$"
-                        },
-                        "upstreamName": {
-                          "type": "string",
-                          "pattern": "^[A-Za-z0-9_.-]{1,128}$"
-                        },
-                        "inputSchema": {
-                          "allOf": [
+                      },
+                      "tools": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "items": {
+                          "oneOf": [
                             {
-                              "$ref": "#/components/schemas/CatalogSchema"
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "const": "definition.update"
+                                },
+                                "upstreamName": {
+                                  "const": "definition.update"
+                                },
+                                "inputSchema": {
+                                  "allOf": [
+                                    {
+                                      "$ref": "#/components/schemas/CatalogSchema"
+                                    },
+                                    {
+                                      "type": "object",
+                                      "required": [
+                                        "type"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "const": "object"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "upstreamName",
+                                "inputSchema"
+                              ],
+                              "additionalProperties": false
                             },
                             {
                               "type": "object",
-                              "required": [
-                                "type"
-                              ],
                               "properties": {
-                                "type": {
-                                  "const": "object"
+                                "name": {
+                                  "const": "agent.register"
+                                },
+                                "upstreamName": {
+                                  "const": "agent.register"
+                                },
+                                "inputSchema": {
+                                  "allOf": [
+                                    {
+                                      "$ref": "#/components/schemas/CatalogSchema"
+                                    },
+                                    {
+                                      "type": "object",
+                                      "required": [
+                                        "type"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "const": "object"
+                                        }
+                                      }
+                                    }
+                                  ]
                                 }
-                              }
+                              },
+                              "required": [
+                                "name",
+                                "upstreamName",
+                                "inputSchema"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "const": "access.grant"
+                                },
+                                "upstreamName": {
+                                  "const": "access.grant"
+                                },
+                                "inputSchema": {
+                                  "allOf": [
+                                    {
+                                      "$ref": "#/components/schemas/CatalogSchema"
+                                    },
+                                    {
+                                      "type": "object",
+                                      "required": [
+                                        "type"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "const": "object"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "upstreamName",
+                                "inputSchema"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "const": "access.revoke"
+                                },
+                                "upstreamName": {
+                                  "const": "access.revoke"
+                                },
+                                "inputSchema": {
+                                  "allOf": [
+                                    {
+                                      "$ref": "#/components/schemas/CatalogSchema"
+                                    },
+                                    {
+                                      "type": "object",
+                                      "required": [
+                                        "type"
+                                      ],
+                                      "properties": {
+                                        "type": {
+                                          "const": "object"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "upstreamName",
+                                "inputSchema"
+                              ],
+                              "additionalProperties": false
                             }
                           ]
                         }
-                      },
-                      "required": [
-                        "name",
-                        "upstreamName",
-                        "inputSchema"
-                      ],
-                      "additionalProperties": false
-                    }
+                      }
+                    },
+                    "required": [
+                      "serverRef",
+                      "definition",
+                      "tools"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "serverRef",
-                  "definition",
-                  "tools"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }

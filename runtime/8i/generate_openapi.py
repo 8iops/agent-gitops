@@ -61,7 +61,10 @@ TOOL=obj({"name":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$"},"upstream
 resultTypes['CatalogRevision']=obj({"serverRef":CATALOG_NAME,"revisionRef":REVISION,"sequence":SEQ,"revoked":{"type":"boolean"}},('serverRef','revisionRef','sequence','revoked'))
 resultTypes['CatalogChange']=obj({"serverRef":CATALOG_NAME,"revisionRef":REVISION,"sequence":SEQ,"active":{"type":"boolean"}},('serverRef','revisionRef','sequence','active'))
 resultTypes['CatalogPublications']=obj({"items":{"type":"array","items":obj({"serverRef":CATALOG_NAME,"revisionRef":REVISION,"sequence":SEQ,"active":{"type":"boolean"},"revoked":{"type":"boolean"},"definition":DEFINITION,"tools":{"type":"array","items":TOOL},"audiences":{"type":"array","items":ORG}},('serverRef','revisionRef','sequence','active','revoked','definition','tools','audiences'))}},('items',))
-operation('/v1/catalog/revisions','post','publishCatalogRevision','CatalogRevision',obj({"serverRef":CATALOG_NAME,"definition":DEFINITION,"tools":{"type":"array","minItems":1,"maxItems":64,"items":TOOL}},('serverRef','definition','tools')))
+def publication(definition,tool):
+ return obj({"serverRef":CATALOG_NAME,"definition":definition,"tools":{"type":"array","minItems":1,"maxItems":64,"items":tool}},('serverRef','definition','tools'))
+local_tool={"oneOf":[obj({"name":{"const":name},"upstreamName":{"const":name},"inputSchema":TOOL["properties"]["inputSchema"]},TOOL["required"]) for name in ("definition.update","agent.register","access.grant","access.revoke")]}
+operation('/v1/catalog/revisions','post','publishCatalogRevision','CatalogRevision',{"oneOf":[publication(UPSTREAM,TOOL),publication(LOCAL_META,local_tool)]})
 change={"serverRef":CATALOG_NAME,"revisionRef":REVISION,"expectedSequence":SEQ}
 operation('/v1/catalog/audiences','post','setCatalogAudiences','CatalogChange',obj({**change,"audiences":{"type":"array","maxItems":128,"uniqueItems":True,"items":ORG}},('serverRef','revisionRef','expectedSequence','audiences')))
 operation('/v1/catalog/activate','post','activateCatalogRevision','CatalogChange',obj(change,tuple(change)))
