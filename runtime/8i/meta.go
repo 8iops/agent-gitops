@@ -89,6 +89,9 @@ func (s *metaScope) run(ctx context.Context, in metaRequest) (any, error) {
 	if e != nil || json.Unmarshal(tools, &s.tools) != nil {
 		return nil, fail(503, "meta_instance_unavailable")
 	}
+	if strings.HasPrefix(s.Subject, "svc:") && s.Subject != s.service {
+		return nil, fail(403, "installation_subject_mismatch")
+	}
 	var prior metaPlan
 	var result []byte
 	var key sql.NullString

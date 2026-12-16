@@ -15,6 +15,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "describe-self" {
+		if e := describeSelf(); e != nil {
+			log.Fatal(e)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "register-service" {
 		receipt, err := registerService()
 		if err != nil {
@@ -69,6 +75,12 @@ func main() {
 		}
 	}
 	auth.IdentityRPC = os.Getenv("EIGHTI_ORGANIZATION_RESOLVER_MODE") != "json"
+	if value := os.Getenv("EIGHTI_INSTALLATION_AUTHORITY"); value != "" {
+		var a eighti.InstallationAuthority
+		if json.Unmarshal([]byte(value), &a) != nil || r.ConfigureInstallation(a) != nil {
+			log.Fatal("invalid installation authority")
+		}
+	}
 	addr := os.Getenv("EIGHTI_LISTEN")
 	if addr == "" {
 		addr = ":8080"

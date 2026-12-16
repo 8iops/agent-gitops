@@ -49,7 +49,7 @@ func NewOIDC(ctx context.Context, issuer, audience, resolver string) (*OIDC, err
 }
 func (a *OIDC) Authenticate(ctx context.Context, token string) (Principal, error) {
 	verified, e := a.verifier.Verify(ctx, token)
-	if e != nil {
+	if e != nil || strings.HasPrefix(verified.Subject, "svc:") {
 		return Principal{}, errors.New("invalid identity")
 	}
 	req, e := http.NewRequestWithContext(ctx, "POST", a.resolver, strings.NewReader("{}"))
