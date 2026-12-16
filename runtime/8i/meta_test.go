@@ -16,6 +16,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 )
 
 func TestMetaHotReload(t *testing.T) {
@@ -56,8 +57,9 @@ func TestMetaHotReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const reader = "a1234567-0000-4123-8000-000000000001"
 	tokens := map[string]string{}
-	for _, subject := range []string{"admin", "reader", "other", "product-subject"} {
+	for _, subject := range []string{"admin", reader, "other", "product-subject"} {
 		raw, _ := json.Marshal(M{"iss": "https://id.test", "aud": "eighti", "sub": subject, "exp": time.Now().Add(time.Minute).Unix()})
 		msg, e := signer.Sign(raw)
 		if e != nil {
@@ -77,7 +79,13 @@ func TestMetaHotReload(t *testing.T) {
 	}))
 	defer identity.Close()
 	auth := &OIDC{verifier: oidc.NewVerifier("https://id.test", &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}}, &oidc.Config{ClientID: "eighti"}), resolver: identity.URL, client: identity.Client(), IdentityRPC: true}
-	api := httptest.NewServer(rt.Handler(auth))
+	pins := directoryAuthority{Issuer: "https://issuer.test", Audience: "https://eighti.test", Tenant: tenant, Owner: "8iops", Binding: "toolbind_0123456789abcdef0123456789abcdef", MetaBinding: "toolbind_1123456789abcdef0123456789abcdef", JWKS: jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "meta"}}}}
+	config, _ := json.Marshal(pins)
+	handler, err := rt.WithDirectoryInvocation(rt.Handler(auth), string(config))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := httptest.NewServer(handler)
 	defer api.Close()
 	call := func(actor, path string, body M, status int) M {
 		t.Helper()
@@ -128,24 +136,35 @@ func TestMetaHotReload(t *testing.T) {
 	if describe("admin", instance, 200)["definition"].(M)["displayName"] != "Managed instance" {
 		t.Fatal("service update not observed")
 	}
-	call("reader", "sessions", M{"displayName": "Initial", "activityCategory": "testing"}, 200)
-	reg := plan("admin", instance, "agent.register", M{"runtimeRef": "reader-one", "accountRef": "reader", "definition": M{"displayName": "Initial"}}, 200)
+	call(reader, "sessions", M{"displayName": "Initial", "activityCategory": "testing"}, 200)
+	reg := plan("admin", instance, "agent.register", M{"runtimeRef": "reader-one", "accountRef": reader, "definition": M{"displayName": "Initial"}}, 200)
 	apply("admin", reg, "register-1", 200)
 	describe("other", agent, 403)
+	// Switch the same account to a Catalog-issued delegation for the remaining grant lifecycle.
+	delegated, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithHeader("kid", "meta"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	tokens[reader], err = jwt.Signed(delegated).Claims(M{"iss": pins.Issuer, "aud": pins.Audience, "sub": reader, "jti": "a1234567-0000-4123-8000-000000000002", "iat": now, "exp": now + 120, "active_org_ref": tenant, "owner_org_ref": pins.Owner, "binding_ref": pins.MetaBinding, "tool_ref": "tool://8iops/agent-meta", "scopes": []string{"agents.self.manage"}}).Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	describe(reader, instance, 403)
 	update := M{"displayName": "Updated"}
-	plan("reader", "self", "definition.update", update, 403)
+	plan(reader, "self", "definition.update", update, 403)
 	grant := plan("admin", instance, "access.grant", M{"grantee": agent, "resource": agent, "operation": op("definition.update"), "expiresAt": time.Now().UTC().Add(time.Hour)}, 200)
 	apply("admin", grant, "grant-001", 200)
-	plan("reader", "self", "definition.update", M{"role": "admin"}, 400)
-	before := plan("reader", "self", "definition.update", update, 200)
+	plan(reader, "self", "definition.update", M{"role": "admin"}, 400)
+	before := plan(reader, "self", "definition.update", update, 200)
 	apply("other", before, "other-001", 409)
-	apply("reader", before, "update-001", 200)
-	apply("reader", before, "update-001", 200)
-	apply("reader", before, "different-key", 409)
-	if describe("reader", "self", 200)["definition"].(M)["displayName"] != "Updated" {
+	apply(reader, before, "update-001", 200)
+	apply(reader, before, "update-001", 200)
+	apply(reader, before, "different-key", 409)
+	if describe(reader, "self", 200)["definition"].(M)["displayName"] != "Updated" {
 		t.Fatal("no live change")
 	}
-	stale := plan("reader", "self", "definition.update", M{"displayName": "Blocked"}, 200)
+	stale := plan(reader, "self", "definition.update", M{"displayName": "Blocked"}, 200)
 	listing := call("other", "agents", nil, 200)["agents"].([]any)
 	if len(listing) != 1 || listing[0].(M)["displayName"] != "Updated" {
 		t.Fatal("peer directory did not reload")
@@ -154,8 +173,8 @@ func TestMetaHotReload(t *testing.T) {
 	revoke := plan("admin", grantRef, "access.revoke", M{}, 200)
 	apply("admin", revoke, "revoke-01", 200)
 	apply("admin", revoke, "revoke-01", 200)
-	apply("reader", stale, "update-002", 403)
-	if describe("reader", "self", 200)["definition"].(M)["displayName"] != "Updated" {
+	apply(reader, stale, "update-002", 403)
+	if describe(reader, "self", 200)["definition"].(M)["displayName"] != "Updated" {
 		t.Fatal("revoked mutation applied")
 	}
 	standing := M{"grantee": agent, "resource": agent, "operation": op("definition.update"), "lifetime": "untilRevoked"}
