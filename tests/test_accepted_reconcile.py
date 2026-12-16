@@ -116,6 +116,38 @@ def test_replay_denials_check_subresources_instead_of_named_parent_objects():
     step = next(s for s in workflow['jobs']['reconcile']['steps']
                 if s.get('name') == 'Acquire exact OIDC identity and prove denials')
     for verb, resource, subresource in [('get', 'pods', 'log'), ('create', 'serviceaccounts', 'token')]:
-        assert f'{verb} {resource} --subresource={subresource} -n $TARGET_NAMESPACE' in step['run']
+        assert f'{verb} {resource} --subresource={subresource} -n "$TARGET_NAMESPACE"' in step['run']
         assert f'{verb} {resource}/{subresource}' not in step['run']
-    assert 'test "$(kubectl auth can-i "${request[@]}")" = no' in step['run']
+    assert 'check_access pod-log no' in step['run']
+    assert 'check_access token-create no' in step['run']
+
+
+@pytest.mark.parametrize('fault', ['none', 'secret', 'state', 'transport'])
+def test_executor_review_rejects_grants_and_unknown_results(fault):
+    import subprocess
+    workflow = yaml.safe_load((ROOT / '.github/workflows/agent-runtime-reconcile.yml').read_text())
+    step = next(s for s in workflow['jobs']['reconcile']['steps']
+                if s.get('name') == 'Acquire exact OIDC identity and prove denials')
+    checks = step['run'].split('failed=0', 1)[1].split('echo "KUBECONFIG=', 1)[0]
+    stub = """
+set -eu
+TARGET_NAMESPACE=example
+state_name=sample
+failed=0
+kubectl() {
+  echo private >&2
+  case "$fault:$3:$4" in
+    transport:get:pods) echo no; return 2 ;;
+    secret:get:secrets) echo yes; return 0 ;;
+    state:patch:*) echo no; return 1 ;;
+    *:patch:*) echo yes; return 0 ;;
+    *) echo no; return 1 ;;
+  esac
+}
+"""
+    result = subprocess.run(['bash', '-c', 'fault=' + fault + '\n' + stub + checks],
+                            text=True, capture_output=True)
+    assert (result.returncode == 0) == (fault == 'none')
+    assert 'private' not in result.stdout + result.stderr
+    if fault != 'none':
+        assert {'state': 'state-patch', 'secret': 'secret-read', 'transport': 'pod-log'}[fault] in result.stdout
