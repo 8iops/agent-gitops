@@ -59,6 +59,7 @@ class Inbox:
                    summary="Use only the bound read-only tools. Do not reply or change read flags.")
         if kind == "mail":
             row["messageCommitment"] = identifier
+            row["summary"] += " Mail commitment: " + identifier
         return self.db.execute(
             "INSERT INTO guest_delivery(task,tenant,channel,binding,envelope) VALUES(?,?,?,?,?) ON CONFLICT(task) DO NOTHING",
             (task, sub.tenant, sub.agent, sub.binding, json.dumps(row))).rowcount

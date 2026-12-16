@@ -89,3 +89,32 @@ class GuestTest(unittest.TestCase):
         self.assertEqual(len(list(self.inbox.pending(self.sub))), 3)
         self.assertFalse(list(self.inbox.pending(replace(self.sub, binding="replacement"))))
         self.assertFalse(list(self.inbox.pending(ROUTES["8i-scout"])))
+
+    def test_managed_pump_envelope(self):
+        import os
+        import importlib.util
+        from pathlib import Path
+        from unittest.mock import patch
+
+        path = Path(__file__).resolve().parents[2] / "runtime/agent-town/event_pump.py"
+        spec = importlib.util.spec_from_file_location("event_pump", path)
+        pump = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pump)
+        self.send()
+        with patch.dict(os.environ, AGENT_TOWN_EXECUTOR_TRANSPORT="managed-cube"):
+            for sub in ROUTES.values():
+                pump.AGENT = pump.CHANNEL = sub.agent
+                self.inbox.mail(sub, sub.binding, "inbox", lambda **kw: dict(
+                    position=0, items=[dict(id="example-id", receivedAt=STAMP)], mayHaveMore=False))
+                tasks = list(self.inbox.pending(sub))
+                self.assertEqual(len(tasks), 2)
+                for task in tasks:
+                    self.assertTrue(pump.guest_source(task))
+                    envelope = pump.source_envelope(task)
+                    self.assertEqual(envelope["event_id"], task["eventId"])
+                    self.assertEqual(envelope["task_ref"], task["taskRef"])
+                    self.assertEqual(envelope["source_url"], task["sourceUrl"])
+                    self.assertEqual(envelope["source_revision"], sub.revision)
+                    if task["sourceKind"] == "mail":
+                        self.assertIn(task["messageCommitment"], envelope["task_context"])
+                        self.assertNotIn("example-id", envelope["task_context"])
