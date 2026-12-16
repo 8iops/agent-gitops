@@ -73,7 +73,8 @@ func main() {
 	if addr == "" {
 		addr = ":8080"
 	}
-	handler, e := r.WithDirectoryInvocation(r.Handler(auth), os.Getenv("EIGHTI_DIRECTORY_AUTHORITY"))
+	native := loginHandler(r.Handler(auth), os.Getenv("EIGHTI_OIDC_ISSUER"), os.Getenv("EIGHTI_USERHUB_CLIENT_ID"), os.Getenv("EIGHTI_PUBLIC_ORIGIN"))
+	handler, e := r.WithDirectoryInvocation(native, os.Getenv("EIGHTI_DIRECTORY_AUTHORITY"))
 	if e != nil {
 		log.Fatal(e)
 	}
