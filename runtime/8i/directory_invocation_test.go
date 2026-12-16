@@ -62,7 +62,47 @@ func TestDirectoryInvocation(t *testing.T) {
 	if _, err := a.Authenticate(ctx, token+"x"); err == nil {
 		t.Fatal("invalid signature")
 	}
-	handler := directoryDispatch(native, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))
+	a.MetaBinding = "toolbind_1123456789abcdef0123456789abcdef"
+	ma := metaAuthority{a}
+	if _, err := ma.Authenticate(ctx, token); err == nil {
+		t.Fatal("directory token accepted as meta")
+	}
+	claims["tool_ref"] = "tool://8iops/agent-meta"
+	claims["scopes"] = []string{"agents.self.manage"}
+	if _, err := ma.Authenticate(ctx, sign()); err == nil {
+		t.Fatal("directory binding accepted as meta")
+	}
+	claims["binding_ref"] = a.MetaBinding
+	mt := sign()
+	mp, err := ma.Authenticate(ctx, mt)
+	if err != nil || mp != p {
+		t.Fatal("delegation changed principal", err)
+	}
+	if _, err := a.Authenticate(ctx, mt); err == nil {
+		t.Fatal("meta accepted as directory")
+	}
+	cfg, _ := json.Marshal(a)
+	both, err := r.WithDirectoryInvocation(native, string(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path, bearer string
+		want         int
+	}{
+		{"/v1/meta/operations", token, 401},
+		{"/v1/meta/operations?override=1", mt, 403},
+		{"/v1/sessions", mt, 403},
+	} {
+		req := httptest.NewRequest("POST", tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+tc.bearer)
+		w := httptest.NewRecorder()
+		both.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Fatalf("%s: %d", tc.path, w.Code)
+		}
+	}
+	handler := directoryDispatch(native, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }), nil)
 	for _, tc := range []struct {
 		method, path, bearer string
 		want                 int
