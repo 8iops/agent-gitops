@@ -54,6 +54,17 @@ type stageError struct {
 
 func (s stageError) Error() string { return fmt.Sprintf("stage=%s exit=%d", s.stage, s.code) }
 
+// Jammy's OpenSSL default CA file may be absent even after the Debian
+// CA bundle was generated. Never replace an existing trust configuration.
+func linkDefaultCA(path string) error {
+	if _, err := os.Lstat(path); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return os.Symlink("/etc/ssl/certs/ca-certificates.crt", path)
+}
+
 func dependencies(stage string, apply bool) error {
 	osRelease, err := os.ReadFile("/etc/os-release")
 	if err != nil || !bytes.Contains(osRelease, []byte("\nID=ubuntu\n")) || !bytes.Contains(osRelease, []byte("\nVERSION_CODENAME=jammy\n")) {
@@ -92,6 +103,9 @@ func dependencies(stage string, apply bool) error {
 	}
 	if err = run("ca-bundle", "/usr/bin/python3", "-I", "-c", "import ssl; assert ssl.create_default_context(cafile='/etc/ssl/certs/ca-certificates.crt').get_ca_certs()"); err != nil {
 		return err
+	}
+	if err = linkDefaultCA("/usr/lib/ssl/cert.pem"); err != nil {
+		return stageError{"ca-default-link", -1}
 	}
 	if err = run("ca-default", "/usr/bin/python3", "-I", "-c", "import ssl; assert ssl.create_default_context().get_ca_certs()"); err != nil {
 		return err

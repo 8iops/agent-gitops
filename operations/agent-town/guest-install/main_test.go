@@ -172,3 +172,26 @@ func TestLocalPackageAcquisition(t *testing.T) {
 		t.Fatal("unexpected receipt")
 	}
 }
+
+func TestDefaultCAOnlyWhenAbsent(t *testing.T) {
+	d := t.TempDir()
+	path := filepath.Join(d, "cert.pem")
+	if err := linkDefaultCA(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(path); err != nil || got != "/etc/ssl/certs/ca-certificates.crt" {
+		t.Fatal(got, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("custom-bundle", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkDefaultCA(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(path); err != nil || got != "custom-bundle" {
+		t.Fatal("custom trust replaced")
+	}
+}
