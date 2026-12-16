@@ -27,6 +27,12 @@ CUSTOMER = {
     'gatewayName': 're8ch-gateway-canary',
     'gatewayNamespace': 'kube-system',
     'gatewaySection': 'service-wildcard-https',
+    'installationAuthority': {
+        'endpoint': 'https://auth-origin.re8ch.com/internal/v1/installation/identity',
+        'issuer': 'https://kubernetes.default.svc.cluster.local',
+        'organization': 're8ch',
+        'installation': NAME,
+    },
 }
 
 def render(image, revision):
@@ -39,12 +45,20 @@ def render(image, revision):
     env = [{'name':'EIGHTI_DATABASE_URL','valueFrom':{'secretKeyRef':{'name':CUSTOMER['databaseSecret'],'key':CUSTOMER['databaseKey']}}}]
     env += [{'name':name,'value':value} for name,value in [('EIGHTI_LISTEN',':8080'),('EIGHTI_OIDC_ISSUER',CUSTOMER['issuer']),('EIGHTI_OIDC_AUDIENCE',CUSTOMER['audience']),('EIGHTI_ORGANIZATION_RESOLVER',CUSTOMER['resolver']),
         ('EIGHTI_USERHUB_CLIENT_ID',CUSTOMER['publicClientID']),('EIGHTI_PUBLIC_ORIGIN','https://'+CUSTOMER['hostname'])]]
+    authority = CUSTOMER['installationAuthority']
+    env.append({'name':'EIGHTI_INSTALLATION_AUTHORITY','value':json.dumps(authority, separators=(',',':'))})
     objects = [
       {'apiVersion':'v1','kind':'ServiceAccount','metadata':meta(),'automountServiceAccountToken':False},
       {'apiVersion':'apps/v1','kind':'Deployment','metadata':meta(),'spec':{'replicas':1,'progressDeadlineSeconds':180,'selector':{'matchLabels':labels},'template':{'metadata':{'labels':labels,'annotations':{'products.8iops.com/source-revision':revision}},'spec':{'nodeSelector':{'kubernetes.io/arch':'amd64'},'serviceAccountName':NAME,'automountServiceAccountToken':False,'securityContext':{'runAsNonRoot':True,'runAsUser':65532,'runAsGroup':65532,'seccompProfile':{'type':'RuntimeDefault'}},'containers':[{'name':'runtime','image':image,'ports':[{'name':'http','containerPort':8080}],'env':env,'readinessProbe':{'httpGet':{'path':'/readyz','port':'http'},'periodSeconds':5,'timeoutSeconds':3},'livenessProbe':{'httpGet':{'path':'/livez','port':'http'},'periodSeconds':15,'timeoutSeconds':3},'resources':{'requests':{'cpu':'25m','memory':'64Mi'},'limits':{'cpu':'500m','memory':'256Mi'}},'securityContext':{'allowPrivilegeEscalation':False,'readOnlyRootFilesystem':True,'capabilities':{'drop':['ALL']}}}]}}}},
       {'apiVersion':'v1','kind':'Service','metadata':meta(),'spec':{'type':'ClusterIP','selector':labels,'ports':[{'name':'http','port':8080,'targetPort':'http'}]}},
       {'apiVersion':'gateway.networking.k8s.io/v1','kind':'HTTPRoute','metadata':{**meta(),'labels':{'public.re8ch.com/external-dns':'enabled'},'annotations':{'external-dns.alpha.kubernetes.io/hostname':CUSTOMER['hostname'],'external-dns.alpha.kubernetes.io/cloudflare-proxied':'false','external-dns.alpha.kubernetes.io/ttl':'60'}},'spec':{'hostnames':[CUSTOMER['hostname']],'parentRefs':[{'name':CUSTOMER['gatewayName'],'namespace':CUSTOMER['gatewayNamespace'],'sectionName':CUSTOMER['gatewaySection']}],'rules':[{'matches':[{'path':{'type':'PathPrefix','value':'/'}}],'backendRefs':[{'name':NAME,'port':8080}]}]}},
     ]
+    pod = objects[1]['spec']['template']['spec']
+    audience = 'urn:biziops:installation:identity:' + authority['organization'] + ':' + authority['installation']
+    pod['volumes'] = [{'name':'installation-identity','projected':{'defaultMode':0o400,'sources':[
+        {'serviceAccountToken':{'audience':audience,'expirationSeconds':3600,'path':'token'}}]}}]
+    pod['containers'][0]['volumeMounts'] = [
+        {'name':'installation-identity','mountPath':'/var/run/eighti/identity','readOnly':True}]
     c=yaml.safe_load((ROOT/'contracts/agent-runtime-exact-tenant-control-controller.yaml').read_text())
     c['metadata']['name']=RID;s=c['spec'];s['source']['path']='releases/'+RID
     s['authorization']={'fieldManager':'re8ch-release/'+RID,'resources':['apps/Deployment','core/Service','core/ServiceAccount','gateway.networking.k8s.io/HTTPRoute'],'objectNames':[NAME],'allowClusterScoped':False,'requireExisting':False}

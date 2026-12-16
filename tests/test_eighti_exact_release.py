@@ -40,3 +40,19 @@ def test_bundle_compiles_using_the_existing_validator():
  ('ghcr.io/8iops/8i-runtime:latest','b'*40),('ghcr.io/8iops/8i-runtime@sha256:'+'0'*64,'b'*40),('registry.re8ch.com/tenant-mcp@sha256:'+'a'*64,'b'*40),('ghcr.io/8iops/8i-runtime@sha256:'+'a'*64,'0'*40)])
 def test_unpublished_or_host_runtime_refused(image,revision):
  with pytest.raises(ValueError):module().render(image,revision)
+
+
+def test_installation_only_receives_its_dedicated_rotating_projection():
+ import json
+ m=module()
+ objects,_=m.render('ghcr.io/8iops/8i-runtime@sha256:'+'a'*64,'b'*40)
+ pod=next(x for x in objects if x['kind']=='Deployment')['spec']['template']['spec']
+ container,=pod['containers']
+ auth=json.loads(next(e['value'] for e in container['env'] if e['name']=='EIGHTI_INSTALLATION_AUTHORITY'))
+ assert auth['installation']==pod['serviceAccountName']=='eighti-runtime'
+ assert auth['endpoint']=='https://auth-origin.re8ch.com/internal/v1/installation/identity'
+ assert auth['issuer']=='https://kubernetes.default.svc.cluster.local'
+ assert auth['organization']=='re8ch'
+ assert pod['volumes']==[{'name':'installation-identity','projected':{'defaultMode':0o400,'sources':[
+  {'serviceAccountToken':{'audience':'urn:biziops:installation:identity:re8ch:eighti-runtime','expirationSeconds':3600,'path':'token'}}]}}]
+ assert container['volumeMounts']==[{'name':'installation-identity','mountPath':'/var/run/eighti/identity','readOnly':True}]
