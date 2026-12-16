@@ -43,6 +43,10 @@ func TestPreflight(t *testing.T) {
 }
 
 func TestPlacement(t *testing.T) {
+	relay := filepath.Join("agent-tools", "github-socket")
+	old := relayDigest
+	defer func() { relayDigest = old }()
+	relayDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(relay)))
 	original := hashes
 	defer func() { hashes = original }()
 	base := t.TempDir()
@@ -61,15 +65,40 @@ func TestPlacement(t *testing.T) {
 	b, _ := json.Marshal(r)
 	write(filepath.Join(base, ".town-authority.json"), a)
 	write(filepath.Join(stage, "request.json"), b)
+	write(filepath.Join(stage, relay), []byte(relay))
 	hashes = ""
 	for _, line := range strings.Split(strings.TrimSpace(original), "\n") {
 		_, name, _ := strings.Cut(line, "  ")
 		write(filepath.Join(stage, name), []byte(name))
 		hashes += fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(name)), name)
 	}
+	if err := os.Chmod(stage, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if install(base, false, dummyDeps) == nil {
+		t.Fatal("accepted public stage")
+	}
+	if err := os.Chmod(stage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	auth := filepath.Join(base, ".town-authority.json")
+	if err := os.Chmod(auth, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if install(base, false, dummyDeps) == nil {
+		t.Fatal("accepted shared authority")
+	}
+	if err := os.Chmod(auth, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := install(base, false, dummyDeps); err != nil {
 		t.Fatal(err)
 	}
+	write(filepath.Join(stage, relay), []byte("substitute"))
+	if install(base, true, dummyDeps) == nil {
+		t.Fatal("unexpected relay accepted")
+	}
+	write(filepath.Join(stage, relay), []byte(relay))
 	target := "agent-town/guest_launcher.py"
 	src := filepath.Join(stage, target)
 	write(src, []byte("broken"))

@@ -19,6 +19,9 @@ import (
 
 //go:embed SHA256SUMS
 var hashes string
+
+// The same build that signs the installer compiles the independent relay.
+var relayDigest string
 var rejected = errors.New("guest preflight rejected")
 var uuid = regexp.MustCompile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 var role = regexp.MustCompile("^town-test-(courier|host|scout)$")
@@ -67,6 +70,10 @@ func read(path string, out any) error {
 	if err := trusted(path, false); err != nil {
 		return err
 	}
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode().Perm() != 0600 || info.Size() > 4096 {
+		return rejected
+	}
 	b, err := os.ReadFile(path)
 	if err != nil || len(b) > 4096 {
 		return rejected
@@ -110,6 +117,10 @@ func install(base string, apply bool, deps func(string, bool) error) error {
 		return err
 	}
 	defer lock.Close()
+	info, err := lock.Stat()
+	if err != nil || info.Mode().Perm() != 0700 {
+		return rejected
+	}
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return err
 	}
@@ -132,7 +143,11 @@ func install(base string, apply bool, deps func(string, bool) error) error {
 		}
 		defer os.RemoveAll(tmp)
 	}
-	for _, line := range strings.Split(strings.TrimSpace(hashes), "\n") {
+	if !regexp.MustCompile("^[a-f0-9]{64}$").MatchString(relayDigest) {
+		return rejected
+	}
+	manifest := strings.TrimSpace(hashes) + "\n" + relayDigest + "  agent-tools/github-socket"
+	for _, line := range strings.Split(manifest, "\n") {
 		h, name, ok := strings.Cut(line, "  ")
 		if !ok || !filepath.IsLocal(name) || filepath.Clean(name) != name {
 			return rejected

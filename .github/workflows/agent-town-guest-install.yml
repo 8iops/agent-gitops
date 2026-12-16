@@ -25,9 +25,10 @@ jobs:
         persist-credentials: false
     - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
       with:
-        go-version-file: operations/agent-town/guest-install/go.mod
+        go-version-file: runtime/agent-town/tool-probe/go.mod
         cache: false
     - run: go test -C operations/agent-town/guest-install ./...
+    - run: go test -C runtime/agent-town/tool-probe ./cmd/github-socket
     - name: Preserve workflow failure evidence
       if: failure()
       run: |
@@ -54,7 +55,7 @@ jobs:
         persist-credentials: false
     - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
       with:
-        go-version-file: operations/agent-town/guest-install/go.mod
+        go-version-file: runtime/agent-town/tool-probe/go.mod
         cache: false
     - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
       with:
@@ -67,8 +68,8 @@ jobs:
       run: |
         set -euo pipefail
         root=operations/agent-town/guest-install
-        image=ghcr.io/8iops/agent-town-runtime@sha256:a3bcd648283913ca719c202666d2c77e879cc9539e196306e1a3a3e010c6b2fd
-        gh attestation verify "oci://$image" -R "$GITHUB_REPOSITORY" --source-digest d48dce436fe09c2c6519df29906e890e92813ae0
+        image=ghcr.io/8iops/agent-town-runtime@sha256:30942d9fc560a63ecffc3d9acdb000d9c8c45462a97ddd5d5279530102257d75
+        gh attestation verify "oci://$image" -R "$GITHUB_REPOSITORY" --source-digest 69bc7491334f8359148a9adda29b6ab5fc814ef8
         container=$(docker create "$image")
         trap 'docker rm "$container" >/dev/null' EXIT
         mkdir export dist
@@ -78,8 +79,10 @@ jobs:
         curl -fsSL --retry 3 "$(jq -r .npmTarball runtime/agent-town/official-cli.json)" -o cli.tgz
         python3 "$root/package.py" export cli.tgz payload
         (cd payload/debs && sha256sum --strict -c SHA256SUMS)
+        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C runtime/agent-town/tool-probe build -trimpath -ldflags="-s -w -buildid=" -o "$GITHUB_WORKSPACE/payload/agent-tools/github-socket" ./cmd/github-socket
+        relay=$(sha256sum payload/agent-tools/github-socket | cut -d' ' -f1)
         digest=$(sha256sum payload/debs/SHA256SUMS | cut -d' ' -f1)
-        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C "$root" build -trimpath -ldflags="-s -w -buildid= -X main.packageDigest=$digest" -o "$GITHUB_WORKSPACE/dist/guest-install" .
+        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C "$root" build -trimpath -ldflags="-s -w -buildid= -X main.packageDigest=$digest -X main.relayDigest=$relay" -o "$GITHUB_WORKSPACE/dist/guest-install" .
         tar --sort=name --mtime=@0 --owner=0 --group=0 -C payload -cf dist/guest-software.tar .
         (cd dist && sha256sum guest-install guest-software.tar > SHA256SUMS)
     - name: Exercise the exact installer offline in disposable Jammy
@@ -99,7 +102,7 @@ jobs:
         (root/".town-authority.json").write_text(json.dumps(dict(request, tenant="re8ch", state="running", networkClass="restricted")))
         PY
         docker run --rm --network=none -v "$PWD/smoke:/input:ro" ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb \
-          /bin/sh -ec 'cp -R /input/. /opt/; chmod -R go-w /opt; /opt/guest-install check; /opt/guest-install install; /opt/codex-cli-0.174.0/bin/codex --version'
+          /bin/sh -ec 'cp -R /input/. /opt/; chmod -R go-w /opt; chmod 0700 /opt/.town-incoming; chmod 0600 /opt/.town-authority.json /opt/.town-incoming/request.json; /opt/guest-install check; /opt/guest-install install; test -x /opt/agent-tools/github-socket; /opt/codex-cli-0.174.0/bin/codex --version'
     - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
       with:
         subject-path: dist/*
