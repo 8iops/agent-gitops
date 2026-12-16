@@ -12,7 +12,7 @@ import (
 )
 
 func fixture() (grant, request) {
-	g := grant{identity{"town-test-host", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", strings.Repeat("c", 32)}, "re8ch", "running", "restricted", "gpt-5.6-sol", time.Now().UTC().Add(time.Hour)}
+	g := grant{identity{false, "town-test-host", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", strings.Repeat("c", 32)}, "re8ch", "running", "restricted", "gpt-5.6-sol", time.Now().UTC().Add(time.Hour)}
 	return g, request{g.identity, g.Model, g.Cutoff}
 }
 
@@ -193,5 +193,30 @@ func TestDefaultCAOnlyWhenAbsent(t *testing.T) {
 	}
 	if got, err := os.Readlink(path); err != nil || got != "custom-bundle" {
 		t.Fatal("custom trust replaced")
+	}
+}
+
+func TestTenantOnlyReplacement(t *testing.T) {
+	g, r := fixture()
+	g.AgentRef = "centurion-eclipse"
+	r.AgentRef = g.AgentRef
+	for _, c := range []struct{ grant, request, accept bool }{
+		{false, false, false}, {false, true, false}, {true, false, false}, {true, true, true},
+	} {
+		g.TenantOnly, r.TenantOnly = c.grant, c.request
+		if (validate(g, r, time.Now()) == nil) != c.accept {
+			t.Fatal(c)
+		}
+	}
+	g.Tenant = "admin"
+	if validate(g, r, time.Now()) == nil {
+		t.Fatal("admin accepted")
+	}
+	g.Tenant = "re8ch"
+	for _, ref := range []string{"town-test-host", "centurion-eclipse-r1", "centurion-", "centurion-../"} {
+		g.AgentRef, r.AgentRef = ref, ref
+		if validate(g, r, time.Now()) == nil {
+			t.Fatal(ref)
+		}
 	}
 }
