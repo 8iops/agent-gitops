@@ -23,6 +23,7 @@ CUSTOMER = {
     'databaseSecret': 'mcp-catalog-database',
     'databaseKey': 'MCP_CATALOG_DATABASE_URL',
     'hostname': 'eighti.service.re8ch.com',
+    'publicClientID': 'ab15c48b-5a2a-45da-8c4d-793ea9c64939',
     'gatewayName': 're8ch-gateway-canary',
     'gatewayNamespace': 'kube-system',
     'gatewaySection': 'service-wildcard-https',
@@ -36,7 +37,8 @@ def render(image, revision):
     meta = lambda: {'name': NAME, 'namespace': NAMESPACE}
     labels = {'app.kubernetes.io/name': NAME, 'app.kubernetes.io/part-of': '8i'}
     env = [{'name':'EIGHTI_DATABASE_URL','valueFrom':{'secretKeyRef':{'name':CUSTOMER['databaseSecret'],'key':CUSTOMER['databaseKey']}}}]
-    env += [{'name':name,'value':value} for name,value in [('EIGHTI_LISTEN',':8080'),('EIGHTI_OIDC_ISSUER',CUSTOMER['issuer']),('EIGHTI_OIDC_AUDIENCE',CUSTOMER['audience']),('EIGHTI_ORGANIZATION_RESOLVER',CUSTOMER['resolver'])]]
+    env += [{'name':name,'value':value} for name,value in [('EIGHTI_LISTEN',':8080'),('EIGHTI_OIDC_ISSUER',CUSTOMER['issuer']),('EIGHTI_OIDC_AUDIENCE',CUSTOMER['audience']),('EIGHTI_ORGANIZATION_RESOLVER',CUSTOMER['resolver']),
+        ('EIGHTI_USERHUB_CLIENT_ID',CUSTOMER['publicClientID']),('EIGHTI_PUBLIC_ORIGIN','https://'+CUSTOMER['hostname'])]]
     objects = [
       {'apiVersion':'v1','kind':'ServiceAccount','metadata':meta(),'automountServiceAccountToken':False},
       {'apiVersion':'apps/v1','kind':'Deployment','metadata':meta(),'spec':{'replicas':1,'progressDeadlineSeconds':180,'selector':{'matchLabels':labels},'template':{'metadata':{'labels':labels,'annotations':{'products.8iops.com/source-revision':revision}},'spec':{'nodeSelector':{'kubernetes.io/arch':'amd64'},'serviceAccountName':NAME,'automountServiceAccountToken':False,'securityContext':{'runAsNonRoot':True,'runAsUser':65532,'runAsGroup':65532,'seccompProfile':{'type':'RuntimeDefault'}},'containers':[{'name':'runtime','image':image,'ports':[{'name':'http','containerPort':8080}],'env':env,'readinessProbe':{'httpGet':{'path':'/readyz','port':'http'},'periodSeconds':5,'timeoutSeconds':3},'livenessProbe':{'httpGet':{'path':'/livez','port':'http'},'periodSeconds':15,'timeoutSeconds':3},'resources':{'requests':{'cpu':'25m','memory':'64Mi'},'limits':{'cpu':'500m','memory':'256Mi'}},'securityContext':{'allowPrivilegeEscalation':False,'readOnlyRootFilesystem':True,'capabilities':{'drop':['ALL']}}}]}}}},
