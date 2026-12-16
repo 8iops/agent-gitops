@@ -82,7 +82,18 @@ func dependencies(stage string, apply bool) error {
 	if err = run("apt-install", "/usr/bin/apt-get", args...); err != nil {
 		return err
 	}
-	if err = run("python-ca", "/usr/bin/python3", "-I", "-c", "import ssl, socket, fcntl, http.server; assert ssl.create_default_context().get_ca_certs()"); err != nil {
+	if err = run("python-import", "/usr/bin/python3", "-I", "-c", "import ssl, socket, fcntl, http.server"); err != nil {
+		return err
+	}
+	// A download-only package image may have no generated trust bundle. Preserve
+	// any operator-provided roots and verify both the bundle and default context.
+	if err = run("ca-refresh", "/usr/sbin/update-ca-certificates"); err != nil {
+		return err
+	}
+	if err = run("ca-bundle", "/usr/bin/python3", "-I", "-c", "import ssl; assert ssl.create_default_context(cafile='/etc/ssl/certs/ca-certificates.crt').get_ca_certs()"); err != nil {
+		return err
+	}
+	if err = run("ca-default", "/usr/bin/python3", "-I", "-c", "import ssl; assert ssl.create_default_context().get_ca_certs()"); err != nil {
 		return err
 	}
 	if err = run("git", "/usr/bin/git", "--version"); err != nil {
