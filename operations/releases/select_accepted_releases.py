@@ -19,6 +19,40 @@ from profile import ROOT, replay_matrix, scheduled_replay_matrix
 from shared_runtime_policy import is_frozen, require_contract_write_allowed, SharedRuntimeFrozen
 
 
+def read_failure(stderr):
+    """Only fixed categories can enter the public job summary."""
+    message = (stderr or '').lower()
+    for marker, reason in (
+        ('x509:', 'state-read-tls'),
+        ('unauthorized', 'state-read-unauthenticated'),
+        ('forbidden', 'state-read-forbidden'),
+    ):
+        if marker in message:
+            return reason
+    return 'state-read-failed'
+
+
+def check_state_patch(entries, runner=subprocess.run):
+    """Preflight the same named state permission the executor rechecks."""
+    allowed, invalid = [], []
+    for entry in entries:
+        release = entry['release-id']
+        argv = ['kubectl', 'auth', 'can-i', 'patch',
+                'configmap/' + state_configmap_name(release), '-n', entry['namespace']]
+        try:
+            result = runner(argv, capture_output=True, text=True, timeout=10)
+        except (subprocess.TimeoutExpired, OSError):
+            invalid.append((release, 'state-patch-check-unavailable'))
+            continue
+        if result.returncode == 0 and result.stdout.strip() == 'yes':
+            allowed.append(entry)
+        elif result.returncode == 1 and result.stdout.strip() == 'no':
+            invalid.append((release, 'state-patch-denied'))
+        else:
+            invalid.append((release, 'state-patch-check-unavailable'))
+    return allowed, invalid
+
+
 def read_state(argv, runner, sleeper):
     for attempt in range(3):
         try:
@@ -45,7 +79,7 @@ def select(matrix, root=ROOT, runner=subprocess.run, sleeper=time.sleep):
                 result=read_state(['kubectl','get','configmap',state_configmap_name(release),'--namespace',entry['namespace'],
                                   '--ignore-not-found','-o','json'],runner,sleeper)
                 if result.returncode:
-                    return 'invalid',release,'state-read-failed',entry
+                    return 'invalid',release,read_failure(result.stderr),entry
                 if not result.stdout.strip():
                     return 'skipped',release,'no-accepted-state',entry
                 cm=json.loads(result.stdout)
@@ -97,6 +131,8 @@ def main():
     matrix = replay_matrix()
     matrix = scope_matrix(matrix, args.release_id) if args.release_id else scheduled_replay_matrix(matrix)
     selected,skipped,invalid=select(matrix)
+    selected, denied = check_state_patch(selected)
+    invalid.extend(denied)
     with args.github_output.open('a') as output:
         output.write('matrix='+json.dumps({'include':selected},separators=(',',':'))+'\n')
         output.write('has-accepted='+('true' if selected else 'false')+'\n')
