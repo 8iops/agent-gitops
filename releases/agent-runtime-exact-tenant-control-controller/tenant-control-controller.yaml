@@ -48,7 +48,7 @@ spec:
       - name: harbor-registry-pull
       containers:
       - name: controller
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:e45b0c740cded7dec123ea8033d64ad551f37918b6905182f995c32c1d597472
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:0235931432489a35e58e1c063da4e819fe5ffcd90d0c57c309f3e5a738a93ac1
         command:
         - python
         - /app/tenant_control_controller.py
@@ -77,7 +77,7 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: tenant-control@a198b1dbf917f5e6c55aa4e7e7a7d58634bd5a6c
+          value: tenant-control@aa8d823b565cddd3b7b1f6f6679121c7bd5d5294
         - name: LISTEN_PORT
           value: '19447'
         - name: IMAGE_POLICY_URL
