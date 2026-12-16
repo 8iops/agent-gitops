@@ -73,3 +73,44 @@ class TestChannel(unittest.TestCase):
                         self.assertTrue(tls.recv(1024).endswith(b'\r\n\r\n{}'))
                     future.result()
                     self.assertIn(b'comments/7764686960 HTTP/1.1\r\nHost: installation', e.recv(4096))
+
+
+class GuestPair(unittest.TestCase):
+    def test_guest_admission_is_private_and_fail_closed(self):
+        from unittest.mock import patch
+        compile(channel.ADMISSION, 'preflight', 'exec')
+        with patch.object(channel.subprocess, 'run') as run:
+            run.return_value.returncode = 1
+            with self.assertRaises(ValueError):
+                channel.admit()
+            self.assertEqual(run.call_args.kwargs['env'], {'PATH': '/usr/bin:/bin', 'HOME': '/root'})
+            self.assertEqual(run.call_args.kwargs['stdout'], subprocess.DEVNULL)
+            self.assertEqual(run.call_args.kwargs['stderr'], subprocess.DEVNULL)
+
+    def test_no_host_pair_or_unprivileged_pair(self):
+        from unittest.mock import patch
+        with self.assertRaises(ValueError):
+            channel.serve(True, True)
+        with patch.object(channel.os, 'geteuid', return_value=1000):
+            with self.assertRaises(ValueError):
+                channel.serve(False, True)
+
+    def test_lease_scope_and_cutoff(self):
+        import types
+        from unittest.mock import patch
+        launcher = types.ModuleType("guest_launcher")
+        proxy = types.ModuleType("mcp_proxy")
+        value = {"agentRef": "town-test-host", "cutoff": "2100-01-01T00:00:00Z"}
+        launcher.configuration = lambda: value
+        launcher.environment = lambda _: {}
+        proxy.sealed_session = lambda: (None, None, "re8ch")
+        with patch.dict("sys.modules", guest_launcher=launcher, mcp_proxy=proxy), \
+             patch.dict(os.environ, clear=True), patch("sys.path", []):
+            exec(channel.ADMISSION, {})
+            value["cutoff"] = "2000-01-01T00:00:00Z"
+            with self.assertRaises(SystemExit):
+                exec(channel.ADMISSION, {})
+            value["cutoff"] = "2100-01-01T00:00:00Z"
+            proxy.sealed_session = lambda: (None, None, "admin")
+            with self.assertRaises(SystemExit):
+                exec(channel.ADMISSION, {})
