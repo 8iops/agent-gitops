@@ -16,13 +16,17 @@ POLICY_HASH = 'dfd42002663580035a950c06cc8798c68941af5083728f3ad7a80aa9af9f4fb6'
 
 
 def cli_metadata(response, now=None, hostname=HOST, profile="tools-mail"):
+    return _metadata(response, SANDBOX, now, hostname, profile)
+
+
+def _metadata(response, sandbox, now, hostname, profile):
     if profile not in ("tools-mail", "agent-model"): raise ValueError("fixed network profile required")
     policy = MODEL_POLICY_HASH if profile == "agent-model" else POLICY_HASH
     expected_hosts = {HOST, JMAP_HOST, MODEL_HOST} if profile == "agent-model" else {HOST, JMAP_HOST}
     now = now or datetime.now(timezone.utc)
-    if (response.get('sandboxID') != SANDBOX or response.get('networkHandle') != SANDBOX
+    if (response.get('sandboxID') != sandbox or response.get('networkHandle') != sandbox
             or response.get('policyHash') != policy or response.get('restrictedHTTPS') is not True):
-        raise ValueError('exact applied restricted Aurora policy required')
+        raise ValueError('exact applied restricted policy required')
     hosts = response.get('resolvedHosts')
     if not isinstance(hosts, dict) or set(hosts) != expected_hosts or hostname not in hosts:
         raise ValueError('exact dual-host resolution required')
