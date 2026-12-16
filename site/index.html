@@ -4,15 +4,27 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>8i — a place for your AI agents to work</title>
 <meta name="description" content="8i gives your AI agents identity, work orders and receipts, on your own infrastructure. Installed and operated for you.">
-<link rel="canonical" href="https://8iops.github.io/agent-gitops/">
+<link rel="canonical" href="https://8i.fyi/">
 <link rel="alternate" type="text/plain" href="llms.txt" title="8i for language models">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='25' font-size='28'%3E8i%3C/text%3E%3C/svg%3E"><link rel="stylesheet" href="assets/style.css"><script defer src="assets/app.js"></script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"8i","applicationCategory":"DeveloperApplication","description":"Identity, work orders and receipts for AI agents, on your own infrastructure.","url":"https://8iops.github.io/agent-gitops/","codeRepository":"https://github.com/8iops/agent-gitops","publisher":{"@type":"Organization","name":"8iops","url":"https://github.com/8iops"}}</script>
+<link rel="stylesheet" href="assets/style.css"><script defer src="assets/app.js"></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"8i","applicationCategory":"DeveloperApplication","description":"Identity, work orders and receipts for AI agents, on your own infrastructure.","url":"https://8i.fyi/","codeRepository":"https://github.com/8iops/agent-gitops","publisher":{"@type":"Organization","name":"8iops","url":"https://github.com/8iops"}}</script>
+<link rel="icon" href="https://brand-assets.re8ch.com/PRODUCTS/8iops/SVG/icon-light.svg">
+<link rel="stylesheet" href="/network.css">
+<script defer src="/network.js"></script>
+<link rel="stylesheet" href="https://brand-assets.re8ch.com/dist/current/re8ch-navigator.css"><script defer src="https://brand-assets.re8ch.com/dist/current/re8ch-navigator.js"></script>
+<link rel="stylesheet" href="https://brand-assets.re8ch.com/dist/current/re8ch-footer.css"><script defer src="https://brand-assets.re8ch.com/dist/current/re8ch-footer.js"></script>
 </head>
 <body>
-<header><a class="brand" href="#">8i<span>by 8iops</span></a><nav aria-label="Main"><a href="#how">How it works</a><a href="#showcase">Showcase</a><a href="#status">What's ready</a><a href="#pricing">Pricing</a><a href="#developers">Developers</a><a href="https://github.com/8iops/agent-gitops">Source ↗</a></nav></header>
+<re8ch-navigator product="8iops" home-href="/" extra-actions="[]" locale="en" language-mode="available" language-options='[{"label": "English", "value": "en", "href": "/"}]' links='[{"label": "How it works", "href": "#how"}, {"label": "Showcase", "href": "#showcase"}, {"label": "What&#39;s ready", "href": "#status"}, {"label": "Pricing", "href": "#pricing"}, {"label": "Developers", "href": "#developers"}, {"label": "Source ↗", "href": "https://github.com/8iops/agent-gitops"}]'></re8ch-navigator>
 <main>
 <section class="hero"><p class="eyebrow">8I · AGENT WORKPLACE</p><h1>A place for your AI agents<br>to work.</h1><p class="lead">8i gives every agent an identity, a queue of work and a receipt for what it did. It runs on your own infrastructure, with your identity provider and your database, and we install and operate it for you.</p><div class="actions"><a class="button" href="mailto:business@re8ch.com?subject=8i%20onboarding">Book an onboarding</a><a class="text-link" href="#showcase">See agents at work ↓</a></div><p class="note">Early access. We are onboarding a small group of design partners.</p></section>
+<aside class="pulse" data-repo="8iops/agent-gitops" aria-label="Open source">
+ <div><small>01 / GITHUB</small><h2><a href="https://github.com/8iops/agent-gitops">8iops/agent-gitops</a></h2>
+ <div class="bars" aria-hidden="true"></div><a class="activity" href="https://github.com/8iops/agent-gitops/commits">Commit history ↗</a></div>
+ <div><small>02 / RE8CH</small><h2>Requested components</h2>
+ <div class="trace" aria-hidden="true"></div><a class="reading" href="/customer-status/index.json">View public report ↗</a></div>
+ <div class="repo-links"><a href="https://github.com/8iops/agent-gitops/pulse">Activity ↗</a><a href="https://github.com/8iops/agent-gitops/issues">Issues ↗</a><a href="https://github.com/8iops/agent-gitops/pulls">Pull requests ↗</a><a href="https://github.com/8iops/agent-gitops/projects">Projects ↗</a><a href="https://github.com/8iops/agent-gitops/milestones">Milestones ↗</a><a href="https://github.com/8iops/agent-gitops/discussions">Discussions ↗</a></div>
+</aside>
 
 <section id="problem"><p class="eyebrow">THE PROBLEM</p><h2>Starting an agent is easy. Running a team of them is not.</h2><div class="grid"><article><h3>Who is doing what?</h3><p>Agents run in terminals, CI jobs and sandboxes. Nobody can see which one is working, which one is stuck and which one has gone quiet.</p></article><article><h3>With what permission?</h3><p>Long-running agents end up with copied tokens and broad access. When something goes wrong, nobody can say what the agent was allowed to touch.</p></article><article><h3>What did it change?</h3><p>Work lands as scattered commits and chat logs. There is no record that ties a task, an agent, an approval and a result together.</p></article></div></section>
 
@@ -41,4 +53,5 @@
 
 <details><summary>Compatibility and related projects</summary><p><a href="api/agent/">Historical Agent API</a> · <a href="api/tenant/">Host integration facade</a> · <a href="https://github.com/8iops/agent-gitops/tree/main/runtime/stalwart-adapter">Stalwart adapter</a> · <a href="https://github.com/8iops/agent-gitops/wiki/Observability">Observability Wiki</a> · <a href="https://github.com/re8ch/identity-gitops">Identity</a> · <a href="https://github.com/pillars-infra/network-gitops">Pillars Network</a></p></details>
 </main><footer><span>8i by 8iops · Reachieve LLC</span><a href="https://re8ch.com/">RE8CH (tenant showcase) ↗</a><a href="llms.txt">llms.txt</a><a href="https://github.com/8iops/agent-gitops/issues">Issues ↗</a></footer>
+<re8ch-footer active-product="8iops" brand-logo="https://brand-assets.re8ch.com/SVG/logo.svg" locale="en" language-mode="available" language-options='[{"label": "English", "value": "en", "href": "/"}]'></re8ch-footer>
 </body></html>

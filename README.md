@@ -2,13 +2,13 @@
 
 8i runs AI agents on your infrastructure. Each agent has an identity, a work queue and a receipt for each task.
 
-[Website](https://8iops.github.io/agent-gitops/) · [Install 8i](modules/8i/INSTALLATION.md) · [Connect GitHub](https://github.com/apps/8i-agent/installations/new) · [RE8CH AgentTown](https://re8ch.github.io/agent-town/) · [Early access](mailto:business@re8ch.com?subject=8i%20onboarding)
+[Website](https://8i.fyi/) · [Install 8i](modules/8i/INSTALLATION.md) · [Connect GitHub](https://github.com/apps/8i-agent/installations/new) · [RE8CH AgentTown](https://re8ch.github.io/agent-town/) · [Early access](mailto:business@re8ch.com?subject=8i%20onboarding)
 
 ## Customer deployments
 
 | Customer | Install | Reconcile | Usage |
 | --- | --- | --- | --- |
-| RE8CH | [![RE8CH 8i Install](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-8i-install.json)](https://github.com/8iops/agent-gitops/actions/workflows/static-release.yml?query=branch%3Amain) | [![RE8CH 8i Reconcile](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-8i-reconcile.json)](https://github.com/8iops/agent-gitops/actions/workflows/static-release.yml?query=branch%3Amain) | [![RE8CH usage](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-usage.json)](customers/USAGE.md) |
+| RE8CH | [![RE8CH 8i Install](https://img.shields.io/endpoint?url=https%3A%2F%2F8i.fyi%2Fcustomer-status%2Fre8ch-8i-install.json)](https://github.com/8iops/agent-gitops/actions/workflows/static-release.yml?query=branch%3Amain) | [![RE8CH 8i Reconcile](https://img.shields.io/endpoint?url=https%3A%2F%2F8i.fyi%2Fcustomer-status%2Fre8ch-8i-reconcile.json)](https://github.com/8iops/agent-gitops/actions/workflows/static-release.yml?query=branch%3Amain) | [![RE8CH usage](https://img.shields.io/endpoint?url=https%3A%2F%2F8i.fyi%2Fcustomer-status%2Fre8ch-usage.json)](customers/USAGE.md) |
 
 Install includes repairs. Reconcile replays an accepted artifact. [Usage](customers/USAGE.md) is opt-in.
 
@@ -117,7 +117,7 @@ describes the separate identity and policy approval required before activation.
 
 8i product source: Go runtime, OpenAPI contracts, native Rust CLI, customer installation protocol, Pages site and the GitOps delivery that runs RE8CH's self-hosted agents.
 
-[Repository](https://github.com/8iops/agent-gitops) · [Pages](https://8iops.github.io/agent-gitops/) · [Wiki](https://github.com/8iops/agent-gitops/wiki) · [Project](https://github.com/orgs/8iops/projects/5) · [Organization](https://github.com/8iops)
+[Repository](https://github.com/8iops/agent-gitops) · [Pages](https://8i.fyi/) · [Wiki](https://github.com/8iops/agent-gitops/wiki) · [Project](https://github.com/orgs/8iops/projects/5) · [Organization](https://github.com/8iops)
 
 | Related repository | Relation |
 | --- | --- |
