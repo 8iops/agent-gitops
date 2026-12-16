@@ -41,34 +41,52 @@ func verifiedDebs(stage, digest string) ([]string, error) {
 	return packages, nil
 }
 
+// Jammy needs its local file acquisition method for explicitly supplied .deb
+// paths. Disable all configured package sources instead of blocking that method.
+func offlineArgs(packages []string) []string {
+	return append([]string{"-o", "Dir::Etc::sourcelist=/dev/null", "-o", "Dir::Etc::sourceparts=-", "-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=", "--no-remove", "--no-install-recommends", "-y", "install"}, packages...)
+}
+
+type stageError struct {
+	stage string
+	code  int
+}
+
+func (s stageError) Error() string { return fmt.Sprintf("stage=%s exit=%d", s.stage, s.code) }
+
 func dependencies(stage string, apply bool) error {
 	osRelease, err := os.ReadFile("/etc/os-release")
 	if err != nil || !bytes.Contains(osRelease, []byte("\nID=ubuntu\n")) || !bytes.Contains(osRelease, []byte("\nVERSION_CODENAME=jammy\n")) {
-		return rejected
+		return stageError{"os-release", -1}
 	}
 	packages, err := verifiedDebs(stage, packageDigest)
 	if err != nil {
-		return err
+		return stageError{"package-digest", -1}
 	}
-	run := func(path string, args ...string) error {
+	run := func(stage, path string, args ...string) error {
 		c := exec.Command(path, args...)
 		c.Dir = "/"
 		c.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "DEBIAN_FRONTEND=noninteractive", "LC_ALL=C"}
-		return c.Run()
+		if err := c.Run(); err != nil {
+			if e, ok := err.(*exec.ExitError); ok {
+				return stageError{stage, e.ExitCode()}
+			}
+			return stageError{stage, -1}
+		}
+		return nil
 	}
-	args := []string{"--no-download", "--no-remove", "--no-install-recommends", "-y", "install"}
-	args = append(args, packages...)
-	if err = run("/usr/bin/apt-get", append([]string{"--simulate"}, args...)...); err != nil || !apply {
+	args := offlineArgs(packages)
+	if err = run("apt-simulation", "/usr/bin/apt-get", append([]string{"--simulate"}, args...)...); err != nil || !apply {
 		return err
 	}
-	if err = run("/usr/bin/apt-get", args...); err != nil {
+	if err = run("apt-install", "/usr/bin/apt-get", args...); err != nil {
 		return err
 	}
-	if err = run("/usr/bin/python3", "-I", "-c", "import ssl, socket, fcntl, http.server; assert ssl.create_default_context().get_ca_certs()"); err != nil {
+	if err = run("python-ca", "/usr/bin/python3", "-I", "-c", "import ssl, socket, fcntl, http.server; assert ssl.create_default_context().get_ca_certs()"); err != nil {
 		return err
 	}
-	if err = run("/usr/bin/git", "--version"); err != nil {
+	if err = run("git", "/usr/bin/git", "--version"); err != nil {
 		return err
 	}
-	return run("/usr/bin/unshare", "--version")
+	return run("unshare", "/usr/bin/unshare", "--version")
 }

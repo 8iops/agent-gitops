@@ -162,3 +162,13 @@ func TestOffLineChecksums(t *testing.T) {
 		t.Fatal("accepted substituted dependencies")
 	}
 }
+
+func TestLocalPackageAcquisition(t *testing.T) {
+	args := strings.Join(offlineArgs([]string{"/opt/.town-incoming/debs/fixture.deb"}), " ")
+	if !strings.Contains(args, "Dir::Etc::sourcelist=/dev/null") || !strings.Contains(args, "Dir::Etc::sourceparts=-") || !strings.Contains(args, "--no-remove") || strings.Contains(args, "--no-download") {
+		t.Fatal("repository or local acquisition policy drift")
+	}
+	if (stageError{"apt-install", 100}).Error() != "stage=apt-install exit=100" {
+		t.Fatal("unexpected receipt")
+	}
+}
