@@ -212,8 +212,10 @@ def test_readme_badges_point_at_rendered_endpoints(tmp_path,monkeypatch):
     monkeypatch.setattr(render,'latest_legacy',lambda *_:(None,[]))
     render.render(tmp_path,None,NOW)
     readme=(ROOT/'README.md').read_text()
+    assert '| Atlantic |' not in readme
     for path in sorted(tmp_path.glob('*-*.json')):
-        assert 'customer-status%2F'+path.name in readme
+        # A registry entry alone does not establish a deployment.
+        assert ('customer-status%2F'+path.name in readme) == path.name.startswith('re8ch-')
         value=json.loads(path.read_text())
         assert set(value)=={'schemaVersion','label','message','color','cacheSeconds'}
         assert value['color']!='brightgreen'  # no token, no evidence, no success

@@ -9,7 +9,6 @@
 | Customer | Install | Reconcile | Usage |
 | --- | --- | --- | --- |
 | RE8CH | [![RE8CH 8i Install](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-8i-install.json)](https://github.com/8iops/agent-gitops/actions/workflows/static-release.yml?query=branch%3Amain) | [![RE8CH 8i Reconcile](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-8i-reconcile.json)](https://github.com/8iops/agent-gitops/actions/workflows/static-release.yml?query=branch%3Amain) | [![RE8CH usage](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-usage.json)](customers/USAGE.md) |
-| Atlantic | — | — | [![Atlantic usage](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fatlantic-usage.json)](customers/USAGE.md) |
 
 Install includes repairs. Reconcile replays an accepted artifact. [Usage](customers/USAGE.md) is opt-in.
 
@@ -19,11 +18,10 @@ Install includes repairs. Reconcile replays an accepted artifact. [Usage](custom
 | Customer | Last successful native apply | Legacy delivery |
 | --- | --- | --- |
 | RE8CH | [![RE8CH native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-native.json)](https://8iops.github.io/agent-gitops/#customers) | [![RE8CH legacy delivery](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fre8ch-delivery.json)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain) |
-| Atlantic | [![Atlantic native receipt](https://img.shields.io/endpoint?url=https%3A%2F%2F8iops.github.io%2Fagent-gitops%2Fcustomer-status%2Fatlantic-native.json)](https://8iops.github.io/agent-gitops/#customers) | — |
 
 At each Pages refresh, green core badges require a successful run, matching digests and healthy readiness within the previous 24 hours.
 
-A dash means this repository has no delivery record for that path. Native receipts come from [customer reports](customers/customers.json). Attempts without receipts and live health are outside this view.
+Native receipts come from [customer reports](customers/customers.json). Attempts without receipts and live health are outside this view.
 
 </details>
 
@@ -33,10 +31,10 @@ A dash means this repository has no delivery record for that path. Native receip
 ## Agent GitOps
 
 <!-- gitops-status:start -->
-[![Reconcile](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml/badge.svg?branch=main)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain)
+[![Agent runtime domain](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml/badge.svg?branch=main)](https://github.com/8iops/agent-gitops/actions/workflows/agent-runtime-reconcile.yml?query=branch%3Amain)
 [![Pull request validation](https://github.com/8iops/agent-gitops/actions/workflows/validate.yml/badge.svg?event=pull_request)](https://github.com/8iops/agent-gitops/actions/workflows/validate.yml?query=event%3Apull_request)
 
-Reconcile covers the full agent runtime domain.
+The domain workflow checks accepted releases across the agent runtime. The customer table tracks only the 8i core.
 
 <!-- gitops-status:end -->
 
@@ -47,7 +45,7 @@ operation and API acceptance do not require it.
 
 ## Supplier and customer-data boundary
 
-8i operates as the supplier; RE8CH and Atlantic are separate customers.
+8i operates as the supplier. Each customer controls its own data.
 [Supplier declaration](contracts/supplier.json) · [Data and migration contract](docs/SUPPLIER-BOUNDARY.md).
 Customer configuration extraction is planned; this does not activate new grants,
 collection or a second writer.
