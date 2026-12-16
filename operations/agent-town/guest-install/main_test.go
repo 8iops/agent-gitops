@@ -1,0 +1,164 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fixture() (grant, request) {
+	g := grant{identity{"town-test-host", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", strings.Repeat("c", 32)}, "re8ch", "running", "restricted", "gpt-5.6-sol", time.Now().UTC().Add(time.Hour)}
+	return g, request{g.identity, g.Model, g.Cutoff}
+}
+
+func TestPreflight(t *testing.T) {
+	g, r := fixture()
+	for _, name := range []string{"town-test-host", "town-test-courier", "town-test-scout"} {
+		g.AgentRef = name
+		r.AgentRef = name
+		if validate(g, r, time.Now()) != nil {
+			t.Fatal(name)
+		}
+	}
+	for _, change := range []func(*grant){
+		func(g *grant) { g.AgentRef = "centurion-aurora" },
+		func(g *grant) { g.UserID = g.RuntimeUID },
+		func(g *grant) { g.SandboxID = strings.Repeat("d", 32) },
+		func(g *grant) { g.State = "paused" },
+		func(g *grant) { g.Tenant = "admin" },
+		func(g *grant) { g.Cutoff = time.Now() },
+		func(g *grant) { g.Model = "other" },
+	} {
+		x := g
+		change(&x)
+		if validate(x, r, time.Now()) == nil {
+			t.Fatal("accepted mismatch")
+		}
+	}
+}
+
+func TestPlacement(t *testing.T) {
+	relay := filepath.Join("agent-tools", "github-socket")
+	old := relayDigest
+	defer func() { relayDigest = old }()
+	relayDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(relay)))
+	original := hashes
+	defer func() { hashes = original }()
+	base := t.TempDir()
+	stage := filepath.Join(base, ".town-incoming")
+	write := func(path string, data []byte) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g, r := fixture()
+	a, _ := json.Marshal(g)
+	b, _ := json.Marshal(r)
+	write(filepath.Join(base, ".town-authority.json"), a)
+	write(filepath.Join(stage, "request.json"), b)
+	write(filepath.Join(stage, relay), []byte(relay))
+	hashes = ""
+	for _, line := range strings.Split(strings.TrimSpace(original), "\n") {
+		_, name, _ := strings.Cut(line, "  ")
+		write(filepath.Join(stage, name), []byte(name))
+		hashes += fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(name)), name)
+	}
+	if err := os.Chmod(stage, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if install(base, false, dummyDeps) == nil {
+		t.Fatal("accepted public stage")
+	}
+	if err := os.Chmod(stage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	auth := filepath.Join(base, ".town-authority.json")
+	if err := os.Chmod(auth, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if install(base, false, dummyDeps) == nil {
+		t.Fatal("accepted shared authority")
+	}
+	if err := os.Chmod(auth, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := install(base, false, dummyDeps); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(stage, relay), []byte("substitute"))
+	if install(base, true, dummyDeps) == nil {
+		t.Fatal("unexpected relay accepted")
+	}
+	write(filepath.Join(stage, relay), []byte(relay))
+	target := "agent-town/guest_launcher.py"
+	src := filepath.Join(stage, target)
+	write(src, []byte("broken"))
+	if install(base, true, dummyDeps) == nil {
+		t.Fatal("accepted drift")
+	}
+	if _, err := os.Stat(filepath.Join(base, "agent-tools")); !os.IsNotExist(err) {
+		t.Fatal("early publish")
+	}
+	if err := os.Remove(src); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("bridge.py", src); err != nil {
+		t.Fatal(err)
+	}
+	if install(base, true, dummyDeps) == nil {
+		t.Fatal("accepted link")
+	}
+	if err := os.Remove(src); err != nil {
+		t.Fatal(err)
+	}
+	write(src, []byte(target))
+	if err := install(base, true, dummyDeps); err != nil {
+		t.Fatal(err)
+	}
+	if install(base, true, dummyDeps) == nil {
+		t.Fatal("replaced installed guest")
+	}
+	if err := trusted(filepath.Join(base, target), false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func dummyDeps(string, bool) error { return nil }
+
+func TestOffLineChecksums(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "debs")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "python3_3.10.6-1~22.04_amd64.deb")
+	payload := []byte("package")
+	sums := []byte(fmt.Sprintf("%x  %s\n", sha256.Sum256(payload), filepath.Base(path)))
+	for name, data := range map[string][]byte{path: payload, filepath.Join(dir, "SHA256SUMS"): sums} {
+		if err := os.WriteFile(name, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(sums))
+	if _, err := verifiedDebs(base, digest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifiedDebs(base, ""); err == nil {
+		t.Fatal("accepted unpinned packages")
+	}
+	if err := os.WriteFile(path, []byte("modified"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifiedDebs(base, digest); err == nil {
+		t.Fatal("accepted substituted dependencies")
+	}
+}
