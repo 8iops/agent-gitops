@@ -98,7 +98,7 @@ func copyChecked(src, hash string, out io.Writer) error {
 	return nil
 }
 
-func install(base string, apply bool) error {
+func install(base string, apply bool, deps func(string, bool) error) error {
 	stage := filepath.Join(base, ".town-incoming")
 	for _, d := range []string{base, stage} {
 		if err := trusted(d, true); err != nil {
@@ -177,6 +177,12 @@ func install(base string, apply bool) error {
 			return rejected
 		}
 	}
+	if validate(g, r, time.Now()) != nil {
+		return rejected
+	}
+	if err := deps(stage, apply); err != nil {
+		return err
+	}
 	if !apply {
 		return nil
 	}
@@ -202,7 +208,7 @@ func main() {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || os.Geteuid() != 0 || len(os.Args) != 2 || (os.Args[1] != "check" && os.Args[1] != "install") {
 		os.Exit(2)
 	}
-	if err := install("/opt", os.Args[1] == "install"); err != nil {
+	if err := install("/opt", os.Args[1] == "install", dependencies); err != nil {
 		fmt.Fprintln(os.Stderr, "guest installation rejected")
 		os.Exit(1)
 	}

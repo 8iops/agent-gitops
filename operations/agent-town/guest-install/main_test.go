@@ -67,13 +67,13 @@ func TestPlacement(t *testing.T) {
 		write(filepath.Join(stage, name), []byte(name))
 		hashes += fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(name)), name)
 	}
-	if err := install(base, false); err != nil {
+	if err := install(base, false, dummyDeps); err != nil {
 		t.Fatal(err)
 	}
 	target := "agent-town/guest_launcher.py"
 	src := filepath.Join(stage, target)
 	write(src, []byte("broken"))
-	if install(base, true) == nil {
+	if install(base, true, dummyDeps) == nil {
 		t.Fatal("accepted drift")
 	}
 	if _, err := os.Stat(filepath.Join(base, "agent-tools")); !os.IsNotExist(err) {
@@ -85,20 +85,51 @@ func TestPlacement(t *testing.T) {
 	if err := os.Symlink("bridge.py", src); err != nil {
 		t.Fatal(err)
 	}
-	if install(base, true) == nil {
+	if install(base, true, dummyDeps) == nil {
 		t.Fatal("accepted link")
 	}
 	if err := os.Remove(src); err != nil {
 		t.Fatal(err)
 	}
 	write(src, []byte(target))
-	if err := install(base, true); err != nil {
+	if err := install(base, true, dummyDeps); err != nil {
 		t.Fatal(err)
 	}
-	if install(base, true) == nil {
+	if install(base, true, dummyDeps) == nil {
 		t.Fatal("replaced installed guest")
 	}
 	if err := trusted(filepath.Join(base, target), false); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func dummyDeps(string, bool) error { return nil }
+
+func TestOffLineChecksums(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "debs")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "python3_3.10.6-1~22.04_amd64.deb")
+	payload := []byte("package")
+	sums := []byte(fmt.Sprintf("%x  %s\n", sha256.Sum256(payload), filepath.Base(path)))
+	for name, data := range map[string][]byte{path: payload, filepath.Join(dir, "SHA256SUMS"): sums} {
+		if err := os.WriteFile(name, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(sums))
+	if _, err := verifiedDebs(base, digest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifiedDebs(base, ""); err == nil {
+		t.Fatal("accepted unpinned packages")
+	}
+	if err := os.WriteFile(path, []byte("modified"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifiedDebs(base, digest); err == nil {
+		t.Fatal("accepted substituted dependencies")
 	}
 }
