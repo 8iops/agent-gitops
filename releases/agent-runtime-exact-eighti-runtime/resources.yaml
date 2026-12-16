@@ -53,6 +53,10 @@ spec:
           value: authenticated
         - name: EIGHTI_ORGANIZATION_RESOLVER
           value: https://db-rw.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_contexts
+        - name: EIGHTI_USERHUB_CLIENT_ID
+          value: ab15c48b-5a2a-45da-8c4d-793ea9c64939
+        - name: EIGHTI_PUBLIC_ORIGIN
+          value: https://eighti.service.re8ch.com
         readinessProbe:
           httpGet:
             path: /readyz

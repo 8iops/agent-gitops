@@ -14,6 +14,10 @@ def test_customer_release_is_exact_and_credential_free():
  dep=next(x for x in objects if x['kind']=='Deployment');pod=dep['spec']['template']['spec'];assert pod['automountServiceAccountToken'] is False
  assert pod['nodeSelector']=={'kubernetes.io/arch':'amd64'}
  env=pod['containers'][0]['env'];assert env[0]['valueFrom']['secretKeyRef']=={'name':'mcp-catalog-database','key':'MCP_CATALOG_DATABASE_URL'}
+ values={x['name']:x.get('value') for x in env}
+ assert values['EIGHTI_PUBLIC_ORIGIN']+'/login/callback'=='https://eighti.service.re8ch.com/login/callback'
+ assert values['EIGHTI_USERHUB_CLIENT_ID']==m.CUSTOMER['publicClientID']
+ assert not any('CLIENT_SECRET' in key for key in values)
  assert not any(x.get('name','').startswith(('IDENTITY_SERVICE','TENANT_')) for x in env)
  assert {x['name']:x.get('value') for x in env}['EIGHTI_ORGANIZATION_RESOLVER']==m.CUSTOMER['resolver']
  assert m.CUSTOMER['resolver']=='https://db-rw.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_contexts'
