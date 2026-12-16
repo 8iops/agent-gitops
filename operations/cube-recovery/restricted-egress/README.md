@@ -239,3 +239,16 @@ maintenance RBAC rules must exactly name the original Pod and dedicated SA,
 and Jobs must use that SA with a zero-retry, 180-second execution deadline.
 The initial admission/Role/RoleBinding/state seed is platform bootstrap, not
 permission for the Agent task runtime to administer its cluster.
+
+## Independent tenant resolution
+
+Call `tenant_resolution.tenant_metadata` inside the trusted installation provider.
+Supply its private `EIGHTI_MANAGED_PERMIT_SOCKET`, the installed namespace and
+instance name, and the five managed-authority fields. Bind `read_instance(ns,
+name)` to the current TenantServiceInstance GET, `list_sandboxes()` to the live
+provider list, and `read_applied(sandbox)` to the authenticated native response
+for that sandbox. Never take readers, socket paths or authority evidence from
+event payloads or guest files. An exception denies projection. Discard any
+previous records on failure. Use only the tools and model records up to their
+native expiry. This read-only adapter installs no network policy or credentials.
+Aurora continues to use its separate fixed CLI.
