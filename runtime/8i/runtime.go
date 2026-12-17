@@ -50,6 +50,15 @@ func (r *Runtime) MCP() *mcp.Server {
 					if err != nil {
 						return nil, errors.New("presence unavailable")
 					}
+					trace := randomID("call_")
+					_ = r.worldLog(ctx, p, id, "tool.start", trace, map[string]string{"method": method})
+					result, err := next(ctx, method, req)
+					kind := "tool.complete"
+					if err != nil {
+						kind = "tool.error"
+					}
+					_ = r.worldLog(ctx, p, id, kind, trace, map[string]string{"method": method})
+					return result, err
 				}
 			}
 			return next(ctx, method, req)

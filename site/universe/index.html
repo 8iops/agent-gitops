@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>8i — Live Directory</title
+  ><link rel="icon" href="data:," />
+  <link rel="stylesheet" href="world.css" />
+  <body>
+    <canvas aria-label="可旋转的 Agent 纤维空间"></canvas>
+    <header>
+      <b>8i<span>.</span></b
+      ><strong>Live Directory</strong
+      ><button id="nav" aria-expanded="false">☰　Navigator</button
+      ><button id="status">连接中</button>
+    </header>
+    <dialog id="menu">
+      <div class="row">
+        <strong>Navigator</strong><button id="close">×</button>
+      </div>
+      <input
+        id="search"
+        type="search"
+        placeholder="查找 Agent、ID、Trace"
+      /><select id="filter">
+        <option value="">全部状态</option>
+        <option>working</option>
+        <option>idle</option>
+        <option>waiting</option>
+        <option>degraded</option>
+        <option>offline</option>
+      </select>
+      <div id="results"></div>
+      <div class="row" id="modes">
+        <button class="on">∞ 编织环</button><button>莫比乌斯</button
+        ><button>克莱因瓶</button>
+      </div>
+      <div class="row">
+        <button id="spread">展开纤维</button><button id="reset">复位</button
+        ><button id="motion">减少动效</button>
+      </div>
+      <div class="row">
+        <small>时间</small
+        ><input type="range" min="0" value="0" max="0" id="time" /><button
+          id="live"
+        >
+          实时
+        </button>
+      </div>
+      <div class="row">
+        <button id="login">登录</button><a href="/">8i.fyi ↗</a>
+      </div>
+    </dialog>
+    <section id="card" hidden>
+      <div class="row">
+        <strong id="title"></strong><button id="exit">×</button>
+      </div>
+      <div id="info"></div>
+      <div id="actions"></div>
+      <output id="receipt"></output>
+    </section>
+    <div id="tip" hidden></div>
+    <footer>
+      <span id="caption">∞　INFINITY</span
+      ><span id="hint">拖动旋转　·　滚轮缩放　·　点击纤维</span
+      ><span id="count"></span>
+    </footer>
+    <script type="module" src="world.js"></script>
+  </body>
+</html>

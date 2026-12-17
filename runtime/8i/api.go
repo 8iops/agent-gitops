@@ -101,7 +101,7 @@ func (r *Runtime) endpoint(auth Authenticator, handler func(context.Context, *ht
 			e = errors.New(code)
 		}
 		storedResult := result
-		if req.URL.Path == "/v1/catalog/invoke" {
+		if req.URL.Path == "/v1/catalog/invoke" || strings.HasPrefix(req.URL.Path, "/v1/world/") {
 			storedResult = map[string]any{"outputRetained": false}
 		}
 		outcome, _ := json.Marshal(Response{OperationID: id, Result: storedResult, Error: func() *APIError {
@@ -124,6 +124,7 @@ func validPrincipal(p Principal) bool {
 	return p.Subject != "" && tenantName.MatchString(p.Organization) && (p.Role == "viewer" || p.Role == "operator" || p.Role == "admin")
 }
 func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
+	r.worldRoutes(mux, auth)
 	mux.Handle("GET /docs/", docsHandler())
 	r.stalwartRoutes(mux, auth)
 	r.connectionRoutes(mux, auth)
