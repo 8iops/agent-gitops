@@ -15,21 +15,44 @@ function render() {
   if(!visible.length) $("tasks").append(node("p","当前筛选没有任务。"));
   const query=new URLSearchParams(); if($("agent").value)query.set("agent",$("agent").value);if($("state").value)query.set("state",$("state").value);history.replaceState(null,"",location.pathname+(query.size?"?"+query:""));
 }
+async function recent({repo, workflow}) {
+  const url = 'https://api.github.com/repos/'+repo+'/actions/workflows/'+workflow+'/runs?per_page=100';
+  const response = await fetch(url, {cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(15000)});
+  if (!response.ok) throw Error(repo+' · HTTP '+response.status);
+  const data = await response.json();
+  return data.workflow_runs.filter(run =>
+    run.repository?.full_name === repo &&
+    run.html_url?.startsWith('https://github.com/'+repo+'/actions/runs/') &&
+    (/^AgentTown /.test(run.display_title) || run.display_title?.includes('agenttown-'))
+  );
+}
+let lastRead = 0;
 async function refresh() {
+  if ($("refresh").disabled) return;
+  lastRead=Date.now();
   $("refresh").disabled=true;
   try {
-    const response=await fetch("tasks.json",{cache:"no-store"});
-    if(!response.ok)throw Error(`HTTP ${response.status}`);
-    const snapshot=await response.json();
-    if(snapshot.schemaVersion!==1 || !Array.isArray(snapshot.runs) || !Array.isArray(snapshot.errors) || !Number.isFinite(Date.parse(snapshot.generatedAt)))throw Error("快照格式无效");
-    runs=snapshot.runs;render();
-    const age=Math.max(0,Math.floor((Date.now()-Date.parse(snapshot.generatedAt))/60000));
-    $("freshness").textContent=`任务快照 ${age} 分钟前生成${age>10?" · 数据可能已过时":""}${snapshot.errors.length?" · 数据不完整："+snapshot.errors.join("；"):""}。实时阶段请查看运行链接。`;
-  } catch(error) {
-    $("freshness").textContent=`任务快照暂不可读（${error.message}）；当前列表未刷新，请查看任务调度页。`;
+    const results=await Promise.allSettled(sources.map(recent));
+    const errors=results.flatMap((r,i)=>r.status==="rejected"?[sources[i].repo]:[]);
+    runs=results.flatMap(r=>r.status==="fulfilled"?r.value:[]).sort((a,b)=>b.id-a.id);
+    render();
+    if (errors.length===sources.length) {
+      $("counts").textContent="";
+      $("tasks").replaceChildren();
+      $("freshness").textContent="GitHub Actions 暂不可用，请查看任务调度页。";
+    } else {
+      $("freshness").textContent="GitHub Actions · "+new Date().toLocaleTimeString("zh-CN")+
+        (errors.length?" · 未能读取 "+errors.join("、"):"");
+    }
   } finally {$("refresh").disabled=false;}
 }
 for(const a of agents) {const option=node("option",a);option.value=a;$("agent").append(option);}
 const params=new URLSearchParams(location.search);for(const field of ["agent","state"]){if([...$(field).options].some(o=>o.value===params.get(field)))$(field).value=params.get(field);$(field).addEventListener("change",render);}
 $("clear").onclick=()=>{$("agent").value="";$("state").value="";render();};$("refresh").onclick=refresh;
-refresh();setInterval(refresh,60000);
+function check() {
+  if (!document.hidden && $("tasks").getClientRects().length && Date.now()-lastRead>=180000) refresh();
+}
+document.addEventListener("visibilitychange",check);
+document.addEventListener("toggle",check,true);
+setInterval(check,15000);
+check();
