@@ -16,11 +16,9 @@ function render() {
   const query=new URLSearchParams(); if($("agent").value)query.set("agent",$("agent").value);if($("state").value)query.set("state",$("state").value);history.replaceState(null,"",location.pathname+(query.size?"?"+query:""));
 }
 async function recent({repo, workflow}) {
-  const url = 'https://api.github.com/repos/'+repo+'/actions/workflows/'+workflow+'/runs?per_page=100';
-  const response = await fetch(url, {cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(15000)});
-  if (!response.ok) throw Error(repo+' · HTTP '+response.status);
-  const data = await response.json();
-  return data.workflow_runs.filter(run =>
+  const {read}=await import('/exhibit/client.js?v=stream1');
+  const {rows}=await read(repo,'runs',true);
+  return rows.filter(run =>
     run.repository?.full_name === repo &&
     run.html_url?.startsWith('https://github.com/'+repo+'/actions/runs/') &&
     (/^AgentTown /.test(run.display_title) || run.display_title?.includes('agenttown-'))
