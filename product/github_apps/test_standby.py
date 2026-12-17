@@ -6,7 +6,7 @@ from product.github_apps.standby import CATALOG, verify
 
 class StandbyTests(unittest.TestCase):
     def test_verification_never_requests_installation_access(self):
-        slug = "8i-aurora"
+        slug = "aurora-of-8i"
         app = dict(CATALOG["apps"][slug], slug=slug, owner={"login": "8iops"})
         api = Mock(side_effect=[app, []])
         verify(slug, api)

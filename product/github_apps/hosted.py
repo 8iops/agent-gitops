@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 
+from .inspect_consumer import public_slug
 from .installer import CATALOG, Grant, github_api, require, transition
 
 
@@ -106,7 +107,7 @@ def installation_task(api, binding, action):
         require(receipt["status"] == "verified")
         if action == "roundtrip" and target.get("probe"):
             name = target["probe"]
-            require(len(before) > 1 and name in before and grant.slug == "8i-pulsar")
+            require(len(before) > 1 and name in before and grant.slug == "pulsar-of-8i")
             reduced = {k: v for k, v in before.items() if k != name}
             try:
                 transition(replace(grant, repositories=tuple(reduced)), "repositories",
@@ -129,7 +130,8 @@ def installation_task(api, binding, action):
 
 
 def run(slug, binding, pem, action):
-    require((slug == "8i-installer" or (slug in CATALOG["apps"] and slug != "8i-agent")) and binding["slug"] == slug)
+    slug = public_slug(slug)
+    require((slug == "8i-installer" or (slug in CATALOG["apps"] and slug != "8i-agent")) and public_slug(binding["slug"]) == slug)
     installer = slug == "8i-installer"
     app_id = binding["app_id"]
     installation = binding["installation_id"]

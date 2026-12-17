@@ -9,6 +9,16 @@ from pathlib import Path
 CATALOG = json.loads(Path(__file__).with_name("catalog.json").read_text())
 
 
+# GitHub Environments and private bindings retain their original keys.
+ENVIRONMENTS = {slug: "8i-" + slug.removesuffix("-of-8i")
+                for slug in CATALOG["apps"] if slug.endswith("-of-8i")}
+SLUGS = {env: slug for slug, env in ENVIRONMENTS.items()}
+
+
+def public_slug(identity):
+    return SLUGS.get(identity, identity)
+
+
 def github(path):
     return json.loads(subprocess.check_output(["gh", "api", "--hostname", "github.com", path]))
 

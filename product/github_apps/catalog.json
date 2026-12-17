@@ -2,7 +2,7 @@
   "app_owner": "8iops",
   "product_repository": "8iops/agent-gitops",
   "apps": {
-    "8i-pulsar": {
+    "pulsar-of-8i": {
       "id": 6197629,
       "permissions": {
         "actions": "write",
@@ -53,7 +53,7 @@
         }
       ]
     },
-    "8i-redshift": {
+    "redshift-of-8i": {
       "id": 6197635,
       "permissions": {
         "actions": "write",
@@ -119,7 +119,7 @@
         "issues": "read"
       }
     },
-    "8i-eclipse": {
+    "eclipse-of-8i": {
       "id": 6208605,
       "permissions": {
         "actions": "write",
@@ -148,7 +148,7 @@
       },
       "events": []
     },
-    "8i-magnetar": {
+    "magnetar-of-8i": {
       "id": 6208606,
       "permissions": {
         "actions": "write",
@@ -177,7 +177,7 @@
       },
       "events": []
     },
-    "8i-solaris": {
+    "solaris-of-8i": {
       "id": 6208612,
       "permissions": {
         "actions": "write",
@@ -206,7 +206,7 @@
       },
       "events": []
     },
-    "8i-quasar": {
+    "quasar-of-8i": {
       "id": 6208608,
       "permissions": {
         "actions": "write",
@@ -235,7 +235,7 @@
       },
       "events": []
     },
-    "8i-zenith": {
+    "zenith-of-8i": {
       "id": 6208614,
       "permissions": {
         "actions": "write",
@@ -264,7 +264,7 @@
       },
       "events": []
     },
-    "8i-aurora": {
+    "aurora-of-8i": {
       "id": 6208601,
       "permissions": {
         "actions": "write",
@@ -293,7 +293,7 @@
       },
       "events": []
     },
-    "8i-nebula": {
+    "nebula-of-8i": {
       "id": 6208607,
       "permissions": {
         "actions": "write",
@@ -322,7 +322,7 @@
       },
       "events": []
     },
-    "8i-supernova": {
+    "supernova-of-8i": {
       "id": 6208613,
       "permissions": {
         "actions": "write",
@@ -351,7 +351,7 @@
       },
       "events": []
     },
-    "8i-courier": {
+    "courier-of-8i": {
       "id": 6221064,
       "benchmark": true,
       "permissions": {
@@ -363,7 +363,7 @@
       },
       "events": []
     },
-    "8i-host": {
+    "host-of-8i": {
       "id": 6221069,
       "benchmark": true,
       "permissions": {
@@ -375,7 +375,7 @@
       },
       "events": []
     },
-    "8i-scout": {
+    "scout-of-8i": {
       "id": 6221075,
       "benchmark": true,
       "permissions": {

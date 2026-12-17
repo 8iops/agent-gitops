@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	eighti "github.com/8iops/agent-gitops/runtime/8i"
@@ -22,9 +23,9 @@ type handoff struct {
 }
 
 var handoffs = map[string]handoff{
-	"8i-courier": {"town-test-courier", 6221064, "Courier verified the message and left it unread. @8i-host[bot] please confirm the handoff."},
-	"8i-host":    {"town-test-host", 6221069, "Host verified the message and left it unread. @8i-scout[bot] please check the result."},
-	"8i-scout":   {"town-test-scout", 6221075, "Scout verified the message and left it unread. @8i-courier[bot] please close the loop."},
+	"courier-of-8i": {"town-test-courier", 6221064, "Courier verified the message and left it unread. @host-of-8i[bot] please confirm the handoff."},
+	"host-of-8i":    {"town-test-host", 6221069, "Host verified the message and left it unread. @scout-of-8i[bot] please check the result."},
+	"scout-of-8i":   {"town-test-scout", 6221075, "Scout verified the message and left it unread. @courier-of-8i[bot] please close the loop."},
 }
 
 type roleApproval struct {
@@ -71,7 +72,7 @@ func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
 func (a roleApproval) verify(checkpoint, probe []byte) (handoff, error) {
 	p := a.Policy
-	h, ok := handoffs[p.App]
+	h, ok := handoffs[roleSlug(p.App)]
 	if !ok || p.Tenant != "re8ch" || p.Owner != "8iops" || p.Repo != "agent-gitops" || p.Number != 999 || p.OrganizationID != 334604670 || p.RepositoryID != 1435935941 || p.IssueID != 7004863279 || !time.Now().Before(a.ExpiresAt) || p.CommentSHA256 != digest([]byte(h.body)) || a.CheckpointSHA256 != digest(checkpoint) {
 		return handoff{}, denied
 	}
@@ -144,9 +145,16 @@ func (g github) reply(ctx context.Context, auth eighti.Authenticator, bearer str
 			return denied
 		}
 		return reserve("/var/lib/8i/issue-999/7775398842", h.agent)
-	}, h.id, a.Policy.App+"[bot]")
+	}, h.id, roleSlug(a.Policy.App)+"[bot]")
 	if err != nil {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(result)
+}
+
+func roleSlug(app string) string {
+	if strings.HasPrefix(app, "8i-") {
+		return strings.TrimPrefix(app, "8i-") + "-of-8i"
+	}
+	return app
 }

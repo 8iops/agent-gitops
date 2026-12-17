@@ -6,9 +6,9 @@ from product.github_apps import hosted
 
 class HostedIdentityTests(unittest.TestCase):
     def test_role_issue_read(self):
-        for slug in ("8i-pulsar", "8i-redshift"):
+        for env, slug in (("8i-pulsar", "pulsar-of-8i"), ("8i-redshift", "redshift-of-8i")):
             app_id = hosted.CATALOG["apps"][slug]["id"]
-            binding = dict(slug=slug, app_id=app_id, installation_id=9, org_id=5, org="example",
+            binding = dict(slug=env, app_id=app_id, installation_id=9, org_id=5, org="example",
                            repo="source", repo_id=7, number=2, issue_id=12)
             for issue_id in (12, 13):
                 auth = Mock(side_effect=[
@@ -21,11 +21,11 @@ class HostedIdentityTests(unittest.TestCase):
                 with patch.object(hosted, "github_api", side_effect=[auth, api]), patch.object(
                         hosted, "assertion", return_value="fixture") as signer:
                     if issue_id == 12:
-                        receipt = hosted.run(slug, binding, "fixture", "verify")
+                        receipt = hosted.run(env, binding, "fixture", "verify")
                         self.assertEqual(receipt["actor"], slug + "[bot]")
                     else:
                         with self.assertRaises(ValueError):
-                            hosted.run(slug, binding, "fixture", "verify")
+                            hosted.run(env, binding, "fixture", "verify")
                     signer.assert_called_once_with("fixture", app_id)
                     api.assert_called_with("DELETE", "/installation/token", None)
                     auth.assert_called_with("POST", "/app/installations/9/access_tokens",
@@ -34,11 +34,11 @@ class HostedIdentityTests(unittest.TestCase):
     def test_reject_cross_role_before_signing(self):
         with patch.object(hosted, "assertion") as signer:
             with self.assertRaises(ValueError):
-                hosted.run("8i-pulsar", {"slug": "8i-installer"}, "", "verify")
+                hosted.run("pulsar-of-8i", {"slug": "8i-installer"}, "", "verify")
             signer.assert_not_called()
 
     def test_no_changes_during_verify(self):
-        grant = dict(org="example", org_id=5, slug="8i-pulsar", app_id=6197629, client_id="example",
+        grant = dict(org="example", org_id=5, slug="pulsar-of-8i", app_id=6197629, client_id="example",
                      repositories=["source"], issues="write", enterprise="example")
         target = dict(grant=grant, installation_id=9, previous={"source": 7}, desired={"other": 8})
         binding = dict(enterprise="example", targets=[target])
@@ -51,7 +51,7 @@ class HostedIdentityTests(unittest.TestCase):
         api.assert_not_called()
 
     def test_restore_on_unconfirmed_removal(self):
-        grant = dict(org="example", org_id=5, slug="8i-pulsar", app_id=6197629, client_id="example",
+        grant = dict(org="example", org_id=5, slug="pulsar-of-8i", app_id=6197629, client_id="example",
                      repositories=["source", "keep"], issues="write", enterprise="example")
         baseline = {"source": 7, "keep": 8}
         target = dict(grant=grant, installation_id=9, previous=baseline, probe="source")
@@ -69,7 +69,7 @@ class InstallTownTests(unittest.TestCase):
     @patch.dict(hosted.os.environ, GITHUB_REPOSITORY="8iops/agent-gitops", GITHUB_REF="refs/heads/main",
                 GITHUB_REPOSITORY_OWNER_ID="7", GITHUB_REPOSITORY_ID="9")
     def test_additive_only(self):
-        roles = ("8i-courier", "8i-host", "8i-scout")
+        roles = ("courier-of-8i", "host-of-8i", "scout-of-8i")
         installs = [dict(id=i, app_slug=slug, app_id=hosted.CATALOG["apps"][slug]["id"],
                          client_id="client", repository_selection="selected",
                          permissions=hosted.CATALOG["apps"][slug]["permissions"])

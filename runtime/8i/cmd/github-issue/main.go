@@ -33,10 +33,10 @@ func actor(slug string) (int64, string) {
 	switch slug {
 	case "", "8i-agent":
 		return appID, bot
-	case "8i-pulsar":
-		return 6197629, "8i-pulsar[bot]"
-	case "8i-redshift":
-		return 6197635, "8i-redshift[bot]"
+	case "8i-pulsar", "pulsar-of-8i":
+		return 6197629, "pulsar-of-8i[bot]"
+	case "8i-redshift", "redshift-of-8i":
+		return 6197635, "redshift-of-8i[bot]"
 	default:
 		return 0, ""
 	}

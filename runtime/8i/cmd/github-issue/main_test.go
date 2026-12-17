@@ -96,7 +96,7 @@ func TestIssue(t *testing.T) {
 					writes++
 					body = `{"id":6,"user":{"login":"8i-agent[bot]"},"body":"approved"}`
 					if mode == "pulsar" || mode == "redshift" {
-						body = strings.Replace(body, bot, "8i-"+mode+"[bot]", 1)
+						body = strings.Replace(body, bot, mode+"-of-8i[bot]", 1)
 					}
 					if mode == "not-bot" {
 						body = strings.Replace(body, bot, "personal", 1)
@@ -116,10 +116,10 @@ func TestIssue(t *testing.T) {
 			p := fixture()
 			role := mode == "pulsar" || mode == "redshift"
 			if role {
-				p.App = "8i-" + mode
+				p.App = mode + "-of-8i"
 			}
 			if mode == "wrong-actor" {
-				p.App = "8i-pulsar"
+				p.App = "pulsar-of-8i"
 			}
 			_, err := g.run(context.Background(), auth, "session", p, comment, func() (string, error) {
 				if mode == "expired" {

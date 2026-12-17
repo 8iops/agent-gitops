@@ -77,7 +77,7 @@ def task(policy, observed, now):
             item['html_url'] == url and item['issue_url'] == 'https://api.github.com/repos/' + REPO + '/issues/999')
     require(stamp(policy['issuedAt']) <= now < stamp(policy['expiresAt']))
     require(sha(item['body']) == policy['bodySHA256'] and
-            f'@8i-{role}[bot]' in item['body'].split())
+            f'@{role}-of-8i[bot]' in item['body'].split())
     # The owner assignment and enterprise Issue have separate identities.
     # A replay cannot manufacture another task by changing the permit or time.
     ref = 'mention-' + sha(b['agentRef'] + '\n' + url)
