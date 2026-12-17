@@ -10,7 +10,7 @@ from product.github_apps.collaboration import addressed
 
 URL = "https://github.com/8iops/agent-gitops/issues/999"
 STAMP = "2026-12-16T08:52:56Z"
-ROUTES = {"8i-" + n: Subscription("demo", "town-test-" + n, URL, "a"*40, "connection-" + n)
+ROUTES = {n + "-of-8i": Subscription("demo", "town-test-" + n, URL, "a"*40, "connection-" + n)
           for n in ("courier", "host", "scout")}
 
 
@@ -20,13 +20,13 @@ class GuestTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.path = tmp.name + "/test.db"
         self.inbox = self.open()
-        self.sub = ROUTES["8i-host"]
+        self.sub = ROUTES["host-of-8i"]
         self.event = dict(action="created", sender=dict(id=1), installation=dict(id=7),
                           repository=dict(full_name="8iops/agent-gitops", id=12),
                           issue=dict(number=999, html_url=URL, state="open"),
                           comment=dict(id=17, html_url=URL+"#issuecomment-17", created_at=STAMP,
                                        author_association="MEMBER", user=dict(id=1, type="User"),
-                                       body="@8i-courier[bot] @8i-host[bot] @8i-scout[bot] @8i-host HC351"))
+                                       body="@courier-of-8i[bot] @host-of-8i[bot] @scout-of-8i[bot] @host-of-8i HC351"))
 
     def open(self):
         db = sqlite3.connect(self.path)
@@ -49,14 +49,14 @@ class GuestTest(unittest.TestCase):
         self.assertFalse(self.inbox.accepted(self.sub, rows[0]["taskRef"]))
         self.assertTrue(self.inbox.accepted(self.sub, rows[1]["taskRef"]))
         self.assertEqual(list(self.inbox.pending(self.sub)), [])
-        self.assertEqual(len(list(self.inbox.pending(ROUTES["8i-scout"]))), 1)
+        self.assertEqual(len(list(self.inbox.pending(ROUTES["scout-of-8i"]))), 1)
         self.assertEqual(self.send(), 0)
 
     def test_denial(self):
         with self.assertRaises(ValueError):
             self.send(secret=b"wrong")
         with self.assertRaises(ValueError):
-            self.send(dict(ROUTES, **{"8i-host": replace(self.sub, tenant="other")}))
+            self.send(dict(ROUTES, **{"host-of-8i": replace(self.sub, tenant="other")}))
         for field, value in (("author_association", "NONE"), ("user", dict(id=1, type="Bot")),
                              ("html_url", URL+"#issuecomment-99")):
             old = self.event["comment"][field]
@@ -88,7 +88,7 @@ class GuestTest(unittest.TestCase):
         self.assertEqual(scan(), 1)
         self.assertEqual(len(list(self.inbox.pending(self.sub))), 3)
         self.assertFalse(list(self.inbox.pending(replace(self.sub, binding="replacement"))))
-        self.assertFalse(list(self.inbox.pending(ROUTES["8i-scout"])))
+        self.assertFalse(list(self.inbox.pending(ROUTES["scout-of-8i"])))
 
     def test_managed_pump_envelope(self):
         import os

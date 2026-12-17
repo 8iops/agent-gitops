@@ -18,7 +18,7 @@ def agents(catalog):
     for slug, app in catalog["apps"].items():
         if slug in {"8i-agent", "8i-installer"} or app.get("benchmark"):
             continue
-        if not re.fullmatch(r"8i-[a-z0-9][a-z0-9-]*", slug) or type(app["id"]) is not int:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*-of-8i", slug) or type(app["id"]) is not int:
             raise ValueError("invalid App registration")
         yield slug, app["id"]
 

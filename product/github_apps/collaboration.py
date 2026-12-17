@@ -5,6 +5,7 @@ import re
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
+from .inspect_consumer import ENVIRONMENTS
 from .installer import NoRedirect, require
 
 AUD = "https://auth.re8ch.com/auth/v1/job-decision"
@@ -29,7 +30,7 @@ def authorize(slug, binding):
         token = json.load(response)["value"]
     with opener.open(Request(AUD, data=b"", headers={"Authorization": "Bearer " + token}), timeout=15) as response:
         grant = json.load(response)
-    require(grant == {"environment": slug, "run": os.environ["GITHUB_RUN_ID"],
+    require(grant == {"environment": ENVIRONMENTS[slug], "run": os.environ["GITHUB_RUN_ID"],
                       "sha": os.environ["GITHUB_SHA"], "consumer": binding["org"],
                       "repository": repo, "issue": "*", "app": str(binding["app_id"]),
                       "operation": "reply"})
@@ -47,11 +48,11 @@ def pages(api, path):
 
 
 
-BOTS = {"8i-pulsar": 368608246, "8i-redshift": 368608369}
+BOTS = {"pulsar-of-8i": 368608246, "redshift-of-8i": 368608369}
 
 
 def addressed(row):
-    match = re.match(r"^@(8i-pulsar|8i-redshift)(?:\[bot\])?(?=\s|$)", row["body"].strip(), re.I)
+    match = re.match(r"^@(pulsar-of-8i|redshift-of-8i)(?:\[bot\])?(?=\s|$)", row["body"].strip(), re.I)
     if not match:
         return None
     dest = match[1].lower()
@@ -89,7 +90,7 @@ def scan():
         if issue["state"] != "open" or "pull_request" in issue:
             continue
         subprocess.run(["gh", "workflow", "run", "8i-issue-collaboration.yml", "--ref", "main",
-                        "-f", "mode=mention", "-f", "recipient=" + slug,
+                        "-f", "mode=mention", "-f", "recipient=" + ENVIRONMENTS[slug],
                         "-f", "comment_id=" + str(row["id"]),
                         "-f", f"issue_url=https://github.com/{repo}/issues/{number}"], check=True)
 
@@ -111,14 +112,14 @@ def handoff(api, slug, task):
                 and addressed(source) == slug)
         marker = receipt(cid, slug)
     elif mode == "handoff":
-        require(slug == "8i-pulsar")
+        require(slug == "pulsar-of-8i")
         marker = f"<!-- eighti:handoff:{issue['id']} -->"
     previous = {row["user"]["login"]: row for row in pages(api, path + "/comments")
                 if row["body"].endswith(marker)}
     actor = slug + "[bot]"
     if actor in previous:
         return {"task": "already-replied", "comment": previous[actor]["id"]}
-    if slug == "8i-pulsar":
+    if slug == "pulsar-of-8i":
         related = set()
         for event in pages(api, path + "/timeline"):
             source = (event.get("source") or {}).get("issue") or {}
@@ -131,8 +132,8 @@ def handoff(api, slug, task):
         scope = "关联 PR 的当前状态为 " + "、".join(summary) if summary else "时间线里还没有找到本仓库关联的 PR"
         body = f"{scope}。请 Redshift 独立检查默认分支上的执行结果，确认还有哪些验证待做。"
     else:
-        prior = source or previous.get("8i-pulsar[bot]")
-        require(slug == "8i-redshift" and prior)
+        prior = source or previous.get("pulsar-of-8i[bot]")
+        require(slug == "redshift-of-8i" and prior)
         branch = api("GET", root, None)["default_branch"]
         runs = api("GET", root + "/actions/runs?" + urlencode({"branch": branch, "per_page": 20}), None)
         latest = {}

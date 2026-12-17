@@ -12,7 +12,7 @@ func TestDirectory(t *testing.T) {
 	for _, d := range designs {
 		image := SVG(d.name)
 		var node struct{ XMLName xml.Name }
-		if xml.Unmarshal([]byte(image), &node) != nil || node.XMLName.Local != "svg" || seen[image] || SVG("centurion-"+d.name) != image || SVG("8i-"+d.name+"[bot]") != image {
+		if xml.Unmarshal([]byte(image), &node) != nil || node.XMLName.Local != "svg" || seen[image] || SVG("centurion-"+d.name) != image || SVG("8i-"+d.name+"[bot]") != image || SVG(d.name+"-of-8i[bot]") != image {
 			t.Fatal(d.name)
 		}
 		seen[image] = true

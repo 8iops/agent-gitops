@@ -21,13 +21,13 @@ def test_providers_have_distinct_roles():
     providers = [provider("co-security", security_events="write"),
                  provider("co-governance", administration="write", organization_administration="write"),
                  provider("co-delivery", contents="write", actions="write", packages="write"),
-                 provider("8i-pulsar", issues="read", contents="write"),
-                 provider("8i-redshift", issues="write", discussions="write")]
+                 provider("pulsar-of-8i", issues="read", contents="write"),
+                 provider("redshift-of-8i", issues="write", discussions="write")]
     p = plan(providers, "co")
     assert p["ruleset.repository"]["decision_provider"] == "co-security"
     assert p["ruleset.repository"]["candidates"] == ["co-governance"]
     assert p["environment.configure"]["candidates"] == ["co-governance"]
-    assert p["issue.close"]["candidates"] == ["8i-redshift"]
+    assert p["issue.close"]["candidates"] == ["redshift-of-8i"]
     assert p["release.publish"]["candidates"] == ["co-delivery"]
     assert p["wiki.edit"]["requires"] == "wiki_git_push"
     assert not any(row["authorized"] for row in p.values())
@@ -82,19 +82,19 @@ def test_registration_matches_active_role_catalog():
     assert len(request["default_permissions"]) == 22
     assert request["default_permissions"]["members"] == "read"
     assert request["default_events"] == []
-    for slug in ("8i-pulsar", "8i-redshift"):
+    for slug in ("pulsar-of-8i", "redshift-of-8i"):
         assert CATALOG["apps"][slug]["permissions"] == dict(
             request["default_permissions"], metadata="read")
 
 
 def test_agent_task_and_membership_never_imply_unrestricted_delivery():
-    agent = provider("8i-redshift", **blueprint()["agent"])
+    agent = provider("redshift-of-8i", **blueprint()["agent"])
     p = plan([agent], "vendor")
     for action in ("members.read", "agent.task", "issue.fields", "issue.types", "checks.report",
                    "artifact.attest", "agent.variables", "quality.report", "deployment.report",
                    "commit.status", "queue.manage", "repository.variables"):
-        assert p[action]["candidates"] == ["8i-redshift"]
+        assert p[action]["candidates"] == ["redshift-of-8i"]
         assert not p[action]["authorized"]
     for action in ("ruleset.repository", "workflow.edit", "release.publish", "merge"):
         assert not p[action]["candidates"]
-    assert not plan([provider("8i-redshift", agent_tasks="read")], "vendor")["agent.task"]["candidates"]
+    assert not plan([provider("redshift-of-8i", agent_tasks="read")], "vendor")["agent.task"]["candidates"]

@@ -8,7 +8,7 @@ import delivery as d
 class Delivery(unittest.TestCase):
     def setUp(self):
         self.now = dt.datetime.now(dt.timezone.utc)
-        self.body = ' '.join(f'@8i-{role}[bot]' for role in d.ROLES)
+        self.body = ' '.join(f'@{role}-of-8i[bot]' for role in d.ROLES)
         self.policy = dict(issuedAt=self.now.isoformat(),
                            expiresAt=(self.now + dt.timedelta(minutes=4)).isoformat(),
                            providerSandboxId='a' * 32, authorizationId=str(d.uuid.uuid4()),
@@ -47,7 +47,7 @@ class Delivery(unittest.TestCase):
                 d.task(self.policy, dict(source, resource=dict(self.item, **change)), self.now)
         with self.assertRaises(ValueError):
             d.task(self.policy, source, self.now + dt.timedelta(minutes=5))
-        self.item['body'] = '@8i-host[bot]wrong'
+        self.item['body'] = '@host-of-8i[bot]wrong'
         self.policy['bodySHA256'] = d.sha(self.item['body'])
         with self.assertRaises(ValueError):
             d.task(self.policy, source, self.now)

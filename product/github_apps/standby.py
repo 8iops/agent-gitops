@@ -1,6 +1,7 @@
 """Verify enrollment without minting any installation token."""
 import os
 
+from .inspect_consumer import public_slug
 from .hosted import assertion
 from .installer import CATALOG, github_api, require
 
@@ -16,6 +17,6 @@ def verify(slug, api):
 
 
 if __name__ == "__main__":
-    name = os.environ["APP_IDENTITY"]
+    name = public_slug(os.environ["APP_IDENTITY"])
     pem = os.environ.pop("APP_SIGNING_PEM")
     verify(name, github_api(assertion(pem, CATALOG["apps"][name]["id"])))

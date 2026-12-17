@@ -87,8 +87,8 @@ response digest. This is a single approved acknowledgement, not a task queue.
 
 ## Individual Agent Apps
 
-8iops owns the ordinary, cross-organization [Pulsar](https://github.com/apps/8i-pulsar)
-and [Redshift](https://github.com/apps/8i-redshift) registrations. An enterprise
+8iops owns the ordinary, cross-organization [Pulsar](https://github.com/apps/pulsar-of-8i)
+and [Redshift](https://github.com/apps/redshift-of-8i) registrations. An enterprise
 owns its installer. Only the installer needs enterprise organization installations
 write access. Registration and installation are distinct. The installer cannot
 mint new registrations through the organization installations API.

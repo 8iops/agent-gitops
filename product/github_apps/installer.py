@@ -5,7 +5,7 @@ import json
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.error import HTTPError
 
-from product.github_apps.inspect_consumer import CATALOG
+from product.github_apps.inspect_consumer import CATALOG, public_slug
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -45,6 +45,9 @@ class Grant:
     issues: str
     enterprise: str | None = None
     approved_permissions: tuple[tuple[str, str], ...] = ()
+
+    def __post_init__(self):
+        object.__setattr__(self, "slug", public_slug(self.slug))
 
 
 def require(ok):

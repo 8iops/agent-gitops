@@ -4,7 +4,7 @@ from product.github_apps.capabilities import CATALOG, overlay, plan
 
 def test_benchmark_apps_are_not_production_workers():
     fixtures = {s: a for s, a in CATALOG["apps"].items() if a.get("benchmark")}
-    assert set(fixtures) == {"8i-courier", "8i-host", "8i-scout"}
+    assert set(fixtures) == {"courier-of-8i", "host-of-8i", "scout-of-8i"}
     assert len({a["id"] for a in fixtures.values()}) == 3
     assert set(fixtures).isdisjoint(dict(agents(CATALOG)))
     for slug, app in fixtures.items():

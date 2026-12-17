@@ -27,6 +27,7 @@ var designs = []design{
 func SVG(name string) string {
 	name = strings.TrimSpace(strings.ToLower(name))
 	name = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(name, "centurion-"), "8i-"), "[bot]")
+	name = strings.TrimSuffix(name, "-of-8i")
 	h := sha256.Sum256([]byte(name))
 	d := designs[int(h[0])%len(designs)]
 	d.ink = fmt.Sprintf("%02X%02X%02X", h[1]|128, h[2]|96, h[3]|128)
