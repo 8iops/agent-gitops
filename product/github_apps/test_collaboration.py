@@ -19,6 +19,10 @@ class HandoffTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             target({"org": "customer", "repo": "project"}, "https://github.com/other/project/issues/1")
 
+    def test_receipt_survives_rename(self):
+        from product.github_apps.collaboration import receipt
+        self.assertEqual(receipt(42, "pulsar-of-8i"), "<!-- eighti:mention:42:8i-pulsar -->")
+
     def test_address(self):
         from product.github_apps.collaboration import addressed, BOTS
         for a, b in (tuple(BOTS), tuple(reversed(BOTS))):

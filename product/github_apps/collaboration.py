@@ -68,7 +68,8 @@ def addressed(row):
 
 
 def receipt(cid, slug):
-    return f"<!-- eighti:mention:{cid}:{slug} -->"
+    # Existing replies retain their marker even when GitHub renames the author.
+    return f"<!-- eighti:mention:{cid}:{ENVIRONMENTS[slug]} -->"
 
 
 def scan():
