@@ -21,7 +21,7 @@ def test_tenant_api_uses_reviewed_image_and_runtime_discovery_registry():
     )
     pod_spec = deployment["spec"]["template"]["spec"]
     assert pod_spec["imagePullSecrets"] == [{"name": "harbor-registry-pull"}]
-    assert container["image"] == "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:caf86b583aeb64e9b33d6bda18178df6bc6ef857ee9b7325cd05522a83d01e3a"
+    assert container["image"] == "registry.re8ch.com/image/re8ch-tenant-mcp@sha256:d147aabee0cf920c733218c318d9ddeaa5c6a22689c2fc10a8507b2cbe99ac4e"
     # Intentionally omitted during the no-force SSA manager handoff. The live
     # value remains owned by the retired exact manager while this release
     # adopts the reviewed runtime image.
