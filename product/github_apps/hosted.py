@@ -53,49 +53,35 @@ def bind_town(api, binding):
             and re.fullmatch(r"[A-Za-z0-9-]+", enterprise))
     org, repo = os.environ["GITHUB_REPOSITORY"].split("/")
     org_id, repo_id = int(os.environ["GITHUB_REPOSITORY_OWNER_ID"]), int(os.environ["GITHUB_REPOSITORY_ID"])
-    root = f"/enterprises/{enterprise}/apps/organizations/{org}/installations"
-
-    def rows(endpoint):
-        for page in range(1, 101):
-            batch = api("GET", f"{endpoint}?per_page=100&page={page}", None)
-            require(isinstance(batch, list))
-            for item in batch:
-                yield item.get("value", item)
-            if len(batch) < 100:
-                return
-        raise ValueError("incomplete listing")
-
-    installs = list(rows(root))
     receipts = {}
-    for slug in ("8i-courier", "8i-host", "8i-scout"):
-        spec = CATALOG["apps"][slug]
-        matches = [i for i in installs if i["app_slug"].split("/")[-1] == slug or i.get("app_id") == spec["id"]]
-        require(len(matches) == 1)
-        inst = matches[0]
-        require(inst["app_slug"].split("/")[-1] == slug and inst["app_id"] == spec["id"]
-                and inst["permissions"] == spec["permissions"] and not inst.get("suspended_at")
-                and inst["repository_selection"] == "selected" and spec["benchmark"] is True)
-        endpoint = f"{root}/{inst['id']}/repositories"
-        before = {}
-        for row in rows(endpoint):
-            owner, name = row["full_name"].split("/")
-            require(owner == org and name not in before)
-            before[name] = row["id"]
-        require(before.get(repo, repo_id) == repo_id)
-        desired = dict(before, **{repo: repo_id})
-        permissions = tuple((k, v) for k, v in spec["permissions"].items() if k not in ("issues", "metadata"))
-        grant = Grant(org, org_id, slug, spec["id"], inst["client_id"], tuple(desired),
-                      "write", enterprise, permissions)
+    for target in binding["targets"]:
+        grant = Grant(**target["grant"])
+        if grant.org != org or repo not in grant.repositories:
+            continue
+        require(grant.org_id == org_id and grant.enterprise == enterprise and grant.slug not in receipts)
+        before = target["previous"]
+        desired = {**before, repo: repo_id}
+        require(before.get(repo, repo_id) == repo_id and target.get("desired", before) == desired)
+        install = target["installation_id"]
+        endpoint = f"/enterprises/{enterprise}/apps/organizations/{org}/installations/{install}/repositories/add"
+
+        added = False
 
         def bounded(method, path, data):
-            require(method == "GET" or (binding.get("allowed_action") == "bind-town"
-                                        and method == "PATCH" and path == endpoint + "/add"
+            nonlocal added
+            require(method == "GET" or (binding.get("allowed_action") in ("bind-town", "reconcile")
+                                        and method == "PATCH" and path == endpoint
                                         and data == {"repositories": [repo]}))
+            if method == "PATCH":
+                added = True
             return api(method, path, data)
 
-        proof = transition(grant, "repositories", bounded, inst["id"], previous=before, desired=desired)
+        # transition accepts the approved client ID when Enterprise omits app_id.
+        # It checks both immutable identifiers when the response includes both.
+        proof = transition(grant, "repositories", bounded, install, previous=before, desired=desired)
         require(proof["status"] == "verified" and repo in proof["repositories"])
-        receipts[slug] = "selected" if repo in before else "added"
+        receipts[grant.slug] = "added" if added else "selected"
+    require(receipts)
     return {"task": "bind-town", "roles": receipts}
 
 
