@@ -4,7 +4,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [verify, reconcile, roundtrip]
+        options: [verify, reconcile, roundtrip, bind-town]
         default: verify
         required: true
 permissions:
@@ -21,7 +21,7 @@ jobs:
       max-parallel: 1
       fail-fast: false
       matrix:
-        identity: [8i-pulsar, 8i-redshift, 8i-installer]
+        identity: ${{ fromJSON(inputs.action == 'bind-town' && '["8i-installer"]' || '["8i-pulsar","8i-redshift","8i-installer"]') }}
     environment: ${{ matrix.identity }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
