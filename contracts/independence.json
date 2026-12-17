@@ -11,10 +11,7 @@
       "exact-eighti-runtime"
     ],
     "atlantic-mail": [
-      "domain-mail-system",
-      "exact-atlantic-mail-stage",
-      "exact-atlantic-stalwart-token-trust",
-      "stalwart-token-trust-run"
+      "domain-mail-system"
     ],
     "re8ch-host": [
       "domain-ai-operations",

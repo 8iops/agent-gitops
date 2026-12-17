@@ -38,7 +38,7 @@
       "class": "supplier-runtime",
       "targetOwner": "atlantic",
       "phase": 1,
-      "state": "town-frozen"
+      "state": "released"
     },
     {
       "identity": "batch/Job/mail-system/stalwart-token-trust-apply-v1",
@@ -47,7 +47,7 @@
       "class": "supplier-runtime",
       "targetOwner": "atlantic",
       "phase": 1,
-      "state": "town-frozen"
+      "state": "released"
     },
     {
       "identity": "core/ConfigMap/mail-system/atlantic-mail-migration-stage",
@@ -56,7 +56,7 @@
       "class": "supplier-runtime",
       "targetOwner": "atlantic",
       "phase": 1,
-      "state": "town-frozen"
+      "state": "released"
     },
     {
       "identity": "apps/Deployment/mail-system/stalwart-webmail",
@@ -539,9 +539,6 @@
     "clusters/re8ch/stalwart-v01627-production-patch.yaml",
     "clusters/re8ch/stalwart-v1-config-patch.yaml",
     "clusters/re8ch/webmail-session-patch.yaml",
-    "releases/agent-runtime-domain-mail-system/",
-    "releases/agent-runtime-exact-atlantic-mail-stage/",
-    "releases/agent-runtime-exact-atlantic-stalwart-token-trust/",
-    "releases/agent-runtime-exact-atlantic-stalwart-token-trust-run/"
+    "releases/agent-runtime-domain-mail-system/"
   ]
 }
