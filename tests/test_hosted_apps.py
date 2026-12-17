@@ -94,7 +94,17 @@ class InstallTownTests(unittest.TestCase):
             else:
                 return selected[int(path.split("/")[-2])]
 
-        binding = {"enterprise": "example"}
+        targets = []
+        for item in installs:
+            extras = [(k, v) for k, v in item["permissions"].items() if k not in ("metadata", "issues")]
+            grant = dict(org="8iops", org_id=7, slug=item["app_slug"], app_id=item.pop("app_id"),
+                         client_id="client", repositories=["existing", "agent-gitops"],
+                         issues="write", enterprise="example", approved_permissions=extras)
+            targets.append(dict(grant=grant, installation_id=item["id"], previous={"existing": 8},
+                                desired={"existing": 8, "agent-gitops": 9}))
+        binding = {"enterprise": "example", "targets": targets}
+        with self.assertRaises(ValueError):
+            hosted.bind_town(api, dict(binding, targets=[]))
         with self.assertRaises(ValueError):
             hosted.bind_town(api, binding)
         self.assertEqual(writes, [])
@@ -102,6 +112,10 @@ class InstallTownTests(unittest.TestCase):
         for status in ("added", "selected"):
             self.assertEqual(hosted.bind_town(api, binding)["roles"], dict.fromkeys(roles, status))
         self.assertEqual(len(writes), 3)
+        installs[0]["client_id"] = "wrong"
+        with self.assertRaises(ValueError):
+            hosted.bind_town(api, binding)
+        installs[0]["client_id"] = "client"
         installs[0]["app_id"] = 1
         with self.assertRaises(ValueError):
             hosted.bind_town(api, binding)
