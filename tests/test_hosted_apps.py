@@ -63,3 +63,46 @@ class HostedIdentityTests(unittest.TestCase):
         self.assertEqual(transition.call_count, 3)
         self.assertEqual(transition.call_args_list[1].kwargs["desired"], {"keep": 8})
         self.assertEqual(transition.call_args_list[2].kwargs["desired"], baseline)
+
+
+class InstallTownTests(unittest.TestCase):
+    @patch.dict(hosted.os.environ, GITHUB_REPOSITORY="8iops/agent-gitops", GITHUB_REF="refs/heads/main",
+                GITHUB_REPOSITORY_OWNER_ID="7", GITHUB_REPOSITORY_ID="9")
+    def test_additive_only(self):
+        roles = ("8i-courier", "8i-host", "8i-scout")
+        installs = [dict(id=i, app_slug=slug, app_id=hosted.CATALOG["apps"][slug]["id"],
+                         client_id="client", repository_selection="selected",
+                         permissions=hosted.CATALOG["apps"][slug]["permissions"])
+                    for i, slug in enumerate(roles, 1)]
+        target = dict(full_name="8iops/agent-gitops", id=9)
+        selected = {i: [dict(full_name="8iops/existing", id=8)] for i in (1, 2, 3)}
+        writes = []
+
+        def api(method, url, data):
+            path = url.split("?")[0]
+            if method != "GET":
+                self.assertEqual((method, data), ("PATCH", {"repositories": ["agent-gitops"]}))
+                self.assertTrue(path.endswith("/repositories/add"))
+                writes.append(path)
+                selected[int(path.split("/")[-3])].append(target)
+            elif path.endswith("/installations"):
+                return installs
+            elif path.endswith("/installable_organizations"):
+                return [dict(login="8iops", id=7)]
+            elif path.endswith("/accessible_repositories"):
+                return [target, selected[1][0]]
+            else:
+                return selected[int(path.split("/")[-2])]
+
+        binding = {"enterprise": "example"}
+        with self.assertRaises(ValueError):
+            hosted.bind_town(api, binding)
+        self.assertEqual(writes, [])
+        binding["allowed_action"] = "bind-town"
+        for status in ("added", "selected"):
+            self.assertEqual(hosted.bind_town(api, binding)["roles"], dict.fromkeys(roles, status))
+        self.assertEqual(len(writes), 3)
+        installs[0]["app_id"] = 1
+        with self.assertRaises(ValueError):
+            hosted.bind_town(api, binding)
+        self.assertEqual(len(writes), 3)
