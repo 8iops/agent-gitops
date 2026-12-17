@@ -55,9 +55,16 @@ def release_name(namespace):
     name=PREFIX+namespace
     return name if len(name)<=63 else name[:52].rstrip('-')+'-'+hashlib.sha256(name.encode()).hexdigest()[:10]
 
+def handed_over():
+    # Objects the mail handover released keep their prior deferral instead of
+    # being folded into a town domain contract (contracts/mail-handover.json).
+    ledger=json.loads((ROOT/'contracts/mail-handover.json').read_text())
+    return {o['identity'] for o in ledger['objects'] if o['state']=='released'}
+
 def classify(item,reserved):
     ident=object_identity(item)
     if ident in reserved:return 'existing-release-contract'
+    if ident in handed_over():return 'mail-handover-released'
     if is_shared_workload(item):return 'legacy-shared-runtime-frozen'
     if group(item)=='rbac.authorization.k8s.io':return 'platform-owned-rbac'
     if item['kind']=='Job':return 'one-shot-job-platform-owned'
