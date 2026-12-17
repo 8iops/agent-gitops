@@ -107,3 +107,24 @@ def test_no_legacy_or_public_socket(live):
     with pytest.raises(ValueError):
         tenant_metadata(**options)
     assert not requests
+
+
+def test_jmap_opt_in_uses_the_same_permit_and_commitment(live):
+    options, _, _, _, applied, requests = live
+    tools, model, mail = tenant_metadata(**options, include_jmap=True)
+    assert [r['hostname'] for r in (tools, model, mail)] == [HOST, MODEL_HOST, JMAP_HOST]
+    assert mail == dict(hostname=JMAP_HOST, port=443, addresses=applied['resolvedHosts'][JMAP_HOST],
+                        expiresAt=applied['resolutionExpiresAt'], policyHash=MODEL_POLICY_HASH,
+                        resolutionHash=applied['resolutionHash'])
+    assert len(requests) == 2
+    assert requests[0] == requests[1]
+
+
+def test_jmap_rejects_changed_addresses_and_implicit_opt_in(live):
+    options, _, _, _, applied, requests = live
+    with pytest.raises(ValueError):
+        tenant_metadata(**options, include_jmap='false')
+    assert not requests
+    applied['resolvedHosts'][JMAP_HOST] = ['1.0.0.1']
+    with pytest.raises(ValueError, match='resolution commitment'):
+        tenant_metadata(**options, include_jmap=True)

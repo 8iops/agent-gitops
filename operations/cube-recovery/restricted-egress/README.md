@@ -249,8 +249,12 @@ name)` to the current TenantServiceInstance GET, `list_sandboxes()` to the live
 provider list, and `read_applied(sandbox)` to the authenticated native response
 for that sandbox. Never take readers, socket paths or authority evidence from
 event payloads or guest files. An exception denies projection. Discard any
-previous records on failure. Use only the tools and model records up to their
-native expiry. This read-only adapter installs no network policy or credentials.
+previous records on failure. Default callers still receive tools and model records in
+that order. For mailbox tasks, the trusted provider can pass
+`include_jmap=True` to append a third record for `id.re8ch.com` under the
+same applied policy and resolution commitment. Project only that record to
+`/root/.re8ch/jmap-endpoint.json` through the private guest file sink.
+Use each record only until its native expiry. A dial record grants no mail scope. This read-only adapter installs no network policy or credentials.
 Aurora continues to use its separate fixed CLI.
 
 ## Replacement node review

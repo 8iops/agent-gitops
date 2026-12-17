@@ -8,7 +8,7 @@ import stat
 from datetime import datetime, timezone
 from pathlib import Path
 
-from resolution import HOST, MODEL_HOST, SANDBOX, _metadata
+from resolution import HOST, JMAP_HOST, MODEL_HOST, SANDBOX, _metadata
 
 
 def _permit(path, query):
@@ -59,8 +59,10 @@ def _live(read_instance, list_sandboxes, namespace, name, query):
 
 
 def tenant_metadata(*, permit_socket, read_instance, list_sandboxes, read_applied,
-                    namespace, name, tenant, subject, authorization_id, runtime_uid, sandbox):
-    """Read only tools and model dial records. Never return permit or provider data."""
+                    namespace, name, tenant, subject, authorization_id, runtime_uid, sandbox, include_jmap=False):
+    """Return tools and model, optionally followed by the same proof's JMAP record."""
+    if type(include_jmap) is not bool:
+        raise ValueError("explicit JMAP selection required")
     query = dict(p_id=authorization_id, p_subject=subject, p_runtime=runtime_uid,
                  p_sandbox=sandbox, p_tenant=tenant)
     if not all(isinstance(x, str) and x.strip() for x in (*query.values(), namespace, name)) or (
@@ -84,7 +86,8 @@ def tenant_metadata(*, permit_socket, read_instance, list_sandboxes, read_applie
     response = read_applied(sandbox)
     expiry = min(expiry, check())
     now = datetime.now(timezone.utc)
-    records = [_metadata(response, sandbox, now, host, "agent-model") for host in (HOST, MODEL_HOST)]
+    hosts = (HOST, MODEL_HOST, JMAP_HOST) if include_jmap else (HOST, MODEL_HOST)
+    records = [_metadata(response, sandbox, now, host, "agent-model") for host in hosts]
     if datetime.fromisoformat(records[0]["expiresAt"].replace("Z", "+00:00")) > expiry:
         raise ValueError("resolution outlives tenant permit")
     return records
