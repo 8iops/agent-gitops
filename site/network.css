@@ -30,9 +30,14 @@ re8ch-footer > footer.re8ch-footer {
   display: block;
   width: 100%;
   min-width: 0;
+  max-width: none;
   margin: 0;
 }
 re8ch-footer .re8ch-footer__inner {
   width: 100%;
   min-width: 0;
+  max-width: none;
+}
+re8ch-footer .product-directory [data-product-id] span {
+  margin-inline: 0;
 }
