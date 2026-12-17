@@ -107,7 +107,7 @@
     },
     {
       "identity": "batch/CronJob/mail-system/stalwart-tls-reloader",
-      "reason": "existing-release-contract"
+      "reason": "mail-handover-released"
     },
     {
       "identity": "batch/Job/ai-operations/re8ch-owner-pilot-workspace-v4",

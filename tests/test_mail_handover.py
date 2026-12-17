@@ -18,7 +18,12 @@ def contract_identities():
     found = {}
     for entry in LEDGER['objects']:
         found.setdefault(entry['contract'], set())
-    for contract in found:
+    for contract in list(found):
+        if not (ROOT / contract).exists():
+            # A fully released contract is deleted; it must not still list live objects.
+            assert all(e['state'] == 'released' for e in LEDGER['objects'] if e['contract'] == contract), contract
+            del found[contract]
+            continue
         spec = yaml.safe_load((ROOT / contract).read_text())['spec']
         release = ROOT / spec['source']['path']
         identities = set()
