@@ -24,3 +24,15 @@ html,body{overflow-x:clip}
 :root[data-theme=dark] :is(.button,.step,.links a:first-child){color:#102520}
 :root[data-theme=dark] .customer .badge{color:var(--ink)}
 .grid>*{min-width:0;overflow-wrap:anywhere}#tasks article{padding:18px}#tasks h3{font-size:1rem}#agent,#state,#clear,#refresh{font:inherit;padding:.32rem .7rem;border:1px solid var(--line);border-radius:6px;color:var(--ink);background:var(--paper)}
+
+/* Keep the shared gallery independent of the legacy flex footer. */
+re8ch-footer > footer.re8ch-footer {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+re8ch-footer .re8ch-footer__inner {
+  width: 100%;
+  min-width: 0;
+}
