@@ -1198,7 +1198,7 @@
                           "oneOf": [
                             {
                               "type": "string",
-                              "pattern": "^(github:(pr|run):|agenttown:(run|task):|workorder:)[^\\s]{1,240}$"
+                              "pattern": "^(github:(pr|run):|agenttown:(run|task):|workorder:)[!-~]{1,240}$"
                             },
                             {
                               "type": "null"
@@ -1368,7 +1368,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^(github:(pr|run):|agenttown:(run|task):|workorder:)[^\\s]{1,240}$"
+              "pattern": "^(github:(pr|run):|agenttown:(run|task):|workorder:)[!-~]{1,240}$"
             }
           }
         ]
@@ -4125,7 +4125,7 @@
                   "oneOf": [
                     {
                       "type": "string",
-                      "pattern": "^(github:(pr|run):|agenttown:(run|task):|workorder:)[^\\s]{1,240}$"
+                      "pattern": "^(github:(pr|run):|agenttown:(run|task):|workorder:)[!-~]{1,240}$"
                     },
                     {
                       "type": "null"

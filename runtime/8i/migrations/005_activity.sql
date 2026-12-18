@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS eighti.agent_activity_events (
   error_class TEXT CHECK (error_class IS NULL OR error_class ~ '^[a-z0-9][a-z0-9_.-]{0,63}$'),
   latency_ms INTEGER CHECK (latency_ms IS NULL OR latency_ms BETWEEN 0 AND 86400000),
   attempt_seq INTEGER CHECK (attempt_seq IS NULL OR attempt_seq BETWEEN 1 AND 1000000),
-  work_ref TEXT CHECK (work_ref IS NULL OR work_ref ~ '^(github:(pr|run):|agenttown:(run|task):|workorder:)[^\s]{1,240}$'),
+  work_ref TEXT CHECK (work_ref IS NULL OR work_ref ~ '^(github:(pr|run):|agenttown:(run|task):|workorder:)[!-~]{1,240}$'),
   occurred_at TIMESTAMPTZ NOT NULL,
   recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

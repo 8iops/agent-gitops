@@ -32,7 +32,7 @@ var (
 	activityHarness  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 	activityTool     = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 	activityError    = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
-	activityWorkRef  = regexp.MustCompile(`^(github:(pr|run):|agenttown:(run|task):|workorder:)[^\s]{1,240}$`)
+	activityWorkRef  = regexp.MustCompile(`^(github:(pr|run):|agenttown:(run|task):|workorder:)[!-~]{1,240}$`)
 	activityKinds    = map[string]bool{"tool_call": true, "task_start": true, "task_end": true, "handoff": true, "review": true, "error": true}
 	activityOutcomes = map[string]bool{"ok": true, "error": true, "denied": true, "timeout": true, "cancelled": true}
 )
