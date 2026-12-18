@@ -1,0 +1,149 @@
+# Owner ChatGPT sign-in lane: official Codex App Server on the owner's own plan,
+# internal work orders only. One Pod, one volume, one serialized stream.
+# The owner seeds CODEX_HOME/auth.json once (see docs/AGENT-TOWN-OWNER-CODEX.md);
+# Codex refreshes it in place. No API key, Secret or cluster credential here.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-town-owner-codex
+  namespace: tenant-infrastructure
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: agent-town-owner-codex
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: agent-town-owner-codex
+        saas.re8ch.com/tenant: platform
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                - r640
+      automountServiceAccountToken: false
+      serviceAccountName: agent-town-owner-codex
+      shareProcessNamespace: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+      - name: harbor-registry-pull
+      initContainers:
+      - name: await-owner-sign-in
+        image: ghcr.io/8iops/agent-town-runtime@sha256:d2e2243f1cc287be73fe917d140e020e0faf7edd7d9441aca730a31ede8e7e19
+        command:
+        - python3
+        - -c
+        - "import os,pathlib,time\np=pathlib.Path('/state/owner/auth.json')\np.parent.mkdir(mode=0o700,exist_ok=True)\nwhile not p.is_file(): time.sleep(15)\nos.chmod(p,0o600)"
+        securityContext:
+          runAsUser: 10001
+          runAsGroup: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {cpu: 100m, memory: 64Mi}
+        volumeMounts:
+        - name: owner-home
+          mountPath: /state
+      containers:
+      - name: owner-codex
+        image: ghcr.io/8iops/agent-town-runtime@sha256:d2e2243f1cc287be73fe917d140e020e0faf7edd7d9441aca730a31ede8e7e19
+        env:
+        - name: CODEX_HOME
+          value: /state/owner
+        - name: AGENT_TOWN_MODEL_AUTH
+          value: chatgpt-account
+        - name: AGENT_TOWN_AGENT_REF
+          value: owner-codex
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.1-sol
+        - name: AGENT_TOWN_COLLEAGUE_EXPIRES_AT
+          value: "2026-12-09T00:38:00Z"
+        - name: HTTP_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: HTTPS_PROXY
+          value: http://identity-egress.egress-fabric.svc.cluster.local:17893
+        - name: NO_PROXY
+          value: 127.0.0.1,localhost
+        securityContext:
+          runAsUser: 10001
+          runAsGroup: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests: {cpu: 500m, memory: 2Gi}
+          limits: {cpu: '4', memory: 8Gi}
+        volumeMounts:
+        - name: owner-home
+          mountPath: /state
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: owner-home
+        persistentVolumeClaim:
+          claimName: agent-town-owner-codex-home
+      - name: tmp
+        emptyDir: {sizeLimit: 1Gi}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-town-owner-codex
+  namespace: tenant-infrastructure
+spec:
+  podSelector:
+    matchLabels:
+      app: agent-town-owner-codex
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress: []
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: advanced-fabric-doh
+    - ipBlock:
+        cidr: 10.43.0.10/32
+    ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: egress-fabric
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: identity-egress
+    ports:
+    - port: 17893
+      protocol: TCP
