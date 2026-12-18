@@ -1,0 +1,103 @@
+package eighti
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestPostgreSQLInbox(t *testing.T) {
+	ctx := context.Background()
+	dsn, admin := os.Getenv("EIGHTI_TEST_DATABASE_URL"), os.Getenv("EIGHTI_TEST_ADMIN_DATABASE_URL")
+	if dsn == "" || admin == "" {
+		t.Skip("disposable PostgreSQL required")
+	}
+	db, err := sql.Open("pgx", admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var name string
+	if db.QueryRow("SELECT current_database()").Scan(&name) != nil || name != "eighti_test" {
+		t.Fatal("disposable database required")
+	}
+	r, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if r.s.db.QueryRow("SELECT current_database()").Scan(&name) != nil || name != "eighti_test" {
+		t.Fatal("disposable database required")
+	}
+	_, err = db.Exec(`INSERT INTO eighti.inbox_routes VALUES('fixture','route','bob','private-thread',now()+interval '1 hour');
+ INSERT INTO eighti.inbox_grants VALUES ('fixture','route','alice',now()+interval '1 hour')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	r.routes(mux, authFunc(func(_ context.Context, s string) (Principal, error) {
+		org, sub, _ := strings.Cut(s, "/")
+		return Principal{Organization: org, Subject: sub, Role: "viewer"}, nil
+	}))
+	call := func(path, who, body string, status int) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest("POST", "/v1/inbox/"+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+who)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Fatalf("%s %d %s", path, w.Code, w.Body)
+		}
+		var out struct{ Result map[string]any }
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Result
+	}
+	const send = `{"routeRef":"route","requestKey":"key","body":"hello"}`
+	const list = `{"routeRef":"route"}`
+	call("send", "other/alice", send, 403)
+	call("send", "fixture/bob", send, 403)
+	call("send", "fixture/alice", strings.Replace(send, "route\"", "presence_123\"", 1), 403)
+	call("send", "fixture/alice", strings.Replace(send, "{", `{"sender":"bob",`, 1), 400)
+	first := call("send", "fixture/alice", send, 200)
+	if first["ackedAt"] != nil || call("send", "fixture/alice", send, 200)["messageRef"] != first["messageRef"] {
+		t.Fatal("unstable receipt")
+	}
+	call("send", "fixture/alice", strings.Replace(send, "hello", "bye", 1), 409)
+	for _, who := range []string{"other/bob", "fixture/alice"} {
+		if len(call("list", who, list, 200)["messages"].([]any)) != 0 {
+			t.Fatal("unauthorized read")
+		}
+	}
+	items := call("list", "fixture/bob", list, 200)["messages"].([]any)
+	if len(items) != 1 {
+		t.Fatal("expected one pending message")
+	}
+	m := items[0].(map[string]any)
+	if m["threadRef"] != "private-thread" || m["sender"] != "alice" || m["body"] != "hello" {
+		t.Fatal("incorrect attribution")
+	}
+	ack := `{"routeRef":"route","messageRef":"` + first["messageRef"].(string) + `"}`
+	call("ack", "fixture/alice", ack, 404)
+	at := call("ack", "fixture/bob", ack, 200)["ackedAt"]
+	if at == nil || at != call("ack", "fixture/bob", ack, 200)["ackedAt"] || at != call("send", "fixture/alice", send, 200)["ackedAt"] {
+		t.Fatal("receipt changed")
+	}
+	if len(call("list", "fixture/bob", list, 200)["messages"].([]any)) != 0 {
+		t.Fatal("acknowledged message remained pending")
+	}
+	if _, err = db.Exec("UPDATE eighti.inbox_grants SET expires_at=now() WHERE tenant='fixture'"); err != nil {
+		t.Fatal(err)
+	}
+	call("send", "fixture/alice", send, 403)
+	var leaked bool
+	if err = db.QueryRow("SELECT EXISTS (SELECT 1 FROM eighti.operations WHERE path LIKE '/v1/inbox/%' AND response::text LIKE '%private-thread%')").Scan(&leaked); err != nil || leaked {
+		t.Fatal("unexpected operation payload", err)
+	}
+}

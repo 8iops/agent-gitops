@@ -101,7 +101,7 @@ func (r *Runtime) endpoint(auth Authenticator, handler func(context.Context, *ht
 			e = errors.New(code)
 		}
 		storedResult := result
-		if req.URL.Path == "/v1/catalog/invoke" {
+		if req.URL.Path == "/v1/catalog/invoke" || strings.HasPrefix(req.URL.Path, "/v1/inbox/") {
 			storedResult = map[string]any{"outputRetained": false}
 		}
 		outcome, _ := json.Marshal(Response{OperationID: id, Result: storedResult, Error: func() *APIError {
@@ -128,6 +128,7 @@ func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 	r.stalwartRoutes(mux, auth)
 	r.connectionRoutes(mux, auth)
 	r.presenceRoutes(mux, auth)
+	r.inboxRoutes(mux, auth)
 	r.activityRoutes(mux, auth)
 	mux.Handle("POST /v1/meta/operations", r.endpoint(r.metaAuthenticator(auth), r.metaOperation))
 	r.catalogLifecycleRoutes(mux, auth)
