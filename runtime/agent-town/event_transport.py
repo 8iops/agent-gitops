@@ -214,6 +214,9 @@ def checkpoint(root,m,e):
    clean={k:v for k,v in r.items() if k in strings and isinstance(v,str) and len(v)<=1024}
    for k in ('provider_budget_stopped','has_changes'):
     if k in r:need(type(r[k]) is bool);clean[k]=r[k]
+   if 'rest_seconds' in r:
+    need(type(r['rest_seconds']) is int and 1<=r['rest_seconds']<=86400)
+    clean['rest_seconds']=r['rest_seconds']
    if 'token_usage' in r:clean['token_usage']=usage(r['token_usage'])
    if r.get('status') in {'completed','failed'} and all(HEX.fullmatch(str(r.get(k,''))) for k in ('report_sha256','patch_sha256')):
     for suffix,k in (('.report.md','report_sha256'),('.patch','patch_sha256')):need(sha(read_at(records,m['eventSHA']+suffix,512*1024))==r[k])

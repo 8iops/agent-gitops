@@ -7,6 +7,9 @@ from pathlib import Path
 import re
 import stat
 import threading
+import time
+import math
+from email.utils import parsedate_to_datetime
 import urllib.error
 import urllib.request
 
@@ -80,6 +83,19 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def retry_seconds(header, fallback):
+    value = (header or '').strip()
+    if re.fullmatch(r'[0-9]{1,10}', value):
+        return max(1, int(value))
+    try:
+        deadline = parsedate_to_datetime(value)
+        if deadline.tzinfo:
+            return max(1, math.ceil(deadline.timestamp() - time.time()))
+    except (TypeError, ValueError, OverflowError, OSError):
+        pass
+    return fallback
+
+
 class Relay:
     def __init__(self):
         self.endpoint_file = os.environ['RE8CH_MODEL_ENDPOINT_FILE']
@@ -88,10 +104,18 @@ class Relay:
             raise ValueError('selected organization model route required')
         self.transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(), FixedHTTPSHandler(MODEL_HOST, self.endpoint_file))
         self.exhausted = threading.Event()
+        self.lock = threading.Lock()
+        self.retry_at = 0
+        self.backoff = 1
 
     def request(self, body):
         if self.exhausted.is_set():
             raise ValueError('model budget admission stopped')
+        with self.lock:
+            remaining = math.ceil(self.retry_at - time.monotonic())
+            if remaining > 0:
+                raise urllib.error.HTTPError(UPSTREAM, 429, 'rate limited',
+                                             {'Retry-After': str(remaining)}, None)
         _, native_expiry = lease(self.endpoint_file, MODEL_HOST)
         key, credential_expiry, authorization = credential()
         admission = min(native_expiry, credential_expiry)
@@ -108,12 +132,20 @@ class Relay:
         try:
             response = self.transport.open(request, timeout=120)
         except urllib.error.HTTPError as e:
+            if e.code == 429:
+                with self.lock:
+                    delay = retry_seconds((e.headers or {}).get('Retry-After'), self.backoff)
+                    self.retry_at = max(self.retry_at, time.monotonic() + delay)
+                    self.backoff = min(60, self.backoff * 2)
+                    e.hdrs = {'Retry-After': str(delay)}
             if e.code == 402:
                 self.exhausted.set()
             e.close()
             raise
         if response.headers.get_content_type() not in ('application/json', 'text/event-stream'):
             response.close(); raise ValueError('unsupported model response')
+        with self.lock:
+            self.backoff = 1
         return response, key, min(admission, getattr(response, 'controlled_expires_at', admission)), authorization
 
 
@@ -122,12 +154,14 @@ def handler(relay):
         def log_message(self, *args):
             pass
 
-        def error(self, status, *, upstream_missing=False):
+        def error(self, status, *, upstream_missing=False, retry_after=None):
             detail = {'message': 'model relay admission unavailable', 'type': 'model_relay_boundary'}
             if upstream_missing:
                 detail.update(code='model_upstream_not_found', message='model upstream returned 404')
             body = json.dumps({'error': detail}).encode()
             self.send_response(status); self.send_header('Content-Type', 'application/json')
+            if status == 429:
+                self.send_header('Retry-After', str(retry_seconds(retry_after, 1)))
             self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
 
         def do_POST(self):
@@ -144,7 +178,7 @@ def handler(relay):
                 response, key, deadline, authorization = relay.request(body)
             except urllib.error.HTTPError as e:
                 self.error(e.code if e.code in (400, 401, 402, 403, 404, 429) else 502,
-                           upstream_missing=e.code == 404)
+                           upstream_missing=e.code == 404, retry_after=(e.headers or {}).get('Retry-After'))
                 return
             except Exception:
                 self.error(503); return
