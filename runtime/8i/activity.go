@@ -92,7 +92,7 @@ func (r *Runtime) activityRoutes(mux *http.ServeMux, auth Authenticator) {
 		for _, ev := range in.Events {
 			// Retried deliveries keep the first row; event ids are caller-generated nonces.
 			res, e := tx.ExecContext(ctx, `INSERT INTO eighti.agent_activity_events(event_id,tenant,subject,agent_ref,harness,kind,tool_name,activity_category,outcome,error_class,latency_ms,attempt_seq,work_ref,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(event_id) DO NOTHING`,
-				ev.EventID, p.Organization, p.Subject, ref, ev.Harness, ev.Kind, ev.ToolName, ev.ActivityCategory, ev.Outcome, ev.ErrorClass, asInt(ev.LatencyMs), asInt(ev.AttemptSeq), ev.WorkRef, ev.OccurredAt)
+				ev.EventID, p.Organization, p.Subject, ref, ev.Harness, ev.Kind, ev.ToolName, ev.ActivityCategory, ev.Outcome, ev.ErrorClass, asInt(ev.LatencyMs), asInt(ev.AttemptSeq), ev.WorkRef, ev.OccurredAt.UTC())
 			if e != nil {
 				return nil, e
 			}
