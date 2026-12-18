@@ -308,6 +308,23 @@ def guest_source(task):
                              str(task.get("sourceUrl") or "")) is not None)
 
 
+def schedule_rest(result):
+    seconds = result.get('rest_seconds')
+    if type(seconds) is int and 1 <= seconds <= 86400:
+        atomic(STATE / (event_id(AGENT, CHANNEL) + '.wake'),
+               {'until': time.time() + seconds})
+
+
+def resting():
+    path = STATE / (event_id(AGENT, CHANNEL) + '.wake')
+    if not path.exists():
+        return False
+    if time.time() < json.loads(path.read_text())['until']:
+        return True
+    path.unlink()
+    return False
+
+
 def cycle():
     guest = AGENT in GUEST_CHANNELS
     if guest:
@@ -319,6 +336,9 @@ def cycle():
     if managed_transport():
         managed_credentials()
     STATE.mkdir(parents=True, exist_ok=True)
+    if resting():
+        heartbeat()
+        return False
     tasks = rpc('agent_bulletin_for_agent', {'p_agent_ref': AGENT, 'p_channel_ref': CHANNEL}) or []
     now = dt.datetime.now(dt.timezone.utc)
     for task in tasks:
@@ -384,6 +404,8 @@ def cycle():
             evidence.append('urn:sha256:' + result['report_sha256'])
         action = result_action(task, result)
         transition(task, action, evidence)
+        if action == 'complete':
+            schedule_rest(result)
         if guest and action == 'complete':
             checkpoint['completed_guest'] = AGENT
         checkpoint['result_applied'] = True
