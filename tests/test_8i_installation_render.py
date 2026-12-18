@@ -71,7 +71,7 @@ def test_bad_customer_inputs_fail_closed(mutation):
 
 def test_runtime_lock_qualifies_only_core_installation_not_all_business_features():
     lock = json.loads((ROOT / "modules/8i/runtime.lock.json").read_text())
-    assert lock["runtimeArtifact"]["sourceRevision"] == "2515b055ee3bb7f40b41f98fe2c63c849cabb056"
+    assert lock["runtimeArtifact"]["sourceRevision"] == "d61bd71740edbbd407d0cdbfd256e8335dc9beb9"
     assert lock["installationProfiles"]["core"]["installPermitted"]
     assert not lock["installationProfiles"]["stalwart"]["installPermitted"]
     assert not lock["installationProfiles"]["agenttown"]["installPermitted"]
@@ -167,18 +167,33 @@ def test_provider_snapshot_refuses_ambiguous_or_unbounded_bindings(mutation):
 def test_promoted_artifact_keeps_platform_execution_and_contract_evidence_separate():
     import hashlib
     lock=json.loads((ROOT/"modules/8i/runtime.lock.json").read_text())
-    assert lock['runtimeArtifact']['image']=='ghcr.io/8iops/8i-runtime@sha256:7d037106a8b4ad8af98032bdb1517f93c5f296e9b20537e7a76d7e349c154137'
+    assert lock['runtimeArtifact']['image']=='ghcr.io/8iops/8i-runtime@sha256:67c63ec62512b8da0f63467493ea71074641dfd16fdf3be3b9a736913b478a47'
     assert lock['artifactVerification']['subjectDigest']==lock['runtimeArtifact']['image'].split('@')[1]
     assert lock['artifactVerification']['sourceRevision']==lock['runtimeArtifact']['sourceRevision']
     assert lock['runtimeInterface']['custodySnapshotVersion']==1
     assert 'candidateTarget' not in lock
-    assert lock['platformQualification']['linux/arm64']['publishedContainerExecutionVerified']
-    assert not lock['platformQualification']['linux/amd64']['publishedContainerExecutionVerified']
+    assert lock["runtimeInterface"]["requiredDatabaseMigrations"]==[
+        "001_product.sql", "002_presence.sql", "003_catalog.sql",
+        "004_meta.sql", "005_activity.sql", "006_inbox.sql",
+    ]
+    for migration in lock["runtimeInterface"]["requiredDatabaseMigrations"]:
+        assert (ROOT/"runtime/8i/migrations"/migration).is_file()
+    expected_children = {
+        "linux/amd64": "sha256:247ad7a63e39576abf09413963c772b90cd5a16f9a54569b93201246fc0bafce",
+        "linux/arm64": "sha256:bd543f6061b90137d0aeb817fff84b40d415185dbce514c3da418386b58b0327"
+    }
+    assert set(lock["platformQualification"]) == set(expected_children)
+    for platform, child in lock["platformQualification"].items():
+        assert child["manifestDigest"] == expected_children[platform]
+        assert child["artifactVerified"]
+        assert not child["publishedContainerExecutionVerified"]
+        assert child["postInstallAcceptanceRequired"]
     assert set(lock['installationProfiles']['core']['supportedPlatforms'])==set(lock['platformQualification'])
     assert lock['installationProfiles']['core']['postInstallAcceptanceRequired']
     for family,file in [('core','runtime/8i/openapi.json'),('provider','runtime/8i/stalwart-openapi.json')]:
         data=json.loads((ROOT/file).read_text());sha=hashlib.sha256(json.dumps(data,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
         assert lock['runtimeInterface']['openAPIContracts'][family]['canonicalJSONSHA256']==sha
+        assert lock['runtimeInterface']['openAPIContracts'][family]['operations']==sum(map(len,data['paths'].values()))
     for which in ['a','b']:
         rendered=renderer.render(binding(which))
         assert rendered['installation']['activationPermitted'] and not rendered['installation']['businessVerified']

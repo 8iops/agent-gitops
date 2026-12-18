@@ -120,30 +120,37 @@ reviewed artifact profile remains unqualified even when its schema is supported.
 
 ## Promoted artifact and evidence scope
 
-The default lock and both examples point to the already published multiarch core
-artifact from producer source `2515b055ee3bb7f40b41f98fe2c63c849cabb056`.
-Its exact publisher workflow, source, index and both child configurations were
-verified at release time. This promotion does not rebuild the runtime or make the
-promotion commit its binary source. The lock records the exact 21-core/20-provider
-OpenAPI contract digests and custody snapshot interface version1.
+The runtime lock and both installation examples use the immutable image from
+[release 50410379973](https://github.com/8iops/agent-gitops/actions/runs/50410379973),
+built from `d61bd71740edbbd407d0cdbfd256e8335dc9beb9`. The release records
+the index digest and its Linux amd64 and arm64 children. The contract covers
+29 core operations, 21 provider operations and custody snapshot version 1.
 
-`platformQualification` separates artifact verification from actual container
-execution: the arm64 container completed an independent native customer lifecycle,
-real OIDC API use and persisted-record recovery after explicit revoke/reinstall.
-The new amd64 child/config/provenance were verified; this acceptance batch did not
-execute that container leaf. Both may be installed, and both still require each
-customer's post-install acceptance. This is not automatic full-feature qualification.
-Runtime platform evidence does not qualify a CLI distribution: the native macOS
-arm64 lifecycle used a build from the exact reviewed CLI source. The official CLI
-package is Linux amd64; additional native package platforms are tracked in #721.
+Verify actual execution and authenticated business behavior on the selected
+platform after installation. This release has no customer execution evidence
+for either child. The optional Stalwart and Agenttown installation profiles
+remain disabled.
 
-Apply the product-owned database migrations 001/002/003 with the customer's scoped
-migration identity before this artifact. The runtime requires that schema and
-uses a separate DML identity; it does not perform DDL or import a host catalog.
-Short-lived upstream credentials require their own renewal. Preserving a credential
-Secret or recreating Ready Pods does not renew an expired upstream bearer. Optional
-Stalwart/Agenttown component installation profiles and their remaining qualification
-gaps stay closed; a configured provider adapter is not component lifecycle acceptance.
+## Database prerequisites
+
+Apply each pending migration in `runtime/8i/migrations` from 001 through 006,
+in order, using the customer's migration identity. Record completed migrations
+before upgrading because 004 creates tables without a replay guard. Keep DDL
+and grant administration separate from the runtime role. Check inherited and
+default privileges as well as direct grants.
+
+| Migration | Runtime privileges on new tables | Installation authority |
+| --- | --- | --- |
+| 004_meta.sql | SELECT on `meta_instances`. SELECT, INSERT and UPDATE on `meta_objects`. | Provision the instance and its authorized Catalog binding before enabling Meta. |
+| 005_activity.sql | SELECT and INSERT on `agent_activity_events`. | Keep the activity ledger append-only for the runtime. |
+| 006_inbox.sql | SELECT on `inbox_routes` and `inbox_grants`. SELECT and INSERT on `inbox_messages`, with UPDATE restricted to `acked_at`. | Bind the tenant, recipient, agent, label and expiry to an immutable route. Grant each sender a separate expiry. |
+
+Direct Agent routes use kind `agent` and an empty `thread_ref`. A `thread`
+route requires a verified thread binding. Expire old routes before replacing
+them. A reply requires an authorized route back to the sender. Verify a
+recipient-only inbox read, acknowledgment and sender receipt in each customer
+installation before relying on delivery. A receipt alone does not establish
+that the recipient ran a model or completed work.
 
 ## Optional customer provider snapshot
 

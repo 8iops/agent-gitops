@@ -1,8 +1,8 @@
 {
   "runtimeArtifact": {
-    "image": "ghcr.io/8iops/8i-runtime@sha256:7d037106a8b4ad8af98032bdb1517f93c5f296e9b20537e7a76d7e349c154137",
+    "image": "ghcr.io/8iops/8i-runtime@sha256:67c63ec62512b8da0f63467493ea71074641dfd16fdf3be3b9a736913b478a47",
     "producerRepository": "8iops/agent-gitops",
-    "sourceRevision": "2515b055ee3bb7f40b41f98fe2c63c849cabb056"
+    "sourceRevision": "d61bd71740edbbd407d0cdbfd256e8335dc9beb9"
   },
   "producerRepository": "8iops/agent-gitops",
   "runtimeInterface": {
@@ -26,7 +26,10 @@
     "requiredDatabaseMigrations": [
       "001_product.sql",
       "002_presence.sql",
-      "003_catalog.sql"
+      "003_catalog.sql",
+      "004_meta.sql",
+      "005_activity.sql",
+      "006_inbox.sql"
     ],
     "openAPIContracts": {
       "core": {
@@ -45,19 +48,20 @@
     "Customer-specific authenticated business acceptance remains mandatory; one independent customer acceptance does not qualify other customer configurations",
     "Stalwart customer component, credential lifecycle and data preservation acceptance remain incomplete",
     "Agenttown customer component lifecycle acceptance remains incomplete",
-    "The source interface includes operateMeta. The pinned release predates this extension. Require a verified replacement image, migration 004 and an authorized Catalog binding before enabling it."
+    "Meta requires an authorized Catalog binding.",
+    "Inbox delivery requires explicit recipient routes and sender grants. Both platform images require fresh execution evidence."
   ],
   "sourceEvidence": "No tenant-mcp/shared host runtime may be installed as the 8i product.",
   "schemaVersion": 2,
   "artifactVerification": {
     "verified": true,
     "method": "gh attestation verify",
-    "subjectDigest": "sha256:7d037106a8b4ad8af98032bdb1517f93c5f296e9b20537e7a76d7e349c154137",
-    "sourceRevision": "2515b055ee3bb7f40b41f98fe2c63c849cabb056",
+    "subjectDigest": "sha256:67c63ec62512b8da0f63467493ea71074641dfd16fdf3be3b9a736913b478a47",
+    "sourceRevision": "d61bd71740edbbd407d0cdbfd256e8335dc9beb9",
     "signerWorkflow": "8iops/agent-gitops/.github/workflows/8i-runtime-release.yml",
     "sourceRef": "refs/heads/main",
     "scope": "Reviewed release-time provenance and exact two-platform manifest verified; CLI checks locked consistency and does not verify OCI online on every installation",
-    "verificationRun": "https://github.com/8iops/agent-gitops/actions/runs/47706464919"
+    "verificationRun": "https://github.com/8iops/agent-gitops/actions/runs/50410379973"
   },
   "installationProfiles": {
     "core": {
@@ -85,17 +89,17 @@
   },
   "platformQualification": {
     "linux/amd64": {
-      "manifestDigest": "sha256:f00535b410b551bb71606c8d3e9f5a9b604ec9113f6f0ea3cc7a7729c104df94",
+      "manifestDigest": "sha256:247ad7a63e39576abf09413963c772b90cd5a16f9a54569b93201246fc0bafce",
       "artifactVerified": true,
       "publishedContainerExecutionVerified": false,
-      "acceptanceScope": "Published child architecture/config and provenance verified; this batch did not execute this container leaf",
+      "acceptanceScope": "Attested index and platform descriptor verified. Execution of this image requires separate customer acceptance.",
       "postInstallAcceptanceRequired": true
     },
     "linux/arm64": {
-      "manifestDigest": "sha256:b6aff10963e3c0f49ab0bef2e51324b6c213bcd229dcec305c3fee186582f515",
+      "manifestDigest": "sha256:bd543f6061b90137d0aeb817fff84b40d415185dbce514c3da418386b58b0327",
       "artifactVerified": true,
-      "publishedContainerExecutionVerified": true,
-      "acceptanceScope": "Independent native customer install, reconcile, upgrade, revoke/reinstall and real OIDC persisted-record recovery",
+      "publishedContainerExecutionVerified": false,
+      "acceptanceScope": "Attested index and platform descriptor verified. Execution of this image requires separate customer acceptance.",
       "postInstallAcceptanceRequired": true
     }
   }
