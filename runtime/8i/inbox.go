@@ -10,6 +10,7 @@ import (
 )
 
 type inboxMessage struct {
+	RouteRef   string    `json:"routeRef"`
 	MessageRef string    `json:"messageRef"`
 	ReplyTo    *string   `json:"replyTo"`
 	Sender     string    `json:"sender"`
@@ -95,23 +96,23 @@ func (r *Runtime) inboxSend(ctx context.Context, req *http.Request, p Principal)
 	return receipt, tx.Commit()
 }
 
-const activeInbox = `m.tenant=$1 AND m.recipient=$2 AND m.route_ref=$3
+const activeInbox = `m.tenant=$1 AND m.recipient=$2
  AND EXISTS (SELECT 1 FROM eighti.inbox_routes r JOIN eighti.inbox_grants g USING (tenant,route_ref)
  WHERE r.tenant=m.tenant AND r.route_ref=m.route_ref AND g.sender=m.sender
  AND r.expires_at>now() AND g.expires_at>now())`
 
 func (r *Runtime) inboxList(ctx context.Context, req *http.Request, p Principal) (any, error) {
 	var in struct {
-		RouteRef string `json:"routeRef"`
+		RouteRef *string `json:"routeRef"`
 	}
 	if err := decode(req, &in); err != nil {
 		return nil, err
 	}
-	if !inboxText(in.RouteRef, 128) {
+	if in.RouteRef != nil && !inboxText(*in.RouteRef, 128) {
 		return nil, fail(400, "invalid_route")
 	}
-	rows, err := r.s.db.QueryContext(ctx, `SELECT message_ref,sender,thread_ref,body,created_at,reply_to
- FROM eighti.inbox_messages m WHERE `+activeInbox+` AND acked_at IS NULL
+	rows, err := r.s.db.QueryContext(ctx, `SELECT route_ref,message_ref,sender,thread_ref,body,created_at,reply_to
+ FROM eighti.inbox_messages m WHERE `+activeInbox+` AND ($3::text IS NULL OR m.route_ref=$3) AND acked_at IS NULL
  ORDER BY created_at,message_ref LIMIT 50`, p.Organization, p.Subject, in.RouteRef)
 	if err != nil {
 		return nil, err
@@ -120,7 +121,7 @@ func (r *Runtime) inboxList(ctx context.Context, req *http.Request, p Principal)
 	items := []inboxMessage{}
 	for rows.Next() {
 		var m inboxMessage
-		if err := rows.Scan(&m.MessageRef, &m.Sender, &m.ThreadRef, &m.Body, &m.CreatedAt, &m.ReplyTo); err != nil {
+		if err := rows.Scan(&m.RouteRef, &m.MessageRef, &m.Sender, &m.ThreadRef, &m.Body, &m.CreatedAt, &m.ReplyTo); err != nil {
 			return nil, err
 		}
 		items = append(items, m)
@@ -141,7 +142,7 @@ func (r *Runtime) inboxAck(ctx context.Context, req *http.Request, p Principal) 
 	}
 	var out inboxReceipt
 	err := r.s.db.QueryRowContext(ctx, `UPDATE eighti.inbox_messages m SET acked_at=coalesce(acked_at,now())
- WHERE `+activeInbox+` AND message_ref=$4 RETURNING message_ref,acked_at`,
+ WHERE `+activeInbox+` AND m.route_ref=$3 AND message_ref=$4 RETURNING message_ref,acked_at`,
 		p.Organization, p.Subject, in.RouteRef, in.MessageRef).Scan(&out.MessageRef, &out.AckedAt)
 	if err == sql.ErrNoRows {
 		return nil, fail(404, "message_unavailable")

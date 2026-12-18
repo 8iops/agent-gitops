@@ -36,7 +36,7 @@ func TestPostgreSQLInbox(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO eighti.inbox_routes VALUES('fixture','route','bob','private-thread',now()+interval '1 hour','agent-b','thread','Design'),
  ('fixture','direct','alice','',now()+interval '1 hour','agent-a','agent','Agent A');
- INSERT INTO eighti.inbox_grants VALUES ('fixture','direct','bob',now()+interval '1 hour'),('fixture','route','alice',now()+interval '1 hour')`)
+ INSERT INTO eighti.inbox_grants VALUES ('fixture','route','alice',now()+interval '1 hour')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,16 +80,26 @@ func TestPostgreSQLInbox(t *testing.T) {
 			t.Fatal("unauthorized read")
 		}
 	}
-	items := call("list", "fixture/bob", list, 200)["messages"].([]any)
+	if len(call("routes", "fixture/bob", "", 200)["routes"].([]any)) != 0 {
+		t.Fatal("receiver unexpectedly has send grants")
+	}
+	for _, who := range []string{"other/bob", "fixture/alice"} {
+		if len(call("list", who, "{}", 200)["messages"].([]any)) != 0 {
+			t.Fatal("unauthorized unfiltered inbox")
+		}
+	}
+	items := call("list", "fixture/bob", "{}", 200)["messages"].([]any)
 	if len(items) != 1 {
 		t.Fatal("expected one pending message")
 	}
 	m := items[0].(map[string]any)
-	if m["threadRef"] != "private-thread" || m["sender"] != "alice" || m["body"] != "hello" {
+	if m["routeRef"] != "route" || m["threadRef"] != "private-thread" || m["sender"] != "alice" || m["body"] != "hello" {
 		t.Fatal("incorrect attribution")
 	}
-	ack := `{"routeRef":"route","messageRef":"` + first["messageRef"].(string) + `"}`
+	ack := `{"routeRef":"` + m["routeRef"].(string) + `","messageRef":"` + m["messageRef"].(string) + `"}`
 	call("ack", "fixture/alice", ack, 404)
+	call("ack", "other/bob", ack, 404)
+	call("ack", "fixture/bob", strings.Replace(ack, `"route"`, `"direct"`, 1), 404)
 	at := call("ack", "fixture/bob", ack, 200)["ackedAt"]
 	if at == nil || at != call("ack", "fixture/bob", ack, 200)["ackedAt"] || at != call("send", "fixture/alice", send, 200)["ackedAt"] {
 		t.Fatal("receipt changed")
@@ -112,6 +122,10 @@ func TestPostgreSQLInbox(t *testing.T) {
 	call("receipt", "fixture/bob", receipt, 404)
 	call("receipt", "other/alice", receipt, 404)
 	reply := `{"routeRef":"direct","requestKey":"reply","body":"received","replyTo":"` + ref + `"}`
+	call("send", "fixture/bob", reply, 403)
+	if _, err = db.Exec("INSERT INTO eighti.inbox_grants VALUES ('fixture','direct','bob',now()+interval '1 hour')"); err != nil {
+		t.Fatal(err)
+	}
 	call("send", "fixture/bob", strings.Replace(reply, ref, "unknown", 1), 403)
 	call("send", "fixture/bob", reply, 200)
 	direct := call("list", "fixture/alice", `{"routeRef":"direct"}`, 200)["messages"].([]any)[0].(map[string]any)
@@ -122,6 +136,9 @@ func TestPostgreSQLInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("send", "fixture/alice", send, 403)
+	if len(call("list", "fixture/alice", "{}", 200)["messages"].([]any)) != 0 {
+		t.Fatal("expired grant exposed message")
+	}
 	var leaked bool
 	if err = db.QueryRow("SELECT EXISTS (SELECT 1 FROM eighti.operations WHERE path LIKE '/v1/inbox/%' AND response::text LIKE '%private-thread%')").Scan(&leaked); err != nil || leaked {
 		t.Fatal("unexpected operation payload", err)

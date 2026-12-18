@@ -83,11 +83,11 @@ operation('/v1/catalog','get','listCatalog','Catalog')
 operation('/v1/catalog/invoke','post','invokeCatalog','Invocation',obj({"serverRef":nonempty,"revisionRef":nonempty,"toolName":nonempty,"arguments":{"type":"object"}},('serverRef','revisionRef','toolName','arguments')))
 operation('/v1/operations/{operationId}','get','getOperation','Operation',parameters=[{"name":"operationId","in":"path","required":True,"schema":ID}])
 resultTypes["InboxReceipt"]=obj({"messageRef":text,"ackedAt":{"type":["string","null"],"format":"date-time"}},("messageRef","ackedAt"))
-fields={"replyTo":{"type":["string","null"]},"messageRef":text,"sender":text,"threadRef":text,"body":text,"createdAt":{"type":"string","format":"date-time"}}
+fields={"routeRef":text,"replyTo":{"type":["string","null"]},"messageRef":text,"sender":text,"threadRef":text,"body":text,"createdAt":{"type":"string","format":"date-time"}}
 resultTypes["InboxMessages"]=obj({"messages":{"type":"array","maxItems":50,"items":obj(fields,fields)}},("messages",))
 route={"routeRef":meaningful(128)}
 operation("/v1/inbox/send","post","sendInboxMessage","InboxReceipt",obj({**route,"replyTo":meaningful(128),"requestKey":meaningful(128),"body":meaningful(8192)},("routeRef","requestKey","body")))
-operation("/v1/inbox/list","post","listInboxMessages","InboxMessages",obj(route,route))
+operation("/v1/inbox/list","post","listInboxMessages","InboxMessages",obj(route))
 operation("/v1/inbox/ack","post","ackInboxMessage","InboxReceipt",obj({**route,"messageRef":meaningful(128)},("routeRef","messageRef")))
 routeFields={"routeRef":text,"agentRef":text,"kind":{"enum":["agent","thread"]},"label":text,"expiresAt":{"type":"string","format":"date-time"}}
 resultTypes["InboxRoutes"]=obj({"routes":{"type":"array","maxItems":100,"items":obj(routeFields,routeFields)}},("routes",))

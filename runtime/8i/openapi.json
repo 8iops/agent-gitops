@@ -3452,9 +3452,7 @@
                     ]
                   }
                 },
-                "required": [
-                  "routeRef"
-                ],
+                "required": [],
                 "additionalProperties": false
               }
             }
@@ -5190,6 +5188,9 @@
             "items": {
               "type": "object",
               "properties": {
+                "routeRef": {
+                  "type": "string"
+                },
                 "replyTo": {
                   "type": [
                     "string",
@@ -5214,6 +5215,7 @@
                 }
               },
               "required": [
+                "routeRef",
                 "replyTo",
                 "messageRef",
                 "sender",
