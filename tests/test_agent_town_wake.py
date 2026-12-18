@@ -46,3 +46,30 @@ def test_gateway_throttle_blocks_replay_and_readmits_after_delay(monkeypatch):
         assert gateway.transport.open.call_count == calls
     assert relay.retry_seconds('malformed', 8) == 8
     assert relay.retry_seconds('0', 8) == 1
+
+
+def test_idle_discovery_never_self_admits(monkeypatch, tmp_path):
+    import json
+    owner = sorted(pump.OWNERS)[0]
+    monkeypatch.setenv('AGENT_TOWN_IDLE_SOURCE', owner)
+    monkeypatch.setattr(pump, 'STATE', tmp_path)
+    monkeypatch.setattr(pump, 'CHANNEL', 'example')
+    monkeypatch.setattr(pump, 'TASK', '')
+    monkeypatch.setattr(pump, 'AGENT', sorted(pump.CANONICAL_AGENTS)[0])
+    lookup = Mock(side_effect=['a'*40, 'a'*40, 'b'*40])
+    monkeypatch.setattr(pump, 'source_revision', lookup)
+    monkeypatch.setattr(pump, 'rpc', Mock(side_effect=AssertionError))
+    monkeypatch.setattr(pump, 'execute', Mock(side_effect=AssertionError))
+    for now, count, observed in [(1, 1, 1), (2, 1, 1), (3601, 2, 1), (7201, 3, 7201)]:
+        monkeypatch.setattr(pump.time, 'time', lambda: now)
+        pump.explore_idle()
+        state = json.loads(next(tmp_path.glob('*.discovery')).read_text())
+        assert lookup.call_count == count
+        assert state['observed_at'] == observed
+        assert state['status'] == 'awaiting-admission'
+    monkeypatch.setenv('AGENT_TOWN_IDLE_SOURCE', 'other/repo')
+    with pytest.raises(ValueError):
+        pump.explore_idle()
+    monkeypatch.setattr(pump, 'TASK', 'restricted')
+    pump.explore_idle()
+    assert lookup.call_count == 3

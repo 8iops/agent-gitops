@@ -325,6 +325,31 @@ def resting():
     return False
 
 
+def explore_idle():
+    # A reviewed source permits discovery only. Never synthesize a task/lease.
+    owner = os.getenv('AGENT_TOWN_IDLE_SOURCE')
+    if not owner or TASK or AGENT in GUEST_CHANNELS:
+        return
+    if owner not in OWNERS or AGENT not in CANONICAL_AGENTS:
+        raise ValueError('idle source is not reviewed')
+    path = STATE / (event_id(AGENT, CHANNEL, owner) + '.discovery')
+    state = json.loads(path.read_text()) if path.exists() else {}
+    now = time.time()
+    if now < state.get('next_probe', 0):
+        return
+    # Reserve the attempt before network I/O so failures/restarts cannot spin.
+    state['next_probe'] = now + 3600
+    atomic(path, state)
+    revision = source_revision(owner)
+    if revision == state.get('source_revision'):
+        return
+    state.update(source_revision=revision, source_repository=owner,
+                 candidate_id=event_id(AGENT, CHANNEL, owner, revision),
+                 observed_at=now, status='awaiting-admission')
+    atomic(path, state)
+    LOG.info('new idle source candidate awaiting admission')
+
+
 def cycle():
     guest = AGENT in GUEST_CHANNELS
     if guest:
@@ -414,6 +439,7 @@ def cycle():
         heartbeat()
         return True
     heartbeat()
+    explore_idle()
     return False
 
 def worker_lock():
