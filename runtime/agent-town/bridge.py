@@ -21,6 +21,37 @@ SERVER = None
 class ProviderBudgetExhausted(ValueError):
     pass
 
+class SubscriptionWindowExhausted(ValueError):
+    pass
+
+# 'gateway' (default): scoped LiteLLM virtual key through the loopback relay.
+# 'chatgpt-account': the owner's own ChatGPT sign-in, kept by official Codex in
+# CODEX_HOME/auth.json. Personal, internal work only: one auth.json per
+# serialized stream (this process' LOCK), never copied, pooled or proxied.
+def model_auth():
+    mode = os.getenv('AGENT_TOWN_MODEL_AUTH', 'gateway')
+    if mode not in {'gateway', 'chatgpt-account'}:
+        raise ValueError('unreviewed model authentication mode')
+    return mode
+
+def chatgpt_account_ready():
+    if any(os.getenv(name) for name in ('OPENAI_API_KEY', 'OPENAI_BASE_URL', 'AGENT_TOWN_COLLEAGUE_API_KEY')):
+        raise ValueError('account sign-in never falls back to an API key or gateway')
+    auth = Path(os.environ['CODEX_HOME']) / 'auth.json'
+    if not auth.is_file() or auth.is_symlink():
+        raise ValueError('owner must complete official codex login --device-auth in this CODEX_HOME')
+    if auth.stat().st_mode & 0o077:
+        raise ValueError('account sign-in file must be private to the agent user')
+
+def usage_window_error(value):
+    text = json.dumps(value).lower()
+    return bool(re.search(r'usage_limit_reached|usage limit|rate_limits?_reached|you\'ve hit your usage limit', text))
+
+def pause_until(value):
+    text = json.dumps(value)
+    match = re.search(r'resets?_(?:in|after)_seconds\D{0,4}(\d{1,7})', text)
+    return time.time() + (int(match.group(1)) if match else 3600)
+
 def budget_error(value):
     text = json.dumps(value).lower()
     return bool(re.search(r'(?:http|status(?:_code)?)[^0-9]{0,12}402|402 payment required|insufficient_quota|budget(?:_?(?:exceeded|exhausted)| has been exceeded)|max[_ ]?budget|payment[_ ]required|insufficient (?:credits|balance)', text))
@@ -39,6 +70,11 @@ def inference_window(home):
     inference_deadline()
     if (home / 'provider-stop.json').exists():
         raise ProviderBudgetExhausted('provider credit/budget stop requires operator review')
+    pause = home / 'subscription-pause.json'
+    if pause.exists():
+        if time.time() < json.loads(pause.read_text()).get('until', 0):
+            raise SubscriptionWindowExhausted('subscription usage window exhausted; queued until reset')
+        pause.unlink()
 
 def selected_model():
     model = os.getenv('AGENT_TOWN_MODEL', 'gpt-6.1-sol').removeprefix('ruiqi/')
@@ -87,6 +123,8 @@ def model_command(command):
 def model_environment():
     if os.getenv('AGENT_TOWN_ISOLATED_GUEST') != '1': return None
     allowed = {'PATH','HOME','CODEX_HOME','CODEX_APP_SERVER','OPENAI_BASE_URL','OPENAI_API_KEY','PYTHONDONTWRITEBYTECODE','PYTHONNOUSERSITE'}
+    if model_auth() == 'chatgpt-account':
+        allowed -= {'OPENAI_BASE_URL', 'OPENAI_API_KEY'}
     return {k:v for k,v in os.environ.items() if k in allowed}
 
 
@@ -106,7 +144,10 @@ class AppServer:
         else:
             raise ValueError('unreviewed official runtime entrypoint')
         command += ['--listen', 'stdio://', '-c', 'shell_environment_policy.inherit="none"', '-c', 'shell_environment_policy.set.PATH="/opt/agent-checks/bin:/opt/codex-cli-0.174.0/bin:/opt/codex-cli-0.174.0/codex-path:/opt/codex/bin:/opt/codex/codex-path:/usr/bin:/bin"']
-        if os.getenv('AGENT_TOWN_ISOLATED_GUEST') == '1':
+        if model_auth() == 'chatgpt-account':
+            chatgpt_account_ready()
+            command += ['-c', 'forced_login_method="chatgpt"']
+        elif os.getenv('AGENT_TOWN_ISOLATED_GUEST') == '1':
             # The provider is explicit: OPENAI_BASE_URL does not override a
             # named provider loaded from the model-writable Codex home.
             for setting in ('name="RE8CH isolated model relay"',
@@ -173,6 +214,8 @@ class AppServer:
                     self.messages.append(value['params']['delta'])
                 if predicate(value):
                     if 'error' in value:
+                        if usage_window_error(value['error']):
+                            raise SubscriptionWindowExhausted(json.dumps(value['error'])[:2000])
                         if budget_error(value['error']):
                             raise ProviderBudgetExhausted('provider credit/budget exhausted')
                         raise RuntimeError('official protocol request rejected')
@@ -215,7 +258,7 @@ def run_event(envelope):
     event_hash = hashlib.sha256(value['event_id'].encode()).hexdigest()
     record = records / (event_hash + '.json')
     fingerprint = hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
-    checkpoint = json.loads(record.read_text()) if record.exists() else {'event_id': value['event_id'], 'task_ref': value.get('task_ref') or value['event_id'], 'source_repository': value['source_repository'], 'source_revision': value['source_revision'], 'source_url': value['source_url'], 'model': selected_model(), 'official_runtime': '0.174.0', 'fingerprint': fingerprint}
+    checkpoint = json.loads(record.read_text()) if record.exists() else {'event_id': value['event_id'], 'task_ref': value.get('task_ref') or value['event_id'], 'source_repository': value['source_repository'], 'source_revision': value['source_revision'], 'source_url': value['source_url'], 'model': selected_model(), 'official_runtime': '0.174.0', 'model_auth': model_auth(), 'fingerprint': fingerprint}
     if checkpoint['fingerprint'] != fingerprint:
         raise ValueError('event replay changed accepted envelope')
     if checkpoint.get('status') == 'completed':
@@ -239,7 +282,7 @@ def run_event(envelope):
         if checkpoint.get('thread_id'):
             server.request('thread/resume', {'threadId': checkpoint['thread_id']})
         else:
-            started = server.request('thread/start', {'model': selected_model(), 'modelProvider': 'ruiqi', 'cwd': str(workspace), 'approvalPolicy': 'never', 'sandbox': 'workspace-write', 'ephemeral': False})
+            started = server.request('thread/start', {'model': selected_model(), 'modelProvider': 'openai' if model_auth() == 'chatgpt-account' else 'ruiqi', 'cwd': str(workspace), 'approvalPolicy': 'never', 'sandbox': 'workspace-write', 'ephemeral': False})
             checkpoint['thread_id'] = started['thread']['id']
         server.messages = []
         server.token_usage = None
@@ -257,6 +300,8 @@ def run_event(envelope):
         server.request('turn/start', {'threadId': checkpoint['thread_id'], 'input': [{'type': 'text', 'text': prompt}], 'sandboxPolicy': {'type': 'externalSandbox', 'networkAccess': 'restricted'}})
         completed = server.receive(lambda event: event.get('method') == 'turn/completed', timeout=min(480, remaining))
         turn = completed['params']['turn']
+        if turn.get('error') and usage_window_error(turn['error']):
+            raise SubscriptionWindowExhausted(json.dumps(turn['error'])[:2000])
         provider_stopped = budget_error(turn.get('error')) if turn.get('error') else False
         if provider_stopped:
             atomic(home / 'provider-stop.json', {'state': 'stopped', 'reason': 'upstream-credit-or-budget', 'automatic_provider_or_token_switch': False})
@@ -287,6 +332,9 @@ def run_event(envelope):
         atomic(record, checkpoint)
         return checkpoint
     except Exception as error:
+        if isinstance(error, SubscriptionWindowExhausted):
+            # Wait for the plan window to reset; never switch provider or account.
+            atomic(home / 'subscription-pause.json', {'state': 'paused', 'reason': 'subscription-usage-window', 'until': pause_until(str(error)), 'automatic_provider_or_token_switch': False})
         if isinstance(error, ProviderBudgetExhausted):
             atomic(home / 'provider-stop.json', {'state': 'stopped', 'reason': 'upstream-credit-or-budget', 'automatic_provider_or_token_switch': False})
         checkpoint['status'] = 'interrupted'
@@ -336,6 +384,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Content-Length', str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
+        except SubscriptionWindowExhausted:
+            self.send_error(429, 'subscription usage window exhausted; caller keeps the lease queued')
         except (ValueError, KeyError):
             self.send_error(400, 'invalid or expired accepted envelope')
         except Exception:

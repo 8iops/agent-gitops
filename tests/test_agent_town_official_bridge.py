@@ -90,3 +90,54 @@ def test_payment_budget_errors_stop_but_tpm_is_not_misclassified():
     assert bridge.budget_error({'type':'BudgetExceededError'})
     assert bridge.budget_error({'message':'Max budget reached'})
     assert not bridge.budget_error({'message':'HTTP status 429 tokens per minute exceeded'})
+
+
+def _launch(monkeypatch):
+    seen = {}
+    class Child:
+        stdin = object(); stdout = object()
+    def launch(argv, **kwargs):
+        seen['argv'] = argv; seen['env'] = kwargs.get('env')
+        return Child()
+    monkeypatch.setattr(bridge.subprocess, 'Popen', launch)
+    monkeypatch.setattr(bridge.AppServer, 'request', lambda *args: {})
+    monkeypatch.setattr(bridge.AppServer, 'write', lambda *args: None)
+    for name in ('IDENTITY_SERVICE_KEY','GITHUB_TOKEN','GH_TOKEN','KUBECONFIG','RE8CH_TENANT_SESSION_TOKEN','OPENAI_API_KEY','OPENAI_BASE_URL','AGENT_TOWN_COLLEAGUE_API_KEY','AGENT_TOWN_ISOLATED_GUEST'):
+        monkeypatch.delenv(name, raising=False)
+    return seen
+
+
+def test_chatgpt_account_uses_official_sign_in_without_gateway(tmp_path, monkeypatch):
+    seen = _launch(monkeypatch)
+    monkeypatch.setenv('AGENT_TOWN_MODEL_AUTH', 'chatgpt-account')
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path))
+    with pytest.raises(ValueError):
+        bridge.AppServer()  # owner has not signed in yet
+    auth = tmp_path/'auth.json'
+    auth.write_text('{}'); auth.chmod(0o644)
+    with pytest.raises(ValueError):
+        bridge.AppServer()  # sign-in file must stay private
+    auth.chmod(0o600)
+    bridge.AppServer()
+    assert 'forced_login_method="chatgpt"' in seen['argv']
+    assert not any(arg.startswith('model_providers.ruiqi') for arg in seen['argv'])
+    monkeypatch.setenv('OPENAI_API_KEY', 'gateway-key')
+    with pytest.raises(ValueError):
+        bridge.AppServer()  # never silently falls back to an API key
+    monkeypatch.setenv('AGENT_TOWN_MODEL_AUTH', 'pooled')
+    with pytest.raises(ValueError):
+        bridge.model_auth()
+
+
+def test_subscription_window_pauses_and_resumes_without_switching(tmp_path, monkeypatch):
+    monkeypatch.setenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT', '2099-01-01T00:00:00Z')
+    assert bridge.usage_window_error({'codexErrorInfo': 'usageLimitExceeded', 'message': "You've hit your usage limit"})
+    assert not bridge.usage_window_error({'message': 'HTTP status 402 Payment Required'})
+    assert bridge.pause_until('{"resets_in_seconds": 120}') < bridge.time.time() + 200
+    bridge.atomic(tmp_path/'subscription-pause.json', {'until': bridge.time.time() + 600})
+    with pytest.raises(bridge.SubscriptionWindowExhausted):
+        bridge.inference_window(tmp_path)
+    bridge.atomic(tmp_path/'subscription-pause.json', {'until': bridge.time.time() - 1})
+    bridge.inference_window(tmp_path)
+    assert not (tmp_path/'subscription-pause.json').exists()
+    assert not (tmp_path/'provider-stop.json').exists()
