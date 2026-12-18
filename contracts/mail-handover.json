@@ -528,8 +528,6 @@
     }
   ],
   "sourceToDelete": [
-    "operations/stalwart-self-service/",
-    "operations/releases/STALWART-SELF-SERVICE.md",
     "clusters/re8ch/mail-authority-resources.yaml",
     "clusters/re8ch/stalwart-client-discovery-patch.yaml",
     "clusters/re8ch/stalwart-device-route-patch.yaml",
@@ -540,5 +538,10 @@
     "clusters/re8ch/stalwart-v1-config-patch.yaml",
     "clusters/re8ch/webmail-session-patch.yaml",
     "releases/agent-runtime-domain-mail-system/"
+  ],
+  "sourceDeleted": [
+    "operations/stalwart-self-service/",
+    "operations/releases/STALWART-SELF-SERVICE.md",
+    "tests/test_stalwart_*.py"
   ]
 }

@@ -77,7 +77,6 @@ observations belong in the private
 or an approved evidence system.
 
 - [Reconcile boundary](docs/RECONCILE-BOUNDARY.md)
-- [Stalwart self-service](operations/releases/STALWART-SELF-SERVICE.md)
 - [LiteLLM authority](operations/releases/LITELLM-AUTHORITY.md)
 - [Model gateway agent keys](docs/MODEL-GATEWAY-AGENT-KEYS.md)
 - [Cube recovery authority](operations/cube-recovery/README.md)
