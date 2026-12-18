@@ -992,6 +992,388 @@
         }
       }
     },
+    "/v1/activity/record": {
+      "post": {
+        "operationId": "recordActivity",
+        "responses": {
+          "200": {
+            "description": "Completed product operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string",
+                      "pattern": "^op_[a-f0-9]{32}$"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/ActivityRecorded"
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionRef": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 256,
+                    "pattern": "^[^\\u0000\\r\\n]*$"
+                  },
+                  "events": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "eventId": {
+                          "type": "string",
+                          "pattern": "^aae_[a-f0-9]{32}$"
+                        },
+                        "harness": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+                        },
+                        "kind": {
+                          "enum": [
+                            "tool_call",
+                            "task_start",
+                            "task_end",
+                            "handoff",
+                            "review",
+                            "error"
+                          ]
+                        },
+                        "toolName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                        },
+                        "activityCategory": {
+                          "enum": [
+                            "none",
+                            "coordination",
+                            "research",
+                            "planning",
+                            "implementation",
+                            "review",
+                            "testing",
+                            "security",
+                            "release",
+                            "operations",
+                            "reporting",
+                            "waiting_approval"
+                          ]
+                        },
+                        "outcome": {
+                          "enum": [
+                            "ok",
+                            "error",
+                            "denied",
+                            "timeout",
+                            "cancelled"
+                          ]
+                        },
+                        "errorClass": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$"
+                        },
+                        "latencyMs": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 0,
+                          "maximum": 86400000
+                        },
+                        "attemptSeq": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "workRef": {
+                          "oneOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^(github:(pr|run):|agenttown:(run|task):|workorder:)[!-~]{1,240}$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "occurredAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "eventId",
+                        "harness",
+                        "kind",
+                        "activityCategory",
+                        "outcome",
+                        "occurredAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "sessionRef",
+                  "events"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/activity": {
+      "get": {
+        "operationId": "listActivity",
+        "responses": {
+          "200": {
+            "description": "Completed product operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string",
+                      "pattern": "^op_[a-f0-9]{32}$"
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/Activity"
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Rejected or unavailable; inspect error code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "workRef",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(github:(pr|run):|agenttown:(run|task):|workorder:)[!-~]{1,240}$"
+            }
+          }
+        ]
+      }
+    },
     "/v1/sessions": {
       "post": {
         "operationId": "createSession",
@@ -3632,6 +4014,148 @@
         "required": [
           "agentRef",
           "ended"
+        ],
+        "additionalProperties": false
+      },
+      "ActivityRecorded": {
+        "type": "object",
+        "properties": {
+          "agentRef": {
+            "type": "string"
+          },
+          "accepted": {
+            "type": "integer"
+          },
+          "duplicates": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agentRef",
+          "accepted",
+          "duplicates"
+        ],
+        "additionalProperties": false
+      },
+      "Activity": {
+        "type": "object",
+        "properties": {
+          "organizationRef": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "eventId": {
+                  "type": "string",
+                  "pattern": "^aae_[a-f0-9]{32}$"
+                },
+                "harness": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+                },
+                "kind": {
+                  "enum": [
+                    "tool_call",
+                    "task_start",
+                    "task_end",
+                    "handoff",
+                    "review",
+                    "error"
+                  ]
+                },
+                "toolName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+                },
+                "activityCategory": {
+                  "enum": [
+                    "none",
+                    "coordination",
+                    "research",
+                    "planning",
+                    "implementation",
+                    "review",
+                    "testing",
+                    "security",
+                    "release",
+                    "operations",
+                    "reporting",
+                    "waiting_approval"
+                  ]
+                },
+                "outcome": {
+                  "enum": [
+                    "ok",
+                    "error",
+                    "denied",
+                    "timeout",
+                    "cancelled"
+                  ]
+                },
+                "errorClass": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$"
+                },
+                "latencyMs": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 86400000
+                },
+                "attemptSeq": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                "workRef": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(github:(pr|run):|agenttown:(run|task):|workorder:)[!-~]{1,240}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "occurredAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "agentRef": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "eventId",
+                "agentRef",
+                "harness",
+                "kind",
+                "activityCategory",
+                "outcome",
+                "occurredAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "organizationRef",
+          "events"
         ],
         "additionalProperties": false
       },
