@@ -101,7 +101,6 @@ func TestActivityValidation(t *testing.T) {
 		func(e *activityEvent) { e.Kind = "chat" },
 		func(e *activityEvent) { e.Outcome = "maybe" },
 		func(e *activityEvent) { e.WorkRef = &bad },
-		func(e *activityEvent) { e.OccurredAt = now.Add(time.Hour) },
 		func(e *activityEvent) { e.OccurredAt = time.Time{} },
 	} {
 		e := ok

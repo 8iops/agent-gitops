@@ -11,6 +11,7 @@ import (
 
 // Activity events are an append-only RSI ledger. The agent reference is
 // derived from the authenticated principal, never accepted from the caller.
+// occurredAt is the caller's claim (backfill allowed); recorded_at is server time.
 type activityEvent struct {
 	EventID          string    `json:"eventId"`
 	Harness          string    `json:"harness"`
@@ -38,7 +39,7 @@ var (
 func validActivity(e activityEvent, now time.Time) bool {
 	ok := activityEventID.MatchString(e.EventID) && activityHarness.MatchString(e.Harness) && activityKinds[e.Kind] &&
 		(activityCategories[e.ActivityCategory] || e.ActivityCategory == "none") && activityOutcomes[e.Outcome] &&
-		!e.OccurredAt.IsZero() && e.OccurredAt.Before(now.Add(5*time.Minute)) && e.OccurredAt.After(now.Add(-7*24*time.Hour))
+		!e.OccurredAt.IsZero()
 	ok = ok && (e.ToolName == nil || activityTool.MatchString(*e.ToolName)) && (e.ErrorClass == nil || activityError.MatchString(*e.ErrorClass))
 	ok = ok && (e.WorkRef == nil || activityWorkRef.MatchString(*e.WorkRef))
 	ok = ok && (e.LatencyMs == nil || (*e.LatencyMs >= 0 && *e.LatencyMs <= 86400000)) && (e.AttemptSeq == nil || (*e.AttemptSeq >= 1 && *e.AttemptSeq <= 1000000))
