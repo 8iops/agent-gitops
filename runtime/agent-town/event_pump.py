@@ -124,10 +124,12 @@ def source_envelope(task):
     return {'event_id': event_id(AGENT, task['taskRef'], task['sourceUpdatedAt']), 'task_ref': task['taskRef'], 'source_repository': owner, 'source_revision': revision, 'source_url': source, 'task_title': str(task.get('title') or '')[:240], 'task_context': context}
 
 def heartbeat(task=None, degraded=False):
-    observed = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0).isoformat().replace('+00:00', 'Z')
-    # Ownership and transport admission do not establish model progress.
-    state = 'degraded' if degraded else 'waiting' if task else 'idle'
-    rpc('record_agent_heartbeat', {'p_agent_ref': AGENT, 'p_event_id': event_id('heartbeat', AGENT, observed, task.get('taskRef') if task else 'idle', state), 'p_reported_state': state, 'p_activity_category': 'none', 'p_sandbox_state': 'unknown', 'p_observed_at': observed, 'p_public_status_url': task.get('sourceUrl') if task else None, 'p_public_work_url': task.get('sourceUrl') if task else None})
+    # A remote guest can be offline while its host queue is healthy.
+    if not managed_transport():
+        observed = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0).isoformat().replace('+00:00', 'Z')
+        # Ownership and transport admission do not establish model progress.
+        state = 'degraded' if degraded else 'waiting' if task else 'idle'
+        rpc('record_agent_heartbeat', {'p_agent_ref': AGENT, 'p_event_id': event_id('heartbeat', AGENT, observed, task.get('taskRef') if task else 'idle', state), 'p_reported_state': state, 'p_activity_category': 'none', 'p_sandbox_state': 'unknown', 'p_observed_at': observed, 'p_public_status_url': task.get('sourceUrl') if task else None, 'p_public_work_url': task.get('sourceUrl') if task else None})
     atomic(STATE / 'queue-ready.json', {'observed_at': int(time.time()), 'agent': AGENT, 'channel': CHANNEL})
 
 def transition(task, action, evidence=None):

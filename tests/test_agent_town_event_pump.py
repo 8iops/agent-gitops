@@ -160,8 +160,7 @@ def test_renewal_denial_stops_first_submission(tmp_path, monkeypatch):
     def rpc(name, payload):
         if name == 'agent_bulletin_for_agent':
             return [current]
-        if name == 'record_agent_heartbeat':
-            return {}
+        assert name == 'transition_agent_channel_task'
         assert payload['p_action'] == 'renew'
         raise ValueError('revision changed')
 
