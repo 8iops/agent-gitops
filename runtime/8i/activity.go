@@ -1,9 +1,9 @@
 package eighti
 
 import (
-	"math"
 	"context"
 	"database/sql"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
