@@ -34,8 +34,9 @@ func TestPostgreSQLInbox(t *testing.T) {
 	if r.s.db.QueryRow("SELECT current_database()").Scan(&name) != nil || name != "eighti_test" {
 		t.Fatal("disposable database required")
 	}
-	_, err = db.Exec(`INSERT INTO eighti.inbox_routes VALUES('fixture','route','bob','private-thread',now()+interval '1 hour');
- INSERT INTO eighti.inbox_grants VALUES ('fixture','route','alice',now()+interval '1 hour')`)
+	_, err = db.Exec(`INSERT INTO eighti.inbox_routes VALUES('fixture','route','bob','private-thread',now()+interval '1 hour','agent-b','thread','Design'),
+ ('fixture','direct','alice','',now()+interval '1 hour','agent-a','agent','Agent A');
+ INSERT INTO eighti.inbox_grants VALUES ('fixture','direct','bob',now()+interval '1 hour'),('fixture','route','alice',now()+interval '1 hour')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +47,11 @@ func TestPostgreSQLInbox(t *testing.T) {
 	}))
 	call := func(path, who, body string, status int) map[string]any {
 		t.Helper()
-		req := httptest.NewRequest("POST", "/v1/inbox/"+path, strings.NewReader(body))
+		method := "POST"
+		if strings.HasPrefix(path, "routes") {
+			method = "GET"
+		}
+		req := httptest.NewRequest(method, "/v1/inbox/"+path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+who)
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
@@ -91,6 +96,27 @@ func TestPostgreSQLInbox(t *testing.T) {
 	}
 	if len(call("list", "fixture/bob", list, 200)["messages"].([]any)) != 0 {
 		t.Fatal("acknowledged message remained pending")
+	}
+	routes := call("routes", "fixture/alice", "", 200)["routes"].([]any)
+	if len(routes) != 1 || routes[0].(map[string]any)["kind"] != "thread" || routes[0].(map[string]any)["threadRef"] != nil {
+		t.Fatal("unscoped routes")
+	}
+	if len(call("routes", "other/alice", "", 200)["routes"].([]any)) != 0 {
+		t.Fatal("foreign routes")
+	}
+	ref := first["messageRef"].(string)
+	receipt := `{"messageRef":"` + ref + `"}`
+	if call("receipt", "fixture/alice", receipt, 200)["ackedAt"] != at {
+		t.Fatal("missing receipt")
+	}
+	call("receipt", "fixture/bob", receipt, 404)
+	call("receipt", "other/alice", receipt, 404)
+	reply := `{"routeRef":"direct","requestKey":"reply","body":"received","replyTo":"` + ref + `"}`
+	call("send", "fixture/bob", strings.Replace(reply, ref, "unknown", 1), 403)
+	call("send", "fixture/bob", reply, 200)
+	direct := call("list", "fixture/alice", `{"routeRef":"direct"}`, 200)["messages"].([]any)[0].(map[string]any)
+	if direct["replyTo"] != ref || direct["threadRef"] != "" || direct["sender"] != "bob" {
+		t.Fatal("incorrect reply binding")
 	}
 	if _, err = db.Exec("UPDATE eighti.inbox_grants SET expires_at=now() WHERE tenant='fixture'"); err != nil {
 		t.Fatal(err)

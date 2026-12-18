@@ -1,7 +1,7 @@
 {
   "agent": {
     "path": "spec/agent.json",
-    "sha256": "a9399f4826870495952015ae2efe56700e2e1e68b4292ea26a6ac9d3a7c89e06",
+    "sha256": "a8bbc0dbdbdaaeebf84ba13a76f96d0af5da83f0a776df3363777fa32bbd295d",
     "source": "runtime/8i/openapi.json",
     "scope": "canonical source snapshot; producer build lock must be updated with reviewed spec changes"
   },

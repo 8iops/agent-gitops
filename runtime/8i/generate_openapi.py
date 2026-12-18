@@ -83,12 +83,16 @@ operation('/v1/catalog','get','listCatalog','Catalog')
 operation('/v1/catalog/invoke','post','invokeCatalog','Invocation',obj({"serverRef":nonempty,"revisionRef":nonempty,"toolName":nonempty,"arguments":{"type":"object"}},('serverRef','revisionRef','toolName','arguments')))
 operation('/v1/operations/{operationId}','get','getOperation','Operation',parameters=[{"name":"operationId","in":"path","required":True,"schema":ID}])
 resultTypes["InboxReceipt"]=obj({"messageRef":text,"ackedAt":{"type":["string","null"],"format":"date-time"}},("messageRef","ackedAt"))
-fields={"messageRef":text,"sender":text,"threadRef":text,"body":text,"createdAt":{"type":"string","format":"date-time"}}
+fields={"replyTo":{"type":["string","null"]},"messageRef":text,"sender":text,"threadRef":text,"body":text,"createdAt":{"type":"string","format":"date-time"}}
 resultTypes["InboxMessages"]=obj({"messages":{"type":"array","maxItems":50,"items":obj(fields,fields)}},("messages",))
 route={"routeRef":meaningful(128)}
-operation("/v1/inbox/send","post","sendInboxMessage","InboxReceipt",obj({**route,"requestKey":meaningful(128),"body":meaningful(8192)},("routeRef","requestKey","body")))
+operation("/v1/inbox/send","post","sendInboxMessage","InboxReceipt",obj({**route,"replyTo":meaningful(128),"requestKey":meaningful(128),"body":meaningful(8192)},("routeRef","requestKey","body")))
 operation("/v1/inbox/list","post","listInboxMessages","InboxMessages",obj(route,route))
 operation("/v1/inbox/ack","post","ackInboxMessage","InboxReceipt",obj({**route,"messageRef":meaningful(128)},("routeRef","messageRef")))
+routeFields={"routeRef":text,"agentRef":text,"kind":{"enum":["agent","thread"]},"label":text,"expiresAt":{"type":"string","format":"date-time"}}
+resultTypes["InboxRoutes"]=obj({"routes":{"type":"array","maxItems":100,"items":obj(routeFields,routeFields)}},("routes",))
+operation("/v1/inbox/routes","get","listInboxRoutes","InboxRoutes",parameters=[{"name":"after","in":"query","required":False,"schema":meaningful(128)}])
+operation("/v1/inbox/receipt","post","getInboxReceipt","InboxReceipt",obj({"messageRef":meaningful(128)},("messageRef",)))
 doc={"openapi":"3.1.0","info":{"title":"8i Product Core API","version":"0.1.0","description":"Independent product runtime. MCP is an adapter. Native session presence is product-owned. No federation or host control endpoints are claimed."},"servers":[{"url":"/"}],"security":[{"bearerAuth":[]}],"paths":paths,"components":{"securitySchemes":{"bearerAuth":{"type":"http","scheme":"bearer"}},"schemas":{"Error":error,**resultTypes}},"x-coverage-gaps":["production OIDC and deployment","Agenttown and Stalwart managed adapters","legacy customer Catalog import and schema composition","arbitrary upstream authentication modes","MCP transport operation correlation"]}
 doc['x-upstream-binding-policy']={"ownerOrganization":"must match published owner","allowedTools":"nonempty exact customer-owned upstream name allowlist","minimumRole":{"enum":["viewer","operator","admin"],"default":"operator","authority":"customer custody only; publication/arguments/readOnlyHint cannot override"}}
 resultTypes['Connection']=obj({'connectionRef':text,'credentialRef':text,'accountId':text,'state':{'enum':['Ready','Revoked','ReauthorizationRequired']},'scopes':{'type':'array','items':text},'expiresAt':{'type':'string','format':'date-time'}},('connectionRef','credentialRef','accountId','state','scopes','expiresAt'))

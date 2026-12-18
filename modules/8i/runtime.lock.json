@@ -31,8 +31,8 @@
     "openAPIContracts": {
       "core": {
         "path": "/api/openapi.json",
-        "operations": 24,
-        "canonicalJSONSHA256": "f0b13de9dbcc3a2069f715bea9b3360035d5e56daa5a89db5a32c21f638a1a3d"
+        "operations": 29,
+        "canonicalJSONSHA256": "168a8e0505ff70cef3ac75e976a746e2737cb3579a7e9671604ba7936a742074"
       },
       "provider": {
         "path": "/api/stalwart/openapi.json",
