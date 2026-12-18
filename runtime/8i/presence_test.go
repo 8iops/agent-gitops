@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPresenceReferenceIsolation(t *testing.T) {
@@ -86,5 +87,71 @@ func TestPostgreSQLExternalPresenceLifecycle(t *testing.T) {
 		if v := call("/v1/presence/end", c.token, `{"sessionRef":"fixture-session-001"}`); v["ended"] != c.ended {
 			t.Fatal("ownership/idempotency violation", v)
 		}
+	}
+}
+func TestActivityValidation(t *testing.T) {
+	now := time.Now()
+	tool, work, bad := "agent_directory_list", "github:pr:8iops/agent-gitops#1", "free text"
+	ok := activityEvent{EventID: "aae_0123456789abcdef0123456789abcdef", Harness: "claude-code", Kind: "tool_call", ToolName: &tool, ActivityCategory: "testing", Outcome: "ok", WorkRef: &work, OccurredAt: now}
+	if !validActivity(ok, now) {
+		t.Fatal("valid event rejected")
+	}
+	for _, mutate := range []func(*activityEvent){
+		func(e *activityEvent) { e.EventID = "aae_x" },
+		func(e *activityEvent) { e.Kind = "chat" },
+		func(e *activityEvent) { e.Outcome = "maybe" },
+		func(e *activityEvent) { e.WorkRef = &bad },
+		func(e *activityEvent) { e.OccurredAt = now.Add(time.Hour) },
+		func(e *activityEvent) { e.OccurredAt = time.Time{} },
+	} {
+		e := ok
+		mutate(&e)
+		if validActivity(e, now) {
+			t.Fatal("invalid event accepted", e)
+		}
+	}
+}
+func TestPostgreSQLActivityLedger(t *testing.T) {
+	dsn := os.Getenv("EIGHTI_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("disposable PostgreSQL required")
+	}
+	r, e := Open(context.Background(), dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer r.Close()
+	auth := authFunc(func(_ context.Context, token string) (Principal, error) {
+		org := "activity-fixture"
+		if token == "mallory" {
+			org = "other-fixture"
+		}
+		return Principal{Organization: org, Subject: token, Role: "viewer"}, nil
+	})
+	mux := http.NewServeMux()
+	r.routes(mux, auth)
+	call := func(method, path, token, body string) (int, map[string]any) {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		var out map[string]any
+		json.Unmarshal(w.Body.Bytes(), &out)
+		res, _ := out["result"].(map[string]any)
+		return w.Code, res
+	}
+	at := time.Now().UTC().Format(time.RFC3339)
+	body := `{"sessionRef":"fixture-session-002","events":[{"eventId":"aae_00000000000000000000000000000001","harness":"claude-code","kind":"tool_call","toolName":"agent_directory_list","activityCategory":"testing","outcome":"ok","latencyMs":12,"attemptSeq":1,"workRef":"github:pr:8iops/agent-gitops#1","occurredAt":"` + at + `"}]}`
+	if c, v := call("POST", "/v1/activity/record", "alice", body); c != 200 || v["accepted"] != float64(1) {
+		t.Fatal("record", c, v)
+	}
+	if c, v := call("POST", "/v1/activity/record", "alice", body); c != 200 || v["duplicates"] != float64(1) {
+		t.Fatal("retry not idempotent", c, v)
+	}
+	if c, v := call("GET", "/v1/activity?workRef=github:pr:8iops/agent-gitops%231", "bob", ""); c != 200 || len(v["events"].([]any)) != 1 {
+		t.Fatal("tenant colleague cannot read", c, v)
+	}
+	if c, v := call("GET", "/v1/activity", "mallory", ""); c != 200 || len(v["events"].([]any)) != 0 {
+		t.Fatal("cross-tenant leak", c, v)
 	}
 }

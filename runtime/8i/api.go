@@ -128,6 +128,7 @@ func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 	r.stalwartRoutes(mux, auth)
 	r.connectionRoutes(mux, auth)
 	r.presenceRoutes(mux, auth)
+	r.activityRoutes(mux, auth)
 	mux.Handle("POST /v1/meta/operations", r.endpoint(r.metaAuthenticator(auth), r.metaOperation))
 	r.catalogLifecycleRoutes(mux, auth)
 	mux.Handle("GET /v1/skills", r.endpoint(auth, func(ctx context.Context, req *http.Request, p Principal) (any, error) {
