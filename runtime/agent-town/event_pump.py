@@ -125,7 +125,9 @@ def source_envelope(task):
 
 def heartbeat(task=None, degraded=False):
     observed = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0).isoformat().replace('+00:00', 'Z')
-    rpc('record_agent_heartbeat', {'p_agent_ref': AGENT, 'p_event_id': event_id('heartbeat', AGENT, observed, task.get('taskRef') if task else 'idle', degraded), 'p_reported_state': 'degraded' if degraded else 'working' if task else 'idle', 'p_activity_category': 'coordination' if task else 'none', 'p_sandbox_state': 'unknown', 'p_observed_at': observed, 'p_public_status_url': task.get('sourceUrl') if task else None, 'p_public_work_url': task.get('sourceUrl') if task else None})
+    # Ownership and transport admission do not establish model progress.
+    state = 'degraded' if degraded else 'waiting' if task else 'idle'
+    rpc('record_agent_heartbeat', {'p_agent_ref': AGENT, 'p_event_id': event_id('heartbeat', AGENT, observed, task.get('taskRef') if task else 'idle', state), 'p_reported_state': state, 'p_activity_category': 'none', 'p_sandbox_state': 'unknown', 'p_observed_at': observed, 'p_public_status_url': task.get('sourceUrl') if task else None, 'p_public_work_url': task.get('sourceUrl') if task else None})
     atomic(STATE / 'queue-ready.json', {'observed_at': int(time.time()), 'agent': AGENT, 'channel': CHANNEL})
 
 def transition(task, action, evidence=None):
@@ -361,9 +363,7 @@ def cycle():
     if managed_transport():
         managed_credentials()
     STATE.mkdir(parents=True, exist_ok=True)
-    if resting():
-        heartbeat()
-        return False
+    asleep = resting()
     tasks = rpc('agent_bulletin_for_agent', {'p_agent_ref': AGENT, 'p_channel_ref': CHANNEL}) or []
     now = dt.datetime.now(dt.timezone.utc)
     for task in tasks:
@@ -383,6 +383,9 @@ def cycle():
         checkpoint_path = STATE / (event_id(AGENT, task['taskRef'], task['sourceUpdatedAt']) + '.json')
         checkpoint = json.loads(checkpoint_path.read_text()) if checkpoint_path.exists() else {}
         if checkpoint.get('result_applied'):
+            continue
+        # Rest defers new work, never status/result recovery of an uncertain submit.
+        if asleep and not (managed_transport() and checkpoint.get('native_submit_started') is True):
             continue
         expires = task.get('claimExpiresAt')
         expired = not expires or dt.datetime.fromisoformat(expires.replace('Z', '+00:00')) <= now
@@ -439,7 +442,8 @@ def cycle():
         heartbeat()
         return True
     heartbeat()
-    explore_idle()
+    if not asleep:
+        explore_idle()
     return False
 
 def worker_lock():

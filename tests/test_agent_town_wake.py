@@ -73,3 +73,52 @@ def test_idle_discovery_never_self_admits(monkeypatch, tmp_path):
     monkeypatch.setattr(pump, 'TASK', 'restricted')
     pump.explore_idle()
     assert lookup.call_count == 3
+
+
+def test_ownership_never_implies_progress(monkeypatch, tmp_path):
+    monkeypatch.setattr(pump, 'STATE', tmp_path)
+    rpc = Mock()
+    monkeypatch.setattr(pump, 'rpc', rpc)
+    task = {'taskRef': 'sample', 'sourceUrl': 'https://example.org'}
+    pump.heartbeat(task)
+    pump.heartbeat(task)
+    pump.heartbeat()
+    payloads = [call.args[1] for call in rpc.call_args_list]
+    assert [p['p_reported_state'] for p in payloads] == ['waiting', 'waiting', 'idle']
+    assert all(p['p_activity_category'] == 'none' and p['p_sandbox_state'] == 'unknown'
+               for p in payloads)
+
+
+def test_rest_skips_new_work_but_inspects_uncertain_submit(monkeypatch, tmp_path):
+    monkeypatch.setattr(pump, 'STATE', tmp_path)
+    monkeypatch.setattr(pump, 'CHANNEL', 'example')
+    monkeypatch.setattr(pump, 'TASK', '')
+    monkeypatch.setattr(pump, 'AGENT', sorted(pump.CANONICAL_AGENTS)[0])
+    monkeypatch.setenv('AGENT_TOWN_EXECUTOR_TRANSPORT', 'managed-cube')
+    monkeypatch.setattr(pump, 'managed_credentials', lambda: None)
+    monkeypatch.setattr(pump, 'explore_idle', Mock(side_effect=AssertionError))
+    pump.schedule_rest({'rest_seconds': 200})
+    old = dict(taskRef='old', sourceUpdatedAt='stamp', sourceRepo='example/project',
+               sourceUrl='https://github.com/example/project/issues/1',
+               state='in_progress', labels=['executor:managed-cube'], claimedBy=pump.AGENT,
+               claimRevision=1, claimExpiresAt=(dt.datetime.now(dt.timezone.utc) +
+                                              dt.timedelta(minutes=10)).isoformat())
+    new = dict(old, taskRef='new', state='open')
+    def rpc(name, payload):
+        if name == 'agent_bulletin_for_agent':
+            return [new, old]
+        assert name == 'record_agent_heartbeat'
+        assert payload['p_reported_state'] in ('idle', 'waiting')
+    monkeypatch.setattr(pump, 'rpc', rpc)
+    assert not pump.cycle()
+    event = pump.event_id(pump.AGENT, 'old', 'stamp')
+    pump.atomic(tmp_path / (event + '.json'), {
+        'native_submit_started': True, 'envelope': {'event_id': event}})
+    monkeypatch.setattr(pump.time, 'sleep', lambda _: None)
+    def inspect(action, task, envelope):
+        assert action == 'status' and task == old
+        raise ValueError('status only')
+    monkeypatch.setattr(pump, 'native_event', inspect)
+    with pytest.raises(ValueError, match='status only'):
+        pump.cycle()
+    assert pump.resting()
