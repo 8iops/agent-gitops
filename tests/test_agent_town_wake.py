@@ -75,7 +75,23 @@ def test_idle_discovery_never_self_admits(monkeypatch, tmp_path):
     assert lookup.call_count == 3
 
 
+@pytest.mark.parametrize('agent', ['centurion-aurora', 'town-test-courier'])
+def test_managed_queue_health_is_not_guest_presence(monkeypatch, tmp_path, agent):
+    monkeypatch.setenv('AGENT_TOWN_EXECUTOR_TRANSPORT', 'managed-cube')
+    monkeypatch.setattr(pump, 'AGENT', agent)
+    monkeypatch.setattr(pump, 'STATE', tmp_path)
+    rpc = Mock()
+    monkeypatch.setattr(pump, 'rpc', rpc)
+    task = {'taskRef': 'sample', 'sourceUrl': 'https://example.org'}
+    for pending, degraded in [(None, False), (task, False), (task, True)]:
+        (tmp_path / 'queue-ready.json').unlink(missing_ok=True)
+        pump.heartbeat(pending, degraded)
+        assert pump.healthy()
+    rpc.assert_not_called()
+
+
 def test_ownership_never_implies_progress(monkeypatch, tmp_path):
+    monkeypatch.setenv('AGENT_TOWN_EXECUTOR_TRANSPORT', 'local-pod')
     monkeypatch.setattr(pump, 'STATE', tmp_path)
     rpc = Mock()
     monkeypatch.setattr(pump, 'rpc', rpc)
@@ -107,8 +123,7 @@ def test_rest_skips_new_work_but_inspects_uncertain_submit(monkeypatch, tmp_path
     def rpc(name, payload):
         if name == 'agent_bulletin_for_agent':
             return [new, old]
-        assert name == 'record_agent_heartbeat'
-        assert payload['p_reported_state'] in ('idle', 'waiting')
+        pytest.fail(f'unexpected managed RPC: {name}')
     monkeypatch.setattr(pump, 'rpc', rpc)
     assert not pump.cycle()
     event = pump.event_id(pump.AGENT, 'old', 'stamp')
