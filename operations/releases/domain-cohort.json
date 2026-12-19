@@ -41,7 +41,7 @@
     {
       "name": "agent-runtime-domain-cube-trial",
       "namespace": "cube-trial",
-      "objects": 41,
+      "objects": 39,
       "contract": "contracts/agent-runtime-domain-cube-trial.yaml"
     },
     {
@@ -87,7 +87,7 @@
       "contract": "contracts/agent-runtime-domain-toolhive-system.yaml"
     }
   ],
-  "publishableObjects": 330,
+  "publishableObjects": 328,
   "deferred": [
     {
       "identity": "apps/Deployment/tenant-infrastructure/re8ch-catalog-runtime",
@@ -164,6 +164,14 @@
     {
       "identity": "gateway.networking.k8s.io/HTTPRoute/tenant-infrastructure/tenant-native-mcp",
       "reason": "existing-release-contract"
+    },
+    {
+      "identity": "networking.k8s.io/NetworkPolicy/cube-trial/cube-custody-api",
+      "reason": "agent-session-bootstrap-owned"
+    },
+    {
+      "identity": "networking.k8s.io/NetworkPolicy/cube-trial/cube-custody-cube-proxy",
+      "reason": "agent-session-bootstrap-owned"
     },
     {
       "identity": "networking.k8s.io/NetworkPolicy/tenant-infrastructure/postgresql-provider-catalog-runtime",

@@ -117,3 +117,17 @@ def test_toolhive_operator_is_a_digest_locked_native_release():
     identities={compiler.object_identity(item) for item in rendered}
     assert 'apps/Deployment/toolhive-system/toolhive-operator' in identities
     assert not [item for item in rendered if compiler.group(item) in compiler.FLUX_GROUPS]
+
+
+def test_cube_ingress_stays_with_session_bootstrap_until_transfer():
+    _, *policies = yaml.safe_load_all(
+        (ROOT / 'clusters/re8ch/agent-session-custody-transport.yaml').read_text())
+    assert {compiler.object_identity(p) for p in policies} == compiler.CUSTODY_BOOTSTRAP_POLICIES
+    for policy in policies:
+        assert compiler.classify(policy, set()) == 'agent-session-bootstrap-owned'
+        assert compiler.classify(policy, {compiler.object_identity(policy)}) == 'existing-release-contract'
+        other = copy.deepcopy(policy)
+        other['metadata']['namespace'] = 'other'
+        assert compiler.classify(other, set()) is None
+    ordinary = obj('NetworkPolicy', 'networking.k8s.io/v1', 'cube-trial', 'cube-recovery-internal')
+    assert compiler.classify(ordinary, set()) is None
