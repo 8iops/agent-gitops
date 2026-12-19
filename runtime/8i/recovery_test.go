@@ -135,3 +135,81 @@ func TestRecoveryExercise(t *testing.T) {
 		t.Fatal("stale renewal")
 	}
 }
+
+func adminSample(now time.Time) AdminRecoveryEvidence {
+	e := recoverySample(now)
+	e.Guest.TenantOnly = false
+	e.Inventory.InstanceGeneration = 1
+	e.Admin = &AdminRecoveryProof{Authorized: true, OwnerVerified: true, KnownSessionsClosed: true, UserID: e.Target.Subject, RuntimeUID: e.Target.RuntimeUID, ProviderSandboxID: e.Target.Sandbox, OrganizationRef: e.Target.Tenant, PrivilegedOrganizationRef: "admin", Role: "admin", SessionID: e.Authority.SessionID, AuthorizationID: e.Authority.AuthorizationID, OwnerID: "owner", State: "sealed", PreviousAuthorizationID: "prior", RuntimeGeneration: 1, Version: 2, FencedThroughVersion: 1, IssuedAt: now.Add(-time.Hour), ObservedAt: now, ExpiresAt: e.Authority.SessionUntil, GrantExpiresAt: e.Authority.GrantUntil, StandingGrantUntil: e.Authority.GrantUntil}
+	return AdminRecoveryEvidence(e)
+}
+func TestAdminRecovery(t *testing.T) {
+	now := time.Now()
+	e := adminSample(now)
+	if step := e.Check(now); step != "pilot-evidence-complete" {
+		t.Fatal(step)
+	}
+	if RecoveryEvidence(e).Check(now) != "verify-tenant-session" || AdminRecoveryEvidence(recoverySample(now)).Check(now) != "verify-managed-admin" {
+		t.Fatal("scope crossover")
+	}
+	for _, alter := range []func(*AdminRecoveryProof){
+		func(p *AdminRecoveryProof) { p.OwnerID = p.UserID },
+		func(p *AdminRecoveryProof) { p.KnownSessionsClosed = false },
+		func(p *AdminRecoveryProof) { p.SessionID = "old" },
+		func(p *AdminRecoveryProof) { p.ProviderSandboxID = "other" },
+		func(p *AdminRecoveryProof) { p.RuntimeGeneration-- },
+		func(p *AdminRecoveryProof) { p.Authorized = false },
+		func(p *AdminRecoveryProof) { p.State = "revoking" },
+		func(p *AdminRecoveryProof) { p.IssuedAt = now.Add(-25 * time.Hour) },
+		func(p *AdminRecoveryProof) { p.ObservedAt = now.Add(-91 * time.Second) },
+		func(p *AdminRecoveryProof) { p.PrivilegedOrganizationRef = "tenant" },
+	} {
+		e := adminSample(now)
+		alter(e.Admin)
+		if e.Check(now) != "verify-managed-admin" {
+			t.Fatal("invalid admin proof")
+		}
+	}
+}
+func TestAdminExercise(t *testing.T) {
+	now := time.Now()
+	prev := now.Add(-5 * time.Minute)
+	r := AdminRecoveryExercise{Before: RecoveryEvidence(adminSample(prev)), After: RecoveryEvidence(adminSample(now)), BeforeCheckedAt: prev, OfflineAt: prev.Add(time.Second), RenewedAt: now.Add(-30 * time.Second), Unattended: true, UniqueResults: true}
+	b := &r.Before
+	b.Inventory.BootID = "prior"
+	b.Guest.BootID = "prior"
+	b.Turn.BootID = "prior"
+	b.Turn.RequestID = "previous"
+	for j := range b.Beats {
+		b.Beats[j].BootID = "prior"
+	}
+	if r.Check(now) != "verify-admin-renewal" {
+		t.Fatal("unchanged authorization version")
+	}
+	r.After.Admin.Version++
+	if r.Check(now) != "verify-admin-renewal" {
+		t.Fatal("extended standing grant")
+	}
+	r.After.Admin.IssuedAt = b.Admin.IssuedAt
+	b.Admin.StandingGrantUntil = r.After.Admin.StandingGrantUntil
+	b.Admin.GrantExpiresAt = b.Admin.StandingGrantUntil
+	if got := r.Check(now); got != "exercise-evidence-complete" {
+		t.Fatal(got)
+	}
+	a := &r.After
+	a.Target.Generation++
+	a.Guest.Target = a.Target
+	a.Fence.Target = a.Target
+	a.Fence.PreviousGeneration++
+	a.Inventory.Target = a.Target
+	a.Turn.Target = a.Target
+	for j := range a.Beats {
+		a.Beats[j].Target = a.Target
+	}
+	a.Authority.Grant = a.Target
+	a.Authority.Live = a.Target
+	a.Authority.Claim = a.Target
+	if r.Check(now) != "verify-admin-handoff" {
+		t.Fatal("session reused across handoff")
+	}
+}
