@@ -18,22 +18,34 @@ type heartbeatFake struct {
 	status map[string]any
 	last   int64
 	calls  int
+	mode   string
 }
 
 func (f *heartbeatFake) Inspect(context.Context) (RecoveryEvidence, string, []byte, error) {
 	b, err := json.Marshal(f.status)
 	return f.e, launch, b, err
 }
-func (f *heartbeatFake) Reserve(_ context.Context, _ RecoveryEvidence, _ string, n int64, _ time.Time) error {
+func (f *heartbeatFake) Reserve(_ context.Context, _ RecoveryEvidence, _ string, n int64, _ time.Time) (GuestActivity, error) {
 	if n <= f.last {
-		return invalidHeartbeat
+		return GuestActivity{}, invalidHeartbeat
 	}
 	f.last = n
-	return nil
+	if f.mode == "unknown" {
+		return GuestActivity{}, nil
+	}
+	url := "https://github.com/example/product/issues/7"
+	return GuestActivity{"working", "testing", &url, &url}, nil
+}
+func (f *heartbeatFake) Readback(context.Context) (string, string, string, time.Time, error) {
+	at := f.status["observedAt"].(time.Time).Truncate(time.Microsecond)
+	if f.mode == "stale-readback" {
+		at = at.Add(-time.Minute)
+	}
+	return "pilot", "working", "testing", at, nil
 }
 func (f *heartbeatFake) RPC(_ context.Context, name string, v map[string]any) error {
 	f.calls++
-	if name != "record_agent_heartbeat" || v["p_agent_ref"] != "pilot" || v["p_event_id"] != "guest-"+launch+"-1" || len(v) != 8 {
+	if name != "record_agent_heartbeat" || v["p_agent_ref"] != "pilot" || v["p_event_id"] != "guest-"+launch+"-1" || len(v) != 8 || v["p_reported_state"] != "working" || v["p_activity_category"] != "testing" || v["p_public_work_url"] == nil {
 		return invalidHeartbeat
 	}
 	return nil
@@ -41,9 +53,9 @@ func (f *heartbeatFake) RPC(_ context.Context, name string, v map[string]any) er
 
 func TestPrivateHeartbeat(t *testing.T) {
 	now := time.Now().UTC()
-	for _, test := range []string{"ok", "paused", "stale", "child", "launch", "session", "grant", "revoked", "probe", "agent", "fence", "sequence"} {
+	for _, test := range []string{"ok", "unknown", "stale-readback", "paused", "stale", "child", "launch", "session", "grant", "revoked", "probe", "agent", "fence", "sequence"} {
 		t.Run(test, func(t *testing.T) {
-			f := &heartbeatFake{e: recoverySample(now)}
+			f := &heartbeatFake{e: recoverySample(now), mode: test}
 			digest := func(v string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(v))) }
 			h := map[string]any{"launchId": launch, "sequence": 1, "sessionIdSHA256": digest("session"), "grantSHA256": digest("grant")}
 			children := map[string]any{}
@@ -79,6 +91,10 @@ func TestPrivateHeartbeat(t *testing.T) {
 			if test == "ok" {
 				if err != nil || PublishGuestHeartbeat(context.Background(), f) == nil || f.calls != 1 {
 					t.Fatal(err, f.calls)
+				}
+			} else if test == "stale-readback" {
+				if err == nil || f.calls != 1 {
+					t.Fatal("failed to verify readback")
 				}
 			} else if err == nil || f.calls != 0 {
 				t.Fatal("unexpected publication")
