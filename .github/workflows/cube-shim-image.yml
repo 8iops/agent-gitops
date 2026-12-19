@@ -1,0 +1,76 @@
+name: Build signed CubeShim image
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cube-shim-image
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == '8iops/agent-gitops' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ghcr.io/8iops/cubesandbox-shim
+      SOURCE: a035e9be5ed771a465b2d98d9a2692b61acc462b
+      BUILDER: ghcr.io/tencentcloud/cubesandbox-builder@sha256:b57abbc920b03cb03ab1ee5ebc91b359b04bdee593b7c6fe0789eb9da0674bdb
+      BASE: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Woomou/CubeSandbox
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Check source and pin the runtime base
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          grep -Fxq 'FROM ubuntu:22.04' CubeShim/Dockerfile
+          sed -i "s|^FROM ubuntu:22.04$|FROM $BASE|" CubeShim/Dockerfile
+          if docker buildx imagetools inspect "$IMAGE:source-$SOURCE" >/dev/null 2>lookup.err; then
+            echo 'Existing release detected. Reuse its verified digest.'
+            exit 1
+          fi
+          grep -Ei 'manifest unknown|not found|name unknown' lookup.err
+      - name: Build the reviewed shim and runtime together
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: .
+          file: CubeShim/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:source-${{ env.SOURCE }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/8iops/agent-gitops
+            org.opencontainers.image.revision=${{ env.SOURCE }}
+          build-args: |
+            CUBE_BUILDER_IMAGE=${{ env.BUILDER }}
+            CUBE_VERSION=v0.6.0-re8ch-${{ env.SOURCE }}
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62
+      - name: Sign immutable image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Record source and image for separate delivery review
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          printf '%s\n' "Woomou/CubeSandbox@$SOURCE" "$IMAGE@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
