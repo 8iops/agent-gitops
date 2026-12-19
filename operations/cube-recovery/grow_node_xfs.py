@@ -10,8 +10,8 @@ import stat
 import subprocess
 
 GIB = 1024 ** 3
-OLD = 41 * GIB
-TARGET = 52 * GIB
+OLD = 64 * GIB
+TARGET = 76 * GIB
 PARENT_FLOOR = 32 * GIB
 BACKING = Path('/data/cube-recovery/cubelet-xfs.img')
 MOUNT = Path('/data/cube-recovery/cubelet')
