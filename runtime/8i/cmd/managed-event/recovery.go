@@ -12,12 +12,20 @@ import (
 	eighti "github.com/8iops/agent-gitops/runtime/8i"
 )
 
-func checkRecovery(in io.Reader, out io.Writer, now time.Time, restart bool) int {
+func checkRecovery(in io.Reader, out io.Writer, now time.Time, mode string) int {
 	const limit = 256 << 10
 	raw, err := io.ReadAll(io.LimitReader(in, limit+1))
 	var e interface{ Check(time.Time) string } = new(eighti.RecoveryEvidence)
-	if restart {
+	switch mode {
+	case "--check-recovery":
+	case "--check-restart":
 		e = new(eighti.RecoveryExercise)
+	case "--check-admin-recovery":
+		e = new(eighti.AdminRecoveryEvidence)
+	case "--check-admin-restart":
+		e = new(eighti.AdminRecoveryExercise)
+	default:
+		return 2
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()

@@ -149,3 +149,42 @@ beats. Both runs must belong to the same agent, use distinct events and
 gateway request IDs, and have independently confirmed unique task results.
 Exit 0 reports consistent exercise evidence only. Enrollment and rollout stay
 with the authenticated customer owner.
+
+### Retained managed administrator
+
+Use a separate installation policy for a managed administrator. Retain the
+account, mailbox and role. Do not run the tenant enrollment or tenant channel
+provisioner for this principal. Keep the customer runtime and privileged
+organization distinct. The normal tenant permit listener stays tenant-only.
+These diagnostics do not enable admin execution through that listener.
+
+* For the same sandbox, compare the independent owner decision and sealed
+  custody with the current inventory. An uncertain original login is a recovery
+  of that request, never a second login. Refresh the session only under the
+  original unexpired owner grant. Its issue time, owner, target and standing
+  deadline are immutable. Require an increasing authorization version.
+* For a replacement, freeze claims and fence the old owner. Keep old target
+  records available for revocation until the identity service has confirmed
+  known sessions closed and the revoked version fenced. Require model key,
+  network and work lease denial as well. If private cleanup is inconclusive,
+  leave the new guest unprivileged. Switch the independently reviewed identity,
+  custody and network target references under the customer change process.
+  Use a fresh owner authorization and new session. Never transplant a sealed
+  session or replay a previously issued plan against a new UID.
+* Check the actual guest administrator decision at the authenticated Identity
+  endpoint. Recheck after boot and before privileged work. The standing grant
+  is bounded to 24 hours. A service worker cannot issue its successor. On
+  expiry drain, revoke, stop admission and report the missing owner decision.
+  A durable unattended renewal mandate requires independent owner review.
+* The existing tenant-only Centurion installer and boot hook cannot be reused
+  as an administrator bootstrap. A separate signed profile must verify an
+  independent managed-admin authority and live admission before enabling the
+  private relays. Never infer this profile from an agent name or task.
+
+Run `/managed-event --check-admin-recovery` and `--check-admin-restart` on
+the same private input shapes with [AdminRecoveryProof](../../recovery_admin.go)
+for each snapshot. Project the exact live Identity response together with the
+verified owner, sealed custody and previous revocation receipts. Compare
+Inventory.InstanceGeneration with the custody runtime generation for that UID.
+Target.Generation is the monotonic execution owner epoch across replacements.
+The two counters are independent. The diagnostic cannot approve a grant.

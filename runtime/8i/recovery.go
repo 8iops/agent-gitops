@@ -17,8 +17,10 @@ type RecoveryBeat struct {
 // RecoveryEvidence is a private join by the customer projector. Never accept it
 // as authority from a worker, a task envelope or the public API.
 type RecoveryEvidence struct {
+	Admin     *AdminRecoveryProof
 	Target    ManagedTarget
 	Inventory struct {
+		InstanceGeneration   int64
 		Target               ManagedTarget
 		State, BootID        string
 		Restricted           bool
@@ -49,6 +51,9 @@ type RecoveryEvidence struct {
 }
 
 func (e RecoveryEvidence) Check(now time.Time) string {
+	return e.check(now, false)
+}
+func (e RecoveryEvidence) check(now time.Time, admin bool) string {
 	t, i, f, g, a, x := e.Target, e.Inventory, e.Fence, e.Guest, e.Authority, e.Turn
 	fresh := func(at time.Time) bool { return !at.After(now) && now.Sub(at) <= 90*time.Second }
 	if !tenantName.MatchString(t.Tenant) || t.Subject == "" || t.Agent == "" || t.RuntimeUID == "" || t.Sandbox == "" || t.Generation < 1 || i.Target != t || !fresh(i.ObservedAt) {
@@ -70,8 +75,15 @@ func (e RecoveryEvidence) Check(now time.Time) string {
 	if g.Target != t || g.BootID != i.BootID || !g.Installed {
 		return "verify-installation"
 	}
-	if !g.TenantOnly || !g.OwnSession || g.SessionID == "" || g.AuthorizationID == "" || g.SessionID != a.SessionID || g.AuthorizationID != a.AuthorizationID || a.Live != t || a.Grant != t || !a.GrantUntil.After(now) || !a.SessionUntil.After(now) {
+	if admin {
+		if g.TenantOnly || !e.Admin.matches(t, a, now) || i.InstanceGeneration < 1 || e.Admin.RuntimeGeneration != i.InstanceGeneration || e.Turn.StartedAt.Before(e.Admin.IssuedAt) && !e.Turn.StartedAt.IsZero() {
+			return "verify-managed-admin"
+		}
+	} else if !g.TenantOnly || e.Admin != nil {
 		return "verify-tenant-session"
+	}
+	if !g.OwnSession || g.SessionID == "" || g.AuthorizationID == "" || g.SessionID != a.SessionID || g.AuthorizationID != a.AuthorizationID || a.Live != t || a.Grant != t || !a.GrantUntil.After(now) || !a.SessionUntil.After(now) {
+		return "verify-own-session"
 	}
 	if g.Model == "" || !g.NetworkUntil.After(now) || !a.ModelUntil.After(now) || !a.BudgetUntil.After(now) {
 		return "verify-model-and-budget"
@@ -119,15 +131,27 @@ type RecoveryExercise struct {
 }
 
 func (r RecoveryExercise) Check(now time.Time) string {
+	return r.check(now, false)
+}
+func (r RecoveryExercise) check(now time.Time, admin bool) string {
 	b, a := r.Before, r.After
-	if r.BeforeCheckedAt.IsZero() || b.Check(r.BeforeCheckedAt) != "pilot-evidence-complete" {
+	if r.BeforeCheckedAt.IsZero() || b.check(r.BeforeCheckedAt, admin) != "pilot-evidence-complete" {
 		return "verify-baseline"
 	}
-	if step := a.Check(now); step != "pilot-evidence-complete" {
+	if step := a.check(now, admin); step != "pilot-evidence-complete" {
 		return step
 	}
 	if a.Target.Tenant != b.Target.Tenant || a.Target.Agent != b.Target.Agent || a.Target.Subject != b.Target.Subject || a.Target.Generation < b.Target.Generation || a.Target.Generation == b.Target.Generation && a.Target != b.Target {
 		return "verify-owner-continuity"
+	}
+	if admin {
+		if a.Target.Generation != b.Target.Generation {
+			if a.Admin.AuthorizationID == b.Admin.AuthorizationID || a.Admin.SessionID == b.Admin.SessionID || a.Admin.PreviousAuthorizationID != b.Admin.AuthorizationID || a.Admin.FencedThroughVersion < b.Admin.Version {
+				return "verify-admin-handoff"
+			}
+		} else if a.Admin.AuthorizationID != b.Admin.AuthorizationID || a.Admin.Version <= b.Admin.Version || a.Admin.OwnerID != b.Admin.OwnerID || !a.Admin.IssuedAt.Equal(b.Admin.IssuedAt) || !a.Admin.StandingGrantUntil.Equal(b.Admin.StandingGrantUntil) || a.Inventory.InstanceGeneration != b.Inventory.InstanceGeneration {
+			return "verify-admin-renewal"
+		}
 	}
 	if !r.Unattended || !r.OfflineAt.After(r.BeforeCheckedAt) || !a.Inventory.BootedAt.After(r.OfflineAt) || b.Inventory.BootID == a.Inventory.BootID {
 		return "verify-restart"
