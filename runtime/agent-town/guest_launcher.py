@@ -146,6 +146,7 @@ def snapshot(value, state, children):
     with os.fdopen(fd, 'w') as stream:
         json.dump({'agentRef': value['agentRef'], 'runtimeUID': value['runtimeUID'],
                    'model': value['model'], 'state': state,
+                   'appServerProof': 'thread/loaded/list' if state == 'listening' else None,
                    'observedAt': dt.datetime.now(dt.timezone.utc).isoformat(),
                    'children': {name: {'pid': child.pid, 'running': child.poll() is None}
                                 for name, child in children.items()}}, stream)
@@ -214,7 +215,7 @@ def app_ready():
             connection.sendall(b'GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n')
             with http.client.HTTPResponse(connection) as response:
                 response.begin()
-                return response.status == 200 and response.read(64) == b'official-codex-event-adapter\n'
+                return response.status == 200 and response.read(64) == b'official-codex-rpc-verified-v1\n'
     except (OSError, http.client.HTTPException):
         return False
 

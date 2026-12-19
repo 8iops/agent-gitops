@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import queue
 import selectors
 import subprocess
 import threading
@@ -177,6 +178,7 @@ class AppServer:
         self.process = subprocess.Popen(model_command(command), stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0, env=model_environment())
         self.buffer = b''
         self.seq = 0
+        self.probes = queue.Queue(maxsize=1)
         self.messages = []
         self.token_usage = None
         self.request('initialize', {'clientInfo': {'name': 'agenttown-event-adapter', 'version': '1.0.0'}, 'capabilities': {'experimentalApi': True}})
@@ -184,14 +186,37 @@ class AppServer:
     def write(self, value):
         self.process.stdin.write((json.dumps({'jsonrpc': '2.0', **value}) + '\n').encode())
         self.process.stdin.flush()
+    def send_probe(self):
+        with selectors.DefaultSelector() as selector:
+            selector.register(self.process.stdin, selectors.EVENT_WRITE)
+            if not selector.select(timeout=0):
+                return None
+        self.seq += 1
+        self.write({'id': self.seq, 'method': 'thread/loaded/list', 'params': {'limit': 1}})
+        return self.seq
+
     def receive(self, predicate, timeout=90):
         selector = selectors.DefaultSelector()
         selector.register(self.process.stdout, selectors.EVENT_READ)
         end = time.monotonic() + timeout
+        pending = None
+        probes = getattr(self, 'probes', None)
         try:
             while time.monotonic() < end:
+                # Only this reader touches the App Server pipes during a turn.
+                if pending and time.monotonic() >= pending[1]:
+                    pending = None
+                if probes is not None and not pending and not probes.empty():
+                    deadline, done = probes.get_nowait()
+                    if deadline > time.monotonic():
+                        try:
+                            probe_id = self.send_probe()
+                        except (OSError, ValueError):
+                            probe_id = None
+                        if probe_id is not None:
+                            pending = (probe_id, deadline, done)
                 if b'\n' not in self.buffer:
-                    if not selector.select(timeout=1):
+                    if not selector.select(timeout=max(0, min(0.2, end - time.monotonic()))):
                         if self.process.poll() is not None:
                             raise RuntimeError('official app server exited')
                         continue
@@ -207,6 +232,12 @@ class AppServer:
                 if 'id' in value and 'method' in value:
                     # Managed human checkpoints remain denied; never auto-approve.
                     self.write({'id': value['id'], 'error': {'code': -32601, 'message': 'No human approval delegated'}})
+                    continue
+                if pending and type(value.get('id')) is int and value['id'] == pending[0]:
+                    if valid_probe(value) and time.monotonic() < pending[1]:
+                        pending[2].set()
+                    pending = None
+                    continue
                 if value.get('method') == 'thread/tokenUsage/updated':
                     usage = value['params'].get('tokenUsage') or {}
                     self.token_usage = {group: {key: number for key, number in usage.get(group, {}).items() if key in {'totalTokens', 'inputTokens', 'cachedInputTokens', 'cacheWriteInputTokens', 'outputTokens', 'reasoningOutputTokens'} and isinstance(number, int) and not isinstance(number, bool)} for group in ('total', 'last')}
@@ -358,18 +389,56 @@ def recover_idle_server():
         LOCK.release()
 
 
+def valid_probe(reply):
+    result = reply.get('result')
+    return ('error' not in reply and isinstance(result, dict)
+            and isinstance(result.get('data'), list)
+            and all(isinstance(item, str) and item for item in result['data']))
+
+
+def app_responding():
+    deadline = time.monotonic() + 0.75
+    if not LOCK.acquire(blocking=False):
+        server = SERVER
+        probes = getattr(server, 'probes', None)
+        if probes is None or server.process.poll() is not None:
+            return False
+        done = threading.Event()
+        try:
+            probes.put_nowait((deadline, done))
+        except queue.Full:
+            return False
+        return (done.wait(max(0, deadline - time.monotonic()))
+                and time.monotonic() <= deadline and SERVER is server
+                and server.process.poll() is None)
+    try:
+        server = SERVER
+        if server is None or server.process.poll() is not None:
+            return False
+        request_id = server.send_probe()
+        if request_id is None:
+            return False
+        reply = server.receive(lambda v: type(v.get('id')) is int and v['id'] == request_id,
+                               timeout=deadline - time.monotonic())
+        return (time.monotonic() <= deadline and server.process.poll() is None
+                and valid_probe(reply))
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    finally:
+        LOCK.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != '/healthz':
             self.send_error(404)
             return
-        server = SERVER
-        if server is None or server.process.poll() is not None:
-            self.send_error(503, 'official app server is unavailable')
+        if not app_responding():
+            self.send_error(503, 'official app server response unverified')
             return
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b'official-codex-event-adapter\n')
+        self.wfile.write(b'official-codex-rpc-verified-v1\n')
     def do_POST(self):
         if self.path != '/event':
             self.send_error(404)

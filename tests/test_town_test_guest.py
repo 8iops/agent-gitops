@@ -109,8 +109,7 @@ def test_private_http_readiness(alive, monkeypatch):
         relay = guest.ROOT / 'relay'
         relay.mkdir()
         path = relay / 'event.sock'
-        monkeypatch.setattr(bridge,'SERVER',SimpleNamespace(
-            process=SimpleNamespace(poll=lambda: None if alive else 1)))
+        monkeypatch.setattr(bridge,'app_responding',lambda: alive)
         with socketserver.UnixStreamServer(str(path),bridge.Handler) as server:
             worker = threading.Thread(target=server.handle_request,daemon=True)
             server.timeout = 2
@@ -161,3 +160,94 @@ def test_profile_requires_explicit_true_and_inactive_launcher(tmp_path, monkeypa
                              '--user-id', cfg['userId'], '--model', cfg['model'],
                              '--cutoff', cfg['cutoff'], '--tenant-only'])
         save.assert_not_called()
+
+
+@pytest.mark.parametrize('reply,expected', [
+    ({'id': 2, 'result': {'data': []}}, True),
+    ({'id': 2, 'result': {'data': ['private-thread']}}, True),
+    ({'id': 2, 'result': {'data': [None]}}, False),
+    ({'id': 2, 'error': {'code': -1}}, False),
+    ({'id': 1, 'result': {'data': []}}, False),
+    ({'id': 2, 'method': 'approval', 'result': {'data': []}}, False),
+    (None, False),
+])
+def test_fresh_rpc_only(monkeypatch, reply, expected):
+    import json
+    server = bridge.AppServer.__new__(bridge.AppServer)
+    server.seq = 1
+    server.buffer = b''
+    stdin_r, stdin_w = os.pipe()
+    stdout_r, stdout_w = os.pipe()
+    with os.fdopen(stdin_r, 'rb') as requests, os.fdopen(stdin_w, 'wb') as writer, \
+            os.fdopen(stdout_r, 'rb') as reader, os.fdopen(stdout_w, 'wb') as responses:
+        server.process = SimpleNamespace(stdin=writer, stdout=reader, poll=lambda: None)
+        monkeypatch.setattr(bridge, 'SERVER', server)
+        with bridge.LOCK:
+            assert not bridge.app_responding()
+        assert server.seq == 1
+        if reply:
+            responses.write(json.dumps(reply).encode() + b'\n')
+            responses.flush()
+        assert bridge.app_responding() is expected
+        assert json.loads(requests.readline()) == dict(jsonrpc='2.0', id=2,
+            method='thread/loaded/list', params={'limit': 1})
+        assert not bridge.LOCK.locked()
+
+
+def test_private_snapshot_drops_stale_proof(monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr(guest, 'ROOT', tmp_path)
+    path = tmp_path / 'runtime-launcher-status.json'
+    for state in ['listening', 'starting', 'waiting-for-owned-custody', 'stopped']:
+        guest.snapshot(config('town-test-host'), state, {})
+        value = json.loads(path.read_text())
+        assert value['appServerProof'] == ('thread/loaded/list' if state == 'listening' else None)
+        assert value['agentRef'] == 'town-test-host'
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize('respond', [True, False])
+def test_busy_probe_uses_turn_reader_without_interrupting(monkeypatch, respond):
+    import json
+    import queue
+    import threading
+    import select
+    server = bridge.AppServer.__new__(bridge.AppServer)
+    server.seq = 1
+    server.probes = queue.Queue(maxsize=1)
+    server.buffer = b''
+    server.messages = []
+    stdin_r, stdin_w = os.pipe()
+    stdout_r, stdout_w = os.pipe()
+    with os.fdopen(stdin_r, 'rb') as requests, os.fdopen(stdin_w, 'wb') as writer, \
+            os.fdopen(stdout_r, 'rb') as reader, os.fdopen(stdout_w, 'wb') as responses:
+        server.process = SimpleNamespace(stdin=writer, stdout=reader, poll=lambda: None)
+        monkeypatch.setattr(bridge, 'SERVER', server)
+        ready = threading.Event()
+        result = []
+        def run_turn():
+            with bridge.LOCK:
+                ready.set()
+                result.append(server.receive(lambda v: v.get('method') == 'turn/completed', timeout=4))
+        turn = threading.Thread(target=run_turn)
+        turn.start()
+        assert ready.wait(1)
+        verified = []
+        probe = threading.Thread(target=lambda: verified.append(bridge.app_responding()))
+        probe.start()
+        assert select.select([requests], [], [], 1)[0]
+        request = json.loads(requests.readline())
+        assert request['method'] == 'thread/loaded/list'
+        responses.write(b'{"method":"item/agentMessage/delta","params":{"delta":"hello"}}\n')
+        responses.write(b'{"id":1,"result":{"data":[]}}\n')
+        if respond:
+            responses.write(b'{"id":2,"result":{"data":[]}}\n')
+        responses.flush()
+        probe.join(1.5)
+        assert verified == [respond]
+        assert turn.is_alive()
+        responses.write(b'{"method":"turn/completed"}\n')
+        responses.flush()
+        turn.join(1)
+        assert result == [{'method': 'turn/completed'}]
+        assert server.messages == ['hello']
