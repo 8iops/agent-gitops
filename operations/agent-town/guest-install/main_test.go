@@ -75,7 +75,7 @@ func TestPlacement(t *testing.T) {
 	if err := os.Chmod(stage, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if install(base, false, dummyDeps) == nil {
+	if install(base, "check", dummyDeps) == nil {
 		t.Fatal("accepted public stage")
 	}
 	if err := os.Chmod(stage, 0700); err != nil {
@@ -85,24 +85,24 @@ func TestPlacement(t *testing.T) {
 	if err := os.Chmod(auth, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if install(base, false, dummyDeps) == nil {
+	if install(base, "check", dummyDeps) == nil {
 		t.Fatal("accepted shared authority")
 	}
 	if err := os.Chmod(auth, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := install(base, false, dummyDeps); err != nil {
+	if err := install(base, "check", dummyDeps); err != nil {
 		t.Fatal(err)
 	}
 	write(filepath.Join(stage, relay), []byte("substitute"))
-	if install(base, true, dummyDeps) == nil {
+	if install(base, "install", dummyDeps) == nil {
 		t.Fatal("unexpected relay accepted")
 	}
 	write(filepath.Join(stage, relay), []byte(relay))
 	target := "agent-town/guest_launcher.py"
 	src := filepath.Join(stage, target)
 	write(src, []byte("broken"))
-	if install(base, true, dummyDeps) == nil {
+	if install(base, "install", dummyDeps) == nil {
 		t.Fatal("accepted drift")
 	}
 	if _, err := os.Stat(filepath.Join(base, "agent-tools")); !os.IsNotExist(err) {
@@ -114,22 +114,57 @@ func TestPlacement(t *testing.T) {
 	if err := os.Symlink("bridge.py", src); err != nil {
 		t.Fatal(err)
 	}
-	if install(base, true, dummyDeps) == nil {
+	if install(base, "install", dummyDeps) == nil {
 		t.Fatal("accepted link")
 	}
 	if err := os.Remove(src); err != nil {
 		t.Fatal(err)
 	}
 	write(src, []byte(target))
-	if err := install(base, true, dummyDeps); err != nil {
+	if err := install(base, "install", dummyDeps); err != nil {
 		t.Fatal(err)
 	}
-	if install(base, true, dummyDeps) == nil {
+	if install(base, "install", dummyDeps) == nil {
 		t.Fatal("replaced installed guest")
 	}
 	if err := trusted(filepath.Join(base, target), false); err != nil {
 		t.Fatal(err)
 	}
+	verify := func(want bool) {
+		t.Helper()
+		err := install(base, "verify", func(string, bool) error { t.Fatal("verify ran package manager"); return nil })
+		if (err == nil) != want {
+			t.Fatalf("verify want %v, got %v", want, err)
+		}
+	}
+	verify(true)
+	verify(true)
+	extra := filepath.Join(base, "agent-town", "unexpected.py")
+	write(extra, []byte("extra"))
+	verify(false)
+	if err := os.Remove(extra); err != nil {
+		t.Fatal(err)
+	}
+	installed := filepath.Join(base, target)
+	if err := os.Chmod(installed, 0644); err != nil {
+		t.Fatal(err)
+	}
+	verify(false)
+	if err := os.Chmod(installed, 0755); err != nil {
+		t.Fatal(err)
+	}
+	verify(true)
+	write(installed, []byte("changed"))
+	verify(false)
+	if err := os.Remove(installed); err != nil {
+		t.Fatal(err)
+	}
+	verify(false)
+	if err := os.Symlink(src, installed); err != nil {
+		t.Fatal(err)
+	}
+	verify(false)
+
 }
 
 func dummyDeps(string, bool) error { return nil }
