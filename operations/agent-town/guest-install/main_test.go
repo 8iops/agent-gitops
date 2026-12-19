@@ -121,6 +121,19 @@ func TestPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(src, []byte(target))
+	if err := install(base, "install", func(string, bool) error {
+		revoked := g
+		revoked.State = "paused"
+		raw, err := json.Marshal(revoked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(auth, raw)
+		return nil
+	}); err == nil {
+		t.Fatal("published after authority was withdrawn")
+	}
+	write(auth, a)
 	if err := install(base, "install", dummyDeps); err != nil {
 		t.Fatal(err)
 	}

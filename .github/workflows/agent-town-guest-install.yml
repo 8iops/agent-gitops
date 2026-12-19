@@ -67,8 +67,8 @@ jobs:
       run: |
         set -euo pipefail
         root=operations/agent-town/guest-install
-        image=ghcr.io/8iops/agent-town-runtime@sha256:088271bc97c832973b9f68737ea487b7f17844fc1e6939c6116664beee1112fc
-        gh attestation verify "oci://$image" -R "$GITHUB_REPOSITORY" --source-digest fe77e11b8d6ac6afca78fee442a8b4ca1f3ad182
+        image=ghcr.io/8iops/agent-town-runtime@sha256:ac70fb6e6cf011c09f78ef6becd7246d754901a7c6c55a69db3c6b988c0e2df0
+        gh attestation verify "oci://$image" -R "$GITHUB_REPOSITORY" --source-digest 6f8112dd0b5917b46b68a9d269b2e81ff87e0f54
         container=$(docker create "$image")
         trap 'docker rm "$container" >/dev/null' EXIT
         mkdir export dist
@@ -82,8 +82,9 @@ jobs:
         relay=$(sha256sum payload/agent-tools/github-socket | cut -d' ' -f1)
         digest=$(sha256sum payload/debs/SHA256SUMS | cut -d' ' -f1)
         CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C "$root" build -trimpath -ldflags="-s -w -buildid= -X main.packageDigest=$digest -X main.relayDigest=$relay" -o "$GITHUB_WORKSPACE/dist/guest-install" .
+        CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C "$root" build -trimpath -ldflags="-s -w -buildid= -X main.installationProfile=managed-admin -X main.packageDigest=$digest -X main.relayDigest=$relay" -o "$GITHUB_WORKSPACE/dist/guest-install-admin" .
         tar --sort=name --mtime=@0 --owner=0 --group=0 -C payload -cf dist/guest-software.tar .
-        (cd dist && sha256sum guest-install guest-software.tar > SHA256SUMS)
+        (cd dist && sha256sum guest-install guest-install-admin guest-software.tar > SHA256SUMS)
     - name: Exercise the exact installer offline in disposable Jammy
       run: |
         set -euo pipefail
@@ -106,6 +107,41 @@ jobs:
         fi
         docker run --rm --network=none -v "$PWD/smoke:/input:ro" ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb \
           /bin/sh -ec 'cp -R /input/. /opt/; chmod -R go-w /opt; chmod 0700 /opt/.town-incoming; chmod 0600 /opt/.town-authority.json /opt/.town-incoming/request.json; /opt/guest-install check; /opt/guest-install install || { dpkg-query -W python3 ca-certificates libpython3.10-stdlib || true; ls -l /etc/ssl/certs/ca-certificates.crt /usr/bin/python3 || true; /usr/bin/python3 -I -c "import ssl,socket,fcntl,http.server; print(ssl.get_default_verify_paths()); print(ssl.create_default_context().cert_store_stats())"; exit 1; }; /opt/guest-install verify; test -x /opt/agent-tools/github-socket; /opt/codex-cli-0.174.0/bin/codex --version'
+    - name: Check isolated administrator installer and cross-profile denial
+      run: |
+        set -euo pipefail
+        cp dist/guest-install-admin smoke/
+        python3 - <<'PY'
+        import datetime, json, pathlib
+        root = pathlib.Path("smoke")
+        incoming = root / ".town-incoming"
+        r = json.loads((incoming / "request.json").read_text())
+        r.update(agentRef="centurion-aurora", managedAdmin=dict(
+            authorizationId="eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", version=1,
+            runtimeGeneration="1", planHash="f"*64))
+        (incoming / "admin-request.json").write_text(json.dumps(r))
+        authority = dict(r, tenant="re8ch", networkClass="restricted", state="running",
+            stateOfSession="sealed", privilegedOrganizationRef="admin",
+            ownerId="dddddddd-dddd-dddd-dddd-dddddddddddd",
+            issuedAt=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            sessionExpiresAt=r["cutoff"], grantExpiresAt=r["cutoff"], leaseUntil=r["cutoff"],
+            exclusiveOwner=True, previousSessionsClosed=True)
+        (root / ".town-admin-authority.json").write_text(json.dumps(authority))
+        PY
+        docker run --rm --network=none -v "$PWD/smoke:/input:ro" ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb \
+          /bin/sh -ec '
+            cp -R /input/. /opt/
+            cd /opt
+            chmod -R go-w .
+            chmod 0700 .town-incoming
+            chmod 0600 .town-admin-authority.json .town-incoming/admin-request.json
+            rm .town-authority.json .town-incoming/request.json
+            if ./guest-install check; then exit 1; fi
+            ./guest-install-admin check
+            ./guest-install-admin install
+            ./guest-install-admin verify
+            grep -q -- "--boot-admin" agent-town/guest_launcher.py
+            test ! -e /root/.re8ch/session.json'
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: github.ref == 'refs/heads/main'
       with:
