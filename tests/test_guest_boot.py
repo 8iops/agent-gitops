@@ -1,4 +1,6 @@
 import hashlib
+import base64
+import json
 import importlib.util
 from pathlib import Path
 import sys
@@ -9,6 +11,7 @@ import pytest
 spec = importlib.util.spec_from_file_location('guest_boot', Path(__file__).resolve().parents[1] / 'runtime/agent-town/guest_launcher.py')
 guest = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guest)
+session_id = '00000000-1111-2222-3333-444444444444'
 grant = 'a' * 8 + '-bbbb-cccc-dddd-' + 'e' * 12
 
 
@@ -19,7 +22,8 @@ def scope(monkeypatch, tmp_path):
     monkeypatch.setattr(guest, 'configuration', lambda: dict(value))
     monkeypatch.setattr(guest.os, 'environ', {})
     monkeypatch.setitem(sys.modules, 'controlled_endpoint', SimpleNamespace(lease=lambda *_: None, MODEL_HOST='', TOOLS_HOST=''))
-    monkeypatch.setitem(sys.modules, 'mcp_proxy', SimpleNamespace(sealed_session=lambda: None))
+    payload = base64.urlsafe_b64encode(json.dumps({'session_id': session_id}).encode()).decode()
+    monkeypatch.setitem(sys.modules, 'mcp_proxy', SimpleNamespace(sealed_session=lambda: ('x.' + payload + '.y',)))
     monkeypatch.setitem(sys.modules, 'model_relay', SimpleNamespace(credential=lambda: (None, None, grant)))
     return value
 
@@ -60,3 +64,32 @@ def test_boot_denies_admin_profile(scope, monkeypatch):
     monkeypatch.setattr(guest.os, 'geteuid', lambda: 0)
     with pytest.raises(ValueError, match='tenant-only'):
         guest.main()
+
+
+def test_heartbeat_binding_and_failure(scope, tmp_path, monkeypatch):
+    monkeypatch.setattr(guest, 'app_ready', lambda: True)
+    path = tmp_path / 'runtime-launcher-status.json'
+    children = {'isolated_runtime.py': SimpleNamespace(pid=1, poll=lambda: None)}
+    for sequence in (1, 2):
+        assert guest.observe(scope, children, 'boot', sequence)
+        assert json.loads(path.read_text())['heartbeat'] == {
+            'launchId': 'boot', 'sequence': sequence,
+            'sessionIdSHA256': hashlib.sha256(session_id.encode()).hexdigest(),
+            'grantSHA256': hashlib.sha256(grant.encode()).hexdigest()}
+        assert session_id not in path.read_text() and grant not in path.read_text()
+    monkeypatch.setattr(guest, 'app_ready', lambda: False)
+    assert not guest.observe(scope, children, 'boot', 3)
+    assert json.loads(path.read_text())['heartbeat'] is None
+    monkeypatch.setattr(guest, 'app_ready', lambda: True)
+    children['isolated_runtime.py'].poll = lambda: 1
+    guest.observe(scope, children, 'boot', 4)
+    assert json.loads(path.read_text())['heartbeat'] is None
+
+
+def test_probe_cannot_span_rotation(scope, monkeypatch):
+    bindings = iter([guest.admission(scope), None])
+    monkeypatch.setattr(guest, 'admission', lambda _: next(bindings))
+    monkeypatch.setattr(guest, 'app_ready', lambda: True)
+    with pytest.raises(ValueError, match='session changed'):
+        guest.observe(scope, {}, 'boot', 1)
+    assert guest.session_binding(('x.e30.y',), grant) is None

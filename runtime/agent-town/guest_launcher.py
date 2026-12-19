@@ -5,6 +5,8 @@ provider credential and never starts an inference timer.
 """
 import datetime as dt
 import argparse
+import base64
+import uuid
 import fcntl
 import hashlib
 import http.client
@@ -139,7 +141,34 @@ def environment(value):
             'AGENT_TOWN_COLLEAGUE_EXPIRES_AT': value['cutoff']}
 
 
-def snapshot(value, state, children):
+def session_binding(sealed, grant):
+    # Only correlate with independently verified provider records. These
+    # local claims cannot authorize a session or prove a model invocation.
+    payload = sealed[0].split('.')[1]
+    session = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4))).get('session_id')
+    if not isinstance(session, str) or not UUID.fullmatch(session):
+        return None
+    return {'sessionIdSHA256': hashlib.sha256(session.encode()).hexdigest(),
+            'grantSHA256': hashlib.sha256(grant.encode()).hexdigest()}
+
+
+def observe(value, children, launch_id, sequence):
+    before = admission(value)
+    if not app_ready():
+        snapshot(value, 'starting', children)
+        return False
+    if admission(value) != before:
+        raise ValueError('session changed during App Server probe')
+    heartbeat = dict(before, launchId=launch_id, sequence=sequence) if before else None
+    snapshot(value, 'listening', children, heartbeat)
+    return True
+
+
+def snapshot(value, state, children, heartbeat=None):
+    processes = {name: {'pid': child.pid, 'running': child.poll() is None}
+                 for name, child in children.items()}
+    if state == 'listening' and (STOP or any(not p['running'] for p in processes.values())):
+        state = 'starting'
     path = ROOT / 'runtime-launcher-status.json'
     temporary = ROOT / 'runtime-launcher-status.pending'
     fd = os.open(temporary, os.O_CREAT | os.O_TRUNC | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
@@ -148,8 +177,8 @@ def snapshot(value, state, children):
                    'model': value['model'], 'state': state,
                    'appServerProof': 'thread/loaded/list' if state == 'listening' else None,
                    'observedAt': dt.datetime.now(dt.timezone.utc).isoformat(),
-                   'children': {name: {'pid': child.pid, 'running': child.poll() is None}
-                                for name, child in children.items()}}, stream)
+                   'heartbeat': heartbeat if state == 'listening' else None,
+                   'children': processes}, stream)
         stream.flush(); os.fsync(stream.fileno())
     os.replace(temporary, path)
 
@@ -236,12 +265,13 @@ def admission(value):
     from controlled_endpoint import lease, MODEL_HOST, TOOLS_HOST
     from mcp_proxy import sealed_session
     from model_relay import credential
-    sealed_session(); lease(str(ROOT / 'tools-endpoint.json'), TOOLS_HOST)
+    sealed = sealed_session(); lease(str(ROOT / 'tools-endpoint.json'), TOOLS_HOST)
     lease(str(ROOT / 'model-endpoint.json'), MODEL_HOST)
     _, _, grant = credential()
     if not UUID.fullmatch(grant) or os.path.lexists(
             ROOT / ('managed-revoked-' + hashlib.sha256(grant.encode()).hexdigest())):
         raise ValueError('managed grant invalidated')
+    return session_binding(sealed, grant)
 
 
 def ensure():
@@ -335,13 +365,12 @@ def main():
                 children[name] = subprocess.Popen(['/usr/bin/python3', '-s', '-B', str(CODE / name)],
                     env=env, cwd='/', stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL, close_fds=True)
+            launch_id, sequence = str(uuid.uuid4()), 0
             snapshot(value, 'starting', children)
             while not STOP and all(p.poll() is None for p in children.values()):
-                admission(value)
-                ready = app_ready()
-                if ready:
+                sequence += 1
+                if observe(value, children, launch_id, sequence):
                     delay = 2
-                snapshot(value, 'listening' if ready else 'starting', children)
                 time.sleep(5)
                 if not STOP:
                     updated = idle_reload(value, children)
@@ -353,7 +382,11 @@ def main():
         except Exception:
             snapshot(value, 'waiting-for-owned-custody', children)
         finally:
-            terminate(children)
+            try:
+                if children:
+                    snapshot(value, 'stopped', children)
+            finally:
+                terminate(children)
         if not STOP:
             time.sleep(delay); delay = min(delay * 2, 60)
     snapshot(value, 'stopped', {})
