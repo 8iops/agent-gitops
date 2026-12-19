@@ -42,11 +42,9 @@ spec:
               name: tenant-provider-identity
         - name: AGENT_FEDERATION_CHANNEL_REF
           value: re8ch-github-enterprise
-        - name: AGENT_TOWN_MAX_ACTIVE
-          value: '10'
         - name: AGENT_TOWN_POLL_SECONDS
           value: '45'
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:c45f84cd835d3925d3c60e87db275b758a0e22327d36767b1cc036bf1e00e55a
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:ba60940148cc76dcb3f1495fa5b03ec86fc2a029c5335ce9213c543e32026477
         imagePullPolicy: IfNotPresent
         name: supervisor
         resources:
@@ -67,7 +65,7 @@ spec:
         terminationMessagePath: /dev/termination-log
         terminationMessagePolicy: File
       - name: event-pump
-        image: ghcr.io/8iops/agent-town-runtime@sha256:d2e2243f1cc287be73fe917d140e020e0faf7edd7d9441aca730a31ede8e7e19
+        image: ghcr.io/8iops/agent-town-runtime@sha256:1a08d8f8f9b6a29ac7328deeaba922537cc2bb9884c26959c93d427dfb1e4c7e
         command:
         - python3
         - /app/event_pump.py
@@ -169,7 +167,7 @@ spec:
       enableServiceLinks: false
       initContainers:
       - name: prepare-pump-state
-        image: ghcr.io/8iops/agent-town-runtime@sha256:d2e2243f1cc287be73fe917d140e020e0faf7edd7d9441aca730a31ede8e7e19
+        image: ghcr.io/8iops/agent-town-runtime@sha256:1a08d8f8f9b6a29ac7328deeaba922537cc2bb9884c26959c93d427dfb1e4c7e
         command:
         - python3
         - -c
