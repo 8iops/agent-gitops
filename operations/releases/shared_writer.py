@@ -1,5 +1,6 @@
 """Hold the reviewed cluster writer fence around one complete workflow transaction."""
 import argparse
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -10,7 +11,7 @@ from writer_fence import hold
 from shared_runtime_policy import require_write_allowed
 
 
-def run(script, *, contract=None, cluster=None):
+def run(script, *, contract=None, cluster=None, results=()):
     if contract:
         value = yaml.safe_load(Path(contract).read_text())
         require_write_allowed(value.get('metadata', {}).get('name', ''))
@@ -28,6 +29,12 @@ def run(script, *, contract=None, cluster=None):
             child_env = os.environ.copy()
             child_env.pop('CLOUD_SSA_WRITER_PROTOCOL', None)
             subprocess.run(['bash', '-euo', 'pipefail', str(script)], check=True, env=child_env)
+            for result_path in results:
+                path = Path(result_path)
+                if path.exists():
+                    result = json.loads(path.read_text())
+                    if result.get('outcome') not in {'healthy', 'applied', 'rolled-back', 'unchanged'}:
+                        raise ValueError('writer result requires audited ownership recovery')
     else:
         # Other cluster APIs retain their existing independent writer protocol.
         subprocess.run(['bash', '-euo', 'pipefail', str(script)], check=True)
@@ -37,6 +44,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--contract')
     parser.add_argument('--cluster')
+    parser.add_argument('--result', type=Path, action='append', default=[])
     parser.add_argument('script', type=Path)
     args = parser.parse_args()
-    run(args.script, contract=args.contract, cluster=args.cluster)
+    run(args.script, contract=args.contract, cluster=args.cluster, results=args.result)
