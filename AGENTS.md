@@ -1,6 +1,6 @@
 # Project links
 
-- [Projects](https://github.com/orgs/8iops/projects)
+- [Projects](https://github.com/orgs/8iops/projects/4)
 - [Issues](https://github.com/8iops/agent-gitops/issues)
 - [Discussions](https://github.com/8iops/agent-gitops/discussions)
 - [Wiki](https://github.com/8iops/agent-gitops/wiki/Agent-context-sources)
