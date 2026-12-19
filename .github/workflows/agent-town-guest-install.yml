@@ -67,8 +67,8 @@ jobs:
       run: |
         set -euo pipefail
         root=operations/agent-town/guest-install
-        image=ghcr.io/8iops/agent-town-runtime@sha256:2afb615d35b34351b5fdc0498c5b8034ee0f88c8cb686329b9456e5ef904c950
-        gh attestation verify "oci://$image" -R "$GITHUB_REPOSITORY" --source-digest 4c67c64884cd59e1dde0475a98718e85969bd46d
+        image=ghcr.io/8iops/agent-town-runtime@sha256:088271bc97c832973b9f68737ea487b7f17844fc1e6939c6116664beee1112fc
+        gh attestation verify "oci://$image" -R "$GITHUB_REPOSITORY" --source-digest fe77e11b8d6ac6afca78fee442a8b4ca1f3ad182
         container=$(docker create "$image")
         trap 'docker rm "$container" >/dev/null' EXIT
         mkdir export dist
