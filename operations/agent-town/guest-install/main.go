@@ -48,13 +48,19 @@ type request struct {
 
 func validate(g grant, r request, now time.Time) error {
 	allowed := role.MatchString(g.AgentRef) && !g.TenantOnly || centurion.MatchString(g.AgentRef) && g.TenantOnly
-	if g.identity != r.identity || !allowed || !uuid.MatchString(g.UserID) || !uuid.MatchString(g.RuntimeUID) || !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(g.SandboxID) ||
-		g.Tenant != "re8ch" || g.State != "running" || g.NetworkClass != "restricted" ||
-		g.Model != r.Model || (r.Model != "gpt-5.6-sol" && r.Model != "gpt-6.1-sol") ||
-		!r.Cutoff.After(now) || r.Cutoff.After(g.Cutoff) {
+	if !allowed || !validTarget(g, r, now) {
 		return rejected
 	}
 	return nil
+}
+func validTarget(g grant, r request, now time.Time) bool {
+	if g.identity != r.identity || !uuid.MatchString(g.UserID) || !uuid.MatchString(g.RuntimeUID) || !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(g.SandboxID) ||
+		g.Tenant != "re8ch" || g.State != "running" || g.NetworkClass != "restricted" ||
+		g.Model != r.Model || (r.Model != "gpt-5.6-sol" && r.Model != "gpt-6.1-sol") ||
+		!r.Cutoff.After(now) || r.Cutoff.After(g.Cutoff) {
+		return false
+	}
+	return true
 }
 
 // Every path component must be protected before the next one is accessed.
@@ -135,10 +141,13 @@ func install(base string, mode string, deps func(string, bool) error) error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return err
 	}
-	var g grant
-	var r request
-	if read(filepath.Join(base, ".town-authority.json"), &g) != nil || read(filepath.Join(stage, "request.json"), &r) != nil || validate(g, r, time.Now()) != nil {
+	approved, err := loadApproval(base, stage, time.Now())
+	if err != nil {
 		return rejected
+	}
+	unchanged := func() bool {
+		current, err := loadApproval(base, stage, time.Now())
+		return err == nil && approved == current
 	}
 	dirs := []string{"codex-cli-0.174.0", "agent-tools", "agent-town"}
 	if mode != "verify" {
@@ -213,7 +222,7 @@ func install(base string, mode string, deps func(string, bool) error) error {
 			return rejected
 		}
 	}
-	if validate(g, r, time.Now()) != nil {
+	if !unchanged() {
 		return rejected
 	}
 	if mode == "verify" {
@@ -244,14 +253,10 @@ func install(base string, mode string, deps func(string, bool) error) error {
 	} else if err := deps(stage, apply); err != nil {
 		return err
 	}
-	if mode == "check" {
-		return nil
-	}
-	var current grant
-	if read(filepath.Join(base, ".town-authority.json"), &current) != nil || g != current || validate(current, r, time.Now()) != nil {
+	if !unchanged() {
 		return rejected
 	}
-	if mode == "verify" {
+	if !apply {
 		return nil
 	}
 	// Publish launcher last. Never replace a configured guest.
