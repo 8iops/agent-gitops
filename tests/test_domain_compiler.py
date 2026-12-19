@@ -131,3 +131,20 @@ def test_cube_ingress_stays_with_session_bootstrap_until_transfer():
         assert compiler.classify(other, set()) is None
     ordinary = obj('NetworkPolicy', 'networking.k8s.io/v1', 'cube-trial', 'cube-recovery-internal')
     assert compiler.classify(ordinary, set()) is None
+
+
+def test_cube_release_neither_adopts_nor_prunes_bootstrap_ingress():
+    release = 'agent-runtime-domain-cube-trial'
+    spec = yaml.safe_load((ROOT / 'contracts' / (release + '.yaml')).read_text())['spec']
+    resources = yaml.safe_load_all((ROOT / spec['source']['path'] / 'resources.yaml').read_text())
+    identities = {compiler.object_identity(resource) for resource in resources}
+    excluded = compiler.CUSTODY_BOOTSTRAP_POLICIES
+    assert not identities & excluded
+    assert not set(spec['lifecycle']['deletionAllowlist']) & excluded
+    assert not set(spec['authorization']['forceConflictObjects']) & excluded
+    assert not spec['lifecycle']['prune']
+    assert 'apps/DaemonSet/cube-trial/cube-recovery-node-installer' in identities
+    access = yaml.safe_load_all((ROOT / 'operations/releases/domain-access.yaml').read_text())
+    role = next(d for d in access if d['kind'] == 'Role' and d['metadata']['name'] == release)
+    allowed = {name for rule in role['rules'] for name in rule['resourceNames']}
+    assert not allowed & {identity.split('/')[-1] for identity in excluded}
