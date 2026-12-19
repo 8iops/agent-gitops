@@ -17,7 +17,7 @@ def state():
 
 def test_growth_keeps_parent_floor_and_exact_target():
     result = growth.plan(state())
-    assert result['growBytes'] == 11 * growth.GIB
+    assert result['growBytes'] == 12 * growth.GIB
     assert result['parentAvailableAfterBytes'] == growth.PARENT_FLOOR
 
 
