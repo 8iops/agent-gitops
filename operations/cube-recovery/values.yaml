@@ -1,6 +1,9 @@
 global:
   timezone: Asia/Shanghai
 images:
+  cubeShim:
+    repository: ghcr.io/8iops/cubesandbox-shim
+    tag: source-a035e9be5ed771a465b2d98d9a2692b61acc462b
   ops:
     repository: ghcr.io/woomou/cubesandbox-cube-ops
     tag: 8b5f09bd01bd35e077a9d9601340e617cc101a2f
