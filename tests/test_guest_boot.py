@@ -93,3 +93,46 @@ def test_probe_cannot_span_rotation(scope, monkeypatch):
     with pytest.raises(ValueError, match='session changed'):
         guest.observe(scope, {}, 'boot', 1)
     assert guest.session_binding(('x.e30.y',), grant) is None
+
+
+def test_managed_admin_admission(scope, tmp_path, monkeypatch):
+    import json
+    now = guest.dt.datetime.now(guest.dt.timezone.utc)
+    end = (now + guest.dt.timedelta(hours=1)).isoformat()
+    profile = dict(authorizationId=grant, version=1, providerSandboxId='sandbox',
+                   grantExpiresAt=end, runtimeGeneration='2', planHash='a' * 64)
+    scope.update(agentRef='centurion-test', cutoff=end, managedAdmin=profile)
+    fence = dict(authorizationId=grant, version=1, providerSandboxId='sandbox',
+                 userId='owner', runtimeUID='runtime', custodyRef='credential://agent-session/runtime')
+    sealed = dict(managedScope=fence, managedRuntimeGeneration='2', planHash='a' * 64, expiresAt=end)
+    path = tmp_path / 'session.json'
+    monkeypatch.setattr(guest, 'private', lambda p: None)
+    path.write_text(json.dumps(sealed))
+    guest.admission(scope)
+    for field, other in [('version', True), ('authorizationId', 'other'), ('providerSandboxId', 'other'),
+                         ('userId', 'other'), ('runtimeUID', 'other'), ('custodyRef', 'other')]:
+        path.write_text(json.dumps(dict(sealed, managedScope=dict(fence, **{field: other}))))
+        with pytest.raises(ValueError):
+            guest.admission(scope)
+    for change in [dict(managedRuntimeGeneration='3'), dict(planHash='b' * 64),
+                   dict(expiresAt=now.isoformat()), dict(managedScope=None)]:
+        path.write_text(json.dumps(dict(sealed, **change)))
+        with pytest.raises(ValueError):
+            guest.admission(scope)
+    path.write_text(json.dumps(sealed))
+    with pytest.raises(ValueError):
+        guest.admin_admission(scope, 'other')
+    with pytest.raises(ValueError):
+        guest.admin_profile(dict(scope, tenantOnly=True))
+    profile['grantExpiresAt'] = now.isoformat()
+    with pytest.raises(ValueError):
+        guest.admission(scope)
+
+
+def test_admin_boot_rejects_unbound_profile(scope, monkeypatch):
+    monkeypatch.setattr(guest.sys, 'argv', ['launcher', '--boot-admin'])
+    monkeypatch.setattr(guest.os, 'geteuid', lambda: 0)
+    for agent in ('town-test-host', 'centurion-test'):
+        scope.update(agentRef=agent)
+        with pytest.raises(ValueError, match='administrator profile'):
+            guest.main()

@@ -53,7 +53,7 @@ def validate(value):
     if ('tenantOnly' in value and (value['tenantOnly'] is not True
             or not str(value.get('agentRef')).startswith('centurion-'))):
         raise ValueError('explicit Centurion tenant restriction required')
-    if (set(value) - {'tenantOnly'} != {'agentRef', 'runtimeUID', 'userId', 'model', 'cutoff'}
+    if (set(value) - {'tenantOnly', 'managedAdmin'} != {'agentRef', 'runtimeUID', 'userId', 'model', 'cutoff'}
             or not re.fullmatch(r'centurion-[a-z]+|town-test-(?:courier|host|scout)', str(value['agentRef']))
             or not UUID.fullmatch(str(value['runtimeUID'])) or not UUID.fullmatch(str(value['userId']))
             or value['model'] not in {'gpt-6.1-sol', 'gpt-5.6-sol'}):
@@ -61,6 +61,8 @@ def validate(value):
     expiry = dt.datetime.fromisoformat(value['cutoff'].replace('Z', '+00:00'))
     if expiry.tzinfo is None:
         raise ValueError('explicit inference cutoff required')
+    if 'managedAdmin' in value:
+        admin_profile(value)
     info = CODE.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) & 0o022:
         raise ValueError('trusted installed runtime required')
@@ -68,6 +70,48 @@ def validate(value):
         info = (CODE / name).lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) & 0o022:
             raise ValueError('trusted installed runtime file differs')
+
+
+def admin_profile(value):
+    # Only the independent custody writer projects this profile after verifying
+    # AdminRecoveryProof. No command-line switch grants the role.
+    profile = value.get('managedAdmin')
+    if (not isinstance(profile, dict) or 'tenantOnly' in value
+            or not value['agentRef'].startswith('centurion-')
+            or set(profile) != {'authorizationId', 'version', 'providerSandboxId',
+                                'grantExpiresAt', 'runtimeGeneration', 'planHash'}
+            or not UUID.fullmatch(profile['authorizationId'])
+            or type(profile['version']) is not int or profile['version'] < 1
+            or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', profile['providerSandboxId'])
+            or not re.fullmatch(r'[1-9][0-9]*', profile['runtimeGeneration'])
+            or not re.fullmatch(r'[0-9a-f]{64}', profile['planHash'])):
+        raise ValueError('sealed administrator profile required')
+    return profile
+
+
+def admin_admission(value, grant):
+    profile = admin_profile(value)
+    path = ROOT / 'session.json'
+    private(path)
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as stream:
+        raw = stream.read(32769)
+    if len(raw) > 32768:
+        raise ValueError('session metadata exceeds boundary')
+    sealed = json.loads(raw)
+    scope = {k: profile[k] for k in ('authorizationId', 'version', 'providerSandboxId')}
+    scope.update(userId=value['userId'], runtimeUID=value['runtimeUID'],
+                 custodyRef='credential://agent-session/' + value['runtimeUID'])
+    now = dt.datetime.now(dt.timezone.utc)
+    cutoff = dt.datetime.fromisoformat(value['cutoff'].replace('Z', '+00:00'))
+    expiry = dt.datetime.fromisoformat(sealed['expiresAt'].replace('Z', '+00:00'))
+    until = dt.datetime.fromisoformat(profile['grantExpiresAt'].replace('Z', '+00:00'))
+    if (grant != profile['authorizationId'] or sealed.get('managedScope') != scope
+            or type(sealed['managedScope']['version']) is not int
+            or sealed.get('managedRuntimeGeneration') != profile['runtimeGeneration']
+            or sealed.get('planHash') != profile['planHash']
+            or not now < expiry <= until <= now + dt.timedelta(hours=24)
+            or not now < cutoff <= until):
+        raise ValueError('administrator custody differs or expired')
 
 
 def configure(arguments):
@@ -107,6 +151,8 @@ def save_configuration(value):
 def store_configuration(value):
     if os.path.lexists(CONFIG):
         old = configuration()
+        if 'managedAdmin' in old:
+            raise ValueError('custody writer owns administrator profile')
         if old.get('tenantOnly'):
             value['tenantOnly'] = True
         if any(old[k] != value[k] for k in ('agentRef', 'runtimeUID', 'userId')):
@@ -200,6 +246,8 @@ def idle_reload(current, children):
         candidate = configuration()
     except (OSError, ValueError, TypeError, AttributeError, KeyError):
         return current
+    if ('managedAdmin' in current) != ('managedAdmin' in candidate):
+        return current
     if current.get('tenantOnly') != candidate.get('tenantOnly'):
         return current
     if current == candidate or any(current[k] != candidate[k]
@@ -253,7 +301,7 @@ def admission(value):
     # A renewed session is published by the owner. Never cache or refresh its
     # token here. Refuse a changed identity even across a child crash.
     current = configuration()
-    for field in ('agentRef', 'userId', 'runtimeUID', 'tenantOnly'):
+    for field in ('agentRef', 'userId', 'runtimeUID', 'tenantOnly', 'managedAdmin'):
         if current.get(field) != value.get(field):
             raise ValueError('launcher identity changed')
     for marker in ('session.managed-pending', 'managed-session.lock'):
@@ -268,6 +316,8 @@ def admission(value):
     sealed = sealed_session(); lease(str(ROOT / 'tools-endpoint.json'), TOOLS_HOST)
     lease(str(ROOT / 'model-endpoint.json'), MODEL_HOST)
     _, _, grant = credential()
+    if environment(value)['RE8CH_MCP_ORGANIZATION'] == 'admin':
+        admin_admission(value, grant)
     if not UUID.fullmatch(grant) or os.path.lexists(
             ROOT / ('managed-revoked-' + hashlib.sha256(grant.encode()).hexdigest())):
         raise ValueError('managed grant invalidated')
@@ -317,7 +367,8 @@ def main():
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(5)
-    if sys.argv[1:] == ['--boot']:
+    boot_mode = sys.argv[1:] in (['--boot'], ['--boot-admin'])
+    if boot_mode:
         # Run in the foreground under this guest's trusted boot hook. The
         # launcher lock remains the only process owner, even on repeated boot.
         while True:
@@ -326,7 +377,9 @@ def main():
             except (OSError, ValueError, TypeError, AttributeError, KeyError):
                 time.sleep(10)
                 continue
-            if environment(boot)['RE8CH_MCP_ORGANIZATION'] != 're8ch':
+            if sys.argv[1:] == ['--boot-admin']:
+                admin_profile(boot)
+            elif environment(boot)['RE8CH_MCP_ORGANIZATION'] != 're8ch':
                 raise ValueError('tenant-only boot required')
             break
     elif sys.argv[1:] not in ([], ['--ensure']):
@@ -337,7 +390,7 @@ def main():
     fd = launcher_lock(int(inherited) if inherited else None)
     os.set_inheritable(fd, False)
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    value = boot if sys.argv[1:] == ['--boot'] else configuration()
+    value = boot if boot_mode else configuration()
     env = environment(value)
     def stop(*_):
         global STOP
