@@ -53,8 +53,8 @@ type RecoveryEvidence struct {
 func (e RecoveryEvidence) Check(now time.Time) string {
 	return e.check(now, false)
 }
-func (e RecoveryEvidence) check(now time.Time, admin bool) string {
-	t, i, f, g, a, x := e.Target, e.Inventory, e.Fence, e.Guest, e.Authority, e.Turn
+func (e RecoveryEvidence) checkGuest(now time.Time, admin bool) string {
+	t, i, f, g, a := e.Target, e.Inventory, e.Fence, e.Guest, e.Authority
 	fresh := func(at time.Time) bool { return !at.After(now) && now.Sub(at) <= 90*time.Second }
 	if !tenantName.MatchString(t.Tenant) || t.Subject == "" || t.Agent == "" || t.RuntimeUID == "" || t.Sandbox == "" || t.Generation < 1 || i.Target != t || !fresh(i.ObservedAt) {
 		return "refresh-inventory"
@@ -88,6 +88,15 @@ func (e RecoveryEvidence) check(now time.Time, admin bool) string {
 	if g.Model == "" || !g.NetworkUntil.After(now) || !a.ModelUntil.After(now) || !a.BudgetUntil.After(now) {
 		return "verify-model-and-budget"
 	}
+	return ""
+}
+
+func (e RecoveryEvidence) check(now time.Time, admin bool) string {
+	if step := e.checkGuest(now, admin); step != "" {
+		return step
+	}
+	t, i, g, a, x := e.Target, e.Inventory, e.Guest, e.Authority, e.Turn
+	fresh := func(at time.Time) bool { return !at.After(now) && now.Sub(at) <= 90*time.Second }
 	if len(e.Beats) != 2 {
 		return "verify-guest-heartbeats"
 	}
