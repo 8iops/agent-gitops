@@ -4,6 +4,7 @@
   "reportOwner": "harry",
   "peers": [
     "aurora",
+    "centurion-eclipse-r1",
     "eclipse",
     "magnetar",
     "nebula",
@@ -12,6 +13,9 @@
     "redshift",
     "solaris",
     "supernova",
+    "town-test-courier",
+    "town-test-host",
+    "town-test-scout",
     "zenith"
   ]
 }

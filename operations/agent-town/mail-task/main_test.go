@@ -13,8 +13,11 @@ import (
 
 func TestBoundedRecipients(t *testing.T) {
 	x := Task{Agent: policy.Peers[0], TaskRef: "issue-triage-740", To: []string{policy.ReportOwner + suffix}, Subject: "Task report", Text: "Evidence only"}
-	if e := validTask(x); e != nil {
-		t.Fatal(e)
+	for _, sender := range policy.Peers {
+		x.Agent = sender
+		if err := validTask(x); err != nil {
+			t.Fatalf("report from %s: %v", sender, err)
+		}
 	}
 	for _, bad := range []string{"outside@invalid", x.Agent + suffix, policy.ReportOwner + suffix + "\r\nBcc:outside@example.com"} {
 		x.To = []string{bad}
