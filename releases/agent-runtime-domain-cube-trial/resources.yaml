@@ -748,7 +748,7 @@ spec:
           value: cube-shim
         - name: CUBE_ROLE
           value: install
-        image: cube-sandbox-int.tencentcloudcr.com/cube-sandbox/cube-shim:v0.6.0@sha256:f9bf3fd2538b7ecc15c30b51f67244c4b20cd5563939cbe07442620f9dcc0b88
+        image: ghcr.io/8iops/cubesandbox-shim:source-a035e9be5ed771a465b2d98d9a2692b61acc462b@sha256:2550fc714b24de6809788353a0a916c4df6317b883757d6e529488c5d2eebeb1
         imagePullPolicy: IfNotPresent
         name: cube-shim-install
         resources:
