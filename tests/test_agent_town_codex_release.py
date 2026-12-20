@@ -17,6 +17,7 @@ def test_exact_managed_pump_preserves_guest_and_credential_boundaries():
     docs = list(yaml.safe_load_all(path.read_text()))
     assert not any(d["kind"] in {"Secret", "Service", "HTTPRoute", "Role", "RoleBinding", "ConfigMap", "ServiceAccount", "PersistentVolumeClaim"} for d in docs)
     deployment = next(d for d in docs if d["kind"] == "Deployment")
+    assert deployment["spec"]["replicas"] == 0
     assert deployment["spec"]["strategy"] == {"type": "Recreate"}
     pod = deployment["spec"]["template"]["spec"]
     assert pod["automountServiceAccountToken"] is False and pod["shareProcessNamespace"] is False
