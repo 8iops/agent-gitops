@@ -156,20 +156,10 @@ func Handler(reader snapshotReader, auth eighti.Authenticator) http.Handler {
 			w.WriteHeader(405)
 			return
 		}
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || token == "" || len(token) > 16384 || auth == nil {
-			write(w, 401, map[string]string{"error": "authenticated_identity_required"})
-			return
-		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		p, err := auth.Authenticate(ctx, token)
-		if err != nil || p.Subject == "" || p.Organization == "" {
-			write(w, 401, map[string]string{"error": "identity_denied"})
-			return
-		}
-		if selected := r.Header.Get("X-RE8CH-Tenant"); selected != "" && selected != p.Organization {
-			write(w, 403, map[string]string{"error": "active_organization_mismatch"})
+		p, _, ok := activeIdentity(ctx, w, r, auth)
+		if !ok {
 			return
 		}
 		value, err := reader.Snapshot(ctx, p.Organization)
@@ -186,4 +176,23 @@ func write(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func activeIdentity(ctx context.Context, w http.ResponseWriter, r *http.Request, auth eighti.Authenticator) (eighti.Principal, string, bool) {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || token == "" || len(token) > 16384 || auth == nil || len(r.Header.Values("Authorization")) != 1 {
+		write(w, 401, map[string]string{"error": "authenticated_identity_required"})
+		return eighti.Principal{}, "", false
+	}
+
+	p, err := auth.Authenticate(ctx, token)
+	if err != nil || p.Subject == "" || p.Organization == "" {
+		write(w, 401, map[string]string{"error": "identity_denied"})
+		return eighti.Principal{}, "", false
+	}
+	if selected := r.Header.Get("X-RE8CH-Tenant"); len(r.Header.Values("X-RE8CH-Tenant")) > 1 || selected != "" && selected != p.Organization {
+		write(w, 403, map[string]string{"error": "active_organization_mismatch"})
+		return eighti.Principal{}, "", false
+	}
+	return p, token, true
 }

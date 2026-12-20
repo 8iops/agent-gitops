@@ -96,5 +96,43 @@ func TestDelegatedUsagePostgres(t *testing.T) {
 		if err := db.QueryRow("select count(*) from eighti.delegated_read_usage where tenant=$1 and binding_ref=$2 and quantity=1", a.Tenant, c.binding).Scan(&total); err != nil || total != 1 {
 			t.Fatal(total, err)
 		}
+		original := a.Tenant
+		if _, err := rt.ShadowReads(string(cfg)); err == nil {
+			t.Fatal("cross-org shadow enabled")
+		}
+		a.Tenant = a.Owner
+		pins, _ := json.Marshal(a)
+		shadow, err := rt.ShadowReads(string(pins))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := context.Background()
+		actor := Principal{Subject: "a1234567-0000-4123-8000-000000000001", Role: "viewer", Organization: a.Owner}
+		run("insert into eighti.test_live values ($1,$2,$3,$4,$5,$6,'rev1')", a.Tenant, a.Owner, c.binding, c.tool, a.Audience, c.scope)
+		grants, err := shadow.Grants(ctx, actor)
+		if err != nil || len(grants) != 1 || grants[0].Tool != c.tool {
+			t.Fatal(grants, err)
+		}
+		other := actor
+		other.Subject = "someone-else"
+		token := sign("b" + id[1:])
+		if _, err := shadow.Read(ctx, other, grants[0], token); err == nil {
+			t.Fatal("borrowed identity")
+		}
+		if _, err := shadow.Read(ctx, actor, grants[0], token); err != nil {
+			t.Fatal(c.path, err)
+		}
+		if _, err := shadow.Read(ctx, actor, grants[0], token); err == nil {
+			t.Fatal("replayed delegation")
+		}
+		run("delete from eighti.test_live")
+		if _, err := shadow.Read(ctx, actor, grants[0], sign("c"+id[1:])); err == nil {
+			t.Fatal("read after revocation")
+		}
+		if grants, err := shadow.Grants(ctx, actor); err != nil || len(grants) != 0 {
+			t.Fatal("stale tool list")
+		}
+		a.Tenant = original
+
 	}
 }
