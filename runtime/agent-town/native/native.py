@@ -15,7 +15,7 @@ import model_relay
 class NativeRelay(model_relay.Relay):
     def __init__(self):
         self.model = bridge.selected_model()
-        if self.model not in {"deepseek-v4-flash", "kimi-k2-5"}:
+        if self.model not in {"centurion-auto", "deepseek-v4-flash", "kimi-k2-5"}:
             raise ValueError("not a native route")
         self.transport = urllib.request.build_opener(
             urllib.request.ProxyHandler({}), model_relay.NoRedirect())
@@ -56,6 +56,11 @@ def check_binding(generation, model):
     return grant
 
 
+class AcceptanceHandler(bridge.Handler):
+    def do_POST(self):
+        self.send_error(403, "credential-free acceptance only")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["check"]:
         NativeRelay().admission()
@@ -64,12 +69,14 @@ if __name__ == "__main__":
         relay = NativeRelay()
         relay.admission()
         server = ThreadingHTTPServer(("127.0.0.1", 8767), model_relay.handler(relay))
-    elif sys.argv[1:] == ["app"]:
-        bridge.inference_deadline()
+    elif sys.argv[1:] in (["app"], ["acceptance"]):
+        acceptance = sys.argv[1] == "acceptance"
+        if not acceptance:
+            bridge.inference_deadline()
         os.environ["OPENAI_API_KEY"] = "local-relay-only"
         Path(os.environ["CODEX_HOME"]).mkdir(mode=0o700, exist_ok=True)
         bridge.SERVER = bridge.AppServer()
-        server = ThreadingHTTPServer(("127.0.0.1", 8765), bridge.Handler)
+        server = ThreadingHTTPServer(("127.0.0.1", 8765), AcceptanceHandler if acceptance else bridge.Handler)
         server.service_actions = bridge.recover_idle_server
     else:
         raise SystemExit("expected app or relay")

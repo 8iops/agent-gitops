@@ -10,7 +10,9 @@ import yaml
 HERE = Path(__file__).resolve().parent
 NS = "re8ch-centurion"
 IMAGE = "ghcr.io/8iops/agent-town-runtime@sha256:"
-MODELS = {"deepseek-v4-flash", "kimi-k2-5"}
+PROXY = "http://identity-egress.egress-fabric.svc.cluster.local:17893"
+DEFAULT_MODEL = "centurion-auto"
+MODELS = {DEFAULT_MODEL, "deepseek-v4-flash", "kimi-k2-5"}
 
 
 def members(directory):
@@ -29,26 +31,27 @@ def manifest(kind, name, **fields):
                 kind=kind, metadata=dict(namespace=NS, name=name), **fields)
 
 
-def render(directory, bindings, image):
+def render(directory, bindings, image, *, acceptance=False):
     names = members(directory)
     if not re.fullmatch(re.escape(IMAGE) + "[a-f0-9]{64}", image):
         raise ValueError("immutable runtime image required")
-    if set(bindings) != set(names):
+    if set(bindings) != (set() if acceptance else set(names)):
         raise ValueError("every active account needs its own binding")
     seen = set()
     objects = []
     for name in names:
-        b = bindings[name]
-        if set(b) != {"userId", "runtimeUID", "authorizationId", "model", "expiresAt"}:
-            raise ValueError("only non-secret binding metadata accepted")
-        for key in ("userId", "runtimeUID", "authorizationId"):
-            value = b[key]
-            if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", value) or value in seen:
-                raise ValueError("missing or reused identity")
-            seen.add(value)
-        expires = datetime.fromisoformat(b["expiresAt"].replace("Z", "+00:00"))
-        if not expires.tzinfo or expires <= datetime.now(timezone.utc) or b["model"] not in MODELS:
-            raise ValueError("active model authorization required")
+        if not acceptance:
+            b = {"model": DEFAULT_MODEL, **bindings[name]}
+            if set(b) != {"userId", "runtimeUID", "authorizationId", "model", "expiresAt"}:
+                raise ValueError("only non-secret binding metadata accepted")
+            for key in ("userId", "runtimeUID", "authorizationId"):
+                value = b[key]
+                if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", value) or value in seen:
+                    raise ValueError("missing or reused identity")
+                seen.add(value)
+            expires = datetime.fromisoformat(b["expiresAt"].replace("Z", "+00:00"))
+            if not expires.tzinfo or expires <= datetime.now(timezone.utc) or b["model"] not in MODELS:
+                raise ValueError("active model authorization required")
         labels = {"app.kubernetes.io/name": name}
         objects.append(manifest("ServiceAccount", name, automountServiceAccountToken=False))
         objects.append(manifest("Service", name, spec=dict(
@@ -60,17 +63,20 @@ def render(directory, bindings, image):
                            limits=dict(cpu="2", memory="2Gi")))
         mounts = [dict(name="home", mountPath="/state"), dict(name="tmp", mountPath="/tmp")]
         env = dict(CENTURION_NATIVE="1", HOME="/state", CODEX_HOME="/state/codex", AGENT_TOWN_AGENT_REF=name,
-                   AGENT_TOWN_MODEL=b["model"], AGENT_TOWN_COLLEAGUE_EXPIRES_AT=b["expiresAt"],
-                   RE8CH_AGENT_USER_ID=b["userId"], RE8CH_AGENT_RUNTIME_UID=b["runtimeUID"],
-                   RE8CH_AUTHORIZATION_ID=b["authorizationId"])
+                   AGENT_TOWN_TENANT_ONLY="1", HTTPS_PROXY=PROXY, https_proxy=PROXY,
+                   NO_PROXY="localhost,127.0.0.1,.svc,.cluster.local,.re8ch.com")
+        if not acceptance:
+            env.update(AGENT_TOWN_MODEL=b["model"], AGENT_TOWN_COLLEAGUE_EXPIRES_AT=b["expiresAt"],
+                       RE8CH_AGENT_USER_ID=b["userId"], RE8CH_AGENT_RUNTIME_UID=b["runtimeUID"],
+                       RE8CH_AUTHORIZATION_ID=b["authorizationId"])
         verify = dict(common, name="acceptance", volumeMounts=mounts, workingDir="/state",
                       env=[dict(name="CENTURION_CHECK_CONTAINER", value="1")],
-                      command=["python3", "/app/verify.py", "/state"])
+                      command=["python3", "/app/verify.py", "/state", "--local"])
         probe = {"exec": {"command": ["curl", "-fsS", "--max-time", "2",
                                        "http://127.0.0.1:8765/healthz"]},
                  "timeoutSeconds": 3, "periodSeconds": 15}
         app = dict(common, name="codex", volumeMounts=mounts,
-                   command=["python3", "/app/native.py", "app"],
+                   command=["python3", "/app/native.py", "acceptance" if acceptance else "app"],
                    env=[dict(name=k, value=v) for k, v in env.items()],
                    readinessProbe=probe, livenessProbe=dict(probe, failureThreshold=5))
         relay = dict(common, name="litellm", command=["python3", "/app/native.py", "relay"],
@@ -84,6 +90,9 @@ def render(directory, bindings, image):
                             dict(name="grant", secret=dict(secretName=name+"-model", defaultMode=0o440,
                                  items=[dict(key=k, path=k) for k in ("session.json", "model.json")]))],
                    initContainers=[verify], containers=[app, relay])
+        if acceptance:
+            pod["containers"] = [app]
+            pod["volumes"] = [v for v in pod["volumes"] if v["name"] != "grant"]
         claim = dict(metadata=dict(name="home"), spec=dict(storageClassName="rbd-r640",
                      accessModes=["ReadWriteOncePod"], resources={"requests": {"storage": "5Gi"}}))
         objects.append(manifest("StatefulSet", name, spec=dict(
@@ -95,5 +104,7 @@ def render(directory, bindings, image):
 
 if __name__ == "__main__":
     directory, bindings, image = sys.argv[1:]
-    docs = render(json.loads(Path(directory).read_text()), json.loads(Path(bindings).read_text()), image)
+    acceptance = bindings == "--acceptance"
+    docs = render(json.loads(Path(directory).read_text()),
+                  {} if acceptance else json.loads(Path(bindings).read_text()), image, acceptance=acceptance)
     print(yaml.safe_dump_all(docs, sort_keys=False))

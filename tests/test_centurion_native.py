@@ -86,3 +86,33 @@ def test_projection_is_bound_and_revocable(tmp_path, monkeypatch):
     (tmp_path/"session.json").unlink()
     with pytest.raises(FileNotFoundError):
         native.check_binding(tmp_path, b["model"])
+
+
+def test_acceptance_without_identity_or_network_dependency():
+    docs = render.render(DIRECTORY, {}, IMAGE, acceptance=True)
+    for item in docs[2::3]:
+        spec = item["spec"]["template"]["spec"]
+        app, = spec["containers"]
+        assert app["command"][-1] == "acceptance"
+        assert "secret" not in str(spec)
+        assert spec["initContainers"][0]["command"][-1] == "--local"
+        assert {e["name"]: e["value"] for e in app["env"]}["HTTPS_PROXY"] == render.PROXY
+    from unittest.mock import Mock
+    handler = Mock()
+    native.AcceptanceHandler.do_POST(handler)
+    assert handler.send_error.call_args.args[0] == 403
+    with pytest.raises(ValueError):
+        render.render(DIRECTORY, {A: binding()}, IMAGE, acceptance=True)
+
+
+def test_default_route_still_requires_authorization(monkeypatch):
+    inputs = {ref: binding() for ref in (A, B)}
+    for b in inputs.values():
+        del b["model"]
+    doc = render.render(DIRECTORY, inputs, IMAGE)[2]
+    app, relay = doc["spec"]["template"]["spec"]["containers"]
+    for container in (app, relay):
+        for entry in container["env"]:
+            monkeypatch.setenv(entry["name"], entry["value"])
+        assert native.bridge.selected_model() == "centurion-auto"
+    assert native.NativeRelay().model == "centurion-auto"
