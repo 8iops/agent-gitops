@@ -43,6 +43,59 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+# The UserHub proof does not replace the independently authorized tool bearer.
+_device_lock = threading.Lock()
+_device_lease = None
+
+
+def _userhub(action, payload):
+    url = 'https://api.re8ch.com/auth/v2/agent-session/key/' + action
+    request = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                     headers={'Content-Type': 'application/json'})
+    transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with transport.open(request, timeout=6) as response:
+        raw = response.read(2049)
+        if response.status != 200 or len(raw) > 2048:
+            raise BoundaryError('invalid UserHub response')
+    result = json.loads(raw)
+    if not isinstance(result, dict):
+        raise BoundaryError('invalid UserHub response')
+    return result
+
+
+def device_login(generation, key_id, user, uid):
+    global _device_lease
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    if not all(isinstance(v, str) and UUID.fullmatch(v) for v in (key_id, user, uid)):
+        raise BoundaryError('invalid UserHub key binding')
+    binding = (generation, key_id, user, uid)
+    with _device_lock:
+        if _device_lease and _device_lease[0] == binding and time.monotonic() < _device_lease[1]:
+            return
+        _device_lease = None
+        with (generation / 'device.seed').open('rb') as stream:
+            key = Ed25519PrivateKey.from_private_bytes(stream.read(33))
+        start = time.monotonic()
+        challenge = _userhub('challenge', {'keyId': key_id}).get('challenge')
+        prefix = f'userhub:centurion:re8ch:v1:{key_id}:{user}:{uid}:'
+        if (not isinstance(challenge, str) or not challenge.startswith(prefix)
+                or not UUID.fullmatch(challenge[len(prefix):])):
+            raise BoundaryError('UserHub challenge binding differs')
+        signature = base64.urlsafe_b64encode(key.sign(challenge.encode())).rstrip(b'=').decode()
+        session = _userhub('login', dict(keyId=key_id, challenge=challenge, signature=signature))
+        token = session.get('accessToken')
+        if (session.get('scope') != 'agent:identity' or session.get('audience') != 'centurion'
+                or not isinstance(token, str) or not re.fullmatch('[a-zA-Z0-9_-]{43}', token)
+                or not isinstance(session.get('expiresAt'), str)):
+            raise BoundaryError('invalid UserHub identity lease')
+        expiry = dt.datetime.fromisoformat(session['expiresAt'].replace('Z', '+00:00'))
+        now = dt.datetime.now(dt.timezone.utc)
+        if not expiry.tzinfo or not 10 < (expiry - now).total_seconds() <= 300:
+            raise BoundaryError('invalid UserHub identity lifetime')
+        # Never persist or forward the opaque identity token to MCP.
+        _device_lease = binding, start + (expiry - now).total_seconds() - 10
+
+
 def native_session(user, uid):
     choice = os.getenv('CENTURION_TOOL_ORGANIZATION')
     if choice not in ('re8ch', 'personal') or os.getenv('AGENT_TOWN_TENANT_ONLY') != '1':
@@ -64,7 +117,10 @@ def native_session(user, uid):
         raise BoundaryError('tool authorization binding differs')
     # Assertion only. The upstream verifies the bearer and active membership.
     tenant = 're8ch' if choice == 're8ch' else 'personal-' + user
-    return validate_session(value, user, uid, 're8ch', tenant)
+    session = validate_session(value, user, uid, 're8ch', tenant)
+    if 'CENTURION_DEVICE_KEY_ID' in os.environ:
+        device_login(generation, os.environ['CENTURION_DEVICE_KEY_ID'], user, uid)
+    return session
 
 
 def sealed_session():

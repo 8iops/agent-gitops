@@ -46,3 +46,11 @@ same managedScope userId, runtimeUID and authorizationId as the model binding.
 An agent:identity ticket cannot replace a tenant session. The proxy reopens the
 Secret projection per request. A local listener proves no upstream authorization.
 Acceptance runs have neither a tools container nor a tools Secret.
+
+For an enrolled agent, set deviceKeyId alongside toolOrganization. The private
+tools projection must include device.seed (32 raw Ed25519 seed bytes) and its
+own session.json. Never put key material in bindings or the workspace. The
+proxy proves possession to UserHub at startup and on demand before lease
+expiry. Rotation changes the Secret generation and invalidates the cache.
+The identity proof is additional to the scoped GoTrue session. It cannot be
+used as a tenant bearer or a LiteLLM credential.

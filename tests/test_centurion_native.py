@@ -169,3 +169,13 @@ def test_mcp_opt_in_is_per_agent_and_only_the_proxy_has_credentials(monkeypatch)
     for choice in ('admin', 'personal-' + str(uuid4()), 'other'):
         with pytest.raises(ValueError):
             render.render(DIRECTORY, {A: dict(binding(), toolOrganization=choice), B: binding()}, IMAGE)
+
+
+def test_device_seed_only_on_tool_proxy():
+    key = "99999999-aaaa-bbbb-cccc-111111111111"
+    docs = render.render(DIRECTORY, {A: dict(binding(), toolOrganization="re8ch", deviceKeyId=key), B: binding()}, IMAGE)
+    spec = next(d["spec"]["template"]["spec"] for d in docs if d["kind"] == "StatefulSet")
+    assert spec["volumes"][-1]["secret"]["items"][-1] == {"key":"device.seed","path":"device.seed"}
+    assert [c["name"] for c in spec["containers"] if any(e["name"] == "CENTURION_DEVICE_KEY_ID" for e in c["env"])] == ["tenant-tools"]
+    with pytest.raises(ValueError):
+        render.render(DIRECTORY, {A:dict(binding(), deviceKeyId=key), B:binding()}, IMAGE)
