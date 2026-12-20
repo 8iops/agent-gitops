@@ -23,6 +23,7 @@ CUSTOMER = {
     'resolver': 'https://db-rw.re8ch.com/identity/rest/v1/rpc/my_tenant_runtime_contexts',
     'databaseSecret': 'mcp-catalog-database',
     'databaseKey': 'MCP_CATALOG_DATABASE_URL',
+    'loopbackMCP': True,
     'hostname': 'eighti.service.re8ch.com',
     'publicClientID': 'ab15c48b-5a2a-45da-8c4d-793ea9c64939',
     'gatewayName': 're8ch-gateway-canary',
@@ -73,6 +74,8 @@ def render(image, revision, directory=None):
     env.append({'name':'EIGHTI_INSTALLATION_AUTHORITY','value':json.dumps(authority, separators=(',',':'))})
     if directory is not None:
         env.append({'name':'EIGHTI_DIRECTORY_AUTHORITY','value':json.dumps(directory_authority(directory), sort_keys=True, separators=(',',':'))})
+        if CUSTOMER.get('loopbackMCP') is True:
+            env.append({'name':'EIGHTI_SHADOW_MCP','value':'true'})
     objects = [
       {'apiVersion':'v1','kind':'ServiceAccount','metadata':meta(),'automountServiceAccountToken':False},
       {'apiVersion':'apps/v1','kind':'Deployment','metadata':meta(),'spec':{'replicas':1,'progressDeadlineSeconds':180,'selector':{'matchLabels':labels},'template':{'metadata':{'labels':labels,'annotations':{'products.8iops.com/source-revision':revision}},'spec':{'nodeSelector':{'kubernetes.io/arch':'amd64'},'serviceAccountName':NAME,'automountServiceAccountToken':False,'securityContext':{'runAsNonRoot':True,'runAsUser':65532,'runAsGroup':65532,'seccompProfile':{'type':'RuntimeDefault'}},'containers':[{'name':'runtime','image':image,'ports':[{'name':'http','containerPort':8080}],'env':env,'readinessProbe':{'httpGet':{'path':'/readyz','port':'http'},'periodSeconds':5,'timeoutSeconds':3},'livenessProbe':{'httpGet':{'path':'/livez','port':'http'},'periodSeconds':15,'timeoutSeconds':3},'resources':{'requests':{'cpu':'25m','memory':'64Mi'},'limits':{'cpu':'500m','memory':'256Mi'}},'securityContext':{'allowPrivilegeEscalation':False,'readOnlyRootFilesystem':True,'capabilities':{'drop':['ALL']}}}]}}}},

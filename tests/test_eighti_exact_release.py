@@ -77,3 +77,18 @@ def test_customer_directory_bindings_and_public_keys():
  for bad in [dict(pins,Tenant='re8ch'),dict(pins,CatalogBinding=pins['Binding']),dict(pins,Binding=''),
              *[dict(pins,JWKS={'keys':keys}) for keys in [[],[key,key],[dict(key,d='private')],[dict(key,n='AQAB')],[dict(key,alg='none')]]]]:
   with pytest.raises(ValueError):env(bad)
+
+
+def test_mcp_opt_in_only_adds_one_loopback_switch_with_installed_grants():
+ import json
+ m=module()
+ args=('ghcr.io/8iops/8i-runtime@sha256:'+'a'*64,'b'*40)
+ pins=json.loads((ROOT/'operations/catalog-directory/re8ch-bindings.json').read_text())
+ enabled,contract=m.render(*args,directory=pins)
+ def container(objects):
+  return objects[1]['spec']['template']['spec']['containers'][0]
+ assert container(enabled)['env'].pop()=={'name':'EIGHTI_SHADOW_MCP','value':'true'}
+ assert container(enabled)['ports']==[{'name':'http','containerPort':8080}]
+ assert 'EIGHTI_SHADOW_MCP' not in str(m.render(*args))
+ m.CUSTOMER['loopbackMCP']=False
+ assert (enabled,contract)==m.render(*args,directory=pins)
