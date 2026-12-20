@@ -9,8 +9,8 @@ import yaml
 ROOT = Path(__file__).parents[1]
 RID = "agent-runtime-exact-tenant-control-controller"
 IDENTITY = "apps/Deployment/tenant-infrastructure/tenant-control-controller"
-SOURCE = "65cf97d78ed9ad7c2181c86748412718a491a6d5"
-IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:9293cd03e1f759c71cbd5c018b81acf2fa3ea5d4541b779728816f12ed121d87"
+SOURCE = "8098141e975e99a8b1212e45ea04c4eb1af7037d"
+IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:e4e0180f643302721de7b10fcb51363ea520ae8aae83a573522c211934b2425a"
 
 
 def docs(path):
