@@ -33,14 +33,18 @@ def test_openai_projector_seed_is_isolated_and_patch_only():
 
 
 def test_projector_workflow_is_protected_and_does_not_persist_keys():
-    path = ROOT / ".github/workflows/litellm-openai-provider-credentials.yml"
-    text = path.read_text()
-    workflow = yaml.safe_load(text)
-    assert workflow.get("on", workflow.get(True)) == {"workflow_dispatch": None}
-    job = workflow["jobs"]["project"]
-    assert job["environment"] == "release-executor-agent-runtime"
-    assert "patch secret litellm-openai-provider-credentials" in text
-    assert "--patch-file=/dev/stdin" in text
+    workflow = yaml.safe_load((ROOT / ".github/workflows/static-release.yml").read_text())
+    assert workflow.get("on", workflow.get(True))["workflow_dispatch"]["inputs"]["project_litellm_openai"]["default"] is False
+    job = workflow["jobs"]["execute"]
+    assert job["environment"] == "${{ needs.validate.outputs.environment }}"
+    step, = [s for s in job["steps"] if "project_litellm.py" in s.get("run", "")]
+    for guard in ("success()", "inputs.project_litellm_openai", "inputs.expected_source_commit == github.sha",
+                  "release-executor-agent-runtime", "contracts/agent-runtime-domain-llm-gateway.yaml",
+                  "outputs.namespace == 'llm-gateway'", "outputs.cluster == 're8ch'"):
+        assert guard in step["if"]
+    text = step["run"] + (ROOT / "operations/releases/project_litellm.py").read_text()
+    assert "/api/v1/namespaces/llm-gateway/secrets/litellm-openai-provider-credentials" in text
+    assert "redirect=False" in text and "preload_content=False" in text
     assert "rollout status deployment/litellm" in text
     assert "litellm-provider-credentials" not in text
     assert "kubectl get" not in text
