@@ -165,13 +165,18 @@ class AppServer:
         url = os.getenv('AGENT_TOWN_RE8CH_MCP_URL', '')
         if os.getenv('RE8CH_TENANT_SESSION_TOKEN'):
             raise ValueError('tenant tool credentials belong only in the separate MCP proxy')
+        native = os.getenv('CENTURION_NATIVE') == '1'
+        if native:
+            if url or test_guest_scope() or os.getenv('AGENT_TOWN_ISOLATED_GUEST') == '1':
+                raise ValueError('native runtime does not accept guest tools')
+            command += ['-c', 'mcp_servers={}']
         if url:
             if url != 'http://127.0.0.1:8766/mcp':
                 raise ValueError('tenant tools must use this agent isolated loopback MCP proxy')
             if not test_guest_scope() and os.getenv('AGENT_TOWN_TENANT_ONLY') != '1':
                 command += ['-c', 'mcp_servers.re8ch_admin.url=' + json.dumps(url), '-c', 'mcp_servers.re8ch_admin.required=true']
             command += ['-c', 'mcp_servers.re8ch_tenant.url=' + json.dumps('http://127.0.0.1:8766/mcp-tenant'), '-c', 'mcp_servers.re8ch_tenant.required=true']
-        if test_guest_scope() or os.getenv('AGENT_TOWN_TENANT_ONLY') == '1':
+        if not native and (test_guest_scope() or os.getenv('AGENT_TOWN_TENANT_ONLY') == '1'):
             if not url or os.getenv('AGENT_TOWN_ISOLATED_GUEST') != '1':
                 raise ValueError('test tools require the isolated guest')
         if test_guest_scope():
