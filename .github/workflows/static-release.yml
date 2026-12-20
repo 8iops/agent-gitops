@@ -474,9 +474,15 @@ jobs:
           python operations/releases/project_litellm.py
           unset OPENAI_API_KEY_PRIMARY OPENAI_API_KEY_SECONDARY
           kubectl --namespace llm-gateway rollout restart deployment/litellm
-          for attempt in {1..60}; do
-            status=$(kubectl --namespace llm-gateway rollout status deployment/litellm --watch=false)
-            if [[ "$status" == *"successfully rolled out"* ]]; then exit 0; fi
+          deadline=$((SECONDS + 240))
+          while (( SECONDS < deadline )); do
+            if kubectl --request-timeout=10s --namespace llm-gateway get deployment/litellm -o json |
+              jq -e '
+                .spec.replicas as $desired |
+                $desired > 0 and .metadata.generation == .status.observedGeneration and
+                .status.updatedReplicas == $desired and .status.replicas == $desired and
+                .status.availableReplicas == $desired and .status.readyReplicas == $desired
+              ' >/dev/null; then exit 0; fi
             sleep 5
           done
           exit 1
