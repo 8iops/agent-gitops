@@ -116,3 +116,20 @@ def test_default_route_still_requires_authorization(monkeypatch):
             monkeypatch.setenv(entry["name"], entry["value"])
         assert native.bridge.selected_model() == "centurion-auto"
     assert native.NativeRelay().model == "centurion-auto"
+
+
+def test_tenant_only_native_has_no_guest_tools(monkeypatch):
+    from unittest.mock import Mock
+    monkeypatch.setenv("CENTURION_NATIVE", "1")
+    monkeypatch.setenv("AGENT_TOWN_TENANT_ONLY", "1")
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", A)
+    launch = Mock()
+    monkeypatch.setattr(native.bridge.subprocess, "Popen", launch)
+    monkeypatch.setattr(native.bridge.AppServer, "request", Mock())
+    native.bridge.AppServer()
+    args = launch.call_args.args[0]
+    assert "mcp_servers={}" in args
+    assert not any("re8ch_admin" in arg or "mcp_servers." in arg for arg in args)
+    monkeypatch.setenv("AGENT_TOWN_RE8CH_MCP_URL", "http://127.0.0.1:8766/mcp")
+    with pytest.raises(ValueError):
+        native.bridge.AppServer()

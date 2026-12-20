@@ -51,8 +51,9 @@ def verify(server, root, *, local=False):
         print("storage readback ok", flush=True)
         if local:
             return
+        proxy = os.getenv("HTTPS_PROXY") if os.getenv("CENTURION_NATIVE") == "1" else None
         status = execute(server, cwd, [
-            "curl", "-q", "--max-time", "15", "-sS", "-o", "/dev/null",
+            "curl", "-q", *(["--proxy", proxy] if proxy else []), "--max-time", "15", "-sS", "-o", "/dev/null",
             "-w", "%{http_code}", "https://github.com/openai/codex.git/info/refs?service=git-upload-pack",
         ])
         if status != "200":
