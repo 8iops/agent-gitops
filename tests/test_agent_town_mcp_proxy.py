@@ -249,6 +249,8 @@ def test_oversized_sse_event_interrupts_transport_instead_of_normal_eof(servers,
 def test_native_pinned_tenant_and_session_isolation(custody, servers, monkeypatch, tmp_path):
     url, scoped = servers
     tenant = url + '-tenant'
+    assert proxy.NATIVE_UPSTREAM == 'https://tools.service.re8ch.com/tenant-plugin/mcp'
+    monkeypatch.setattr(proxy, 'NATIVE_UPSTREAM', proxy.UPSTREAM.replace('tenant-native', 'tenant-plugin'))
     root = tmp_path / 'tools'
     generation = root / 'generation'
     generation.mkdir(parents=True)
@@ -265,6 +267,7 @@ def test_native_pinned_tenant_and_session_isolation(custody, servers, monkeypatc
     path.write_text(json.dumps(data))
     with call(tenant) as response:
         assert response.status == 200
+    assert Upstream.calls[-1]['path'] == '/tenant-plugin/mcp'
     assert Upstream.calls[-1]['headers']['X-RE8CH-Tenant'] == 'personal-' + USER
     assert Upstream.calls[-1]['headers']['Authorization'] == 'Bearer ' + data['session']['access_token']
     monkeypatch.setenv('CENTURION_TOOL_ORGANIZATION', 're8ch')

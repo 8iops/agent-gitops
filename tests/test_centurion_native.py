@@ -164,7 +164,7 @@ def test_mcp_opt_in_is_per_agent_and_only_the_proxy_has_credentials(monkeypatch)
         monkeypatch.setattr(native.bridge.AppServer, 'request', Mock())
         native.bridge.AppServer()
         args = launch.call_args.args[0]
-        assert 'mcp_servers={re8ch_tenant={url="http://127.0.0.1:8766/mcp-tenant",required=true}}' in args
+        assert 'mcp_servers={re8ch_tenant={url="http://127.0.0.1:8766/mcp-tenant",required=true,disabled_tools=["tenant_organization_context_select"]}}' in args
         assert not any('re8ch_admin' in arg for arg in args)
     for choice in ('admin', 'personal-' + str(uuid4()), 'other'):
         with pytest.raises(ValueError):

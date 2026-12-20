@@ -35,6 +35,7 @@ for the alias in managedScope.models and the upstream LiteLLM grant.
 
 Leave toolOrganization absent for no MCP access. The authenticated inventory
 may pin each agent to re8ch or personal. The latter asserts personal-<user UUID>.
+Use the published /tenant-plugin/mcp route, which preserves the tenant assertion.
 The tenant service verifies the GoTrue bearer and the account's active membership
 on the upstream path. A mismatch does not trigger an organization switch or
 fallback. Account-wide organization selection calls are blocked locally.

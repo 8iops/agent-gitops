@@ -173,7 +173,7 @@ class AppServer:
             if tools is None:
                 command += ['-c', 'mcp_servers={}']
             elif tools in ('personal', 're8ch') and os.getenv('AGENT_TOWN_TENANT_ONLY') == '1':
-                command += ['-c', 'mcp_servers={re8ch_tenant={url="http://127.0.0.1:8766/mcp-tenant",required=true}}']
+                command += ['-c', 'mcp_servers={re8ch_tenant={url="http://127.0.0.1:8766/mcp-tenant",required=true,disabled_tools=["tenant_organization_context_select"]}}']
             else:
                 raise ValueError('unreviewed native tool organization')
         if url:
