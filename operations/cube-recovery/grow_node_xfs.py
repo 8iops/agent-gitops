@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """One-shot guarded online growth of the dedicated Cube recovery XFS pool."""
 import argparse
+import socket
 import fcntl
 import json
 import os
@@ -10,9 +11,9 @@ import stat
 import subprocess
 
 GIB = 1024 ** 3
-OLD = 64 * GIB
-TARGET = 76 * GIB
-PARENT_FLOOR = 32 * GIB
+OLD = 76 * GIB
+TARGET = 88 * GIB
+PARENT_FLOOR = 46 * GIB
 BACKING = Path('/data/cube-recovery/cubelet-xfs.img')
 MOUNT = Path('/data/cube-recovery/cubelet')
 LOOP = '/dev/loop0'
@@ -23,7 +24,15 @@ def command(*args):
 
 
 def inspect():
+    if socket.gethostname().split('.')[0].lower() != 'r640':
+        raise ValueError('unexpected host')
     info = BACKING.lstat()
+    if BACKING.resolve(strict=True) != BACKING or MOUNT.resolve(strict=True) != MOUNT:
+        raise ValueError('unexpected symlink')
+    parent_mount = command('findmnt', '-n', '-o', 'TARGET,SOURCE,FSTYPE', '--target', str(BACKING))
+    loop_inode = command('losetup', '--noheadings', '--output', 'BACK-INO', LOOP)
+    if not os.path.ismount(MOUNT):
+        raise ValueError('XFS mountpoint missing')
     source, filesystem = command('findmnt', '-n', '-o', 'SOURCE,FSTYPE', '--target', str(MOUNT)).split()
     backing = command('losetup', '--noheadings', '--output', 'BACK-FILE', LOOP)
     xfs = command('xfs_info', str(MOUNT))
@@ -31,7 +40,8 @@ def inspect():
     if not match:
         raise ValueError('XFS geometry unavailable')
     parent = os.statvfs(BACKING.parent)
-    return dict(regularFile=stat.S_ISREG(info.st_mode), inode=[info.st_dev, info.st_ino],
+    return dict(parentMount=parent_mount.split(), rootDevice=info.st_dev == os.stat('/').st_dev,
+                loopInodeMatches=int(loop_inode) == info.st_ino, regularFile=stat.S_ISREG(info.st_mode), inode=[info.st_dev, info.st_ino],
                 fileBytes=info.st_size, allocatedBytes=info.st_blocks * 512,
                 mountSource=source, filesystem=filesystem, backingFile=backing,
                 loopBytes=int(command('blockdev', '--getsize64', LOOP)),
@@ -40,6 +50,10 @@ def inspect():
 
 
 def plan(observed):
+    if observed['parentMount'] != ['/', '/dev/mapper/ubuntu--vg-ubuntu--lv', 'ext4'] or not observed['rootDevice']:
+        raise ValueError('unexpected backing filesystem')
+    if not observed['loopInodeMatches']:
+        raise ValueError('loop inode mismatch')
     if not observed['regularFile'] or observed['backingFile'] != str(BACKING):
         raise ValueError('the exact existing regular backing file is required')
     if observed['mountSource'] != LOOP or observed['filesystem'] != 'xfs':
@@ -52,7 +66,7 @@ def plan(observed):
     else:
         raise ValueError('unexpected or partial growth state requires reviewed continuation')
     if observed['parentAvailableBytes'] - growth < PARENT_FLOOR:
-        raise ValueError('growth would violate the 32 GiB parent-filesystem floor')
+        raise ValueError('growth would violate the 46 GiB parent-filesystem floor')
     return dict(targetBytes=TARGET, growBytes=growth,
                 parentAvailableAfterBytes=observed['parentAvailableBytes'] - growth)
 
@@ -82,6 +96,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true', help='execute after the exact read-only guards')
     args = parser.parse_args()
+    os.environ['PATH'] = '/usr/sbin:/usr/bin:/sbin:/bin'
+    os.environ['LC_ALL'] = 'C'
     if args.apply:
         if os.geteuid() != 0:
             raise SystemExit('root is required for the bounded host operation')
