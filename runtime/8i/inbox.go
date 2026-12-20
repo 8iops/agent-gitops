@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -30,7 +31,19 @@ func inboxText(s string, max int) bool {
 func (r *Runtime) inboxRoutes(mux *http.ServeMux, auth Authenticator) {
 	mux.Handle("GET /v1/inbox/routes", r.endpoint(auth, r.inboxDiscover))
 	mux.Handle("POST /v1/inbox/receipt", r.endpoint(auth, r.inboxReceiptStatus))
-	mux.Handle("POST /v1/inbox/send", r.endpoint(auth, r.inboxSend))
+	send := r.endpoint(auth, r.inboxSend)
+	mux.Handle("POST /v1/inbox/send", send)
+	if os.Getenv("EIGHTI_PUBLIC_ORIGIN") == "https://eighti.service.re8ch.com" {
+		for _, name := range strings.Fields("aurora eclipse magnetar nebula pulsar quasar redshift solaris supernova zenith") {
+			mux.HandleFunc("POST /"+name, func(w http.ResponseWriter, req *http.Request) {
+				// Keep the canonical operation's audit redaction and usage checks.
+				alias := req.Clone(req.Context())
+				alias.URL.Path, alias.URL.RawPath = "/v1/inbox/send", ""
+				alias.SetPathValue("centurion", "centurion-"+name)
+				send.ServeHTTP(w, alias)
+			})
+		}
+	}
 	mux.Handle("POST /v1/inbox/list", r.endpoint(auth, r.inboxList))
 	mux.Handle("POST /v1/inbox/ack", r.endpoint(auth, r.inboxAck))
 }
@@ -45,7 +58,11 @@ func (r *Runtime) inboxSend(ctx context.Context, req *http.Request, p Principal)
 	if err := decode(req, &in); err != nil {
 		return nil, err
 	}
-	if (in.ReplyTo != nil && !inboxText(*in.ReplyTo, 128)) || !inboxText(in.RouteRef, 128) || !inboxText(in.RequestKey, 128) || !inboxText(in.Body, 8192) {
+	agent := req.PathValue("centurion")
+	if agent != "" && (p.Organization != "re8ch" || in.RouteRef != "") {
+		return nil, fail(403, "route_denied")
+	}
+	if (in.ReplyTo != nil && !inboxText(*in.ReplyTo, 128)) || (agent == "" && !inboxText(in.RouteRef, 128)) || !inboxText(in.RequestKey, 128) || !inboxText(in.Body, 8192) {
 		return nil, fail(400, "invalid_message")
 	}
 	// Read committed gives the retry a fresh snapshot after a concurrent insert.
@@ -55,10 +72,12 @@ func (r *Runtime) inboxSend(ctx context.Context, req *http.Request, p Principal)
 	}
 	defer tx.Rollback()
 	var recipient, thread string
-	err = tx.QueryRowContext(ctx, `SELECT r.recipient,r.thread_ref FROM eighti.inbox_routes r
+	err = tx.QueryRowContext(ctx, `SELECT min(r.route_ref), min(r.recipient), min(r.thread_ref) FROM eighti.inbox_routes r
  JOIN eighti.inbox_grants g USING (tenant,route_ref)
- WHERE r.tenant=$1 AND r.route_ref=$2 AND g.sender=$3
- AND r.expires_at>now() AND g.expires_at>now()`, p.Organization, in.RouteRef, p.Subject).Scan(&recipient, &thread)
+ WHERE r.tenant=$1 AND g.sender=$3
+ AND (($4='' AND r.route_ref=$2) OR ($4<>'' AND r.route_kind='agent' AND r.agent_ref=$4))
+ AND r.expires_at>now() AND g.expires_at>now()
+ HAVING count(*)=1`, p.Organization, in.RouteRef, p.Subject, agent).Scan(&in.RouteRef, &recipient, &thread)
 	if err == sql.ErrNoRows {
 		return nil, fail(403, "route_denied")
 	}

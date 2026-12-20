@@ -40,6 +40,7 @@ func TestPostgreSQLInbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("EIGHTI_PUBLIC_ORIGIN", "https://eighti.service.re8ch.com")
 	mux := http.NewServeMux()
 	r.routes(mux, authFunc(func(_ context.Context, s string) (Principal, error) {
 		org, sub, _ := strings.Cut(s, "/")
@@ -51,7 +52,10 @@ func TestPostgreSQLInbox(t *testing.T) {
 		if strings.HasPrefix(path, "routes") {
 			method = "GET"
 		}
-		req := httptest.NewRequest(method, "/v1/inbox/"+path, strings.NewReader(body))
+		if !strings.HasPrefix(path, "/") {
+			path = "/v1/inbox/" + path
+		}
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+who)
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
@@ -64,6 +68,27 @@ func TestPostgreSQLInbox(t *testing.T) {
 		}
 		return out.Result
 	}
+	const msg = `{"requestKey":"alias","body":"ping"}`
+	call("/aurora", "re8ch/alice", msg, 403)
+	_, err = db.Exec(`INSERT INTO eighti.inbox_routes VALUES ('re8ch','a','bob','',now()+interval '1 hour','centurion-aurora','agent','Aurora');
+ INSERT INTO eighti.inbox_grants VALUES ('re8ch','a','alice',now()+interval '1 hour')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("/aurora", "other/alice", msg, 403)
+	call("/aurora", "re8ch/eve", msg, 403)
+	call("/zenith", "re8ch/alice", msg, 403)
+	call("/aurora", "re8ch/alice", `{"routeRef":"a","body":"ping","requestKey":"alias"}`, 403)
+	got := call("/aurora", "re8ch/alice", msg, 200)
+	if got["messageRef"] == nil || got["messageRef"] != call("send", "re8ch/alice", `{"routeRef":"a","body":"ping","requestKey":"alias"}`, 200)["messageRef"] {
+		t.Fatal("alias duplicated delivery")
+	}
+	_, err = db.Exec(`INSERT INTO eighti.inbox_routes VALUES ('re8ch','b','other','',now()+interval '1 hour','centurion-aurora','agent','Aurora');
+ INSERT INTO eighti.inbox_grants VALUES ('re8ch','b','alice',now()+interval '1 hour')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("/aurora", "re8ch/alice", msg, 403)
 	const send = `{"routeRef":"route","requestKey":"key","body":"hello"}`
 	const list = `{"routeRef":"route"}`
 	call("send", "other/alice", send, 403)
@@ -142,5 +167,23 @@ func TestPostgreSQLInbox(t *testing.T) {
 	var leaked bool
 	if err = db.QueryRow("SELECT EXISTS (SELECT 1 FROM eighti.operations WHERE path LIKE '/v1/inbox/%' AND response::text LIKE '%private-thread%')").Scan(&leaked); err != nil || leaked {
 		t.Fatal("unexpected operation payload", err)
+	}
+}
+
+func TestCenturionInboxOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		origin string
+		status int
+	}{{"", 404}, {"https://eighti.service.re8ch.com", 401}} {
+		t.Setenv("EIGHTI_PUBLIC_ORIGIN", tc.origin)
+		mux := http.NewServeMux()
+		new(Runtime).inboxRoutes(mux, nil)
+		for _, name := range strings.Fields("aurora eclipse magnetar nebula pulsar quasar redshift solaris supernova zenith") {
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest("POST", "/"+name, nil))
+			if w.Code != tc.status {
+				t.Fatalf("%s: %d", name, w.Code)
+			}
+		}
 	}
 }
