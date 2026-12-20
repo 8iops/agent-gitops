@@ -244,3 +244,55 @@ def test_oversized_sse_event_interrupts_transport_instead_of_normal_eof(servers,
     with pytest.raises((ConnectionResetError, http.client.IncompleteRead)):
         with call(url) as result:
             result.read()
+
+
+def test_native_pinned_tenant_and_session_isolation(custody, servers, monkeypatch, tmp_path):
+    url, scoped = servers
+    tenant = url + '-tenant'
+    assert proxy.NATIVE_UPSTREAM == 'https://tools.service.re8ch.com/tenant-plugin/mcp'
+    monkeypatch.setattr(proxy, 'NATIVE_UPSTREAM', proxy.UPSTREAM.replace('tenant-native', 'tenant-plugin'))
+    root = tmp_path / 'tools'
+    generation = root / 'generation'
+    generation.mkdir(parents=True)
+    (root / '..data').symlink_to(generation)
+    monkeypatch.setattr(proxy, 'NATIVE_ROOT', root)
+    auth = '11111111-aaaa-bbbb-cccc-111111111111'
+    for key, value in dict(CENTURION_NATIVE='1', AGENT_TOWN_TENANT_ONLY='1',
+                           CENTURION_TOOL_ORGANIZATION='personal', AGENT_TOWN_AGENT_REF='centurion-aurora',
+                           RE8CH_AUTHORIZATION_ID=auth).items():
+        monkeypatch.setenv(key, value)
+    data = dict(custody[1], agentRef='centurion-aurora',
+                managedScope=dict(userId=USER, runtimeUID=RUNTIME, authorizationId=auth))
+    path = generation / 'session.json'
+    path.write_text(json.dumps(data))
+    with call(tenant) as response:
+        assert response.status == 200
+    assert Upstream.calls[-1]['path'] == '/tenant-plugin/mcp'
+    assert Upstream.calls[-1]['headers']['X-RE8CH-Tenant'] == 'personal-' + USER
+    assert Upstream.calls[-1]['headers']['Authorization'] == 'Bearer ' + data['session']['access_token']
+    monkeypatch.setenv('CENTURION_TOOL_ORGANIZATION', 're8ch')
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        call(tenant, {'Mcp-Session-Id': 'own-agent-session'})
+    assert exc.value.code == 404
+    with call(tenant) as response:
+        assert response.status == 200
+    assert Upstream.calls[-1]['headers']['X-RE8CH-Tenant'] == 're8ch'
+    before = len(Upstream.calls)
+    with pytest.raises(urllib.error.HTTPError):
+        call(url)
+    message = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+               'params': {'name': 'tenant_organization_context_select', 'arguments': {'tenantRef': 'admin'}}}
+    for body in (message, [message], dict(message, Params=message['params'])):
+        with pytest.raises(proxy.BoundaryError):
+            scoped.request('POST', json.dumps(body).encode(), {}, 're8ch')
+    for change in (dict(agentRef='other'), dict(managedScope={}), dict(userId=RUNTIME),
+                   dict(session={'access_token': 'agent:identity'})):
+        path.write_text(json.dumps({**data, **change}))
+        with pytest.raises(urllib.error.HTTPError):
+            call(tenant)
+    path.write_text(json.dumps(data))
+    for bad in ('admin', 'personal-' + RUNTIME, ''):
+        monkeypatch.setenv('CENTURION_TOOL_ORGANIZATION', bad)
+        with pytest.raises(urllib.error.HTTPError):
+            call(tenant)
+    assert len(Upstream.calls) == before

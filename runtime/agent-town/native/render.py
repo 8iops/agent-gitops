@@ -40,8 +40,12 @@ def render(directory, bindings, image, *, acceptance=False):
     seen = set()
     objects = []
     for name in names:
+        tools = None
         if not acceptance:
             b = {"model": DEFAULT_MODEL, **bindings[name]}
+            tools = b.pop("toolOrganization", None)
+            if tools not in (None, "re8ch", "personal"):
+                raise ValueError("invalid tool organization")
             if set(b) != {"userId", "runtimeUID", "authorizationId", "model", "expiresAt"}:
                 raise ValueError("only non-secret binding metadata accepted")
             for key in ("userId", "runtimeUID", "authorizationId"):
@@ -69,6 +73,8 @@ def render(directory, bindings, image, *, acceptance=False):
             env.update(AGENT_TOWN_MODEL=b["model"], AGENT_TOWN_COLLEAGUE_EXPIRES_AT=b["expiresAt"],
                        RE8CH_AGENT_USER_ID=b["userId"], RE8CH_AGENT_RUNTIME_UID=b["runtimeUID"],
                        RE8CH_AUTHORIZATION_ID=b["authorizationId"])
+        if tools:
+            env["CENTURION_TOOL_ORGANIZATION"] = tools
         verify = dict(common, name="acceptance", volumeMounts=mounts, workingDir="/state",
                       env=[dict(name="CENTURION_CHECK_CONTAINER", value="1")],
                       command=["python3", "/app/verify.py", "/state", "--local"])
@@ -90,6 +96,19 @@ def render(directory, bindings, image, *, acceptance=False):
                             dict(name="grant", secret=dict(secretName=name+"-model", defaultMode=0o440,
                                  items=[dict(key=k, path=k) for k in ("session.json", "model.json")]))],
                    initContainers=[verify], containers=[app, relay])
+        if tools:
+            pod["volumes"].append(dict(name="tools", secret=dict(secretName=name+"-tools",
+                defaultMode=0o440, items=[dict(key="session.json", path="session.json")])))
+            keys = {"CENTURION_NATIVE", "CENTURION_TOOL_ORGANIZATION", "AGENT_TOWN_AGENT_REF",
+                    "AGENT_TOWN_TENANT_ONLY", "RE8CH_AGENT_USER_ID", "RE8CH_AGENT_RUNTIME_UID",
+                    "RE8CH_AUTHORIZATION_ID"}
+            pod["containers"].append(dict(common, name="tenant-tools",
+                command=["python3", "/app/mcp_proxy.py"],
+                env=[e for e in app["env"] if e["name"] in keys],
+                volumeMounts=[dict(name="tools", mountPath="/tools", readOnly=True)],
+                readinessProbe={"exec": {"command": ["python3", "-c",
+                    "import socket; socket.create_connection(('127.0.0.1',8766),2).close()"]},
+                    "periodSeconds": 10, "timeoutSeconds": 4}))
         if acceptance:
             pod["containers"] = [app]
             pod["volumes"] = [v for v in pod["volumes"] if v["name"] != "grant"]
