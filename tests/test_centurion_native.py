@@ -144,3 +144,28 @@ def test_native_git_uses_node_local_global_route():
             env = {e["name"]: e["value"] for e in pod["containers"][0]["env"]}
             assert env["HTTPS_PROXY"] == env["https_proxy"] == endpoint
             assert {"localhost", "127.0.0.1", ".svc", ".cluster.local", ".re8ch.com"} <= set(env["NO_PROXY"].split(","))
+
+
+def test_mcp_opt_in_is_per_agent_and_only_the_proxy_has_credentials(monkeypatch):
+    from unittest.mock import Mock
+    for choice in ('personal', 're8ch'):
+        docs = render.render(DIRECTORY, {A: dict(binding(), toolOrganization=choice), B: binding()}, IMAGE)
+        first, second = [d['spec']['template']['spec'] for d in docs if d['kind'] == 'StatefulSet']
+        assert [c['name'] for c in second['containers']] == ['codex', 'litellm']
+        assert first['volumes'][-1]['secret']['secretName'] == A + '-tools'
+        assert [c['name'] for c in first['containers'] + first['initContainers']
+                if any(m['name'] == 'tools' for m in c['volumeMounts'])] == ['tenant-tools']
+        assert first['containers'][-1]['volumeMounts'] == [
+            {'name': 'tools', 'mountPath': '/tools', 'readOnly': True}]
+        for e in first['containers'][0]['env']:
+            monkeypatch.setenv(e['name'], e['value'])
+        launch = Mock()
+        monkeypatch.setattr(native.bridge.subprocess, 'Popen', launch)
+        monkeypatch.setattr(native.bridge.AppServer, 'request', Mock())
+        native.bridge.AppServer()
+        args = launch.call_args.args[0]
+        assert 'mcp_servers={re8ch_tenant={url="http://127.0.0.1:8766/mcp-tenant",required=true}}' in args
+        assert not any('re8ch_admin' in arg for arg in args)
+    for choice in ('admin', 'personal-' + str(uuid4()), 'other'):
+        with pytest.raises(ValueError):
+            render.render(DIRECTORY, {A: dict(binding(), toolOrganization=choice), B: binding()}, IMAGE)

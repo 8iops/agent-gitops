@@ -17,6 +17,7 @@ import urllib.request
 UPSTREAM = 'https://tools.service.re8ch.com/tenant-native/mcp'
 ISSUER = 'https://db-rw.re8ch.com/auth/v1'
 CONTEXT_PATHS = {'/mcp': 'admin', '/mcp-tenant': 're8ch'}
+NATIVE_ROOT = Path('/tools')
 MAX_BODY = 1024 * 1024
 MAX_RESPONSE = 16 * 1024 * 1024
 UUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
@@ -39,6 +40,30 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def native_session(user, uid):
+    choice = os.getenv('CENTURION_TOOL_ORGANIZATION')
+    if choice not in ('re8ch', 'personal') or os.getenv('AGENT_TOWN_TENANT_ONLY') != '1':
+        raise BoundaryError('native tenant tools not authorized')
+    # Resolve a complete immutable Secret projection for each request.
+    root = NATIVE_ROOT
+    generation = (root / '..data').resolve(strict=True)
+    if generation.parent != root:
+        raise BoundaryError('invalid tool projection')
+    with (generation / 'session.json').open('rb') as stream:
+        raw = stream.read(32769)
+    if len(raw) > 32768:
+        raise BoundaryError('oversized tool projection')
+    value = json.loads(raw)
+    scope = value.get('managedScope') or {}
+    if (value.get('agentRef') != os.environ['AGENT_TOWN_AGENT_REF']
+            or scope.get('userId') != user or scope.get('runtimeUID') != uid
+            or scope.get('authorizationId') != os.environ['RE8CH_AUTHORIZATION_ID']):
+        raise BoundaryError('tool authorization binding differs')
+    # Assertion only. The upstream verifies the bearer and active membership.
+    tenant = 're8ch' if choice == 're8ch' else 'personal-' + user
+    return validate_session(value, user, uid, 're8ch', tenant)
+
+
 def sealed_session():
     """Read one complete private file; never read a caller-selected token/path."""
     user = os.environ.get('RE8CH_AGENT_USER_ID', '')
@@ -47,6 +72,8 @@ def sealed_session():
     organization = os.environ.get('RE8CH_MCP_ORGANIZATION', '')
     if not UUID.fullmatch(user) or not UUID.fullmatch(uid):
         raise BoundaryError('exact agent identity binding is required')
+    if os.getenv('CENTURION_NATIVE') == '1':
+        return native_session(user, uid)
     if not all(re.fullmatch(r'[a-z][a-z0-9-]{0,62}', v) for v in (custody_org, organization)):
         raise BoundaryError('reviewed custody and tool organizations are required')
     tenant_only = (os.getenv('AGENT_TOWN_AGENT_REF', '').startswith('town-test-')
@@ -65,7 +92,10 @@ def sealed_session():
         raw = file.read(32769)
     if len(raw) > 32768:
         raise BoundaryError('session custody file exceeds boundary')
-    value = json.loads(raw)
+    return validate_session(json.loads(raw), user, uid, custody_org, organization)
+
+
+def validate_session(value, user, uid, custody_org, organization):
     if (value.get('userId') != user or value.get('runtimeUID') != uid
             or value.get('organizationRef') != custody_org
             or value.get('custodyRef') != 'credential://agent-session/' + uid):
@@ -121,7 +151,12 @@ class Proxy:
             from controlled_endpoint import lease
             lease(self.endpoint_file, 'tools.service.re8ch.com')
         access, refresh, scope = sealed_session()
-        if organization not in CONTEXT_PATHS.values() or (scope == 're8ch' and organization != scope):
+        native = os.getenv('CENTURION_NATIVE') == '1'
+        if native:
+            if organization != 're8ch':
+                raise BoundaryError('only tenant transport available')
+            organization = scope
+        elif organization not in CONTEXT_PATHS.values() or (scope == 're8ch' and organization != scope):
             raise BoundaryError('unreviewed tool organization')
         session_id = headers.get('Mcp-Session-Id')
         session_key = (organization, session_id)
@@ -141,7 +176,19 @@ class Proxy:
                     raise BoundaryError('invalid MCP transport header')
                 accepted[key] = value
         if method == 'POST':
-            validate_message(body)
+            message = validate_message(body)
+            if native:
+                for item in message if isinstance(message, list) else [message]:
+                    if any(k.lower() in ('params', 'method') and k != k.lower() for k in item):
+                        raise BoundaryError('ambiguous tool request')
+                    if item.get('method') == 'tools/call':
+                        params = item.get('params')
+                        if not isinstance(params, dict) or set(params) - {'name', 'arguments', '_meta', 'task'}:
+                            raise BoundaryError('invalid tool call')
+                        if params.get('name') == 'tenant_organization_context_select':
+                            raise BoundaryError('global organization changes forbidden')
+                # Parse and forward the same JSON representation.
+                body = json.dumps(message, allow_nan=False).encode()
             accepted['Content-Type'] = 'application/json'
         request = urllib.request.Request(UPSTREAM, data=body if method == 'POST' else None, headers=accepted, method=method)
         try:
