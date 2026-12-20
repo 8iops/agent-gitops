@@ -92,6 +92,13 @@ func main() {
 	if e != nil {
 		log.Fatal(e)
 	}
+	if os.Getenv("EIGHTI_PLUGIN_MCP") == "true" {
+		reads, err := r.ShadowReads(os.Getenv("EIGHTI_DIRECTORY_AUTHORITY"))
+		if err != nil || !auth.IdentityRPC || os.Getenv("EIGHTI_OIDC_ISSUER") != "https://db-rw.re8ch.com/auth/v1" {
+			log.Fatal("8i plugin requires the configured Re8ch installation")
+		}
+		handler = pluginResource(handler, catalogadapter.ShadowHandler(auth, reads))
+	}
 	if os.Getenv("EIGHTI_SHADOW_MCP") == "true" {
 		reads, err := r.ShadowReads(os.Getenv("EIGHTI_DIRECTORY_AUTHORITY"))
 		if err != nil || !auth.IdentityRPC {
