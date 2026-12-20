@@ -123,3 +123,15 @@ func TestShadowExchange(t *testing.T) {
 		t.Fatal("identity substitution")
 	}
 }
+
+func TestInstallationTLSIdentity(t *testing.T) {
+	c := invocationClient()
+	tr := c.Transport.(*http.Transport)
+	cfg := tr.TLSClientConfig
+	if cfg.ServerName != "eighti-invocation.re8ch.com" || cfg.InsecureSkipVerify || tr.Proxy != nil || c.CheckRedirect(nil, nil) != http.ErrUseLastResponse {
+		t.Fatal("issuer must use its dedicated verified TLS identity without proxy or redirect")
+	}
+	if invocationURL != "https://eighti-invocation.tenant-infrastructure.svc:19451/v1/invocation-tokens" {
+		t.Fatal("the destination must stay inside the cluster")
+	}
+}
