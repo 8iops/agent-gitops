@@ -92,3 +92,17 @@ def test_mcp_opt_in_only_adds_one_loopback_switch_with_installed_grants():
  assert 'EIGHTI_SHADOW_MCP' not in str(m.render(*args))
  m.CUSTOMER['loopbackMCP']=False
  assert (enabled,contract)==m.render(*args,directory=pins)
+
+
+def test_plugin_needs_directory_and_preserves_existing_host_and_shadow():
+ import json
+ m=module()
+ args=('ghcr.io/8iops/8i-runtime@sha256:'+'a'*64,'b'*40)
+ pins=json.loads((ROOT/'operations/catalog-directory/re8ch-bindings.json').read_text())
+ assert 'EIGHTI_PLUGIN_MCP' not in str(m.render(*args))
+ enabled,contract=m.render(*args,directory=pins)
+ env=enabled[1]['spec']['template']['spec']['containers'][0]['env']
+ assert env.count({'name':'EIGHTI_PLUGIN_MCP','value':'true'})==1
+ env.remove({'name':'EIGHTI_PLUGIN_MCP','value':'true'})
+ m.CUSTOMER['pluginMCP']=False
+ assert (enabled,contract)==m.render(*args,directory=pins)
