@@ -9,15 +9,15 @@ import yaml
 ROOT = Path(__file__).parents[1]
 RID = "agent-runtime-exact-tenant-control-controller"
 IDENTITY = "apps/Deployment/tenant-infrastructure/tenant-control-controller"
-SOURCE = "67850a0eadf992c38172c43967c3cc516df9266c"
-IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:9f9023904f20a9d3af70f34b9b0edc466ea8127a232705b94a9bef9e366898f9"
+SOURCE = "65ecb47964ca2df53de65192aea13c87df9f96e6"
+IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:20189b167fda158ebfec89781e2e712299fc1aa089eac52000c2965e14dea5ec"
 
 
 def docs(path):
     return [x for x in yaml.safe_load_all((ROOT / path).read_text()) if x]
 
 
-def test_exact_controller_changes_only_approved_image_release_and_existing_api_env():
+def test_exact_controller_limits_changes_to_approved_image_env_and_scoped_tls_listener():
     deployment, = docs(f"releases/{RID}/tenant-control-controller.yaml")
     assert (deployment["apiVersion"], deployment["kind"], deployment["metadata"]) == (
         "apps/v1", "Deployment", {"name": "tenant-control-controller", "namespace": "tenant-infrastructure"})
@@ -34,6 +34,15 @@ def test_exact_controller_changes_only_approved_image_release_and_existing_api_e
     for entry in container["env"]:
         if entry["name"] in ("POD_NAME", "POD_NAMESPACE"):
             entry["valueFrom"]["fieldRef"]["apiVersion"] = "v1"
+    tls = "eighti-invocation-tls"
+    mount = "/var/run/" + tls
+    index = next(i for i, e in enumerate(container["env"]) if e["name"] == "LISTEN_PORT")
+    container["env"].insert(index, {"name": "EIGHTI_INVOCATION_TLS_DIR", "value": mount})
+    container["ports"].append({"name": "eighti-tls", "containerPort": 19451})
+    container["volumeMounts"].append({"name": tls, "mountPath": mount, "readOnly": True})
+    expected["spec"]["template"]["spec"]["volumes"].insert(0, {
+        "name": tls, "secret": {"secretName": tls,
+                               "items": [{"key": key, "path": key} for key in ("tls.crt", "tls.key")]}})
     assert deployment == expected
     assert docs(f"releases/{RID}/kustomization.yaml")[0]["resources"] == ["tenant-control-controller.yaml"]
 

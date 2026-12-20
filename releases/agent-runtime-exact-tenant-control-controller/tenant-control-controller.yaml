@@ -48,7 +48,7 @@ spec:
       - name: harbor-registry-pull
       containers:
       - name: controller
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:9f9023904f20a9d3af70f34b9b0edc466ea8127a232705b94a9bef9e366898f9
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:20189b167fda158ebfec89781e2e712299fc1aa089eac52000c2965e14dea5ec
         command:
         - python
         - /app/tenant_control_controller.py
@@ -77,7 +77,9 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: tenant-control@67850a0eadf992c38172c43967c3cc516df9266c
+          value: tenant-control@65ecb47964ca2df53de65192aea13c87df9f96e6
+        - name: EIGHTI_INVOCATION_TLS_DIR
+          value: /var/run/eighti-invocation-tls
         - name: LISTEN_PORT
           value: '19447'
         - name: IMAGE_POLICY_URL
@@ -105,6 +107,8 @@ spec:
         ports:
         - name: http
           containerPort: 19447
+        - name: eighti-tls
+          containerPort: 19451
         startupProbe:
           httpGet:
             path: /livez
@@ -143,7 +147,18 @@ spec:
         - name: invocation-signing
           mountPath: /var/run/re8ch-invocation-signing
           readOnly: true
+        - name: eighti-invocation-tls
+          mountPath: /var/run/eighti-invocation-tls
+          readOnly: true
       volumes:
+      - name: eighti-invocation-tls
+        secret:
+          secretName: eighti-invocation-tls
+          items:
+          - key: tls.crt
+            path: tls.crt
+          - key: tls.key
+            path: tls.key
       - name: invocation-signing
         secret:
           secretName: tenant-invocation-signing
