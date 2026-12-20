@@ -202,13 +202,7 @@ func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 		}
 		return map[string]any{"sessionRef": req.PathValue("sessionRef"), "ended": true}, nil
 	}))
-	mux.Handle("GET /v1/catalog", r.endpoint(auth, func(ctx context.Context, _ *http.Request, p Principal) (any, error) {
-		items, e := r.Catalog(ctx, p.Organization)
-		if e != nil {
-			return nil, fail(503, "catalog_unavailable")
-		}
-		return map[string]any{"organizationRef": p.Organization, "items": items}, nil
-	}))
+	mux.Handle("GET /v1/catalog", r.endpoint(auth, r.readCatalog))
 	mux.Handle("GET /v1/operations/{operationId}", r.endpoint(auth, func(ctx context.Context, req *http.Request, p Principal) (any, error) {
 		var state string
 		var response json.RawMessage
@@ -299,4 +293,12 @@ func (r *Runtime) describe(ctx context.Context, p Principal, ref string, in desc
 	}
 	_, e := r.s.db.ExecContext(ctx, `INSERT INTO eighti.agent_sessions(session_ref,tenant,subject,display_name,activity_category,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '2 minutes') ON CONFLICT(session_ref) DO UPDATE SET display_name=excluded.display_name,activity_category=excluded.activity_category,heartbeat_at=now(),expires_at=excluded.expires_at`, ref, p.Organization, p.Subject, in.DisplayName, in.ActivityCategory)
 	return map[string]any{"published": e == nil, "agentRef": ref}, e
+}
+
+func (r *Runtime) readCatalog(ctx context.Context, _ *http.Request, p Principal) (any, error) {
+	items, e := r.Catalog(ctx, p.Organization)
+	if e != nil {
+		return nil, fail(503, "catalog_unavailable")
+	}
+	return map[string]any{"organizationRef": p.Organization, "items": items}, nil
 }

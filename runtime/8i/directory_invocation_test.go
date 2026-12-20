@@ -102,7 +102,7 @@ func TestDirectoryInvocation(t *testing.T) {
 			t.Fatalf("%s: %d", tc.path, w.Code)
 		}
 	}
-	handler := directoryDispatch(native, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }), nil)
+	handler := directoryDispatch(native, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }), nil, nil)
 	for _, tc := range []struct {
 		method, path, bearer string
 		want                 int
@@ -115,6 +115,77 @@ func TestDirectoryInvocation(t *testing.T) {
 		handler.ServeHTTP(w, req)
 		if w.Code != tc.want {
 			t.Errorf("%s %s: %d", tc.method, tc.path, w.Code)
+		}
+	}
+
+	a.CatalogBinding = "toolbind_2123456789abcdef0123456789abcdef"
+	claims["tool_ref"] = "tool://8iops/tool-catalog"
+	claims["scopes"] = []string{"catalog.read"}
+	claims["binding_ref"] = a.CatalogBinding
+	ct := sign()
+	ca := catalogReadAuthority{a}
+	if cp, err := ca.Authenticate(ctx, ct); err != nil || cp != p {
+		t.Fatal(cp, err)
+	}
+	for _, bad := range []string{token, mt} {
+		if _, err := ca.Authenticate(ctx, bad); err == nil {
+			t.Fatal("other binding accepted")
+		}
+	}
+	for k, v := range map[string]any{"binding_ref": a.Binding, "tool_ref": "tool://8iops/agent-directory", "scopes": []string{"agents.read"}, "active_org_ref": "other"} {
+		prev := claims[k]
+		claims[k] = v
+		if _, err := ca.Authenticate(ctx, sign()); err == nil {
+			t.Fatal(k)
+		}
+		claims[k] = prev
+	}
+	cfg, _ = json.Marshal(a)
+	all, err := r.WithDirectoryInvocation(native, string(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		h                    http.Handler
+		method, path, bearer string
+		want                 int
+	}{
+		{both, "GET", "/v1/catalog", ct, 403},
+		{all, "GET", "/v1/agents", ct, 401},
+		{all, "GET", "/v1/catalog", token, 401},
+		{all, "GET", "/v1/catalog", mt, 401},
+		{all, "POST", "/v1/catalog", ct, 403},
+		{all, "GET", "/v1/catalog?tenant=x", ct, 403},
+		{all, "GET", "/v1/catalog/publications", ct, 403},
+		{all, "GET", "/v1/catalog", "native", 404},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+tc.bearer)
+		w := httptest.NewRecorder()
+		tc.h.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Errorf("%s %s: %d", tc.method, tc.path, w.Code)
+		}
+	}
+	probe := directoryDispatch(native, native, native, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		got, err := ca.Authenticate(req.Context(), req.Header.Get("Authorization")[7:])
+		if err != nil || got != p {
+			t.Fatal("unexpected principal")
+		}
+		w.WriteHeader(200)
+	}))
+	req := httptest.NewRequest("GET", "/v1/catalog", nil)
+	req.Header.Set("Authorization", "Bearer "+ct)
+	w := httptest.NewRecorder()
+	probe.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("catalog read %d", w.Code)
+	}
+	for _, bad := range []string{a.Binding, a.MetaBinding, "invalid"} {
+		a.CatalogBinding = bad
+		cfg, _ = json.Marshal(a)
+		if _, err := r.WithDirectoryInvocation(native, string(cfg)); err == nil {
+			t.Fatal("invalid binding")
 		}
 	}
 }
