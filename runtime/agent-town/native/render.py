@@ -10,7 +10,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 NS = "re8ch-centurion"
 IMAGE = "ghcr.io/8iops/agent-town-runtime@sha256:"
-PROXY = "http://identity-egress.egress-fabric.svc.cluster.local:17893"
+PROXY = "http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891"
 DEFAULT_MODEL = "centurion-auto"
 MODELS = {DEFAULT_MODEL, "deepseek-v4-flash", "kimi-k2-5"}
 

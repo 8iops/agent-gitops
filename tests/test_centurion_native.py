@@ -133,3 +133,14 @@ def test_tenant_only_native_has_no_guest_tools(monkeypatch):
     monkeypatch.setenv("AGENT_TOWN_RE8CH_MCP_URL", "http://127.0.0.1:8766/mcp")
     with pytest.raises(ValueError):
         native.bridge.AppServer()
+
+
+def test_native_git_uses_node_local_global_route():
+    endpoint = "http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891"
+    for args in (dict(bindings={}, acceptance=True), dict(bindings={A: binding(), B: binding()})):
+        for doc in render.render(DIRECTORY, image=IMAGE, **args)[2::3]:
+            pod = doc["spec"]["template"]["spec"]
+            assert pod["nodeSelector"]["kubernetes.io/hostname"] == "r640"
+            env = {e["name"]: e["value"] for e in pod["containers"][0]["env"]}
+            assert env["HTTPS_PROXY"] == env["https_proxy"] == endpoint
+            assert {"localhost", "127.0.0.1", ".svc", ".cluster.local", ".re8ch.com"} <= set(env["NO_PROXY"].split(","))
