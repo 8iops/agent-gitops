@@ -70,7 +70,7 @@ func (r *Runtime) endpoint(auth Authenticator, handler func(context.Context, *ht
 			finish(401, nil, errors.New("identity_required"))
 			return
 		}
-		p, e := auth.Authenticate(req.Context(), strings.TrimPrefix(h, "Bearer "))
+		p, usage, e := authenticateRead(req.Context(), auth, strings.TrimPrefix(h, "Bearer "))
 		if e != nil || !validPrincipal(p) {
 			finish(401, nil, errors.New("identity_denied"))
 			return
@@ -80,7 +80,13 @@ func (r *Runtime) endpoint(auth Authenticator, handler func(context.Context, *ht
 			finish(503, nil, errors.New("operation_store_unavailable"))
 			return
 		}
-		result, e := handler(req.Context(), req, p)
+		var result any
+		if usage != nil {
+			e = usage.check(req.Context(), r)
+		}
+		if e == nil {
+			result, e = handler(req.Context(), req, p)
+		}
 		status := 200
 		code := ""
 		state := "Completed"
@@ -112,6 +118,18 @@ func (r *Runtime) endpoint(auth Authenticator, handler func(context.Context, *ht
 		}()})
 		persist, cancel := context.WithTimeout(context.WithoutCancel(req.Context()), 3*time.Second)
 		defer cancel()
+		if e == nil && usage != nil {
+			if err := usage.complete(persist, r, id, string(outcome)); err == nil {
+				finish(status, result, nil)
+				return
+			} else {
+				status, state, result, e = 503, "Unknown", nil, errors.New("delegated_read_unavailable")
+				if errors.Is(err, denyDirectory) {
+					status, state, e = 403, "Rejected", errors.New("delegated_read_denied")
+				}
+				outcome, _ = json.Marshal(Response{OperationID: id, Error: &APIError{Code: e.Error(), Message: e.Error()}})
+			}
+		}
 		_, writeErr := r.s.db.ExecContext(persist, `UPDATE eighti.operations SET state=$1,status=$2,response=$3::jsonb,finished_at=now() WHERE operation_id=$4`, state, status, string(outcome), id)
 		if writeErr != nil {
 			finish(503, nil, errors.New("operation_outcome_unknown"))
