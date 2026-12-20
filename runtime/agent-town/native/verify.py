@@ -12,9 +12,11 @@ def execute(server, cwd, command):
     result = server.request("command/exec", {
         "command": command, "cwd": str(cwd), "timeoutMs": 30000,
         "outputBytesCap": 4096,
-        "sandboxPolicy": {"type": "workspaceWrite", "writableRoots": [str(cwd)],
-                          "networkAccess": command[0] == "curl",
-                          "excludeSlashTmp": True, "excludeTmpdirEnvVar": True},
+        "sandboxPolicy": ({"type": "externalSandbox", "networkAccess": "enabled"}
+                          if os.environ.get("CENTURION_CHECK_CONTAINER") == "1" else
+                          {"type": "workspaceWrite", "writableRoots": [str(cwd)],
+                           "networkAccess": command[0] == "curl",
+                           "excludeSlashTmp": True, "excludeTmpdirEnvVar": True}),
     })
     if result.get("exitCode") != 0:
         raise RuntimeError(f"{command[0]} failed with exit {result.get('exitCode')}")
@@ -49,7 +51,7 @@ def verify(server, root):
         print("storage readback ok", flush=True)
         status = execute(server, cwd, [
             "curl", "-q", "--max-time", "15", "-sS", "-o", "/dev/null",
-            "-w", "%{http_code}", "https://api.github.com/zen",
+            "-w", "%{http_code}", "https://github.com/openai/codex.git/info/refs?service=git-upload-pack",
         ])
         if status != "200":
             raise RuntimeError(f"GitHub HTTPS status {status}")
@@ -60,10 +62,14 @@ if __name__ == "__main__":
     root = Path(sys.argv[1]).resolve(strict=True)
     if any(os.environ.get(k) for k in ("OPENAI_API_KEY", "GITHUB_TOKEN", "GH_TOKEN")):
         raise SystemExit("run acceptance without credentials")
-    with tempfile.TemporaryDirectory() as home:
+    with tempfile.TemporaryDirectory(dir=root) as home:
         os.environ.update(HOME=home, CODEX_HOME=home)
         server = AppServer()
         try:
             verify(server, root)
         finally:
-            server.close()
+            server.process.stdin.close()
+            try:
+                server.process.wait(timeout=5)
+            finally:
+                server.close()

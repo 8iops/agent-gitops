@@ -64,6 +64,7 @@ def render(directory, bindings, image):
                    RE8CH_AGENT_USER_ID=b["userId"], RE8CH_AGENT_RUNTIME_UID=b["runtimeUID"],
                    RE8CH_AUTHORIZATION_ID=b["authorizationId"])
         verify = dict(common, name="acceptance", volumeMounts=mounts, workingDir="/state",
+                      env=[dict(name="CENTURION_CHECK_CONTAINER", value="1")],
                       command=["python3", "/app/verify.py", "/state"])
         probe = {"exec": {"command": ["curl", "-fsS", "--max-time", "2",
                                        "http://127.0.0.1:8765/healthz"]},
