@@ -24,6 +24,7 @@ CUSTOMER = {
     'databaseSecret': 'mcp-catalog-database',
     'databaseKey': 'MCP_CATALOG_DATABASE_URL',
     'loopbackMCP': True,
+    'pluginMCP': True,
     'hostname': 'eighti.service.re8ch.com',
     'publicClientID': 'ab15c48b-5a2a-45da-8c4d-793ea9c64939',
     'gatewayName': 're8ch-gateway-canary',
@@ -74,6 +75,8 @@ def render(image, revision, directory=None):
     env.append({'name':'EIGHTI_INSTALLATION_AUTHORITY','value':json.dumps(authority, separators=(',',':'))})
     if directory is not None:
         env.append({'name':'EIGHTI_DIRECTORY_AUTHORITY','value':json.dumps(directory_authority(directory), sort_keys=True, separators=(',',':'))})
+        if CUSTOMER.get('pluginMCP') is True:
+            env.append({'name':'EIGHTI_PLUGIN_MCP','value':'true'})
         if CUSTOMER.get('loopbackMCP') is True:
             env.append({'name':'EIGHTI_SHADOW_MCP','value':'true'})
     objects = [
