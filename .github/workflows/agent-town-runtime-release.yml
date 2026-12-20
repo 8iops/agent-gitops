@@ -37,7 +37,7 @@ jobs:
           root = pathlib.Path('runtime/agent-town')
           names = ('bridge.py', 'mcp_proxy.py', 'controlled_endpoint.py', 'model_relay.py',
                    'private_relay.py', 'isolated_runtime.py', 'event_transport.py',
-                   'guest_launcher.py', 'event_pump.py')
+                   'guest_launcher.py', 'event_pump.py', 'native/native.py', 'native/verify.py')
           value['runtimeCodeSHA256'] = {name: hashlib.sha256((root/name).read_bytes()).hexdigest() for name in names}
           target.write_text(json.dumps(value, sort_keys=True) + '\n')
           PY

@@ -79,6 +79,8 @@ def inference_window(home):
 
 def selected_model():
     model = os.getenv('AGENT_TOWN_MODEL', 'gpt-6.1-sol').removeprefix('ruiqi/')
+    if os.getenv('CENTURION_NATIVE') == '1' and model in {'deepseek-v4-flash', 'kimi-k2-5'}:
+        return model
     if model not in {'gpt-5.6-sol','gpt-6.1-sol','gpt-6.2-sol','gpt-6.2-astra'}:
         raise ValueError('selected organization model required')
     return model
@@ -148,7 +150,7 @@ class AppServer:
         if model_auth() == 'chatgpt-account':
             chatgpt_account_ready()
             command += ['-c', 'forced_login_method="chatgpt"']
-        elif os.getenv('AGENT_TOWN_ISOLATED_GUEST') == '1':
+        elif os.getenv('AGENT_TOWN_ISOLATED_GUEST') == '1' or os.getenv('CENTURION_NATIVE') == '1':
             # The provider is explicit: OPENAI_BASE_URL does not override a
             # named provider loaded from the model-writable Codex home.
             for setting in ('name="RE8CH isolated model relay"',

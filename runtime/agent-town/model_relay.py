@@ -42,11 +42,6 @@ def _credential(owner_uid=0):
         raw = file.read(32769)
     if len(raw) > 32768:
         raise ValueError('model custody exceeds boundary')
-    v = json.loads(raw)
-    if set(v) != {'apiKey', 'expiresAt', 'runtimeUID', 'userId', 'organizationRef', 'custodyRef', 'authorizationId'} or v['runtimeUID'] != uid or v['userId'] != user or v['organizationRef'] != 're8ch' or v['custodyRef'] != 'credential://agent-model/' + uid:
-        raise ValueError('model custody binding differs')
-    if not isinstance(v['authorizationId'], str) or not UUID.fullmatch(v['authorizationId']):
-        raise ValueError('immutable model authorization required')
     session_file = os.getenv('RE8CH_AGENT_SESSION_FILE', '/root/.re8ch/session.json')
     if not Path(session_file).is_absolute():
         raise ValueError('fixed private session metadata required')
@@ -58,6 +53,15 @@ def _credential(owner_uid=0):
         session_raw = file.read(32769)
     if len(session_raw) > 32768:
         raise ValueError('session metadata exceeds boundary')
+    return validate_binding(raw, session_raw, uid, user)
+
+
+def validate_binding(raw, session_raw, uid, user):
+    v = json.loads(raw)
+    if set(v) != {'apiKey', 'expiresAt', 'runtimeUID', 'userId', 'organizationRef', 'custodyRef', 'authorizationId'} or v['runtimeUID'] != uid or v['userId'] != user or v['organizationRef'] != 're8ch' or v['custodyRef'] != 'credential://agent-model/' + uid:
+        raise ValueError('model custody binding differs')
+    if not isinstance(v['authorizationId'], str) or not UUID.fullmatch(v['authorizationId']):
+        raise ValueError('immutable model authorization required')
     metadata = json.loads(session_raw)
     scope = metadata.get('managedScope') or {}
     session_expiry = dt.datetime.fromisoformat(metadata['expiresAt'].replace('Z', '+00:00'))
@@ -108,6 +112,11 @@ class Relay:
         self.retry_at = 0
         self.backoff = 1
 
+    def admission(self):
+        _, native_expiry = lease(self.endpoint_file, MODEL_HOST)
+        key, credential_expiry, authorization = credential()
+        return key, min(native_expiry, credential_expiry), authorization
+
     def request(self, body):
         if self.exhausted.is_set():
             raise ValueError('model budget admission stopped')
@@ -116,9 +125,7 @@ class Relay:
             if remaining > 0:
                 raise urllib.error.HTTPError(UPSTREAM, 429, 'rate limited',
                                              {'Retry-After': str(remaining)}, None)
-        _, native_expiry = lease(self.endpoint_file, MODEL_HOST)
-        key, credential_expiry, authorization = credential()
-        admission = min(native_expiry, credential_expiry)
+        key, admission, authorization = self.admission()
         value = json.loads(body)
         if not isinstance(value, dict) or value.get('model') not in (self.model, self.model.removeprefix('ruiqi/')) or ('store' in value and value['store'] is not False):
             raise ValueError('selected Responses model and store:false required')
@@ -189,8 +196,7 @@ def handler(relay):
                 self.send_header('Connection', 'close'); self.end_headers(); self.close_connection = True
                 if not is_sse:
                     raw = response.read(MAX_EVENT + 1)
-                    lease(relay.endpoint_file, MODEL_HOST)
-                    _, _, current_authorization = credential()
+                    _, _, current_authorization = relay.admission()
                     if dt.datetime.now(dt.timezone.utc) >= deadline or current_authorization != authorization: raise ValueError('original model admission ended')
                     if len(raw) > MAX_EVENT: raise ValueError('model response exceeds boundary')
                     self.wfile.write(raw.replace(key.encode(), b'[credential withheld]')); return
@@ -203,8 +209,7 @@ def handler(relay):
                     event.extend(line)
                     if len(event) > MAX_EVENT: raise ValueError('model event exceeds boundary')
                     if line in (b'\n', b'\r\n'):
-                        lease(relay.endpoint_file, MODEL_HOST)
-                        _, _, current_authorization = credential()
+                        _, _, current_authorization = relay.admission()
                         if dt.datetime.now(dt.timezone.utc) >= deadline or current_authorization != authorization: raise ValueError('original model admission ended')
                         self.wfile.write(bytes(event).replace(key.encode(), b'[credential withheld]'))
                         self.wfile.flush(); event.clear()

@@ -1,0 +1,98 @@
+"""Render reviewed inputs only. No cluster writes or credential material."""
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+import sys
+
+import yaml
+
+HERE = Path(__file__).resolve().parent
+NS = "re8ch-centurion"
+IMAGE = "ghcr.io/8iops/agent-town-runtime@sha256:"
+MODELS = {"deepseek-v4-flash", "kimi-k2-5"}
+
+
+def members(directory):
+    if directory["organizationRef"] != "re8ch":
+        raise ValueError("incorrect directory organization")
+    contract = (HERE.parents[2] / "operations/agent-runtime/task-contract.mjs").read_text()
+    approved = set(json.loads(re.search(r"const agents=new Set\((\[.*?\])\)", contract)[1]))
+    refs = [a["agentRef"] for a in directory["agents"] if a["agentRef"] in approved]
+    if not refs or len(set(refs)) != len(refs):
+        raise ValueError("empty or ambiguous directory")
+    return sorted(refs)
+
+
+def manifest(kind, name, **fields):
+    return dict(apiVersion="apps/v1" if kind == "StatefulSet" else "v1",
+                kind=kind, metadata=dict(namespace=NS, name=name), **fields)
+
+
+def render(directory, bindings, image):
+    names = members(directory)
+    if not re.fullmatch(re.escape(IMAGE) + "[a-f0-9]{64}", image):
+        raise ValueError("immutable runtime image required")
+    if set(bindings) != set(names):
+        raise ValueError("every active account needs its own binding")
+    seen = set()
+    objects = []
+    for name in names:
+        b = bindings[name]
+        if set(b) != {"userId", "runtimeUID", "authorizationId", "model", "expiresAt"}:
+            raise ValueError("only non-secret binding metadata accepted")
+        for key in ("userId", "runtimeUID", "authorizationId"):
+            value = b[key]
+            if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", value) or value in seen:
+                raise ValueError("missing or reused identity")
+            seen.add(value)
+        expires = datetime.fromisoformat(b["expiresAt"].replace("Z", "+00:00"))
+        if not expires.tzinfo or expires <= datetime.now(timezone.utc) or b["model"] not in MODELS:
+            raise ValueError("active model authorization required")
+        labels = {"app.kubernetes.io/name": name}
+        objects.append(manifest("ServiceAccount", name, automountServiceAccountToken=False))
+        objects.append(manifest("Service", name, spec=dict(
+            clusterIP="None", selector=labels, ports=[dict(name="identity", port=8765)])))
+        common = dict(image=image, securityContext=dict(
+            runAsNonRoot=True, runAsUser=10001, allowPrivilegeEscalation=False,
+            readOnlyRootFilesystem=True, capabilities={"drop": ["ALL"]}),
+            resources=dict(requests=dict(cpu="200m", memory="512Mi"),
+                           limits=dict(cpu="2", memory="2Gi")))
+        mounts = [dict(name="home", mountPath="/state"), dict(name="tmp", mountPath="/tmp")]
+        env = dict(CENTURION_NATIVE="1", HOME="/state", CODEX_HOME="/state/codex", AGENT_TOWN_AGENT_REF=name,
+                   AGENT_TOWN_MODEL=b["model"], AGENT_TOWN_COLLEAGUE_EXPIRES_AT=b["expiresAt"],
+                   RE8CH_AGENT_USER_ID=b["userId"], RE8CH_AGENT_RUNTIME_UID=b["runtimeUID"],
+                   RE8CH_AUTHORIZATION_ID=b["authorizationId"])
+        verify = dict(common, name="acceptance", volumeMounts=mounts, workingDir="/state",
+                      command=["python3", "/app/verify.py", "/state"])
+        probe = {"exec": {"command": ["curl", "-fsS", "--max-time", "2",
+                                       "http://127.0.0.1:8765/healthz"]},
+                 "timeoutSeconds": 3, "periodSeconds": 15}
+        app = dict(common, name="codex", volumeMounts=mounts,
+                   command=["python3", "/app/native.py", "app"],
+                   env=[dict(name=k, value=v) for k, v in env.items()],
+                   readinessProbe=probe, livenessProbe=dict(probe, failureThreshold=5))
+        relay = dict(common, name="litellm", command=["python3", "/app/native.py", "relay"],
+                     readinessProbe={"exec": {"command": ["python3", "/app/native.py", "check"]},
+                                     "periodSeconds": 30, "timeoutSeconds": 5},
+                     env=app["env"], volumeMounts=[dict(name="grant", mountPath="/grant", readOnly=True)])
+        pod = dict(serviceAccountName=name, automountServiceAccountToken=False,
+                   enableServiceLinks=False, nodeSelector={"kubernetes.io/hostname": "r640"},
+                   securityContext=dict(fsGroup=10001, seccompProfile={"type": "RuntimeDefault"}),
+                   volumes=[dict(name="tmp", emptyDir={"sizeLimit": "512Mi"}),
+                            dict(name="grant", secret=dict(secretName=name+"-model", defaultMode=0o440,
+                                 items=[dict(key=k, path=k) for k in ("session.json", "model.json")]))],
+                   initContainers=[verify], containers=[app, relay])
+        claim = dict(metadata=dict(name="home"), spec=dict(storageClassName="rbd-r640",
+                     accessModes=["ReadWriteOncePod"], resources={"requests": {"storage": "5Gi"}}))
+        objects.append(manifest("StatefulSet", name, spec=dict(
+            replicas=1, serviceName=name, selector={"matchLabels": labels},
+            template=dict(metadata={"labels": labels}, spec=pod), volumeClaimTemplates=[claim],
+            persistentVolumeClaimRetentionPolicy={"whenDeleted": "Retain", "whenScaled": "Retain"})))
+    return objects
+
+
+if __name__ == "__main__":
+    directory, bindings, image = sys.argv[1:]
+    docs = render(json.loads(Path(directory).read_text()), json.loads(Path(bindings).read_text()), image)
+    print(yaml.safe_dump_all(docs, sort_keys=False))
