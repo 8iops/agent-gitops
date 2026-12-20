@@ -18,6 +18,7 @@ import time
 
 REPOSITORIES = {'re8ch/service-backend', 'strata-silica/storage-gitops', 'siren-observer/observability-gitops'}
 LOCK = threading.Lock()
+PROBE_LOCK = threading.Lock()
 SERVER = None
 
 class ProviderBudgetExhausted(ValueError):
@@ -420,7 +421,22 @@ def valid_probe(reply):
 
 def app_responding():
     deadline = time.monotonic() + 0.75
-    if not LOCK.acquire(blocking=False):
+    # An overlapping probe is not a turn reader. Its receive() can finish
+    # before consuming another probe. Give each HTTP request its own RPC.
+    if not PROBE_LOCK.acquire(timeout=0.75):
+        return False
+    try:
+        return probe_rpc(deadline)
+    finally:
+        PROBE_LOCK.release()
+
+
+def probe_rpc(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return False
+    # Let short idle maintenance finish before dispatching to a turn reader.
+    if not LOCK.acquire(timeout=min(0.01, remaining)):
         server = SERVER
         probes = getattr(server, 'probes', None)
         if probes is None or server.process.poll() is not None:
