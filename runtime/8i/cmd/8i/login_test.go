@@ -12,6 +12,7 @@ import (
 func TestBrowserLogin(t *testing.T) {
 	const origin = "https://directory.example"
 	var challenge string
+	want := "/v1/agents"
 	calls := 0
 	issuer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		v := sha256.Sum256([]byte(r.PostFormValue("code_verifier")))
@@ -26,7 +27,7 @@ func TestBrowserLogin(t *testing.T) {
 	defer func() { http.DefaultTransport = old }()
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		if r.URL.RequestURI() != "/v1/agents" || r.Header.Get("Authorization") != "Bearer access-fixture" || r.Header.Get("Cookie") != "" {
+		if r.URL.RequestURI() != want || r.Header.Get("Authorization") != "Bearer access-fixture" || r.Header.Get("Cookie") != "" {
 			t.Error("wrong identity transport")
 		}
 		w.WriteHeader(403)
@@ -71,5 +72,21 @@ func TestBrowserLogin(t *testing.T) {
 	w = request(h, callback+q.Get("state"), cookie)
 	if calls != 1 || w.Code != 403 || w.Result().Cookies()[0].MaxAge != -1 || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "fixture") {
 		t.Fatal("organization denial not preserved")
+	}
+
+	want = "/v1/catalog"
+	w = request(h, origin+"/login/catalog", nil)
+	dest, err = w.Result().Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q = dest.Query()
+	cookie = w.Result().Cookies()[0]
+	challenge = q.Get("code_challenge")
+	if request(h, callback+strings.TrimPrefix(q.Get("state"), "catalog_"), cookie).Code != 400 {
+		t.Fatal("changed read accepted")
+	}
+	if request(h, callback+q.Get("state"), cookie).Code != 403 || calls != 2 {
+		t.Fatal("catalog membership check missing")
 	}
 }
