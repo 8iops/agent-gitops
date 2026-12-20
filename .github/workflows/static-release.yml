@@ -48,6 +48,10 @@ on:
         description: Read-only fixed native ToolHive auth diagnosis with redacted output
         type: boolean
         default: false
+      project_litellm_openai:
+        description: Project both reviewed OpenAI slots for the exact LiteLLM main revision
+        type: boolean
+        default: false
       reset_blocked:
         description: Clear a blocked accepted release without applying runtime objects
         type: boolean
@@ -453,6 +457,29 @@ jobs:
           exit "$executor_status"
           RE8CH_WRITER_BODY
           python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
+      - name: Project isolated OpenAI provider slots and roll out
+        if: >-
+          success() && inputs.project_litellm_openai && inputs.mode == 'publish' &&
+          inputs.execute && !inputs.dry_run && !inputs.reset_blocked && !inputs.force_takeover &&
+          inputs.reuse_digest == '' && inputs.expected_source_commit == github.sha &&
+          inputs.contract == 'contracts/agent-runtime-domain-llm-gateway.yaml' &&
+          needs.validate.outputs.namespace == 'llm-gateway' && needs.validate.outputs.cluster == 're8ch' &&
+          needs.validate.outputs.environment == 'release-executor-agent-runtime'
+        env:
+          OPENAI_API_KEY_PRIMARY: ${{ secrets.OPENAI_API_KEY_PRIMARY }}
+          OPENAI_API_KEY_SECONDARY: ${{ secrets.OPENAI_API_KEY_SECONDARY }}
+        run: |
+          set -euo pipefail
+          python operations/releases/refresh_kubeconfig.py
+          python operations/releases/project_litellm.py
+          unset OPENAI_API_KEY_PRIMARY OPENAI_API_KEY_SECONDARY
+          kubectl --namespace llm-gateway rollout restart deployment/litellm
+          for attempt in {1..60}; do
+            status=$(kubectl --namespace llm-gateway rollout status deployment/litellm --watch=false)
+            if [[ "$status" == *"successfully rolled out"* ]]; then exit 0; fi
+            sleep 5
+          done
+          exit 1
       - name: Observe runtime health (read-only)
         if: always()
         env:
