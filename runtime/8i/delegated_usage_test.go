@@ -55,6 +55,7 @@ func TestDelegatedUsagePostgres(t *testing.T) {
 		}
 	}
 	run("CREATE TABLE eighti.test_live AS SELECT * FROM eighti.active_read_grants WITH NO DATA")
+	run("ALTER TABLE eighti.test_live OWNER TO eighti_migrator")
 	run("CREATE OR REPLACE VIEW eighti.active_read_grants AS SELECT * FROM eighti.test_live")
 	defer run("DROP TABLE eighti.test_live")
 	defer run("CREATE OR REPLACE VIEW eighti.active_read_grants AS SELECT NULL::text tenant,NULL::text owner_org,NULL::text binding_ref,NULL::text tool_ref,NULL::text audience,NULL::text scope,NULL::text revision_ref WHERE false")
