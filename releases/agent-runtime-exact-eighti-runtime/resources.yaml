@@ -21,7 +21,7 @@ spec:
     metadata:
       labels: *id001
       annotations:
-        products.8iops.com/source-revision: 6a779485d786a963310b7302f03b4f25c8dc40f1
+        products.8iops.com/source-revision: a381424bcf84713dbdc9731bbaf353f10da66da8
     spec:
       nodeSelector:
         kubernetes.io/arch: amd64
@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: runtime
-        image: ghcr.io/8iops/8i-runtime@sha256:7e6790dc2c07afd3f90bc8cd024071dd6b4cd22196702661a0e127c17fcdbe64
+        image: ghcr.io/8iops/8i-runtime@sha256:c131ac6f3f31d42ef9599779001d497cb443183d8ff749d5a000d397b3519a9f
         ports:
         - name: http
           containerPort: 8080
@@ -61,6 +61,8 @@ spec:
           value: '{"endpoint":"https://auth-origin.re8ch.com/internal/v1/installation/identity","issuer":"https://kubernetes.default.svc.cluster.local","organization":"re8ch","installation":"eighti-runtime"}'
         - name: EIGHTI_DIRECTORY_AUTHORITY
           value: '{"Audience":"https://eighti.service.re8ch.com","Binding":"toolbind_25639cb8c44307a2fd86331036e1f53a","CatalogBinding":"toolbind_bfb96f8e37c9abfa3b12958af32cda9e","Issuer":"https://tools.service.re8ch.com/invocation","JWKS":{"keys":[{"alg":"RS256","e":"AQAB","kid":"inv-20261212-08ba4414cfef","kty":"RSA","n":"yBJ8VenNwmaJK7NCHj09FzBrtCtagRmLnfJkklY3KEb1uWvHfakQf0MUXMOYJXM_v2fG8nPon4vcO0BKflzCquY2r0TbEt_YfO5m122Cfm2QIgIdzBL36qOAQFUtDQ7-KGPqLy9o1O4pfMwhrScgKkkQHz8eQmw8gKycesM7KYdnqgPq6psLaWTuBqsZCfli4idB0stZZelj1lO-pamZweOI9_NHOMqTqpKLIkrEXDzQMCU1KkBHczlvAUdXsWzraWRuXsjpOMV662ag38xyqwSIBdUUkXpaJNLNTsXRbj4bONODDJM4DCngzmmQPallWWSfQ-O_5wv69uAQrAYd-caBja0iOMXRZDln2CHq2YQZkku5bdix9PjzgtKacI7fGe9Bnwe6KlUQ3EPnXrZ91TRkJdPryPYBWhuIfAAMv0vtrEVpxJbQWjwceentRG7Ifj_VlgpF_NwROUkvOwznBpKd6Pt1BJjci5UVca-u6Eycsfr2Em0w-a3VixHGY6wh","use":"sig"}]},"Owner":"8iops","Tenant":"8iops"}'
+        - name: EIGHTI_SHADOW_MCP
+          value: 'true'
         readinessProbe:
           httpGet:
             path: /readyz
