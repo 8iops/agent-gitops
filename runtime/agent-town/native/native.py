@@ -1,0 +1,76 @@
+"""Account-bound LiteLLM relay and private App Server entry points."""
+import json
+import os
+from pathlib import Path
+import threading
+import urllib.request
+
+from http.server import ThreadingHTTPServer
+import sys
+
+import bridge
+import model_relay
+
+
+class NativeRelay(model_relay.Relay):
+    def __init__(self):
+        self.model = bridge.selected_model()
+        if self.model not in {"deepseek-v4-flash", "kimi-k2-5"}:
+            raise ValueError("not a native route")
+        self.transport = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), model_relay.NoRedirect())
+        self.exhausted = threading.Event()
+        self.lock = threading.Lock()
+        self.retry_at = 0
+        self.backoff = 1
+
+    def admission(self):
+        # Resolve one atomic Kubernetes Secret generation per request or SSE event.
+        generation = (Path("/grant") / "..data").resolve(strict=True)
+        if generation.parent != Path("/grant"):
+            raise ValueError("unexpected projection")
+        return check_binding(generation, self.model)
+
+
+def check_binding(generation, model):
+    def read(name):
+        with (generation / name).open("rb") as stream:
+            data = stream.read(32769)
+        if len(data) > 32768:
+            raise ValueError("oversized projection")
+        return data
+
+    session = read("session.json")
+    meta = json.loads(session)
+    models = meta["managedScope"]["models"]
+    if (meta.get("agentRef") != os.environ["AGENT_TOWN_AGENT_REF"]
+            or not isinstance(models, list) or model not in models):
+        raise ValueError("wrong subject or model")
+    uid = os.environ["RE8CH_AGENT_RUNTIME_UID"]
+    user = os.environ["RE8CH_AGENT_USER_ID"]
+    if not all(model_relay.UUID.fullmatch(v) for v in (uid, user)):
+        raise ValueError("invalid subject")
+    grant = model_relay.validate_binding(read("model.json"), session, uid, user)
+    if grant[2] != os.environ["RE8CH_AUTHORIZATION_ID"]:
+        raise ValueError("stale authorization")
+    return grant
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["check"]:
+        NativeRelay().admission()
+        raise SystemExit(0)
+    if sys.argv[1:] == ["relay"]:
+        relay = NativeRelay()
+        relay.admission()
+        server = ThreadingHTTPServer(("127.0.0.1", 8767), model_relay.handler(relay))
+    elif sys.argv[1:] == ["app"]:
+        bridge.inference_deadline()
+        os.environ["OPENAI_API_KEY"] = "local-relay-only"
+        Path(os.environ["CODEX_HOME"]).mkdir(mode=0o700, exist_ok=True)
+        bridge.SERVER = bridge.AppServer()
+        server = ThreadingHTTPServer(("127.0.0.1", 8765), bridge.Handler)
+        server.service_actions = bridge.recover_idle_server
+    else:
+        raise SystemExit("expected app or relay")
+    server.serve_forever()
