@@ -64,3 +64,21 @@ def test_litellm_routes_openai_across_two_write_only_secret_slots():
         "os.environ/OPENAI_API_KEY_SECONDARY",
     ]
     assert "kind: Secret" not in RELEASE.read_text()
+
+
+def test_centurion_auto_keeps_quality_order_and_existing_provider_slots():
+    import hashlib
+    docs = list(yaml.safe_load_all(RELEASE.read_text()))
+    config = next(d for d in docs if d['kind'] == 'ConfigMap' and d['metadata']['name'] == 'litellm-config')
+    raw = config['data']['config.yaml']
+    entries = yaml.safe_load(raw)['model_list']
+    routes = [m['litellm_params'] for m in entries if m['model_name'] == 'centurion-auto']
+    assert routes == [
+        {'model': 'openai/' + model, 'api_key': 'os.environ/OPENAI_API_KEY_' + slot,
+         'order': order, 'timeout': 90}
+        for order, model in enumerate(('gpt-6.3-astra', 'gpt-6.2-sol'), 1)
+        for slot in ('PRIMARY', 'SECONDARY')
+    ]
+    deploy = next(d for d in docs if d['kind'] == 'Deployment' and d['metadata']['name'] == 'litellm')
+    annotations = deploy['spec']['template']['metadata']['annotations']
+    assert annotations['re8ch.com/model-config-sha256'] == hashlib.sha256(raw.encode()).hexdigest()
