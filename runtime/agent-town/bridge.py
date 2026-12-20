@@ -12,6 +12,7 @@ import re
 import queue
 import selectors
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -79,7 +80,7 @@ def inference_window(home):
 
 def selected_model():
     model = os.getenv('AGENT_TOWN_MODEL', 'gpt-6.1-sol').removeprefix('ruiqi/')
-    if os.getenv('CENTURION_NATIVE') == '1' and model in {'deepseek-v4-flash', 'kimi-k2-5'}:
+    if os.getenv('CENTURION_NATIVE') == '1' and model in {'centurion-auto', 'deepseek-v4-flash', 'kimi-k2-5'}:
         return model
     if model not in {'gpt-5.6-sol','gpt-6.1-sol','gpt-6.2-sol','gpt-6.2-astra'}:
         raise ValueError('selected organization model required')
@@ -301,11 +302,15 @@ def run_event(envelope):
     if not workspace.exists():
         if os.getenv('AGENT_TOWN_ISOLATED_GUEST') == '1':
             raise ValueError('trusted provider exact source projection unavailable')
-        workspace.mkdir(parents=True)
-        fixed_git(workspace, ['init'])
-        fixed_git(workspace, ['remote', 'add', 'origin', 'https://github.com/' + value['source_repository'] + '.git'])
-        fixed_git(workspace, ['fetch', '--depth=1', 'origin', value['source_revision']])
-        fixed_git(workspace, ['checkout', '--detach', 'FETCH_HEAD'])
+        workspace.parent.mkdir(parents=True, exist_ok=True)
+        # A network timeout must not leave a partial checkout at the resume path.
+        with tempfile.TemporaryDirectory(dir=workspace.parent) as tmp:
+            staged = Path(tmp)
+            fixed_git(staged, ['init'])
+            fixed_git(staged, ['remote', 'add', 'origin', 'https://github.com/' + value['source_repository'] + '.git'])
+            fixed_git(staged, ['fetch', '--depth=1', 'origin', value['source_revision']])
+            fixed_git(staged, ['checkout', '--detach', 'FETCH_HEAD'])
+            staged.rename(workspace)
     if fixed_git(workspace, ['rev-parse', 'HEAD']).strip() != value['source_revision']:
         raise ValueError('workspace source revision differs')
     if SERVER is None or SERVER.process.poll() is not None:

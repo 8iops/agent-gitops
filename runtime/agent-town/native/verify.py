@@ -23,7 +23,7 @@ def execute(server, cwd, command):
     return result["stdout"].strip()
 
 
-def verify(server, root):
+def verify(server, root, *, local=False):
     if not valid_probe({"result": server.request("thread/loaded/list", {"limit": 1})}):
         raise RuntimeError("bad App Server response")
     print("rpc ok", flush=True)
@@ -49,6 +49,8 @@ def verify(server, root):
         if execute(server, cwd, ["cat", str(marker)]) != digest:
             raise RuntimeError("workspace readback mismatch")
         print("storage readback ok", flush=True)
+        if local:
+            return
         status = execute(server, cwd, [
             "curl", "-q", "--max-time", "15", "-sS", "-o", "/dev/null",
             "-w", "%{http_code}", "https://github.com/openai/codex.git/info/refs?service=git-upload-pack",
@@ -66,7 +68,7 @@ if __name__ == "__main__":
         os.environ.update(HOME=home, CODEX_HOME=home)
         server = AppServer()
         try:
-            verify(server, root)
+            verify(server, root, local=sys.argv[2:] == ["--local"])
         finally:
             server.process.stdin.close()
             try:
