@@ -18,7 +18,7 @@ import (
 
 const ShadowPath = "/internal/mcp/8i"
 const invocationURL = "https://eighti-invocation.tenant-infrastructure.svc:19451/v1/invocation-tokens"
-const issuerName = "eighti-invocation.service.re8ch.com"
+const issuerName = "eighti-invocation.re8ch.com"
 
 var denied = errors.New("directory invocation unavailable")
 
@@ -29,11 +29,15 @@ type readProvider interface {
 
 type delegate func(context.Context, eighti.Principal, eighti.DirectoryGrant, string) (string, error)
 
-func ShadowHandler(auth eighti.Authenticator, provider *eighti.ShadowReads) http.Handler {
+func invocationClient() *http.Client {
 	// Connect only to the internal service. Verify the public certificate identity
 	// and never send either credential through a redirect or an environment proxy.
-	client := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	return &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{ServerName: issuerName, MinVersion: tls.VersionTLS12}}}
+}
+
+func ShadowHandler(auth eighti.Authenticator, provider *eighti.ShadowReads) http.Handler {
+	client := invocationClient()
 	return shadowHandler(auth, provider, func(ctx context.Context, p eighti.Principal, g eighti.DirectoryGrant, user string) (string, error) {
 		// The projected installation token rotates independently of this process.
 		raw, err := os.ReadFile("/var/run/eighti/identity/token")
