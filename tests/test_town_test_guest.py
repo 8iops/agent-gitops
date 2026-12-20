@@ -251,3 +251,45 @@ def test_busy_probe_uses_turn_reader_without_interrupting(monkeypatch, respond):
         turn.join(1)
         assert result == [{'method': 'turn/completed'}]
         assert server.messages == ['hello']
+
+
+@pytest.mark.parametrize('second_valid', [True, False])
+def test_overlapping_health_checks_each_require_a_fresh_rpc(monkeypatch, second_valid):
+    import json
+    import queue
+    import select
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    server = bridge.AppServer.__new__(bridge.AppServer)
+    server.seq = 0
+    server.buffer = b''
+    server.probes = queue.Queue(maxsize=1)
+    stdin_r, stdin_w = os.pipe()
+    stdout_r, stdout_w = os.pipe()
+    with os.fdopen(stdin_r, 'rb', buffering=0) as requests, os.fdopen(stdin_w, 'wb') as writer, \
+            os.fdopen(stdout_r, 'rb') as reader, os.fdopen(stdout_w, 'wb', buffering=0) as responses, \
+            ThreadPoolExecutor(max_workers=2) as pool:
+        server.process = SimpleNamespace(stdin=writer, stdout=reader, poll=lambda: None)
+        monkeypatch.setattr(bridge, 'SERVER', server)
+        first = pool.submit(bridge.app_responding)
+        assert select.select([requests], [], [], 1)[0]
+        assert json.loads(requests.readline())['id'] == 1
+        entered = threading.Event()
+
+        def overlap():
+            entered.set()
+            return bridge.app_responding()
+
+        second = pool.submit(overlap)
+        assert entered.wait(1)
+        assert not select.select([requests], [], [], 0.05)[0]
+        responses.write(b'{"id":1,"result":{"data":[]}}\n')
+        assert first.result(timeout=1)
+        assert select.select([requests], [], [], 1)[0]
+        assert json.loads(requests.readline())['id'] == 2
+        responses.write(b'{"id":1,"result":{"data":[]}}\n')
+        reply = {'id': 2, 'result': {'data': [] if second_valid else [None]}}
+        responses.write(json.dumps(reply).encode() + b'\n')
+        assert second.result(timeout=1) is second_valid
+        assert server.probes.empty()
