@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	eighti "github.com/8iops/agent-gitops/runtime/8i"
+	"github.com/8iops/agent-gitops/runtime/8i/catalogadapter"
 	"github.com/8iops/agent-gitops/runtime/8i/internal/custody"
 	"log"
 	"net/http"
@@ -90,6 +91,20 @@ func main() {
 	handler, e := r.WithDirectoryInvocation(native, os.Getenv("EIGHTI_DIRECTORY_AUTHORITY"))
 	if e != nil {
 		log.Fatal(e)
+	}
+	if os.Getenv("EIGHTI_SHADOW_MCP") == "true" {
+		reads, err := r.ShadowReads(os.Getenv("EIGHTI_DIRECTORY_AUTHORITY"))
+		if err != nil || !auth.IdentityRPC {
+			log.Print("shadow MCP disabled: installation authority required")
+		} else {
+			// This listener cannot be reached from Service or public ingress.
+			srv := &http.Server{Addr: "127.0.0.1:18081", Handler: catalogadapter.ShadowHandler(auth, reads), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second}
+			go func() {
+				if srv.ListenAndServe() != nil {
+					log.Print("shadow MCP listener stopped")
+				}
+			}()
+		}
 	}
 	log.Fatal((&http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}).ListenAndServe())
 }
