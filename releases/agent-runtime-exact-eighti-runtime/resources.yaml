@@ -59,6 +59,8 @@ spec:
           value: https://eighti.service.re8ch.com
         - name: EIGHTI_INSTALLATION_AUTHORITY
           value: '{"endpoint":"https://auth-origin.re8ch.com/internal/v1/installation/identity","issuer":"https://kubernetes.default.svc.cluster.local","organization":"re8ch","installation":"eighti-runtime"}'
+        - name: EIGHTI_DIRECTORY_AUTHORITY
+          value: '{"Audience":"https://eighti.service.re8ch.com","Binding":"toolbind_25639cb8c44307a2fd86331036e1f53a","CatalogBinding":"toolbind_bfb96f8e37c9abfa3b12958af32cda9e","Issuer":"https://tools.service.re8ch.com/invocation","JWKS":{"keys":[{"alg":"RS256","e":"AQAB","kid":"inv-20261212-08ba4414cfef","kty":"RSA","n":"yBJ8VenNwmaJK7NCHj09FzBrtCtagRmLnfJkklY3KEb1uWvHfakQf0MUXMOYJXM_v2fG8nPon4vcO0BKflzCquY2r0TbEt_YfO5m122Cfm2QIgIdzBL36qOAQFUtDQ7-KGPqLy9o1O4pfMwhrScgKkkQHz8eQmw8gKycesM7KYdnqgPq6psLaWTuBqsZCfli4idB0stZZelj1lO-pamZweOI9_NHOMqTqpKLIkrEXDzQMCU1KkBHczlvAUdXsWzraWRuXsjpOMV662ag38xyqwSIBdUUkXpaJNLNTsXRbj4bONODDJM4DCngzmmQPallWWSfQ-O_5wv69uAQrAYd-caBja0iOMXRZDln2CHq2YQZkku5bdix9PjzgtKacI7fGe9Bnwe6KlUQ3EPnXrZ91TRkJdPryPYBWhuIfAAMv0vtrEVpxJbQWjwceentRG7Ifj_VlgpF_NwROUkvOwznBpKd6Pt1BJjci5UVca-u6Eycsfr2Em0w-a3VixHGY6wh","use":"sig"}]},"Owner":"8iops","Tenant":"8iops"}'
         readinessProbe:
           httpGet:
             path: /readyz
