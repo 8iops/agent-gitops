@@ -5,6 +5,7 @@ The output is consumed by the existing signed static-release workflow. No API,
 credentials, kubeconfig or runtime writer is invoked here.
 """
 import argparse
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -35,7 +36,30 @@ CUSTOMER = {
     },
 }
 
-def render(image, revision):
+def directory_authority(pins):
+    if not isinstance(pins, dict) or set(pins) != {'Binding', 'CatalogBinding', 'JWKS'}:
+        raise ValueError('expected two binding references and public JWKS')
+    refs = [pins[k] for k in ('Binding', 'CatalogBinding')]
+    if not all(isinstance(r, str) and re.fullmatch('toolbind_[a-f0-9]{32}', r) for r in refs) or refs[0] == refs[1]:
+        raise ValueError('distinct tool bindings required')
+    jwks = pins['JWKS']
+    if not isinstance(jwks, dict) or set(jwks) != {'keys'} or not isinstance(jwks['keys'], list) or not jwks['keys']:
+        raise ValueError('missing public signing keys')
+    seen = set()
+    for key in jwks['keys']:
+        if not isinstance(key, dict) or set(key) != {'kty','kid','alg','use','n','e'} or not all(isinstance(v,str) for v in key.values()):
+            raise ValueError('only public signing key fields allowed')
+        if (key['kty'],key['alg'],key['use'],key['e']) != ('RSA','RS256','sig','AQAB') or not key['kid'] or key['kid'] in seen:
+            raise ValueError('invalid signing key metadata')
+        seen.add(key['kid'])
+        n = key['n']
+        if not re.fullmatch('[A-Za-z0-9_-]+', n) or int.from_bytes(base64.urlsafe_b64decode(n+'=='), 'big').bit_length() < 2048:
+            raise ValueError('invalid public key')
+    return dict(pins, Issuer='https://tools.service.re8ch.com/invocation',
+                Audience='https://'+CUSTOMER['hostname'], Tenant='8iops', Owner='8iops')
+
+
+def render(image, revision, directory=None):
     if not re.fullmatch(r'ghcr\.io/8iops/8i-runtime@sha256:[a-f0-9]{64}', image) or image.endswith('0'*64):
         raise ValueError('independent immutable 8i runtime image required')
     if not re.fullmatch(r'[a-f0-9]{40}', revision) or revision == '0'*40:
@@ -47,6 +71,8 @@ def render(image, revision):
         ('EIGHTI_USERHUB_CLIENT_ID',CUSTOMER['publicClientID']),('EIGHTI_PUBLIC_ORIGIN','https://'+CUSTOMER['hostname'])]]
     authority = CUSTOMER['installationAuthority']
     env.append({'name':'EIGHTI_INSTALLATION_AUTHORITY','value':json.dumps(authority, separators=(',',':'))})
+    if directory is not None:
+        env.append({'name':'EIGHTI_DIRECTORY_AUTHORITY','value':json.dumps(directory_authority(directory), sort_keys=True, separators=(',',':'))})
     objects = [
       {'apiVersion':'v1','kind':'ServiceAccount','metadata':meta(),'automountServiceAccountToken':False},
       {'apiVersion':'apps/v1','kind':'Deployment','metadata':meta(),'spec':{'replicas':1,'progressDeadlineSeconds':180,'selector':{'matchLabels':labels},'template':{'metadata':{'labels':labels,'annotations':{'products.8iops.com/source-revision':revision}},'spec':{'nodeSelector':{'kubernetes.io/arch':'amd64'},'serviceAccountName':NAME,'automountServiceAccountToken':False,'securityContext':{'runAsNonRoot':True,'runAsUser':65532,'runAsGroup':65532,'seccompProfile':{'type':'RuntimeDefault'}},'containers':[{'name':'runtime','image':image,'ports':[{'name':'http','containerPort':8080}],'env':env,'readinessProbe':{'httpGet':{'path':'/readyz','port':'http'},'periodSeconds':5,'timeoutSeconds':3},'livenessProbe':{'httpGet':{'path':'/livez','port':'http'},'periodSeconds':15,'timeoutSeconds':3},'resources':{'requests':{'cpu':'25m','memory':'64Mi'},'limits':{'cpu':'500m','memory':'256Mi'}},'securityContext':{'allowPrivilegeEscalation':False,'readOnlyRootFilesystem':True,'capabilities':{'drop':['ALL']}}}]}}}},
@@ -69,7 +95,8 @@ def render(image, revision):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--image',required=True);p.add_argument('--source-revision',required=True);a=p.parse_args()
-    objects,c=render(a.image,a.source_revision)
+    pins=ROOT/'operations/catalog-directory/re8ch-bindings.json'
+    objects,c=render(a.image,a.source_revision,json.loads(pins.read_text()) if pins.exists() else None)
     folder=ROOT/'releases'/RID;folder.mkdir(parents=True,exist_ok=True)
     (folder/'resources.yaml').write_text(yaml.safe_dump_all(objects,sort_keys=False))
     (folder/'kustomization.yaml').write_text('apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- resources.yaml\n')
