@@ -18,8 +18,8 @@ import (
 
 // Operator-owned public pins. Removal or rotation requires an updated deployment.
 type directoryAuthority struct {
-	Issuer, Audience, Owner, Tenant, Binding, MetaBinding string
-	JWKS                                                  jose.JSONWebKeySet
+	Issuer, Audience, Owner, Tenant, Binding, MetaBinding, CatalogBinding string
+	JWKS                                                                  jose.JSONWebKeySet
 }
 type directoryClaims struct {
 	jwt.Claims
@@ -35,6 +35,15 @@ var denyDirectory = errors.New("directory delegation rejected")
 
 func (a directoryAuthority) Authenticate(_ context.Context, raw string) (Principal, error) {
 	return a.verify(raw, a.Binding, "tool://8iops/agent-directory", "agents.read")
+}
+
+type catalogReadAuthority struct{ directoryAuthority }
+
+func (a catalogReadAuthority) Authenticate(_ context.Context, raw string) (Principal, error) {
+	if a.CatalogBinding == "" || a.CatalogBinding == a.Binding || a.CatalogBinding == a.MetaBinding {
+		return Principal{}, denyDirectory
+	}
+	return a.verify(raw, a.CatalogBinding, "tool://8iops/tool-catalog", "catalog.read")
 }
 
 type metaAuthority struct{ directoryAuthority }
@@ -68,7 +77,7 @@ func (a directoryAuthority) verify(raw, binding, tool, scope string) (Principal,
 }
 
 // Unverified hints only select a stricter verifier. They never grant identity.
-func directoryDispatch(native, delegated, meta http.Handler) http.Handler {
+func directoryDispatch(native, delegated, meta, catalog http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := r.Header.Values("Authorization")
 		if len(h) > 1 {
@@ -83,6 +92,10 @@ func directoryDispatch(native, delegated, meta http.Handler) http.Handler {
 				if json.Unmarshal(data, &hints) == nil && (hints["binding_ref"] != nil || hints["tool_ref"] != nil) {
 					if meta != nil && r.Method == "POST" && r.URL.RequestURI() == "/v1/meta/operations" {
 						meta.ServeHTTP(w, r)
+						return
+					}
+					if catalog != nil && r.Method == "GET" && r.URL.RequestURI() == "/v1/catalog" && r.ContentLength == 0 {
+						catalog.ServeHTTP(w, r)
 						return
 					}
 					if r.Method != "GET" || r.URL.RequestURI() != "/v1/agents" || r.ContentLength != 0 {
@@ -128,5 +141,12 @@ func (r *Runtime) WithDirectoryInvocation(native http.Handler, config string) (h
 		}
 		meta = r.endpoint(metaAuthority{a}, r.metaOperation)
 	}
-	return directoryDispatch(native, read, meta), nil
+	var catalog http.Handler
+	if a.CatalogBinding != "" {
+		if a.CatalogBinding == a.Binding || a.CatalogBinding == a.MetaBinding || !regexp.MustCompile("^toolbind_[0-9a-f]{32}$").MatchString(a.CatalogBinding) {
+			return nil, denyDirectory
+		}
+		catalog = r.endpoint(catalogReadAuthority{a}, r.readCatalog)
+	}
+	return directoryDispatch(native, read, meta, catalog), nil
 }
