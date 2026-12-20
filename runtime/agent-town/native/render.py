@@ -44,6 +44,12 @@ def render(directory, bindings, image, *, acceptance=False):
         if not acceptance:
             b = {"model": DEFAULT_MODEL, **bindings[name]}
             tools = b.pop("toolOrganization", None)
+            device = b.pop("deviceKeyId", None)
+            if device is not None:
+                if (not tools or not isinstance(device, str) or device in seen
+                        or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", device)):
+                    raise ValueError("invalid UserHub key binding")
+                seen.add(device)
             if tools not in (None, "re8ch", "personal"):
                 raise ValueError("invalid tool organization")
             if set(b) != {"userId", "runtimeUID", "authorizationId", "model", "expiresAt"}:
@@ -109,6 +115,9 @@ def render(directory, bindings, image, *, acceptance=False):
                 readinessProbe={"exec": {"command": ["python3", "-c",
                     "import socket; socket.create_connection(('127.0.0.1',8766),2).close()"]},
                     "periodSeconds": 10, "timeoutSeconds": 4}))
+            if device:
+                pod["volumes"][-1]["secret"]["items"].append(dict(key="device.seed", path="device.seed"))
+                pod["containers"][-1]["env"].append(dict(name="CENTURION_DEVICE_KEY_ID", value=device))
         if acceptance:
             pod["containers"] = [app]
             pod["volumes"] = [v for v in pod["volumes"] if v["name"] != "grant"]

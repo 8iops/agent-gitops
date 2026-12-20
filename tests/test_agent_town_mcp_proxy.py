@@ -296,3 +296,32 @@ def test_native_pinned_tenant_and_session_isolation(custody, servers, monkeypatc
         with pytest.raises(urllib.error.HTTPError):
             call(tenant)
     assert len(Upstream.calls) == before
+
+
+def test_private_device_login(tmp_path, monkeypatch):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    key = Ed25519PrivateKey.generate()
+    key_id = '11111111-aaaa-bbbb-cccc-111111111111'
+    challenge = f'userhub:centurion:re8ch:v1:{key_id}:{USER}:{RUNTIME}:22222222-aaaa-bbbb-cccc-111111111111'
+    (tmp_path / 'device.seed').write_bytes(key.private_bytes_raw())
+    calls = []
+
+    def post(action, payload):
+        calls.append(action)
+        assert payload['keyId'] == key_id
+        if action == 'challenge':
+            return {'challenge': challenge}
+        assert action == 'login' and payload['challenge'] == challenge
+        key.public_key().verify(base64.urlsafe_b64decode(payload['signature'] + '=='), challenge.encode())
+        return dict(scope='agent:identity', audience='centurion', accessToken='a' * 43,
+                    expiresAt=(dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=250)).isoformat())
+
+    monkeypatch.setattr(proxy, '_userhub', post)
+    monkeypatch.setattr(proxy, '_device_lease', None)
+    for _ in range(2):
+        assert proxy.device_login(tmp_path, key_id, USER, RUNTIME) is None
+    assert calls == ['challenge', 'login']
+    with pytest.raises(proxy.BoundaryError):
+        proxy.device_login(tmp_path, key_id, RUNTIME, USER)
+    assert calls[-1] == 'challenge'
+    assert proxy._device_lease is None
