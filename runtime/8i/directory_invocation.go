@@ -56,6 +56,9 @@ func (a metaAuthority) Authenticate(_ context.Context, raw string) (Principal, e
 }
 
 func (a directoryAuthority) verify(raw, binding, tool, scope string) (Principal, error) {
+	return a.verifyInto(raw, binding, tool, scope, &directoryClaims{})
+}
+func (a directoryAuthority) verifyInto(raw, binding, tool, scope string, c *directoryClaims) (Principal, error) {
 	token, err := jwt.ParseSigned(raw, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil || len(token.Headers) != 1 || token.Headers[0].KeyID == "" {
 		return Principal{}, denyDirectory
@@ -64,9 +67,9 @@ func (a directoryAuthority) verify(raw, binding, tool, scope string) (Principal,
 	if len(keys) != 1 {
 		return Principal{}, denyDirectory
 	}
-	var c directoryClaims
+
 	now := time.Now()
-	if token.Claims(keys[0].Key, &c) != nil || c.ValidateWithLeeway(jwt.Expected{Issuer: a.Issuer, Time: now}, 0) != nil ||
+	if token.Claims(keys[0].Key, c) != nil || c.ValidateWithLeeway(jwt.Expected{Issuer: a.Issuer, Time: now}, 0) != nil ||
 		len(c.Audience) != 1 || c.Audience[0] != a.Audience || c.Subject == "00000000-0000-0000-0000-000000000000" || !directoryID.MatchString(c.Subject) || !directoryID.MatchString(c.ID) ||
 		c.IssuedAt == nil || c.Expiry == nil || !c.Expiry.Time().After(now) || c.Expiry.Time().Sub(c.IssuedAt.Time()) > 300*time.Second ||
 		c.Tenant != a.Tenant || c.Owner != a.Owner || c.Binding != binding || c.Tool != tool ||

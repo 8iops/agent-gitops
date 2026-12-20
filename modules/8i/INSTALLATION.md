@@ -144,6 +144,7 @@ default privileges as well as direct grants.
 | 004_meta.sql | SELECT on `meta_instances`. SELECT, INSERT and UPDATE on `meta_objects`. | Provision the instance and its authorized Catalog binding before enabling Meta. |
 | 005_activity.sql | SELECT and INSERT on `agent_activity_events`. | Keep the activity ledger append-only for the runtime. |
 | 006_inbox.sql | SELECT on `inbox_routes` and `inbox_grants`. SELECT and INSERT on `inbox_messages`, with UPDATE restricted to `acked_at`. | Bind the tenant, recipient, agent, label and expiry to an immutable route. Grant each sender a separate expiry. |
+| 007_delegated_reads.sql | SELECT on `active_read_grants`. INSERT only on `delegated_read_usage`. | Replace the deny-all view with an approved live projection before enabling delegated reads. The RE8CH example is `operations/customers/re8ch/delegated-read-grants.sql`. The view owner needs permission to query the projection. Keep billing grants separate. |
 
 Direct Agent routes use kind `agent` and an empty `thread_ref`. A `thread`
 route requires a verified thread binding. Expire old routes before replacing
