@@ -56,3 +56,24 @@ def test_installation_only_receives_its_dedicated_rotating_projection():
  assert pod['volumes']==[{'name':'installation-identity','projected':{'defaultMode':0o400,'sources':[
   {'serviceAccountToken':{'audience':'urn:biziops:installation:identity:re8ch:eighti-runtime','expirationSeconds':3600,'path':'token'}}]}}]
  assert container['volumeMounts']==[{'name':'installation-identity','mountPath':'/var/run/eighti/identity','readOnly':True}]
+
+
+def test_customer_directory_bindings_and_public_keys():
+ import json
+ m=module()
+ args=('ghcr.io/8iops/8i-runtime@sha256:'+'a'*64,'b'*40)
+ key=dict(kty='RSA',kid='fixture',alg='RS256',use='sig',e='AQAB',n='_'*342)
+ pins=dict(Binding='toolbind_'+'a'*32,CatalogBinding='toolbind_'+'b'*32,JWKS={'keys':[key]})
+ def env(p):
+  items,_=m.render(*args,directory=p)
+  return {e['name']:e.get('value') for e in items[1]['spec']['template']['spec']['containers'][0]['env']}
+ name='EIGHTI_DIRECTORY_AUTHORITY'
+ assert name not in env(None)
+ auth=json.loads(env(pins)[name])
+ assert auth['Owner']==auth['Tenant']=='8iops'
+ assert auth['Audience']=='https://eighti.service.re8ch.com'
+ assert auth['Issuer']=='https://tools.service.re8ch.com/invocation'
+ assert all(auth[k]==v for k,v in pins.items())
+ for bad in [dict(pins,Tenant='re8ch'),dict(pins,CatalogBinding=pins['Binding']),dict(pins,Binding=''),
+             *[dict(pins,JWKS={'keys':keys}) for keys in [[],[key,key],[dict(key,d='private')],[dict(key,n='AQAB')],[dict(key,alg='none')]]]]:
+  with pytest.raises(ValueError):env(bad)
