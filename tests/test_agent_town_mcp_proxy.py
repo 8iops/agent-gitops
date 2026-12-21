@@ -479,7 +479,7 @@ def test_userhub_discovery_before_login(monkeypatch):
     msg = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
     tools = proxy.userhub_message(None, msg)["result"]["tools"]
     assert {x["name"] for x in tools} == {"tenant_organization_context_list",
-        "userhub_device_key","tenant_organization_context_select", "eighti_inbox_count"}
+        "userhub_device_key","tenant_organization_context_select", "eighti_inbox_count", "catalog_register_draft"}
 
 
 def test_device_enrollment_custody(tmp_path, monkeypatch):
@@ -541,3 +541,32 @@ def test_device_resubmit_only_after_expiry(monkeypatch):
     assert renewed['publicKey'] == first['publicKey']
     assert store['active']['keyId'] == RUNTIME
     assert store['previous'][0]['keyId'] == USER
+
+
+def test_project_draft(monkeypatch):
+    import io
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", "centurion-eclipse")
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("private-bearer", "", "re8ch"))
+    tenant = "personal"
+    writes = []
+    class Transport:
+        def open(self, request, timeout):
+            assert request.get_header("Authorization") == "Bearer private-bearer"
+            if request.full_url.endswith("/my_tenant_runtime_contexts"):
+                return io.BytesIO(json.dumps([dict(tenant_ref=tenant, is_active=True)]).encode())
+            assert request.full_url == "https://db-rw.re8ch.com/catalog/v1/services"
+            body = json.loads(request.data)
+            writes.append(body)
+            return io.BytesIO(json.dumps(dict(owner_tenant_ref=tenant, lifecycle="paused",
+                service_ref=body["serviceRef"], endpoint_ref=body["endpointRef"])).encode())
+    def call(**args):
+        return proxy.userhub_call(Transport(), "catalog_register_draft", args)
+    with pytest.raises(proxy.BoundaryError):
+        call(slug="smoke")
+    tenant = "re8ch"
+    with pytest.raises(proxy.BoundaryError):
+        call(slug="../other")
+    with pytest.raises(proxy.BoundaryError):
+        call(slug="smoke", tenant="admin")
+    assert call(slug="smoke")["service_ref"] == "re8ch/eclipse/eclipse-smoke.v1"
+    assert len(writes) == 1 and writes[0]["endpointRef"] == "https://eclipse-smoke.apps.re8ch.com"
