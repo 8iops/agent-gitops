@@ -515,3 +515,29 @@ def test_device_enrollment_custody(tmp_path, monkeypatch):
     assert len(proofs[0]) == 32 and proofs[0] == proofs[1]
     assert proxy.enrollment('revoke_active', rpc)['state'] == 'revoked'
     assert proxy.enrollment('verify', rpc)['state'] == 'missing'
+
+
+def test_device_resubmit_only_after_expiry(monkeypatch):
+    monkeypatch.setenv('RE8CH_AGENT_USER_ID', USER)
+    monkeypatch.setenv('RE8CH_AGENT_RUNTIME_UID', RUNTIME)
+    store = {'active': {'keyId': RUNTIME}}
+    monkeypatch.setattr(proxy, 'load_keys', lambda binding: store.copy())
+    monkeypatch.setattr(proxy, 'save_keys', lambda binding, data: store.update(data))
+    calls = []
+
+    def submit(params):
+        assert params['p_action'] == 'request'
+        calls.append(params)
+        return dict(state='pending', keyId=USER, validUntil=params['p_until'])
+
+    assert proxy.enrollment('resubmit', submit)['state'] == 'missing'
+    first = proxy.enrollment('request', submit)
+    assert proxy.enrollment('resubmit', submit) == first
+    assert len(calls) == 1
+    store['pending']['approveBefore'] = '2000-01-01T00:00:00+00:00'
+    assert 'nextStep' in proxy.enrollment('request', submit)
+    renewed = proxy.enrollment('resubmit', submit)
+    assert len(calls) == 2 and 'seed' not in renewed
+    assert renewed['publicKey'] == first['publicKey']
+    assert store['active']['keyId'] == RUNTIME
+    assert store['previous'][0]['keyId'] == USER

@@ -340,14 +340,23 @@ def enrollment(action, submit):
         now = dt.datetime.now(dt.timezone.utc)
         params = dict(p_tenant='re8ch', p_subject=user, p_runtime=uid, p_key=None,
                       p_public=None, p_until=None)
-        if action == 'request':
+        if action in ('request', 'resubmit'):
             pending = {k: v for k, v in keys.get('pending', {}).items() if k != 'seed'}
             if pending and dt.datetime.fromisoformat(pending['approveBefore']) > now:
                 return pending
+            if pending and action == 'request':
+                return dict(pending, nextStep='verify if approved or resubmit for owner review')
+            if action == 'resubmit' and not pending:
+                return {'state': 'missing'}
+            # UserHub supersedes only unapproved requests. Keep the original key
+            # and identifiers until expiry in case the old request was approved.
             if pending:
-                # Approval may already have happened. Never discard an unverified key.
-                return dict(pending, nextStep='verify or revoke pending before retry')
-            seed = os.urandom(32)
+                seed = base64.b64decode(keys['pending']['seed'], validate=True)
+                prior = [v for v in keys.get('previous', [])
+                         if dt.datetime.fromisoformat(v['validUntil']) > now]
+                keys['previous'] = prior + [keys['pending']]
+            else:
+                seed = os.urandom(32)
             public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
             until = now + dt.timedelta(days=7, minutes=-1)
             params.update(p_public=base64.urlsafe_b64encode(public).decode().rstrip('='),
@@ -417,7 +426,7 @@ def userhub_call(transport, name, args):
     rpc = "https://db-rw.re8ch.com/identity/rest/v1/rpc/"
     if name == "userhub_device_key" and isinstance(args, dict) and set(args) == {"action"}:
         record = enrollment(args["action"], lambda payload: post(rpc + "agent_key_enrollment", payload))
-        if args["action"] == "request" and record.get("state") == "pending" and "nextStep" not in record:
+        if args["action"] in ("request", "resubmit") and record.get("state") == "pending" and "nextStep" not in record:
             offer_device(transport, access, record)
         return record
 
@@ -465,9 +474,9 @@ def userhub_message(transport, body):
             dict(name="tenant_organization_context_list", description="List my memberships and active organization.", inputSchema=empty),
             dict(name="tenant_organization_context_select", description="Change my active organization across sessions.",
                  inputSchema=dict(empty, properties={"tenantRef": {"type": "string"}}, required=["tenantRef"])),
-            dict(name="userhub_device_key", description="Request a seven-day device key for independent owner approval within 15 minutes. Verify signs a UserHub challenge and replaces any previous active key after approval. Revoke only on explicit instruction.",
+            dict(name="userhub_device_key", description="Request a seven-day device key for independent owner approval within 15 minutes. Resubmit refreshes an expired request without revoking any active key. Verify signs a UserHub challenge and replaces any previous active key after approval. Revoke only on explicit instruction.",
                  inputSchema=dict(empty, properties={"action": {"type": "string", "enum": [
-                     "request", "verify", "revoke_pending", "revoke_active"]}}, required=["action"])),
+                     "request", "resubmit", "verify", "revoke_pending", "revoke_active"]}}, required=["action"])),
             dict(name="eighti_inbox_count", description="Read my re8ch inbox and return count only.", inputSchema=empty)]}
     elif method == "tools/call":
         try:
