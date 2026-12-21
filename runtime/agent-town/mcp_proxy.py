@@ -425,6 +425,7 @@ def offer_device(transport, access, record):
 CATALOG_ACTIONS = {
     "runtime": set(),
     "prepare": set(),
+    "registry": set(),
     "build": {"files"},
     "build_status": {"operationId"},
     "deploy": {"namespace", "image", "port"},
@@ -447,6 +448,11 @@ def catalog_lifecycle(call, ref, args):
         raise BoundaryError("invalid lifecycle arguments")
     body = dict(serviceRef=ref, **{k: args[k] for k in fields})
     base = "https://db-rw.re8ch.com/catalog/v1/"
+    if action == "registry":
+        result = call(base + "runtime/registry", body)
+        if not isinstance(result, dict) or type(result.get("ready")) is not bool:
+            raise BoundaryError("invalid registry response")
+        return {"ready": result["ready"]}
     if action in ("runtime", "prepare"):
         result = call(base + "runtime", None if action == "runtime" else body)
         if not isinstance(result, dict) or result.get("tenantRef") != ref.split("/", 1)[0]:
@@ -492,6 +498,11 @@ def catalog_lifecycle(call, ref, args):
     if isinstance(result.get("revision"), dict):
         reply["revision"] = {key: result["revision"][key] for key in ("image", "port")
                              if isinstance(result["revision"].get(key), (str, int))}
+    if action == "status" and isinstance(result.get("endpoint"), str):
+        endpoint = urllib.parse.urlsplit(result["endpoint"])
+        if (endpoint.scheme == "https" and endpoint.hostname and endpoint.hostname.endswith(".apps.re8ch.com")
+                and endpoint.username is None and not endpoint.query and not endpoint.fragment):
+            reply["endpoint"] = result["endpoint"]
     return reply
 
 
@@ -593,7 +604,7 @@ def userhub_message(transport, body):
             dict(name="userhub_device_key", description="Request a seven-day device key for independent owner approval within 15 minutes. Resubmit refreshes an expired request without revoking any active key. Verify signs a UserHub challenge and replaces any previous active key after approval. Revoke only on explicit instruction.",
                  inputSchema=dict(empty, properties={"action": {"type": "string", "enum": [
                      "request", "resubmit", "verify", "revoke_pending", "revoke_active"]}}, required=["action"])),
-            dict(name="catalog_lifecycle", description="Use your own slug in your active personal organization. runtime discovers tools and namespaces. " +
+            dict(name="catalog_lifecycle", description="Use your own slug in your active personal organization. runtime discovers tools and namespaces. registry prepares the image registry until ready. " +
                  "; ".join(action + " requires " + ", ".join(sorted(fields)) for action, fields in CATALOG_ACTIONS.items()) +
                  ". For managed workloads replace namespace with runtime=managed and include ttlSeconds=3600 on deploy only. "
                  "files is a map of relative paths to inline UTF-8 source. Pin image digests and check status after each change.",

@@ -650,6 +650,7 @@ def test_personal_catalog_lifecycle(monkeypatch):
     active = True
     assert call("runtime")["namespaces"] == ["ns"]
     call("prepare")
+    assert call("registry") == {"ready": True}
     assert call("build", files={"Dockerfile": "FROM scratch"})["operationId"] == "op_" + "1"*32
     assert call("build_status", operationId="op_" + "1"*32)["imageRef"] == image
     call("deploy", namespace="ns", image=image, port=8080)
@@ -662,7 +663,7 @@ def test_personal_catalog_lifecycle(monkeypatch):
                          ("status", {"namespace":"ns","url":"https://invalid.example"})]:
         with pytest.raises(proxy.BoundaryError):
             call(action, **args)
-    assert routes == [("GET","runtime"), ("POST","runtime"), ("POST","builds"), ("GET","builds/op_" + "1"*32),
+    assert routes == [("GET","runtime"), ("POST","runtime"), ("POST","runtime/registry"), ("POST","builds"), ("GET","builds/op_" + "1"*32),
                       ("POST","workloads/deploy"), ("POST","workloads/update"),
                       ("POST","workloads/rollback"), ("POST","workloads/status")]
     call("deploy", runtime="managed", ttlSeconds=3600, image=image, port=8080)
