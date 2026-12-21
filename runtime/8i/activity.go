@@ -131,7 +131,17 @@ func (r *Runtime) activityRoutes(mux *http.ServeMux, auth Authenticator) {
 		if e := r.activityInstalled(ctx); e != nil {
 			return nil, e
 		}
-		rows, e := r.s.db.QueryContext(ctx, `SELECT event_id,agent_ref,harness,kind,tool_name,activity_category,outcome,error_class,latency_ms,attempt_seq,work_ref,occurred_at FROM eighti.agent_activity_events WHERE tenant=$1 AND occurred_at>=$2 AND ($3::text IS NULL OR work_ref=$3) ORDER BY occurred_at DESC, event_id LIMIT $4`, p.Organization, since, workRef, limit)
+		// A registered Agent (e.g. a Centurion StatefulSet identity) is resolved from
+		// the authenticated subject recorded at write time, never from caller input.
+		named := "NULL::text"
+		var installed bool
+		if e := r.s.db.QueryRowContext(ctx, "SELECT to_regclass('eighti.meta_objects') IS NOT NULL").Scan(&installed); e != nil {
+			return nil, e
+		}
+		if installed {
+			named = `(SELECT m.ref FROM eighti.meta_objects m WHERE m.tenant=a.tenant AND m.subject=a.subject AND m.kind='agent' AND NOT m.revoked LIMIT 1)`
+		}
+		rows, e := r.s.db.QueryContext(ctx, `SELECT a.event_id,a.agent_ref,`+named+`,a.harness,a.kind,a.tool_name,a.activity_category,a.outcome,a.error_class,a.latency_ms,a.attempt_seq,a.work_ref,a.occurred_at FROM eighti.agent_activity_events a WHERE a.tenant=$1 AND a.occurred_at>=$2 AND ($3::text IS NULL OR a.work_ref=$3) ORDER BY a.occurred_at DESC, a.event_id LIMIT $4`, p.Organization, since, workRef, limit)
 		if e != nil {
 			return nil, e
 		}
@@ -139,13 +149,16 @@ func (r *Runtime) activityRoutes(mux *http.ServeMux, auth Authenticator) {
 		out := []map[string]any{}
 		for rows.Next() {
 			var id, agent, harness, kind, cat, outcome string
-			var tool, errClass, work sql.NullString
+			var tool, errClass, work, registered sql.NullString
 			var latency, attempt sql.NullInt64
 			var at time.Time
-			if e = rows.Scan(&id, &agent, &harness, &kind, &tool, &cat, &outcome, &errClass, &latency, &attempt, &work, &at); e != nil {
+			if e = rows.Scan(&id, &agent, &registered, &harness, &kind, &tool, &cat, &outcome, &errClass, &latency, &attempt, &work, &at); e != nil {
 				return nil, e
 			}
 			item := map[string]any{"eventId": id, "agentRef": agent, "harness": harness, "kind": kind, "activityCategory": cat, "outcome": outcome, "occurredAt": at}
+			if registered.Valid {
+				item["registeredAgentRef"] = registered.String
+			}
 			if tool.Valid {
 				item["toolName"] = tool.String
 			}
