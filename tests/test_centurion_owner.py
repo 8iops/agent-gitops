@@ -40,7 +40,8 @@ def test_isolated_production_credentials():
         assert len({c["image"] for c in pod["containers"] + pod["initContainers"]}) == 1
         assert pod["volumes"][0]["secret"]["items"] == [{"key": "model.json", "path": "model.json"}]
         assert all("valueFrom" not in e for c in (app, relay) for e in c["env"])
-        assert not app.get("volumeMounts") and not tools.get("volumeMounts")
+        assert not app.get("volumeMounts")
+        assert tools["volumeMounts"] == [{"name": "home", "mountPath": "/device", "subPath": ".userhub-device"}]
         secret = item["metadata"]["name"] + "-login"
         assert pod["volumes"][0]["secret"]["secretName"] == secret
         assert tools["env"][-1]["valueFrom"]["secretKeyRef"]["name"] == secret
