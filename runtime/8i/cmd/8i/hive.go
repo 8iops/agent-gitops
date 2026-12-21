@@ -53,7 +53,7 @@ func (s *hiveSessions) api(w http.ResponseWriter, r *http.Request, next http.Han
 		http.Error(w, "forbidden", 403)
 		return
 	}
-	routes := map[string]string{"GET /hive/api/directory": "/v1/agents", "GET /hive/api/catalog": "/v1/catalog", "GET /hive/api/context": "/v1/hive/context", "POST /hive/api/send": "/v1/inbox/send", "POST /hive/api/logout": "logout"}
+	routes := map[string]string{"GET /hive/api/directory": "/v1/agents", "GET /hive/api/catalog": "/v1/catalog", "GET /hive/api/context": "/v1/hive/context", "POST /hive/api/send": "/v1/inbox/send", "POST /hive/api/logout": "logout", "POST /hive/api/select-re8ch": "select-re8ch"}
 	path, ok := routes[r.Method+" "+r.URL.Path]
 	if !ok || r.URL.RawQuery != "" {
 		http.NotFound(w, r)
@@ -78,6 +78,32 @@ func (s *hiveSessions) api(w http.ResponseWriter, r *http.Request, next http.Han
 	}
 	if !ok || time.Now().After(session.until) {
 		http.Error(w, "login required", 401)
+		return
+	}
+	if path == "select-re8ch" {
+		if origin != ownerOrigin {
+			http.NotFound(w, r)
+			return
+		}
+		selectReq, err := http.NewRequestWithContext(r.Context(), "POST", "https://db-rw.re8ch.com/identity/rest/v1/rpc/select_active_organization", strings.NewReader(`{"p_tenant_ref":"re8ch"}`))
+		if err != nil {
+			http.Error(w, "selection unavailable", 503)
+			return
+		}
+		selectReq.Header.Set("Authorization", "Bearer "+session.token)
+		selectReq.Header.Set("Content-Type", "application/json")
+		client := http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		res, err := client.Do(selectReq)
+		if err != nil {
+			http.Error(w, "identity unavailable", 502)
+			return
+		}
+		defer res.Body.Close()
+		if res.StatusCode < 200 || res.StatusCode >= 300 {
+			http.Error(w, "selection unavailable", 403)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, path, http.MaxBytesReader(w, r.Body, 65536))

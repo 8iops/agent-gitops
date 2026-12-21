@@ -97,6 +97,16 @@ function renderFeed(){
   const key=tab+[...selected].join();
   f.replaceChildren();
   if(!data) return explain(f,'连接你的工作空间','通过 Re8ch Identity Federation 登录，查看实时目录、发起对话和追踪回复。',true);
+  if(data.organizationRef!=='re8ch'){
+    explain(f,'切换至 re8ch','你当前在 '+data.organizationRef+'。Centurion 的对话需要 re8ch 成员身份。');
+    const button=el('button','gold','切换到 re8ch');
+    button.onclick=async()=>{
+      if(!window.confirm('切换到 re8ch 会同时更改这个账号在其他会话中的当前组织。继续吗？'))return;
+      button.disabled=true;
+      try{await api('select-re8ch',{});clear();location.reload()}catch(e){button.disabled=false;$('notice').textContent='未能切换，请确认成员身份或重新登录'}
+    };
+    f.firstChild.append(button);return;
+  }
   if(!selected.size)return explain(f,'选择收件人','点击左侧成员或蜂格。');
   if(![...selected].every(enabled))return explain(f,'当前组织没有完整发送权限','请检查 Re8ch 当前组织和收件箱授权。仅已授权成员可接收消息。');
   const msgs=data.messages.filter(m=>selected.has(nameFor(m.routeRef)));
