@@ -479,7 +479,7 @@ def test_userhub_discovery_before_login(monkeypatch):
     msg = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
     tools = proxy.userhub_message(None, msg)["result"]["tools"]
     assert {x["name"] for x in tools} == {"tenant_organization_context_list",
-        "userhub_device_key","tenant_organization_context_select", "eighti_inbox_count", "catalog_register_draft"}
+        "userhub_device_key","tenant_organization_context_select", "eighti_inbox_count", "catalog_register_draft", "catalog_lifecycle"}
 
 
 def test_device_enrollment_custody(tmp_path, monkeypatch):
@@ -614,3 +614,59 @@ def test_request_scoped_personal_draft(monkeypatch):
     rows.append(rows[-1])
     with pytest.raises(proxy.BoundaryError):
         call()
+
+
+def test_personal_catalog_lifecycle(monkeypatch):
+    import io
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", "centurion-eclipse")
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("private-bearer", "", "re8ch"))
+    personal = "personal-00000000-0000-4000-8000-000000000001"
+    ref = personal + "/eclipse/eclipse-thread.v1"
+    image = "registry.re8ch.com/team/eclipse/eclipse-thread.v1@sha256:" + "1" * 64
+    active = False
+    routes = []
+    class Transport:
+        def open(self, request, timeout):
+            assert request.get_header("Authorization") == "Bearer private-bearer"
+            if request.full_url.endswith("/my_tenant_runtime_contexts"):
+                data = [dict(tenant_ref=personal, is_active=active)]
+            else:
+                assert request.full_url.startswith("https://db-rw.re8ch.com/catalog/v1/")
+                routes.append((request.get_method(), request.full_url.split("/v1/")[1].split("?")[0]))
+                if request.data:
+                    assert json.loads(request.data)["serviceRef"] == ref
+                data = dict(tenantRef=personal, namespaces=["ns"], tools=["runtime_image_build"],
+                            nativeAccess=True, serviceRef=ref, namespace="ns", ready=True,
+                            revision=dict(image=image, port=8080), operationId="op_" + "1"*32, state="ready",
+                            imageRef=image, internalLog="private")
+            return io.BytesIO(json.dumps(data).encode())
+    def call(action, **args):
+        reply = proxy.userhub_call(Transport(), "catalog_lifecycle",
+                                   dict(slug="thread", scope="personal", action=action, **args))
+        assert "private" not in json.dumps(reply)
+        return reply
+    with pytest.raises(proxy.BoundaryError):
+        call("runtime")
+    active = True
+    assert call("runtime")["namespaces"] == ["ns"]
+    call("prepare")
+    assert call("registry") == {"ready": True}
+    assert call("build", files={"Dockerfile": "FROM scratch"})["operationId"] == "op_" + "1"*32
+    assert call("build_status", operationId="op_" + "1"*32)["imageRef"] == image
+    call("deploy", namespace="ns", image=image, port=8080)
+    call("update", namespace="ns", image=image, expectedImage=image, port=8080)
+    call("rollback", namespace="ns", expectedImage=image)
+    assert call("status", namespace="ns")["ready"]
+    for action, args in [("build", {"files": {"../escape":"no"}}), ("build_status", {"operationId":"../x"}),
+                         ("update", {"namespace":"ns","image":image,"port":8080}),
+                         ("deploy", {"namespace":"ns","image":image.replace("eclipse/", "other/"),"port":8080}),
+                         ("status", {"namespace":"ns","url":"https://invalid.example"})]:
+        with pytest.raises(proxy.BoundaryError):
+            call(action, **args)
+    assert routes == [("GET","runtime"), ("POST","runtime"), ("POST","runtime/registry"), ("POST","builds"), ("GET","builds/op_" + "1"*32),
+                      ("POST","workloads/deploy"), ("POST","workloads/update"),
+                      ("POST","workloads/rollback"), ("POST","workloads/status")]
+    call("deploy", runtime="managed", ttlSeconds=3600, image=image, port=8080)
+    call("rollback", runtime="managed", expectedImage=image)
+    with pytest.raises(proxy.BoundaryError):
+        call("deploy", runtime="managed", ttlSeconds=3601, image=image, port=8080)
