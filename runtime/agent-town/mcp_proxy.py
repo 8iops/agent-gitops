@@ -490,8 +490,9 @@ def handler(proxy):
 
 
 def main():
-    # Fail before listening if a normal, own-identity session is not available.
-    sealed_session()
+    # A direct product session is acquired on the first MCP request.
+    if not (os.getenv("CENTURION_NATIVE") == "1" and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub"):
+        sealed_session()
     if os.getenv('RE8CH_RELAY_UNIX') == '1':
         from private_relay import serve_root
         serve_root('mcp', handler(Proxy()))
