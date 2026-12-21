@@ -343,7 +343,10 @@ def run_event(envelope):
             tenant_scope = ' Use only your own re8ch_tenant tools. Never request admin privileges or use another agent identity.'
         if os.getenv('CENTURION_NATIVE') == '1':
             scope = os.getenv('CENTURION_TOOL_ORGANIZATION')
-            tenant_scope = (f' Only use the authenticated {scope} context via re8ch_tenant. Never change organizations.'
+            tenant_scope = (f' Only use the authenticated {scope} context via re8ch_tenant. Never change organizations. '
+                            'Discover tools first and verify your tenant before use. The local tool proxy handles login. '
+                            'It prefers an enrolled UserHub device key and uses a password only when no key is configured. '
+                            'If authentication fails, stop and report the missing grant or login error. Never read or print secrets.'
                             if scope else ' Tenant tools are disabled.')
         if test_guest_scope():
             tenant_scope = ' Use only your own re8ch_tenant mail tools, github.fetch_issue and dedicated test peers. Stop if unavailable. Never access production accounts or request admin privileges.'

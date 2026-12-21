@@ -44,6 +44,9 @@ def render(directory, bindings, image, *, acceptance=False):
         if not acceptance:
             b = {"model": DEFAULT_MODEL, **bindings[name]}
             tools = b.pop("toolOrganization", None)
+            password = b.pop("passwordLogin", False)
+            if type(password) is not bool or (password and not tools):
+                raise ValueError("password login requires authorized tools")
             device = b.pop("deviceKeyId", None)
             if device is not None:
                 if (not tools or not isinstance(device, str) or device in seen
@@ -118,6 +121,9 @@ def render(directory, bindings, image, *, acceptance=False):
             if device:
                 pod["volumes"][-1]["secret"]["items"].append(dict(key="device.seed", path="device.seed"))
                 pod["containers"][-1]["env"].append(dict(name="CENTURION_DEVICE_KEY_ID", value=device))
+            elif password:
+                pod["containers"][-1]["env"].append(dict(name="USERHUB_PASSWORD",
+                    valueFrom=dict(secretKeyRef=dict(name=name+"-login", key="USERHUB_PASSWORD"))))
         if acceptance:
             pod["containers"] = [app]
             pod["volumes"] = [v for v in pod["volumes"] if v["name"] != "grant"]

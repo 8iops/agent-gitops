@@ -96,6 +96,44 @@ def device_login(generation, key_id, user, uid):
         _device_lease = binding, start + (expiry - now).total_seconds() - 10
 
 
+_password_lock = threading.Lock()
+_password_lease = None
+
+
+def password_login(ref, user):
+    global _password_lease
+    if 'CENTURION_DEVICE_KEY_ID' in os.environ:
+        raise BoundaryError('device login required')
+    if not re.fullmatch(r'centurion-[a-z]+', ref) or not UUID.fullmatch(user):
+        raise BoundaryError('invalid account')
+    email = ref.removeprefix('centurion-') + '@re8ch.com'
+    with _password_lock:
+        if _password_lease and _password_lease[:2] == (ref, user) and _password_lease[2] > time.time() + 60:
+            return _password_lease[3]
+        _password_lease = None
+        password = os.environ.get('USERHUB_PASSWORD')
+        if not password:
+            raise BoundaryError('missing account password')
+        request = urllib.request.Request(ISSUER + '/token?grant_type=password',
+            data=json.dumps(dict(email=email, password=password)).encode(),
+            headers={'Content-Type': 'application/json'})
+        transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        try:
+            with transport.open(request, timeout=12) as response:
+                data = json.loads(response.read(65537))
+            if data['user']['id'] != user or data['user']['email'] != email:
+                raise ValueError()
+            expiry = int(data['expires_at'])
+            if expiry <= time.time() + 60:
+                raise ValueError()
+            token = data['access_token']
+            validate_bearer(token, user)
+        except Exception:
+            raise BoundaryError('UserHub password login failed') from None
+        _password_lease = (ref, user, expiry, token)
+        return token
+
+
 def native_session(user, uid):
     choice = os.getenv('CENTURION_TOOL_ORGANIZATION')
     if choice not in ('re8ch', 'personal') or os.getenv('AGENT_TOWN_TENANT_ONLY') != '1':
@@ -117,6 +155,9 @@ def native_session(user, uid):
         raise BoundaryError('tool authorization binding differs')
     # Assertion only. The upstream verifies the bearer and active membership.
     tenant = 're8ch' if choice == 're8ch' else 'personal-' + user
+    if 'CENTURION_DEVICE_KEY_ID' not in os.environ and 'USERHUB_PASSWORD' in os.environ:
+        validate_metadata(value, user, uid, 're8ch')
+        return password_login(value['agentRef'], user), '', tenant
     session = validate_session(value, user, uid, 're8ch', tenant)
     if 'CENTURION_DEVICE_KEY_ID' in os.environ:
         device_login(generation, os.environ['CENTURION_DEVICE_KEY_ID'], user, uid)
@@ -154,7 +195,7 @@ def sealed_session():
     return validate_session(json.loads(raw), user, uid, custody_org, organization)
 
 
-def validate_session(value, user, uid, custody_org, organization):
+def validate_metadata(value, user, uid, custody_org):
     if (value.get('userId') != user or value.get('runtimeUID') != uid
             or value.get('organizationRef') != custody_org
             or value.get('custodyRef') != 'credential://agent-session/' + uid):
@@ -162,8 +203,17 @@ def validate_session(value, user, uid, custody_org, organization):
     expiry = dt.datetime.fromisoformat(value['expiresAt'].replace('Z', '+00:00'))
     if expiry.tzinfo is None or expiry <= dt.datetime.now(dt.timezone.utc):
         raise BoundaryError('sealed session lease expired')
+
+
+def validate_session(value, user, uid, custody_org, organization):
+    validate_metadata(value, user, uid, custody_org)
     session = value.get('session') or {}
     access = session.get('access_token', '')
+    validate_bearer(access, user)
+    return access, session.get('refresh_token', ''), organization
+
+
+def validate_bearer(access, user):
     parts = access.split('.')
     if len(parts) != 3 or len(access) > 16384:
         raise BoundaryError('normal authenticated agent bearer required')
@@ -173,7 +223,6 @@ def validate_session(value, user, uid, custody_org, organization):
             or claims.get('sub') != user or claims.get('role') != 'authenticated'
             or not isinstance(claims.get('exp'), (int, float)) or claims['exp'] <= time.time()):
         raise BoundaryError('normal agent bearer identity or expiry differs')
-    return access, session.get('refresh_token', ''), organization
 
 
 def validate_message(body):
