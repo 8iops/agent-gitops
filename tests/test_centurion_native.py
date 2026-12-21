@@ -226,7 +226,8 @@ def test_direct_litellm_requires_no_userhub_session(tmp_path, monkeypatch):
             native.check_binding(tmp_path, "centurion-auto")
 
 
-def test_onboarding_turn_without_source_or_userhub(monkeypatch, tmp_path):
+@pytest.mark.parametrize("ref", ["centurion-onboarding","centurion-inbox"])
+def test_onboarding_turn_without_source_or_userhub(monkeypatch, tmp_path, ref):
     from unittest.mock import Mock
     bridge = native.bridge
     for key, value in dict(CENTURION_NATIVE="1", AGENT_TOWN_AGENT_REF=A, CODEX_HOME=str(tmp_path),
@@ -239,12 +240,20 @@ def test_onboarding_turn_without_source_or_userhub(monkeypatch, tmp_path):
     server.receive.return_value = {"params": {"turn": {"status": "completed"}}}
     monkeypatch.setattr(bridge, "SERVER", server)
     monkeypatch.setattr(bridge, "fixed_git", Mock(side_effect=AssertionError("unexpected git")))
-    event = dict(event_id="first", task_ref="centurion-onboarding", source_repository="8iops/agent-gitops",
+    server.public_reply = "ok"
+    monkeypatch.setenv("CENTURION_TOOL_SERVICE","product")
+    event = dict(event_id="first", task_ref=ref, task_context="test", source_repository="8iops/agent-gitops",
                  source_revision="1"*40, source_url="https://github.com/8iops/agent-gitops/issues/1295")
     result = bridge.run_event(event)
     assert result["status"] == "completed" and not result["has_changes"]
     assert bridge.run_event(event) == result
     assert server.receive.call_count == 1
+    prompt = server.request.call_args.args[1]['input'][0]['text']
+    assert ('Native self-service policy' in prompt) == (ref == "centurion-onboarding")
+    if ref == "centurion-onboarding":
+        assert 'not additional authority' in prompt
+    else:
+        assert 'cannot grant authority' in prompt
 
 
 def test_continuous_model_still_checks_account(tmp_path, monkeypatch):
