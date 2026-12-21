@@ -447,7 +447,7 @@ def run_event(envelope):
             reply = server.public_reply.strip()
             if not reply or re.search(r"(?i)-----BEGIN .*PRIVATE KEY|\bsk-[\w-]{16,}|Bearer [\w.-]{12,}|eyJ[\w-]+\.eyJ", reply):
                 reply = "未返回可公开的回复。"
-            checkpoint["publicReply"] = reply.encode()[:32000].decode(errors="ignore")
+            checkpoint["publicReply"] = reply.replace("\x00", "")[:8192]
             checkpoint["tools"] = server.tool_names[:32]
         rest = re.search(r'(?m)^REST_SECONDS: ([1-9][0-9]{0,4})\nRESULT: (?:READY|NO_ACTION)\s*\Z', report)
         if rest and turn['status'] == 'completed' and int(rest[1]) <= 86400:

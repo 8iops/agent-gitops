@@ -3376,46 +3376,118 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "routeRef": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 128,
-                    "pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
-                    "allOf": [
-                      {
-                        "pattern": "^[^\\u0000]*$"
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "routeRef": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "idle"
+                        ]
+                      },
+                      "messageRef": {
+                        "const": ""
+                      },
+                      "reply": {
+                        "const": ""
+                      },
+                      "tools": {
+                        "type": "array",
+                        "maxItems": 0,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+                        }
                       }
-                    ]
+                    },
+                    "required": [
+                      "routeRef",
+                      "state"
+                    ],
+                    "additionalProperties": false
                   },
-                  "messageRef": {
-                    "type": "string"
+                  {
+                    "type": "object",
+                    "properties": {
+                      "routeRef": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "working",
+                          "deferred"
+                        ]
+                      },
+                      "messageRef": {
+                        "type": "string",
+                        "pattern": "^msg_[a-zA-Z0-9_-]{1,124}$"
+                      },
+                      "reply": {
+                        "const": ""
+                      },
+                      "tools": {
+                        "type": "array",
+                        "maxItems": 32,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "routeRef",
+                      "state",
+                      "messageRef"
+                    ],
+                    "additionalProperties": false
                   },
-                  "state": {
-                    "enum": [
-                      "idle",
-                      "working",
-                      "deferred",
-                      "completed"
-                    ]
-                  },
-                  "reply": {
-                    "type": "string"
-                  },
-                  "tools": {
-                    "type": "array",
-                    "maxItems": 32,
-                    "items": {
-                      "type": "string"
-                    }
+                  {
+                    "type": "object",
+                    "properties": {
+                      "routeRef": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_.:-]{1,128}$"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "completed"
+                        ]
+                      },
+                      "messageRef": {
+                        "type": "string",
+                        "pattern": "^msg_[a-zA-Z0-9_-]{1,124}$"
+                      },
+                      "reply": {
+                        "type": "string",
+                        "pattern": "^[^\\x00]*\\S[^\\x00]*$",
+                        "maxLength": 8192
+                      },
+                      "tools": {
+                        "type": "array",
+                        "maxItems": 32,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "routeRef",
+                      "state",
+                      "messageRef",
+                      "reply"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "routeRef",
-                  "state"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }
