@@ -190,7 +190,7 @@ class AppServer:
                 servers = 're8ch_tenant={url="http://127.0.0.1:8766/mcp-tenant",required=' + ('false' if directory else 'true') + '}'
                 if directory:
                     servers += (',userhub={url="http://127.0.0.1:8766/mcp-org",required=false,'
-                                'enabled_tools=["tenant_organization_context_list","tenant_organization_context_select","eighti_inbox_count"]}')
+                                'enabled_tools=["tenant_organization_context_list","userhub_device_key","tenant_organization_context_select","eighti_inbox_count"]}')
                 command += ['-c', 'mcp_servers={' + servers + '}']
             else:
                 raise ValueError('unreviewed native tool organization')

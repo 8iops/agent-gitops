@@ -479,4 +479,39 @@ def test_userhub_discovery_before_login(monkeypatch):
     msg = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
     tools = proxy.userhub_message(None, msg)["result"]["tools"]
     assert {x["name"] for x in tools} == {"tenant_organization_context_list",
-        "tenant_organization_context_select", "eighti_inbox_count"}
+        "userhub_device_key","tenant_organization_context_select", "eighti_inbox_count"}
+
+
+def test_device_enrollment_custody(tmp_path, monkeypatch):
+    monkeypatch.setattr(proxy, 'DEVICE_ROOT', tmp_path)
+    monkeypatch.setenv('RE8CH_AGENT_USER_ID', USER)
+    monkeypatch.setenv('RE8CH_AGENT_RUNTIME_UID', RUNTIME)
+    monkeypatch.setenv('USERHUB_PASSWORD', 'fixture')
+    calls = []
+
+    def rpc(params):
+        calls.append(params)
+        assert params['p_subject'] == USER and params['p_runtime'] == RUNTIME
+        if params['p_action'] == 'revoke':
+            return dict(state='revoked', keyId=USER)
+        assert params['p_action'] == 'request'
+        return dict(state='pending', keyId=USER, validUntil=params['p_until'])
+
+    result = proxy.enrollment('request', rpc)
+    assert 'seed' not in result and result == proxy.enrollment('request', rpc)
+    assert len(calls) == 1
+    raw = (tmp_path / 'keys.bin').read_bytes()
+    assert b'seed' not in raw and USER.encode() not in raw
+    monkeypatch.setenv('USERHUB_PASSWORD', 'changed')
+    with pytest.raises(proxy.BoundaryError):
+        proxy.enrollment('verify', rpc)
+    monkeypatch.setenv('USERHUB_PREVIOUS_PASSWORD', 'fixture')
+    assert result == proxy.enrollment('request', rpc)
+    monkeypatch.delenv('USERHUB_PREVIOUS_PASSWORD')
+    proofs = []
+    monkeypatch.setattr(proxy, 'device_login', lambda *args, seed: proofs.append(seed))
+    assert proxy.enrollment('verify', rpc)['state'] == 'verified'
+    assert 'seed' not in proxy.enrollment('verify', rpc)
+    assert len(proofs[0]) == 32 and proofs[0] == proofs[1]
+    assert proxy.enrollment('revoke_active', rpc)['state'] == 'revoked'
+    assert proxy.enrollment('verify', rpc)['state'] == 'missing'

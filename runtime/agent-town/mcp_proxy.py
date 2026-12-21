@@ -66,7 +66,7 @@ def _userhub(action, payload):
     return result
 
 
-def device_login(generation, key_id, user, uid):
+def device_login(generation, key_id, user, uid, *, seed=None):
     global _device_lease
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     if not all(isinstance(v, str) and UUID.fullmatch(v) for v in (key_id, user, uid)):
@@ -76,8 +76,10 @@ def device_login(generation, key_id, user, uid):
         if _device_lease and _device_lease[0] == binding and time.monotonic() < _device_lease[1]:
             return
         _device_lease = None
-        with (generation / 'device.seed').open('rb') as stream:
-            key = Ed25519PrivateKey.from_private_bytes(stream.read(33))
+        if seed is None:
+            with (generation / 'device.seed').open('rb') as stream:
+                seed = stream.read(33)
+        key = Ed25519PrivateKey.from_private_bytes(seed)
         start = time.monotonic()
         challenge = _userhub('challenge', {'keyId': key_id}).get('challenge')
         prefix = f'userhub:centurion:re8ch:v1:{key_id}:{user}:{uid}:'
@@ -269,6 +271,124 @@ def validate_message(body):
     return value
 
 
+DEVICE_ROOT = Path('/device')
+_enrollment_lock = threading.Lock()
+
+
+def read_device_file(path):
+    with open(path, 'rb', opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise BoundaryError('invalid device record')
+        return f.read(16384)
+
+
+def device_cipher(password, salt):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+    if not password:
+        raise BoundaryError('missing device protection')
+    return AESGCM(Scrypt(salt=salt, length=32, n=2**15, r=8, p=3).derive(password.encode()))
+
+
+def load_keys(binding):
+    from cryptography.exceptions import InvalidTag
+    try:
+        raw = read_device_file(DEVICE_ROOT / 'keys.bin')
+    except FileNotFoundError:
+        return {}
+    for name in ('USERHUB_PASSWORD', 'USERHUB_PREVIOUS_PASSWORD'):
+        if not os.getenv(name):
+            continue
+        try:
+            clear = device_cipher(os.environ[name], raw[:16]).decrypt(raw[16:28], raw[28:], binding)
+        except InvalidTag:
+            continue
+        keys = json.loads(clear)
+        if name == 'USERHUB_PREVIOUS_PASSWORD':
+            save_keys(binding, keys)
+        return keys
+    raise BoundaryError('device protection mismatch')
+
+
+def save_keys(binding, keys):
+    import tempfile
+    salt, nonce = os.urandom(16), os.urandom(12)
+    ciphertext = device_cipher(os.environ['USERHUB_PASSWORD'], salt).encrypt(
+        nonce, json.dumps(keys).encode(), binding)
+    with tempfile.NamedTemporaryFile(dir=DEVICE_ROOT, delete=False) as f:
+        f.write(salt + nonce + ciphertext)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, DEVICE_ROOT / 'keys.bin')
+
+
+def prove_device(record, user, uid):
+    device_login(DEVICE_ROOT, record['keyId'], user, uid,
+                 seed=base64.b64decode(record['seed'], validate=True))
+
+
+def enrollment(action, submit):
+    """Keep pending and active keys separate so renewal never interrupts service."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    user, uid = (os.environ[k] for k in ('RE8CH_AGENT_USER_ID', 'RE8CH_AGENT_RUNTIME_UID'))
+    if not UUID.fullmatch(user) or not UUID.fullmatch(uid):
+        raise BoundaryError('invalid identity')
+    binding = f'centurion:v1:{user}:{uid}'.encode()
+    with _enrollment_lock:
+        keys = load_keys(binding)
+        now = dt.datetime.now(dt.timezone.utc)
+        params = dict(p_tenant='re8ch', p_subject=user, p_runtime=uid, p_key=None,
+                      p_public=None, p_until=None)
+        if action == 'request':
+            pending = {k: v for k, v in keys.get('pending', {}).items() if k != 'seed'}
+            if pending and dt.datetime.fromisoformat(pending['approveBefore']) > now:
+                return pending
+            if pending:
+                # Approval may already have happened. Never discard an unverified key.
+                return dict(pending, nextStep='verify or revoke pending before retry')
+            seed = os.urandom(32)
+            public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
+            until = now + dt.timedelta(days=7, minutes=-1)
+            params.update(p_public=base64.urlsafe_b64encode(public).decode().rstrip('='),
+                          p_until=until.isoformat())
+            response = submit(dict(params, p_action='request'))
+            key = response['keyId']
+            if response['state'] != 'pending' or not UUID.fullmatch(key):
+                raise BoundaryError('invalid request')
+            keys['pending'] = dict(seed=base64.b64encode(seed).decode(), keyId=key, state='pending', publicKey=params['p_public'],
+                                   subjectId=user, runtimeUID=uid, validUntil=response['validUntil'],
+                                   approveBefore=(now + dt.timedelta(minutes=15)).isoformat())
+        elif action == 'verify':
+            slot = 'pending' if 'pending' in keys else 'active'
+            if slot not in keys:
+                return {'state': 'missing'}
+            key = keys[slot]['keyId']
+            prove_device(keys[slot], user, uid)
+            if slot == 'pending':
+                if 'active' in keys:
+                    old = keys['active']['keyId']
+                    result = submit(dict(params, p_action='revoke', p_key=old))
+                    if result != dict(state='revoked', keyId=old):
+                        raise BoundaryError('previous key still active')
+                keys['active'] = dict(keys.pop('pending'), state='verified')
+        elif action in ('revoke_pending', 'revoke_active'):
+            slot = action.split('_')[1]
+            if slot not in keys:
+                return {'state': 'missing'}
+            key = keys[slot]['keyId']
+            if submit(dict(params, p_action='revoke', p_key=key)) != dict(state='revoked', keyId=key):
+                raise BoundaryError('revocation failed')
+            del keys[slot]
+        else:
+            raise BoundaryError('invalid action')
+        save_keys(binding, keys)
+        if action.startswith('revoke_'):
+            return {'state': 'revoked', 'keyId': key}
+        record = keys['active' if action == 'verify' else 'pending']
+        return {k: v for k, v in record.items() if k != 'seed'}
+
+
 def userhub_call(transport, name, args):
     access, _, _ = sealed_session()
 
@@ -282,6 +402,9 @@ def userhub_call(transport, name, args):
         return json.loads(data)
 
     rpc = "https://db-rw.re8ch.com/identity/rest/v1/rpc/"
+    if name == "userhub_device_key" and isinstance(args, dict) and set(args) == {"action"}:
+        return enrollment(args["action"], lambda payload: post(rpc + "agent_key_enrollment", payload))
+
     def contexts():
         return [dict(tenantRef=r["tenant_ref"], active=r["is_active"], role=r.get("tenant_role"))
                 for r in post(rpc + "my_tenant_runtime_contexts", {})]
@@ -326,6 +449,9 @@ def userhub_message(transport, body):
             dict(name="tenant_organization_context_list", description="List my memberships and active organization.", inputSchema=empty),
             dict(name="tenant_organization_context_select", description="Change my active organization across sessions.",
                  inputSchema=dict(empty, properties={"tenantRef": {"type": "string"}}, required=["tenantRef"])),
+            dict(name="userhub_device_key", description="Request a seven-day device key for independent owner approval within 15 minutes. Verify signs a UserHub challenge and replaces any previous active key after approval. Revoke only on explicit instruction.",
+                 inputSchema=dict(empty, properties={"action": {"type": "string", "enum": [
+                     "request", "verify", "revoke_pending", "revoke_active"]}}, required=["action"])),
             dict(name="eighti_inbox_count", description="Read my re8ch inbox and return count only.", inputSchema=empty)]}
     elif method == "tools/call":
         try:
