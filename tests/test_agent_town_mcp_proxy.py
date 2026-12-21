@@ -570,3 +570,20 @@ def test_project_draft(monkeypatch):
         call(slug="smoke", tenant="admin")
     assert call(slug="smoke")["service_ref"] == "re8ch/eclipse/eclipse-smoke.v1"
     assert len(writes) == 1 and writes[0]["endpointRef"] == "https://eclipse-smoke.apps.re8ch.com"
+
+
+def test_product_read_tools_and_denied_writes(monkeypatch):
+    monkeypatch.setenv("CENTURION_NATIVE", "1")
+    monkeypatch.setenv("CENTURION_TOOL_SERVICE", "product")
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("test-access", "", "re8ch"))
+    monkeypatch.setattr(proxy, "require_re8ch", lambda *_: None)
+    instance = proxy.Proxy()
+    def capture(req, timeout):
+        assert req.full_url == proxy.PRODUCT_UPSTREAM
+        raise TimeoutError()
+    monkeypatch.setattr(instance.transport, "open", capture)
+    for name in ("dynamic_skill_search", "dynamic_skill_load", "agent_session_describe",
+                 "agent_directory_list", "dynamic_skill_submit", "unpublished"):
+        data = dict(jsonrpc="2.0", method="tools/call", id=1, params=dict(name=name, arguments={}))
+        with pytest.raises(proxy.ToolNotGranted if name in ("dynamic_skill_submit", "unpublished") else TimeoutError):
+            instance.request("POST", json.dumps(data).encode(), {}, "re8ch")

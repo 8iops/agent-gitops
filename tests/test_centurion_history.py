@@ -46,3 +46,12 @@ def test_only_explicit_final_outcome_counts():
     assert result("RESULT: 已切换") == 'UNKNOWN'
     assert result(None) == 'UNKNOWN'
     assert result("RESULT: NO_ACTION") == 'NO_ACTION'
+
+
+def test_native_tool_duration_without_raw_failure():
+    project = events.__globals__["project"]
+    item = dict(type="McpToolCall", tool="dynamic_skill_search", status="failed",
+                duration=dict(secs=1, nanos=551892383), error="private")
+    row = dict(type="event_msg", payload=dict(type="item_completed", item=item))
+    assert project(row, "centurion-onboarding") == ("tool", dict(
+        type="McpToolCall", tool="dynamic_skill_search", status="failed", duration_ms=1551))

@@ -35,6 +35,16 @@ METHODS = frozenset({'initialize', 'ping', 'tools/list', 'tools/call',
 class BoundaryError(ValueError):
     pass
 
+class ToolNotGranted(BoundaryError):
+    pass
+
+
+DIRECTORY_READS = {
+    "product": ("agent_directory_list", "agent_session_describe", "dynamic_skill_search", "dynamic_skill_load"),
+    "eighti": ("oas_list_agents", "oas_list_catalog"),
+}
+
+
 class UnknownSession(BoundaryError):
     pass
 
@@ -581,12 +591,12 @@ class Proxy:
                     raise BoundaryError('expected an organization tool')
         if native and not org_tools and service in ('eighti', 'product'):
             product = os.environ['CENTURION_TOOL_SERVICE'] == 'product'
-            allowed = ('agent_directory_list',) if product else ('oas_list_agents', 'oas_list_catalog')
+            allowed = DIRECTORY_READS[service]
             if organization != 're8ch' or method != 'POST':
                 raise BoundaryError('8i directory requires re8ch POST')
             for item in message if isinstance(message, list) else [message]:
                 if item['method'] == 'tools/call' and item['params'].get('name') not in allowed:
-                    raise BoundaryError('unsupported directory tool')
+                    raise ToolNotGranted('unsupported directory tool')
             if product:
                 require_re8ch(self.transport, access)
             upstream = PRODUCT_UPSTREAM if product else EIGHTI_UPSTREAM
@@ -687,6 +697,9 @@ def handler(proxy):
                     allow = ', '.join(sorted(values & {'GET', 'POST', 'DELETE'})) or 'POST'
                 error.close()
                 self.reject(error.code if error.code in {400, 401, 403, 404, 405, 409, 410, 429} else 502, allow)
+                return
+            except ToolNotGranted:
+                self.reject(403)
                 return
             except UnknownSession:
                 self.reject(404)
