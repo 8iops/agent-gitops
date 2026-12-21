@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import threading
+import time
+import urllib.error
 import urllib.request
 
 from http.server import ThreadingHTTPServer
@@ -25,6 +27,17 @@ class NativeRelay(model_relay.Relay):
         self.lock = threading.Lock()
         self.retry_at = 0
         self.backoff = 1
+
+    def request(self, body):
+        if os.getenv("CENTURION_MODEL_SOURCE") != "litellm":
+            return super().request(body)
+        for attempt in range(2):
+            try:
+                return super().request(body)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 429 or attempt:
+                    raise
+                time.sleep(max(1, min(60, self.retry_at - time.monotonic())))
 
     def admission(self):
         # Resolve one atomic Kubernetes Secret generation per request or SSE event.
@@ -54,6 +67,8 @@ def check_binding(generation, model):
                 or not isinstance(key, str) or not key.startswith("sk-")
                 or len(key) < 16 or not key.isprintable() or not key.isascii() or " " in key):
             raise ValueError("wrong LiteLLM binding")
+        if record["expiresAt"] is None:
+            return key, dt.datetime.max.replace(tzinfo=dt.timezone.utc), hashlib.sha256(raw).hexdigest()
         expiry = dt.datetime.fromisoformat(record["expiresAt"].replace("Z", "+00:00"))
         if expiry.tzinfo is None or expiry <= dt.datetime.now(dt.timezone.utc):
             raise ValueError("expired LiteLLM key")

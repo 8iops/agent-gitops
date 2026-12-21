@@ -1,5 +1,6 @@
 """Identity-scoped loopback MCP transport. Credential custody remains private."""
 import base64
+import hashlib
 import datetime as dt
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -268,6 +269,78 @@ def validate_message(body):
     return value
 
 
+def userhub_call(transport, name, args):
+    access, _, _ = sealed_session()
+
+    def post(url, params):
+        request = urllib.request.Request(url, data=json.dumps(params).encode(), headers={
+            'Authorization': 'Bearer ' + access, 'Content-Type': 'application/json', 'Accept': 'application/json'})
+        with transport.open(request, timeout=20) as response:
+            data = response.read(MAX_RESPONSE + 1)
+        if len(data) > MAX_RESPONSE or access.encode() in data:
+            raise BoundaryError("invalid identity response")
+        return json.loads(data)
+
+    rpc = "https://db-rw.re8ch.com/identity/rest/v1/rpc/"
+    def contexts():
+        return [dict(tenantRef=r["tenant_ref"], active=r["is_active"], role=r.get("tenant_role"))
+                for r in post(rpc + "my_tenant_runtime_contexts", {})]
+
+    if name == "tenant_organization_context_list" and args == {}:
+        return contexts()
+    if name == "tenant_organization_context_select" and isinstance(args, dict) and set(args) == {"tenantRef"}:
+        tenant = args["tenantRef"]
+        if not isinstance(tenant, str) or not tenant or tenant not in [r["tenantRef"] for r in contexts()]:
+            raise BoundaryError("unknown membership")
+        post(rpc + "select_active_organization", {"p_tenant_ref": tenant})
+        rows = contexts()
+        if [r["tenantRef"] for r in rows if r["active"]] != [tenant]:
+            raise BoundaryError("selection not confirmed")
+        return rows
+    if name == "eighti_inbox_count" and args == {}:
+        require_re8ch(transport, access)
+        value = post("https://eighti.service.re8ch.com/v1/inbox/list", {})
+        if value.get("error") or not value.get("operationId") or not isinstance(value["result"]["messages"], list):
+            raise BoundaryError("invalid inbox result")
+        return {"messagesReturned": len(value["result"]["messages"])}
+    raise BoundaryError("unsupported operation")
+
+
+def userhub_message(transport, body):
+    request = validate_message(body)
+    if not isinstance(request, dict):
+        raise BoundaryError("single request required")
+    method = request["method"]
+    params = request.get("params", {})
+    if method.startswith("notifications/"):
+        return None
+    if "id" not in request:
+        raise BoundaryError("request id required")
+    reply = {"jsonrpc": "2.0", "id": request["id"]}
+    if method == "initialize":
+        reply["result"] = dict(protocolVersion=params.get("protocolVersion", "2025-03-26"),
+                               capabilities={"tools": {}}, serverInfo={"name": "userhub", "version": "1"})
+    elif method == "tools/list":
+        empty = {"type": "object", "properties": {}, "additionalProperties": False}
+        reply["result"] = {"tools": [
+            dict(name="tenant_organization_context_list", description="List my memberships and active organization.", inputSchema=empty),
+            dict(name="tenant_organization_context_select", description="Change my active organization across sessions.",
+                 inputSchema=dict(empty, properties={"tenantRef": {"type": "string"}}, required=["tenantRef"])),
+            dict(name="eighti_inbox_count", description="Read my re8ch inbox and return count only.", inputSchema=empty)]}
+    elif method == "tools/call":
+        try:
+            value = userhub_call(transport, params["name"], params.get("arguments", {}))
+            reply["result"] = {"content": [{"type": "text", "text": json.dumps(value)}]}
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            detail = f"HTTP {exc.code}" if isinstance(exc, urllib.error.HTTPError) else type(exc).__name__
+            reply["result"] = {"isError": True, "content": [{"type": "text", "text": "UserHub operation failed " + detail}]}
+    elif method == "ping":
+        reply["result"] = {}
+    else:
+        reply["error"] = {"code": -32601, "message": "Method not found"}
+    return reply
+
+
 class Proxy:
     def __init__(self):
         # Do not send a login token through an inherited HTTP proxy.
@@ -411,6 +484,19 @@ def handler(proxy):
                 if self.command != 'POST' and length:
                     raise BoundaryError('unexpected transport body')
                 body = self.rfile.read(length) if length else b''
+                if (organization == "userhub" and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub"
+                        and os.getenv("CENTURION_TOOL_SERVICE") == "product"):
+                    if self.command != "POST":
+                        self.reject(405, "POST")
+                        return
+                    reply = userhub_message(proxy.transport, body)
+                    raw = b"" if reply is None else json.dumps(reply).encode()
+                    self.send_response(202 if reply is None else 200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
                 response, secrets = proxy.request(self.command, body, self.headers, organization)
                 content_type = response.headers.get('Content-Type', 'application/json')
                 event_stream = content_type.split(';', 1)[0].strip().lower() == 'text/event-stream'
@@ -489,10 +575,67 @@ def handler(proxy):
     return Handler
 
 
+def poll_inbox(transport):
+    agent = os.environ["AGENT_TOWN_AGENT_REF"]
+    route = "direct:" + agent
+    token, _, _ = sealed_session()
+    require_re8ch(transport, token)
+
+    def inbox(action, **values):
+        req = urllib.request.Request("https://eighti.service.re8ch.com/v1/inbox/" + action,
+            data=json.dumps(dict(routeRef=route, **values)).encode(),
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        with transport.open(req, timeout=20) as response:
+            data = response.read(MAX_RESPONSE + 1)
+        if len(data) > MAX_RESPONSE or token.encode() in data:
+            raise BoundaryError("invalid inbox response")
+        envelope = json.loads(data)
+        if envelope.get("error") or not envelope.get("operationId"):
+            raise BoundaryError("inbox operation failed")
+        return envelope["result"]
+
+    messages = inbox("list")["messages"]
+    if not messages:
+        return "idle"
+    message = messages[0]
+    ref = message["messageRef"]
+    if message["routeRef"] != route or not ref or not isinstance(message["body"], str):
+        raise BoundaryError("invalid delivery")
+    identity = hashlib.sha256((route + "/" + ref).encode()).hexdigest()
+    context = {k: message[k] for k in ("sender", "messageRef", "threadRef", "body")}
+    event = dict(event_id="inbox-" + identity, task_ref="centurion-inbox",
+                 source_repository="8iops/agent-gitops", source_revision=os.environ["CENTURION_SOURCE_REVISION"],
+                 source_url="https://github.com/8iops/agent-gitops/issues/1301",
+                 task_title="8i inbox", task_context=json.dumps(context, ensure_ascii=False, sort_keys=True))
+    req = urllib.request.Request("http://127.0.0.1:8765/event", data=json.dumps(event).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with transport.open(req, timeout=500) as response:
+        result = json.loads(response.read(65536))
+    if result.get("event_id") != event["event_id"] or result.get("status") != "completed":
+        return "deferred"
+    inbox("ack", messageRef=ref)
+    return "delivered"
+
+
+def inbox_loop():
+    transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    offset = int(hashlib.sha256(os.environ["AGENT_TOWN_AGENT_REF"].encode()).hexdigest(), 16) % 300
+    while True:
+        time.sleep(300 - (time.time() - offset) % 300)
+        try:
+            status = poll_inbox(transport)
+        except Exception as exc:
+            status = "deferred " + type(exc).__name__
+        print("8i inbox", status, flush=True)
+
+
 def main():
     # A direct product session is acquired on the first MCP request.
     if not (os.getenv("CENTURION_NATIVE") == "1" and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub"):
         sealed_session()
+    if (os.getenv("CENTURION_NATIVE") == "1" and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub"
+            and os.getenv("CENTURION_TOOL_SERVICE") == "product" and os.getenv("CENTURION_SOURCE_REVISION")):
+        threading.Thread(target=inbox_loop, daemon=True).start()
     if os.getenv('RE8CH_RELAY_UNIX') == '1':
         from private_relay import serve_root
         serve_root('mcp', handler(Proxy()))
