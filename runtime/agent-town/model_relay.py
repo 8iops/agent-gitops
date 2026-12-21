@@ -145,7 +145,8 @@ class Relay:
                     self.retry_at = max(self.retry_at, time.monotonic() + delay)
                     self.backoff = min(60, self.backoff * 2)
                     e.hdrs = {'Retry-After': str(delay)}
-            if e.code == 402:
+            if e.code == 402 and not (os.getenv("CENTURION_NATIVE") == "1"
+                                      and os.getenv("CENTURION_MODEL_SOURCE") == "litellm"):
                 self.exhausted.set()
             e.close()
             raise

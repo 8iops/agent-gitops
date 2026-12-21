@@ -442,3 +442,37 @@ def test_directory_allows_organization_selection_without_tenant_pin(monkeypatch,
             instance.request("POST", json.dumps(data).encode(), {}, "userhub")
         assert requests[-1].full_url == proxy.NATIVE_UPSTREAM
         assert "x-re8ch-tenant" not in dict((k.lower(), v) for k, v in requests[-1].header_items())
+
+
+@pytest.mark.parametrize("outcome", ["idle", "deferred", "delivered"])
+def test_idle_inbox_and_receipt_order(monkeypatch, outcome):
+    import io
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", "centurion-eclipse")
+    monkeypatch.setenv("CENTURION_SOURCE_REVISION", "a"*40)
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("private-bearer", "", "re8ch"))
+    monkeypatch.setattr(proxy, "require_re8ch", lambda *_: None)
+    calls = []
+    class Client:
+        def open(self, request, timeout):
+            calls.append(request.full_url.split("/")[-1])
+            if calls[-1] == "event":
+                assert request.get_header("Authorization") is None
+                data = json.loads(request.data)
+                assert data["task_ref"] == "centurion-inbox"
+                result = {"event_id": data["event_id"], "status": "completed" if outcome == "delivered" else "failed"}
+            else:
+                assert request.get_header("Authorization") == "Bearer private-bearer"
+                messages = [] if outcome == "idle" else [dict(routeRef="direct:centurion-eclipse",
+                    messageRef="msg_1", sender="user", threadRef="thread", body="hi")]
+                result = {"operationId": "op", "result": {"messages": messages}}
+            return io.BytesIO(json.dumps(result).encode())
+    assert proxy.poll_inbox(Client()) == outcome
+    assert calls == {"idle": ["list"], "deferred": ["list", "event"], "delivered": ["list", "event", "ack"]}[outcome]
+
+
+def test_userhub_discovery_before_login(monkeypatch):
+    monkeypatch.setattr(proxy, "sealed_session", lambda: pytest.fail("unexpected login"))
+    msg = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
+    tools = proxy.userhub_message(None, msg)["result"]["tools"]
+    assert {x["name"] for x in tools} == {"tenant_organization_context_list",
+        "tenant_organization_context_select", "eighti_inbox_count"}

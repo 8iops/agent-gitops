@@ -245,3 +245,19 @@ def test_onboarding_turn_without_source_or_userhub(monkeypatch, tmp_path):
     assert result["status"] == "completed" and not result["has_changes"]
     assert bridge.run_event(event) == result
     assert server.receive.call_count == 1
+
+
+def test_continuous_model_still_checks_account(tmp_path, monkeypatch):
+    user = str(uuid4())
+    monkeypatch.setenv("CENTURION_MODEL_SOURCE", "litellm")
+    monkeypatch.setenv("CENTURION_NATIVE", "1")
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", A)
+    monkeypatch.setenv("RE8CH_AGENT_USER_ID", user)
+    (tmp_path / "provider-stop.json").write_text("{}")
+    native.bridge.inference_window(tmp_path)
+    value = dict(agentRef=A, userId=user, apiKey="sk-" + "a"*32, model="centurion-auto", expiresAt=None)
+    (tmp_path / "model.json").write_text(json.dumps(value))
+    assert native.check_binding(tmp_path, "centurion-auto")[0] == value["apiKey"]
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", B)
+    with pytest.raises(ValueError):
+        native.check_binding(tmp_path, "centurion-auto")
