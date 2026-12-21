@@ -2,7 +2,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "runtime/8i/cmd/8i/hive/**", "operations/agent-town/**", "modules/8i/components/**", "operations/modules/selection.py", "runtime/8i/openapi.json", "customers/**", "operations/customers/render_status.py", "api/tenant/**", "api/agent/**", "api/ownership.json", "docs/DOMAIN-OWNERSHIP.md", ".github/workflows/pages.yml"]
+    paths: ["journal/**", "site/**", "runtime/8i/cmd/8i/hive/**", "operations/agent-town/**", "modules/8i/components/**", "operations/modules/selection.py", "runtime/8i/openapi.json", "customers/**", "operations/customers/render_status.py", "api/tenant/**", "api/agent/**", "api/ownership.json", "docs/DOMAIN-OWNERSHIP.md", ".github/workflows/pages.yml"]
   workflow_dispatch:
   workflow_run:
     workflows: [customer-report, AgentTown task, agent-runtime-reconcile]
@@ -53,6 +53,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 operations/agent-town/render_tasks.py site/agent-town/tasks.json
+      - name: Render public development journal
+        run: python3 journal/journal.py site --refresh
+
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
           path: site

@@ -12,11 +12,12 @@ def test_pages_uses_verified_deploy_action_and_static_scope():
     assert f"actions/deploy-pages@{DEPLOY_PAGES_SHA}" in workflow
     value=yaml.safe_load(workflow)
     events=value.get('on',value.get(True))
-    assert set(events['push']['paths'])=={'site/**','runtime/8i/cmd/8i/hive/**','operations/agent-town/**','api/tenant/**','api/agent/**','api/ownership.json','docs/DOMAIN-OWNERSHIP.md','.github/workflows/pages.yml','modules/8i/components/**','operations/modules/selection.py','runtime/8i/openapi.json','customers/**','operations/customers/render_status.py'}
+    assert set(events['push']['paths'])=={'journal/**','site/**','runtime/8i/cmd/8i/hive/**','operations/agent-town/**','api/tenant/**','api/agent/**','api/ownership.json','docs/DOMAIN-OWNERSHIP.md','.github/workflows/pages.yml','modules/8i/components/**','operations/modules/selection.py','runtime/8i/openapi.json','customers/**','operations/customers/render_status.py'}
     assert events['workflow_run']['workflows']==['customer-report', 'AgentTown task', 'agent-runtime-reconcile']
     assert value['permissions']['actions']=='read'
     assert 'python3 operations/customers/render_status.py site/customer-status' in workflow
     assert 'python api/tenant/generate.py --check' in workflow
+    assert 'python3 journal/journal.py site --refresh' in workflow
 
 
 def test_runtime_reconcile_has_no_push_trigger():
