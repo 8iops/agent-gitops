@@ -14,6 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 
 UPSTREAM = 'https://tools.service.re8ch.com/tenant-native/mcp'
 # The native ToolHive session adapter drops tenant assertions. The published
@@ -421,11 +422,84 @@ def offer_device(transport, access, record):
             raise BoundaryError("review queue unavailable")
 
 
+CATALOG_ACTIONS = {
+    "runtime": set(),
+    "prepare": set(),
+    "build": {"files"},
+    "build_status": {"operationId"},
+    "deploy": {"namespace", "image", "port"},
+    "update": {"namespace", "image", "port", "expectedImage"},
+    "rollback": {"namespace", "expectedImage"},
+    "status": {"namespace"},
+}
+
+
+def catalog_lifecycle(call, ref, args):
+    action = args.get("action")
+    fields = CATALOG_ACTIONS.get(action)
+    if fields and "namespace" in fields and args.get("runtime") == "managed":
+        fields = (fields - {"namespace"}) | {"runtime"}
+        if action == "deploy":
+            fields.add("ttlSeconds")
+            if type(args.get("ttlSeconds")) is not int or not 60 <= args["ttlSeconds"] <= 3600:
+                raise BoundaryError("invalid managed service lease")
+    if fields is None or set(args) - {"action", "scope", "slug"} != fields:
+        raise BoundaryError("invalid lifecycle arguments")
+    body = dict(serviceRef=ref, **{k: args[k] for k in fields})
+    base = "https://db-rw.re8ch.com/catalog/v1/"
+    if action in ("runtime", "prepare"):
+        result = call(base + "runtime", None if action == "runtime" else body)
+        if not isinstance(result, dict) or result.get("tenantRef") != ref.split("/", 1)[0]:
+            raise BoundaryError("runtime owner mismatch")
+        if action == "prepare":
+            if not isinstance(result.get("namespace"), str) or type(result.get("ready")) is not bool:
+                raise BoundaryError("invalid namespace response")
+            return {key: result[key] for key in ("tenantRef", "namespace", "ready")}
+        if type(result.get("nativeAccess")) is not bool:
+            raise BoundaryError("missing native access flag")
+        if any(not isinstance(result.get(k), list) or not all(isinstance(v, str) for v in result[k])
+               for k in ("namespaces", "tools")):
+            raise BoundaryError("malformed runtime")
+        return {key: result[key] for key in ("tenantRef", "namespaces", "tools", "nativeAccess")}
+    if action == "build":
+        files = body["files"]
+        if (not isinstance(files, dict) or not files or len(json.dumps(body).encode()) > 65536
+                or any(not isinstance(v, str) or not isinstance(k, str) or "\\" in k
+                       or any(part in {"", ".", ".."} for part in k.split("/")) for k, v in files.items())):
+            raise BoundaryError("invalid inline source")
+        result = call(base + "builds", body)
+    elif action == "build_status":
+        op = args["operationId"]
+        if not isinstance(op, str) or not re.fullmatch("op_[a-f0-9]{32}", op):
+            raise BoundaryError("invalid operation id")
+        result = call(base + "builds/" + op + "?" + urllib.parse.urlencode({"serviceRef": ref}), None)
+    else:
+        if "namespace" in body and not re.fullmatch("[a-z0-9][a-z0-9-]{0,62}", body["namespace"]):
+            raise BoundaryError("invalid namespace")
+        if "port" in body and (type(body["port"]) is not int or not 1024 <= body["port"] <= 65535):
+            raise BoundaryError("invalid port")
+        for field in ("image", "expectedImage"):
+            if field in body and not re.fullmatch(r"registry\.re8ch\.com/[a-z0-9._-]+/" +
+                    re.escape(ref.split("/", 1)[1]) + "@sha256:[0-9a-f]{64}", body[field]):
+                raise BoundaryError("immutable service image required")
+        result = call(base + "workloads/" + action, body)
+    if not isinstance(result, dict) or result.get("serviceRef") != ref:
+        raise BoundaryError("service identity not confirmed")
+    if "namespace" in body and result.get("namespace") != body["namespace"]:
+        raise BoundaryError("workload namespace not confirmed")
+    reply = {key: result[key] for key in ("operationId", "state", "serviceRef", "imageRef", "name", "namespace", "ready", "phase")
+             if isinstance(result.get(key), (str, bool))}
+    if isinstance(result.get("revision"), dict):
+        reply["revision"] = {key: result["revision"][key] for key in ("image", "port")
+                             if isinstance(result["revision"].get(key), (str, int))}
+    return reply
+
+
 def userhub_call(transport, name, args):
     access, _, _ = sealed_session()
 
     def post(url, params):
-        request = urllib.request.Request(url, data=json.dumps(params).encode(), headers={
+        request = urllib.request.Request(url, data=None if params is None else json.dumps(params).encode(), headers={
             'Authorization': 'Bearer ' + access, 'Content-Type': 'application/json', 'Accept': 'application/json'})
         with transport.open(request, timeout=20) as response:
             data = response.read(MAX_RESPONSE + 1)
@@ -455,7 +529,9 @@ def userhub_call(transport, name, args):
         if [r["tenantRef"] for r in rows if r["active"]] != [tenant]:
             raise BoundaryError("selection not confirmed")
         return rows
-    if name == "catalog_register_draft" and isinstance(args, dict) and set(args) in ({"slug"}, {"slug", "scope"}):
+    if name in ("catalog_register_draft", "catalog_lifecycle") and isinstance(args, dict):
+        if name == "catalog_register_draft" and set(args) not in ({"slug"}, {"slug", "scope"}):
+            raise BoundaryError("invalid draft arguments")
         agent = os.environ["AGENT_TOWN_AGENT_REF"].removeprefix("centurion-")
         slug = args["slug"]
         if not (re.fullmatch("[a-z][a-z0-9-]{0,28}", agent) and isinstance(slug, str)
@@ -464,7 +540,8 @@ def userhub_call(transport, name, args):
         scope = args.get("scope", "active")
         if scope not in ("active", "personal", "re8ch"):
             raise BoundaryError("unsupported registration scope")
-        matches = [r["tenantRef"] for r in contexts() if
+        memberships = contexts()
+        matches = [r["tenantRef"] for r in memberships if
                    (scope == "active" and r["active"]) or
                    (scope == "personal" and r["tenantRef"].startswith("personal-")) or
                    (scope == "re8ch" and r["tenantRef"] == "re8ch")]
@@ -473,6 +550,10 @@ def userhub_call(transport, name, args):
         tenant = matches[0]
         host = f"{agent}-{slug}"
         ref = f"{tenant}/{agent}/{host}.v1"
+        if name == "catalog_lifecycle":
+            if not tenant.startswith("personal-") or [m["tenantRef"] for m in memberships if m["active"]] != [tenant]:
+                raise BoundaryError("active personal organization required")
+            return catalog_lifecycle(post, ref, args)
         endpoint = f"https://{host}.apps.re8ch.com"
         row = post("https://db-rw.re8ch.com/catalog/v1/services",
                    dict(ownerTenantRef=tenant, serviceRef=ref, name=host, endpointRef=endpoint, pricingMode="fixed"))
@@ -512,6 +593,19 @@ def userhub_message(transport, body):
             dict(name="userhub_device_key", description="Request a seven-day device key for independent owner approval within 15 minutes. Resubmit refreshes an expired request without revoking any active key. Verify signs a UserHub challenge and replaces any previous active key after approval. Revoke only on explicit instruction.",
                  inputSchema=dict(empty, properties={"action": {"type": "string", "enum": [
                      "request", "resubmit", "verify", "revoke_pending", "revoke_active"]}}, required=["action"])),
+            dict(name="catalog_lifecycle", description="Use your own slug in your active personal organization. runtime discovers tools and namespaces. " +
+                 "; ".join(action + " requires " + ", ".join(sorted(fields)) for action, fields in CATALOG_ACTIONS.items()) +
+                 ". For managed workloads replace namespace with runtime=managed and include ttlSeconds=3600 on deploy only. "
+                 "files is a map of relative paths to inline UTF-8 source. Pin image digests and check status after each change.",
+                 inputSchema=dict(empty, properties={
+                    "action": {"type": "string", "enum": list(CATALOG_ACTIONS)},
+                    "scope": {"type": "string", "enum": ["active", "re8ch", "personal"]},
+                    "files": {"type": "object", "additionalProperties": {"type": "string"}},
+                    "runtime": {"type": "string", "enum": ["managed"]},
+                    "ttlSeconds": {"type": "integer", "minimum": 60, "maximum": 3600},
+                    "port": {"type": "integer", "minimum": 1024, "maximum": 65535},
+                    **{k: {"type": "string"} for k in ("slug", "image", "expectedImage", "operationId", "namespace")}
+                 }, required=["slug", "action"])),
             dict(name="catalog_register_draft", description="Register a paused service in a verified project without changing the account organization. Does not publish or deploy.",
                  inputSchema=dict(empty, properties={"scope": {"type": "string", "enum": ["active", "re8ch", "personal"]},
                                                      "slug": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,28}[a-z0-9]$"}}, required=["slug"])),
