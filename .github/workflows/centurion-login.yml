@@ -1,6 +1,12 @@
 name: Centurion environment login
 on:
   workflow_dispatch:
+    inputs:
+      service:
+        description: Select one published tool service
+        type: choice
+        options: [eighti, tenant]
+        default: eighti
 permissions:
   contents: read
 jobs:
@@ -40,6 +46,7 @@ jobs:
           persist-credentials: false
       - name: Verify own UserHub identity and discover tenant tools
         env:
+          CENTURION_TOOL_SERVICE: ${{ inputs.service }}
           USERHUB_PASSWORD: ${{ secrets.USERHUB_PASSWORD }}
           AGENT_TOWN_AGENT_REF: centurion-${{ matrix.agent }}
           RE8CH_AGENT_USER_ID: ${{ matrix.user }}

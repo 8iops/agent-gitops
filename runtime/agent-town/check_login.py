@@ -15,16 +15,22 @@ def main():
     transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), proxy.NoRedirect())
     headers = {"Authorization": "Bearer " + token, "X-RE8CH-Tenant": "re8ch",
                "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
-    for number, method, params in [
+    eighti = os.environ.get("CENTURION_TOOL_SERVICE") == "eighti"
+    endpoint = proxy.EIGHTI_UPSTREAM if eighti else proxy.NATIVE_UPSTREAM
+    steps = [
         (1, "initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
                            "clientInfo": {"name": "centurion", "version": "1"}}),
         (None, "notifications/initialized", {}),
         (2, "tools/list", {}),
-    ]:
+    ]
+    if eighti:
+        steps.append((3, "tools/call", {"name": "oas_list_catalog", "arguments": {}}))
+    for number, method, params in steps:
+        print("Checking", method, flush=True)
         body = dict(jsonrpc="2.0", method=method, params=params)
         if number:
             body["id"] = number
-        request = urllib.request.Request(proxy.NATIVE_UPSTREAM, data=json.dumps(body).encode(), headers=headers)
+        request = urllib.request.Request(endpoint, data=json.dumps(body).encode(), headers=headers)
         with transport.open(request, timeout=25) as response:
             if response.headers.get("Mcp-Session-Id"):
                 headers["Mcp-Session-Id"] = response.headers["Mcp-Session-Id"]
@@ -42,6 +48,12 @@ def main():
                 if not isinstance(tools, list) or not tools:
                     raise SystemExit("No tools published")
                 print("Published tool count", len(tools))
+                if eighti and not any(t.get("name") == "oas_list_catalog" for t in tools):
+                    raise SystemExit("Catalog read unavailable")
+            if method == "tools/call":
+                if message["result"].get("isError") or not message["result"].get("content"):
+                    raise SystemExit("Catalog read denied")
+                print("Authenticated Catalog read succeeded")
 
 
 if __name__ == "__main__":
