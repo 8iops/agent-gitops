@@ -179,3 +179,19 @@ def test_device_seed_only_on_tool_proxy():
     assert [c["name"] for c in spec["containers"] if any(e["name"] == "CENTURION_DEVICE_KEY_ID" for e in c["env"])] == ["tenant-tools"]
     with pytest.raises(ValueError):
         render.render(DIRECTORY, {A:dict(binding(), deviceKeyId=key), B:binding()}, IMAGE)
+
+
+def test_password_environment_only_reaches_keyless_tool_proxy():
+    docs = render.render(DIRECTORY, {
+        A: dict(binding(), toolOrganization="re8ch", passwordLogin=True, deviceKeyId=str(uuid4())),
+        B: dict(binding(), toolOrganization="re8ch", passwordLogin=True),
+    }, IMAGE)
+    for doc in docs:
+        if doc["kind"] != "StatefulSet":
+            continue
+        pod = doc["spec"]["template"]["spec"]
+        refs = [(c["name"], e["valueFrom"]["secretKeyRef"])
+                for c in pod["containers"] + pod["initContainers"]
+                for e in c["env"] if e["name"] == "USERHUB_PASSWORD"]
+        assert refs == ([] if doc["metadata"]["name"] == A else [
+            ("tenant-tools", {"name": B+"-login", "key": "USERHUB_PASSWORD"})])

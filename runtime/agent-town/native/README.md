@@ -54,3 +54,16 @@ proxy proves possession to UserHub at startup and on demand before lease
 expiry. Rotation changes the Secret generation and invalidates the cache.
 The identity proof is additional to the scoped GoTrue session. It cannot be
 used as a tenant bearer or a LiteLLM credential.
+
+For a tool-authorized binding, passwordLogin enables a USERHUB_PASSWORD
+Secret key reference from <agentRef>-login on tenant-tools alone. The release
+must provision this named Secret separately. An enrolled deviceKeyId suppresses
+the password reference even if passwordLogin is true. Failed key verification
+never enters password login. The device proof still needs an authorized tool
+session. Password login requires the same unexpired session metadata and
+authorization binding. It keeps the bearer in memory and signs in again near
+expiry. Restart the tool container after rotating its environment secret.
+
+The Centurion environment login workflow checks each 8i-<agent> environment
+against its own UserHub subject and the published tenant MCP endpoint. This
+read-only check neither provisions Kubernetes Secrets nor gives a model grant.

@@ -325,3 +325,32 @@ def test_private_device_login(tmp_path, monkeypatch):
         proxy.device_login(tmp_path, key_id, RUNTIME, USER)
     assert calls[-1] == 'challenge'
     assert proxy._device_lease is None
+
+
+def test_password_login_bound_cached_and_no_device_downgrade(monkeypatch):
+    import io
+    monkeypatch.setenv("USERHUB_PASSWORD", "test-only")
+    monkeypatch.delenv("CENTURION_DEVICE_KEY_ID", raising=False)
+    monkeypatch.setattr(proxy, "_password_lease", None)
+    expiry = int(time.time()) + 300
+    claims = dict(sub=USER, iss=proxy.ISSUER, aud="authenticated", role="authenticated", exp=expiry)
+    token = "test." + encode(claims) + ".stub"
+    calls = []
+
+    class Transport:
+        def open(self, req, timeout):
+            assert req.full_url == proxy.ISSUER + "/token?grant_type=password"
+            calls.append(json.loads(req.data)["email"])
+            return io.BytesIO(json.dumps(dict(user=dict(id=USER, email="eclipse@re8ch.com"),
+                access_token=token, expires_at=expiry)).encode())
+
+    monkeypatch.setattr(proxy.urllib.request, "build_opener", lambda *a: Transport())
+    for _ in range(2):
+        assert proxy.password_login("centurion-eclipse", USER) == token
+    assert calls == ["eclipse@re8ch.com"]
+    with pytest.raises(proxy.BoundaryError):
+        proxy.password_login("centurion-aurora", USER)
+    monkeypatch.setenv("CENTURION_DEVICE_KEY_ID", RUNTIME)
+    with pytest.raises(proxy.BoundaryError):
+        proxy.password_login("centurion-eclipse", USER)
+    assert len(calls) == 2
