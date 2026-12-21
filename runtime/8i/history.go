@@ -23,9 +23,16 @@ type historyEntry struct {
 func (r *Runtime) appendHistory(ctx context.Context, req *http.Request, p Principal) (any, error) {
 	var input struct {
 		Route  string         `json:"route"`
+		Device *deviceReview  `json:"device"`
 		Events []historyEntry `json:"events"`
 	}
-	if decode(req, &input) != nil || len(input.Events) == 0 || len(input.Events) > 100 {
+	if decode(req, &input) != nil {
+		return nil, fail(400, "invalid_history")
+	}
+	if input.Device != nil && len(input.Events) == 0 {
+		return r.offerDevice(ctx, p, input.Route, *input.Device)
+	}
+	if len(input.Events) == 0 || len(input.Events) > 100 {
 		return nil, fail(400, "invalid_history")
 	}
 	for _, entry := range input.Events {
@@ -95,7 +102,7 @@ func (r *Runtime) readHistory(ctx context.Context, req *http.Request, p Principa
  FROM permitted JOIN eighti.inbox_messages m USING(tenant,route_ref) WHERE sender=$3
  ), timeline AS (
  SELECT h.occurred_at AS at,h.event_key AS key,h.entry AS item FROM permitted JOIN eighti.hive_events h USING(tenant,route_ref)
- WHERE CASE WHEN h.entry->>'event' LIKE 'inbox-%' OR h.entry->>'task'='centurion-inbox'
+ WHERE h.entry->>'kind' NOT IN ('device_offer','device_approved') AND CASE WHEN h.entry->>'event' LIKE 'inbox-%' OR h.entry->>'task'='centurion-inbox'
  THEN EXISTS (SELECT FROM mine WHERE event=h.entry->>'event')
  ELSE $4::boolean END
  UNION ALL

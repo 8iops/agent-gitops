@@ -123,3 +123,8 @@ re8ch-navigator,re8ch-footer{display:block}
  #agentPicker{margin:0}#taskIndex,#historyCount{grid-column:1/-1}
  #writeTask textarea{height:42px}
 }
+#deviceReview{width:min(92vw,640px);max-height:84vh;overflow:auto}
+#deviceReview article{padding:16px 0;border-top:1px solid #414146}
+#deviceReview code{display:block;overflow-wrap:anywhere;margin:3px 0 12px;font-size:13px}
+#deviceReview small,#deviceReview p{color:#babac2;font-size:13px;line-height:1.65}
+#deviceReview button:disabled{opacity:.65}

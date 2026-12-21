@@ -143,6 +143,7 @@ func validPrincipal(p Principal) bool {
 }
 func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 	mux.Handle("GET /docs/", docsHandler())
+	mux.Handle("POST /internal/hive/devices", r.endpoint(auth, r.reviewDevices))
 	mux.Handle("POST /internal/hive/append", r.endpoint(auth, r.appendHistory))
 	mux.Handle("POST /internal/hive/history", r.endpoint(auth, r.readHistory))
 	r.stalwartRoutes(mux, auth)

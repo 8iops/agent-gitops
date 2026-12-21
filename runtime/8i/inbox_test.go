@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPostgreSQLInbox(t *testing.T) {
@@ -84,6 +85,7 @@ func TestPostgreSQLInbox(t *testing.T) {
 	if _, err = db.Exec(`INSERT INTO eighti.inbox_grants VALUES ('re8ch','a','owner',now()+interval '1 hour')`); err != nil {
 		t.Fatal(err)
 	}
+	testDeviceReview(t, db, r)
 	const history = "/internal/hive/history"
 	const appendPath = "/internal/hive/append"
 	const page = `{"route":"a"}`
@@ -248,5 +250,47 @@ func TestCenturionInboxOrigin(t *testing.T) {
 				t.Fatalf("%s: %d", name, w.Code)
 			}
 		}
+	}
+}
+
+func testDeviceReview(t *testing.T, db *sql.DB, r *Runtime) {
+	const id = "00000000-1111-2222-3333-444444444444"
+	const route = "direct:centurion-test"
+	if _, err := db.Exec(`INSERT INTO eighti.inbox_routes VALUES ('re8ch','direct:centurion-test','00000000-1111-2222-3333-444444444444','',now()+interval '1 hour','centurion-test','agent','Test');
+ INSERT INTO eighti.inbox_grants VALUES ('re8ch','direct:centurion-test','owner',now()+interval '1 hour')`); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec(`DELETE FROM eighti.hive_events WHERE route_ref='direct:centurion-test';DELETE FROM eighti.inbox_grants WHERE route_ref='direct:centurion-test';DELETE FROM eighti.inbox_routes WHERE route_ref='direct:centurion-test'`)
+	ctx := WithHiveWorkspace(context.Background(), "re8ch")
+	d := deviceReview{id, id, id, strings.Repeat("A", 43), time.Now().Add(time.Hour), time.Now().Add(time.Minute)}
+	agent := Principal{id, "re8ch", "operator"}
+	if _, err := r.offerDevice(ctx, Principal{"wrong", "re8ch", "operator"}, route, d); err == nil {
+		t.Fatal("wrong subject")
+	}
+	if _, err := r.offerDevice(ctx, agent, route, d); err != nil {
+		t.Fatal(err)
+	}
+	d.Deadline = time.Now().Add(-time.Minute)
+	if _, err := r.offerDevice(ctx, agent, route, d); err == nil {
+		t.Fatal("expired offer accepted")
+	}
+	review := func(p Principal, body string) (any, error) {
+		return r.reviewDevices(ctx, httptest.NewRequest("POST", "/", strings.NewReader(body)), p)
+	}
+	admin := Principal{"owner", "re8ch", "admin"}
+	for _, p := range []Principal{agent, {"owner", "other", "admin"}} {
+		if _, err := review(p, "{}"); err == nil {
+			t.Fatal("wrong review scope")
+		}
+	}
+	got, err := review(admin, "{}")
+	if err != nil || len(got.([]pendingDevice)) != 1 {
+		t.Fatalf("expected one request %v %v", got, err)
+	}
+	if _, err := review(admin, `{"ref":"unknown"}`); err == nil {
+		t.Fatal("unknown request approved")
+	}
+	if _, err := review(admin, `{"publicKey":"replacement"}`); err == nil {
+		t.Fatal("key substitution")
 	}
 }

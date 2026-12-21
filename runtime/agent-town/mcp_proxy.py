@@ -389,6 +389,19 @@ def enrollment(action, submit):
         return {k: v for k, v in record.items() if k != 'seed'}
 
 
+def offer_device(transport, access, record):
+    # Never serialize the key store or any caller-supplied fields.
+    fields = ('keyId', 'subjectId', 'runtimeUID', 'publicKey', 'validUntil', 'approveBefore')
+    device = {k: record[k] for k in fields}
+    route = 'direct:' + os.environ['AGENT_TOWN_AGENT_REF']
+    request = urllib.request.Request('https://eighti.service.re8ch.com/internal/hive/append',
+        data=json.dumps(dict(route=route, device=device)).encode(),
+        headers={'Authorization': 'Bearer '+access, 'Content-Type':'application/json'})
+    with transport.open(request, timeout=10) as res:
+        if res.status != 200:
+            raise BoundaryError("review queue unavailable")
+
+
 def userhub_call(transport, name, args):
     access, _, _ = sealed_session()
 
@@ -403,7 +416,10 @@ def userhub_call(transport, name, args):
 
     rpc = "https://db-rw.re8ch.com/identity/rest/v1/rpc/"
     if name == "userhub_device_key" and isinstance(args, dict) and set(args) == {"action"}:
-        return enrollment(args["action"], lambda payload: post(rpc + "agent_key_enrollment", payload))
+        record = enrollment(args["action"], lambda payload: post(rpc + "agent_key_enrollment", payload))
+        if args["action"] == "request" and record.get("state") == "pending" and "nextStep" not in record:
+            offer_device(transport, access, record)
+        return record
 
     def contexts():
         return [dict(tenantRef=r["tenant_ref"], active=r["is_active"], role=r.get("tenant_role"))
@@ -762,6 +778,16 @@ def poll_inbox(transport):
 def sync_history(transport, known):
     route = 'direct:' + os.environ['AGENT_TOWN_AGENT_REF']
     token, _, _ = sealed_session()
+    # Retry missed publication on the existing inbox heartbeat after a restart.
+    user, uid = (os.environ[k] for k in ('RE8CH_AGENT_USER_ID','RE8CH_AGENT_RUNTIME_UID'))
+    try:
+        record = load_keys(f'centurion:v1:{user}:{uid}'.encode()).get('pending')
+        if (record and record['keyId'] not in known and
+                dt.datetime.fromisoformat(record['approveBefore']) > dt.datetime.now(dt.timezone.utc)):
+            offer_device(transport, token, record)
+            known.add(record['keyId'])
+    except Exception as exc:
+        print("device review deferred", type(exc).__name__, flush=True)
     batch = []
     def flush():
         if not batch:

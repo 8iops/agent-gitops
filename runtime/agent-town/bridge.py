@@ -161,6 +161,13 @@ class AppServer:
         else:
             raise ValueError('unreviewed official runtime entrypoint')
         command += ['--listen', 'stdio://', '-c', 'shell_environment_policy.inherit="none"', '-c', 'shell_environment_policy.set.PATH="/opt/agent-checks/bin:/opt/codex-cli-0.174.0/bin:/opt/codex-cli-0.174.0/codex-path:/opt/codex/bin:/opt/codex/codex-path:/usr/bin:/bin"']
+        if os.getenv("CENTURION_NATIVE") == "1":
+            # Keep inherit=none. Only pass the reviewed credential-free cluster proxy.
+            proxy = os.environ.get("HTTPS_PROXY")
+            if proxy == "http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891":
+                for key, value in (("HTTPS_PROXY",proxy),("https_proxy",proxy),
+                                   ("NO_PROXY","localhost,127.0.0.1,::1,.svc,.cluster.local")):
+                    command += ["-c", "shell_environment_policy.set." + key + "=" + json.dumps(value)]
         if model_auth() == 'chatgpt-account':
             chatgpt_account_ready()
             command += ['-c', 'forced_login_method="chatgpt"']

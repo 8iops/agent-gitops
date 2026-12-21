@@ -88,6 +88,8 @@ function render(){
   $('multi').disabled=sending;
   updateWorkspace();
   $('login').hidden=!!data || typeof $('navigator').setWorkspaceDirectory==='function';
+  $('devices').hidden=!data?.deviceReview;
+  if(!data?.deviceReview && $('deviceReview').open)$('deviceReview').close();
   $('logout').hidden=!data;
   $('org').textContent=data?.organizationRef || 'Centurion';
   $('stat').textContent=data ? roster.filter(enabled).length+' / 10 可发消息':'';
@@ -413,3 +415,54 @@ $('exportHistory').onclick=()=>{
   const file=new Blob([JSON.stringify({organization:data.organizationRef,agent:archiveAgent,exportedAt:new Date().toISOString(),events:archiveEvents},null,2)],{type:'application/json'});
   const a=el('a');a.href=URL.createObjectURL(file);a.download=archiveAgent+'-history.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 };
+
+let reviewVersion=0;
+const reviewDialog=$('deviceReview');
+reviewDialog.onclose=()=>{
+  reviewVersion++;
+  $('deviceList').replaceChildren();
+  $('deviceNotice').textContent='';
+};
+$('closeDevices').onclick=()=>reviewDialog.close();
+$('devices').onclick=()=>{reviewDialog.showModal();loadDevices()};
+$('reloadDevices').onclick=()=>loadDevices();
+async function loadDevices(){
+  const version=++reviewVersion, list=$('deviceList'), note=$('deviceNotice');
+  list.replaceChildren();
+  note.textContent='正在获取申请…';
+  try{
+    const entries=await api('devices',{});
+    if(version!==reviewVersion||!reviewDialog.open)return;
+    note.textContent=entries.length?'待核对 · '+entries.length:'暂无有效申请。申请提交后 15 分钟内可以批准。';
+    for(const {route:ref,ref:digest,device:d} of entries){
+      const card=el('article'), title=nameFor(ref)||ref;
+      const button=el('button','gold','批准此设备');
+      const status=el('p');
+      status.setAttribute('role','status');
+      card.append(el('h3','',title),el('p','','审批截止 '+fullTime(d.approveBefore)+' · 有效至 '+fullTime(d.validUntil)));
+      for(const [label,value] of [['账号',d.subjectId],['运行实例',d.runtimeUID],['设备',d.keyId],['Ed25519 公钥',d.publicKey]]){
+        card.append(el('small','',label),el('code','',value));
+      }
+      card.append(button,status);
+      list.append(card);
+      button.onclick=async()=>{
+        if(!data?.deviceReview||version!==reviewVersion)return;
+        if(Date.now()>=Date.parse(d.approveBefore)){
+          button.disabled=true;status.textContent='申请已过期，请让 Agent 重新申请。';return;
+        }
+        if(!confirm('批准 '+title+' 的设备？\n公钥 '+d.publicKey+'\n有效至 '+fullTime(d.validUntil)))return;
+        button.disabled=true;
+        status.textContent='等待 UserHub 确认…';
+        try{
+          const result=await api('devices',{ref:digest});
+          if(result.approved!==digest)throw Error();
+          status.textContent='UserHub 已批准，等待 Agent 签名验证。';
+          button.textContent='已批准';
+        }catch(e){
+          status.textContent=e.message==='HTTP 403'?'UserHub 未授权，请使用独立的组织所有者账号。':
+            e.message==='HTTP 409'?'申请已变更或过期，请刷新。':'未确认审批结果，请先核对 UserHub 状态。';
+        }
+      };
+    }
+  }catch(e){if(version===reviewVersion)note.textContent='读取失败 · '+e.message}
+}
