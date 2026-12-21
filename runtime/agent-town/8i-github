@@ -1,0 +1,35 @@
+#!/usr/bin/python3
+"""Request a repository-scoped installation credential for one invocation."""
+import http.client
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+write = args[:1] == ["--write"]
+if write:
+    args.pop(0)
+if args != ["list"] and (len(args) < 3 or args[1] not in ("git", "gh")):
+    sys.exit("Usage: 8i-github list | 8i-github [--write] OWNER/REPO git|gh ARG...")
+repo = "" if args == ["list"] else args[0]
+try:
+    conn = http.client.HTTPConnection("127.0.0.1", 8768, timeout=90)
+    conn.request("POST", "/", json.dumps(dict(repository=repo, write=write)), {"X-Centurion": "github"})
+    response = conn.getresponse()
+    if response.status != 200:
+        sys.exit(f"GitHub broker HTTP {response.status}: check installation and repository permissions")
+    value = json.load(response)
+except OSError:
+    sys.exit("GitHub broker unavailable: check App signer and organization binding")
+if not repo:
+    print(json.dumps(value, indent=2))
+    sys.exit()
+if args[1] == "gh":
+    os.environ.update(GH_TOKEN=value["token"], GH_HOST="github.com", GH_REPO=repo)
+else:
+    os.environ.update(GIT_CONFIG_COUNT="3", GIT_CONFIG_KEY_0="credential.helper", GIT_CONFIG_VALUE_0="",
+                      GIT_CONFIG_KEY_1="credential.https://github.com.helper",
+                      GIT_CONFIG_VALUE_1='!f() { if [ "$1" = get ]; then printf "username=x-access-token\\npassword=%s\\n" "$INSTALLATION_TOKEN"; fi; }; f',
+                      GIT_CONFIG_KEY_2="credential.useHttpPath", GIT_CONFIG_VALUE_2="true",
+                      INSTALLATION_TOKEN=value["token"], GIT_TERMINAL_PROMPT="0")
+os.execv("/usr/bin/" + args[1], args[1:])

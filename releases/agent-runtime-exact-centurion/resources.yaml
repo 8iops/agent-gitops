@@ -104,6 +104,18 @@ spec:
           value: userhub
         - name: CENTURION_SOURCE_REVISION
           value: e961a16b6b90edc19ff078168c32c6e7314e7126
+        - name: GITHUB_APP_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_SIGNING_PEM
+              optional: true
+        - name: GITHUB_APP_ORG_IDS
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_ORG_IDS
+              optional: true
         - name: USERHUB_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -240,6 +252,18 @@ spec:
           value: userhub
         - name: CENTURION_SOURCE_REVISION
           value: e961a16b6b90edc19ff078168c32c6e7314e7126
+        - name: GITHUB_APP_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_SIGNING_PEM
+              optional: true
+        - name: GITHUB_APP_ORG_IDS
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_ORG_IDS
+              optional: true
         - name: USERHUB_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -376,6 +400,18 @@ spec:
           value: userhub
         - name: CENTURION_SOURCE_REVISION
           value: e961a16b6b90edc19ff078168c32c6e7314e7126
+        - name: GITHUB_APP_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_SIGNING_PEM
+              optional: true
+        - name: GITHUB_APP_ORG_IDS
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_ORG_IDS
+              optional: true
         - name: USERHUB_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -512,6 +548,18 @@ spec:
           value: userhub
         - name: CENTURION_SOURCE_REVISION
           value: e961a16b6b90edc19ff078168c32c6e7314e7126
+        - name: GITHUB_APP_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_SIGNING_PEM
+              optional: true
+        - name: GITHUB_APP_ORG_IDS
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_ORG_IDS
+              optional: true
         - name: USERHUB_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -648,6 +696,18 @@ spec:
           value: userhub
         - name: CENTURION_SOURCE_REVISION
           value: e961a16b6b90edc19ff078168c32c6e7314e7126
+        - name: GITHUB_APP_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_SIGNING_PEM
+              optional: true
+        - name: GITHUB_APP_ORG_IDS
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_ORG_IDS
+              optional: true
         - name: USERHUB_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -784,6 +844,18 @@ spec:
           value: userhub
         - name: CENTURION_SOURCE_REVISION
           value: e961a16b6b90edc19ff078168c32c6e7314e7126
+        - name: GITHUB_APP_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_SIGNING_PEM
+              optional: true
+        - name: GITHUB_APP_ORG_IDS
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_ORG_IDS
+              optional: true
         - name: USERHUB_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -920,6 +992,18 @@ spec:
           value: userhub
         - name: CENTURION_SOURCE_REVISION
           value: e961a16b6b90edc19ff078168c32c6e7314e7126
+        - name: GITHUB_APP_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_SIGNING_PEM
+              optional: true
+        - name: GITHUB_APP_ORG_IDS
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_ORG_IDS
+              optional: true
         - name: USERHUB_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -1056,6 +1140,18 @@ spec:
           value: userhub
         - name: CENTURION_SOURCE_REVISION
           value: e961a16b6b90edc19ff078168c32c6e7314e7126
+        - name: GITHUB_APP_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_SIGNING_PEM
+              optional: true
+        - name: GITHUB_APP_ORG_IDS
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_ORG_IDS
+              optional: true
         - name: USERHUB_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -1192,6 +1288,18 @@ spec:
           value: userhub
         - name: CENTURION_SOURCE_REVISION
           value: e961a16b6b90edc19ff078168c32c6e7314e7126
+        - name: GITHUB_APP_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_SIGNING_PEM
+              optional: true
+        - name: GITHUB_APP_ORG_IDS
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_ORG_IDS
+              optional: true
         - name: USERHUB_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -1328,6 +1436,18 @@ spec:
           value: userhub
         - name: CENTURION_SOURCE_REVISION
           value: e961a16b6b90edc19ff078168c32c6e7314e7126
+        - name: GITHUB_APP_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_SIGNING_PEM
+              optional: true
+        - name: GITHUB_APP_ORG_IDS
+          valueFrom:
+            secretKeyRef:
+              name: centurion-github
+              key: GITHUB_APP_ORG_IDS
+              optional: true
         - name: USERHUB_PASSWORD
           valueFrom:
             secretKeyRef:
