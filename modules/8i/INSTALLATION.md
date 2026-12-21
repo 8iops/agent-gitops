@@ -121,8 +121,8 @@ reviewed artifact profile remains unqualified even when its schema is supported.
 ## Promoted artifact and evidence scope
 
 The runtime lock and both installation examples use the immutable image from
-[release 50811922653](https://github.com/8iops/agent-gitops/actions/runs/50811922653),
-built from `518c5d49b289d29d1822e004573c5a5ad2d8966c`. The release records
+[release 50820377061](https://github.com/8iops/agent-gitops/actions/runs/50820377061),
+built from `adb7a09e38f1ce08d7bf7b38403b9d32b2ff0454`. The release records
 the index digest and its Linux amd64 and arm64 children. The contract covers
 31 core operations, 21 provider operations and custody snapshot version 1.
 
@@ -146,6 +146,7 @@ default privileges as well as direct grants.
 | 006_inbox.sql | SELECT on `inbox_routes` and `inbox_grants`. SELECT and INSERT on `inbox_messages`, with UPDATE restricted to `acked_at`. | Bind the tenant, recipient, agent, label and expiry to an immutable route. Grant each sender a separate expiry. |
 | 007_delegated_reads.sql | SELECT on `active_read_grants`. INSERT only on `delegated_read_usage`. | Replace the deny-all view with an approved live projection before enabling delegated reads. RE8CH requires an identity-gitops Billing supplier Job for the projection. Keep billing grants separate. |
 | 008_hive.sql | SELECT, INSERT and UPDATE on `hive_presence` and `hive_turns`. | Requires inbox routes and scoped sender grants. |
+| 009_history.sql | SELECT and INSERT on `hive_events`. | Retains authorized task timelines. Agent routes and sender grants must remain valid. |
 
 Direct Agent routes use kind `agent` and an empty `thread_ref`. A `thread`
 route requires a verified thread binding. Expire old routes before replacing
