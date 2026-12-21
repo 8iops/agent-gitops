@@ -455,7 +455,11 @@ def test_idle_inbox_and_receipt_order(monkeypatch, outcome):
     class Client:
         def open(self, request, timeout):
             calls.append(request.full_url.split("/")[-1])
-            if calls[-1] == "event":
+            if calls[-1] == "report":
+                state = json.loads(request.data)["state"]
+                calls[-1] = state
+                result = {"result": {"accepted": True}}
+            elif calls[-1] == "event":
                 assert request.get_header("Authorization") is None
                 data = json.loads(request.data)
                 assert data["task_ref"] == "centurion-inbox"
@@ -467,7 +471,7 @@ def test_idle_inbox_and_receipt_order(monkeypatch, outcome):
                 result = {"operationId": "op", "result": {"messages": messages}}
             return io.BytesIO(json.dumps(result).encode())
     assert proxy.poll_inbox(Client()) == outcome
-    assert calls == {"idle": ["list"], "deferred": ["list", "event"], "delivered": ["list", "event", "ack"]}[outcome]
+    assert calls == {"idle": ["list", "idle"], "deferred": ["list", "working", "event", "deferred"], "delivered": ["list", "working", "event", "completed", "ack"]}[outcome]
 
 
 def test_userhub_discovery_before_login(monkeypatch):

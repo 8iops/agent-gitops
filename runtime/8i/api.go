@@ -147,6 +147,8 @@ func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 	r.connectionRoutes(mux, auth)
 	r.presenceRoutes(mux, auth)
 	r.inboxRoutes(mux, auth)
+	mux.Handle("GET /v1/hive/context", r.endpoint(auth, r.hiveContext))
+	mux.Handle("POST /v1/hive/report", r.endpoint(auth, r.hiveReport))
 	r.activityRoutes(mux, auth)
 	mux.Handle("POST /v1/meta/operations", r.endpoint(r.metaAuthenticator(auth), r.metaOperation))
 	r.catalogLifecycleRoutes(mux, auth)
