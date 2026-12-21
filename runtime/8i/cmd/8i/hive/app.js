@@ -225,6 +225,8 @@ async function refresh(){
       if(mode==='catalog')catalog=result;else directory=result;
     }
     render();
+    if(!$('archive').open)restoreTask();
+    else if(!enabled(archiveAgent))$('archive').close();
   }catch(e){if(e.message!=='请登录')$('sync').textContent='刷新失败 · '+e.message}
   finally{busy=false;if(rev!==epoch&&!data&&workspace)refresh()}
 }
@@ -282,9 +284,15 @@ const eventLabels={message:'你的消息',request:'任务请求',task_started:'�
 const taskTitle=t=>({'centurion-inbox':'收件箱对话','centurion-onboarding':'身份与工具接入'}[t]||t);
 const fullTime=t=>new Date(t).toLocaleString('zh-CN',{hour12:false});
 function resetHistory(){
-  historyEpoch++;archiveEvents=[];activeTask='';
+  renderedTask='';historyEpoch++;archiveEvents=[];activeTask='';
   $('taskIndex').replaceChildren();$('timeline').replaceChildren();
   $('historyQuery').value='';$('historyCount').textContent='';$('exportHistory').disabled=true;
+}
+let renderedTask='', searchTimer;
+const searchText=new WeakMap();
+function searchable(e){
+  if(!searchText.has(e))searchText.set(e,JSON.stringify(e).toLowerCase());
+  return searchText.get(e);
 }
 function historyIndex(){
   const tasks=new Map(), query=$('historyQuery').value.trim().toLowerCase();
@@ -292,20 +300,23 @@ function historyIndex(){
     if(!tasks.has(e.event))tasks.set(e.event,[]);
     tasks.get(e.event).push(e);
   }
-  const matches=[...tasks].filter(([,items])=>!query||[taskTitle(items[0].task),JSON.stringify(items)].join(' ').toLowerCase().includes(query));
+  const matches=[...tasks].filter(([,items])=>!query||taskTitle(items[0].task).includes(query)||items.some(e=>searchable(e).includes(query)));
   $('historyCount').textContent=matches.length+' / '+tasks.size+' 项任务 · '+archiveEvents.length+' 条记录';
   if(!matches.some(([id])=>id===activeTask))activeTask=matches[0]?.[0]||'';
   const list=$('taskIndex');list.replaceChildren();
-  const panel=$('timeline');panel.replaceChildren();panel.scrollTop=0;
+  const panel=$('timeline'), redraw=!activeTask||renderedTask!==activeTask;
+  if(redraw){panel.replaceChildren();panel.scrollTop=0}
+  renderedTask=activeTask;
+  if(activeTask)history.replaceState(history.state,'','#thread/'+archiveAgent+'/'+encodeURIComponent(activeTask));
   if(!matches.length)panel.append(el('p','empty',query?'没有匹配的历史记录':'尚无可见任务。历史记录随收件检查同步。'));
   for(const [id,items] of matches){
     const first=items[0], cp=items.find(e=>e.kind==='checkpoint')?.data;
-    const title=taskTitle(first.task),status=cp?.task_result||cp?.status||items.find(e=>e.kind==='message')?.data.state||eventLabels[first.kind];
+    const title=taskTitle(first.task),status=[cp?.turn_status||cp?.status,cp?.task_result==='UNKNOWN'?'未标注结果':cp?.task_result].filter(Boolean).join(' · ')||items.find(e=>e.kind==='message')?.data.state||eventLabels[first.kind];
     const b=el('button','taskLink');
     b.setAttribute('aria-pressed',String(id===activeTask));
     b.append(el('b','',title),el('small','',stamp(first.at)+' · '+status),el('span','',items.find(x=>['request','message'].includes(x.kind))?.data.text||id));
     b.onclick=()=>{activeTask=id;historyIndex()};list.append(b);
-    if(id!==activeTask)continue;
+    if(id!==activeTask||!redraw)continue;
     const rows=[...items].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.seq-b.seq||a.part-b.part);
     const thread=items.find(x=>x.thread);
     const usage=items.filter(x=>x.kind==='usage').reduce((n,x)=>n+(x.data.total_tokens||0),0);
@@ -324,19 +335,25 @@ function historyIndex(){
       if(e.kind==='checkpoint')label+=' · '+[d.status,d.task_result].filter(Boolean).join(' / ');
       if(e.kind==='task_complete'&&d.duration_ms!=null)label+=' · '+(d.duration_ms/1000).toFixed(1)+' s';
       row.append(el(compact?'summary':'small','',fullTime(e.at)+'   '+label));
-      if(compact)row.append(el('pre','',JSON.stringify({turn:e.turn,...d},null,2)));
+      if(compact){
+        if(d.type==='Plan'&&d.text){row.append(el('p','',d.text));row.open=true}
+        row.ontoggle=()=>{
+          if(row.open&&!row.querySelector('pre'))row.append(el('pre','',JSON.stringify({turn:e.turn,...d},null,2)));
+        };
+      }
       else if(d.text)row.append(el('p','',d.text));
       if(e.kind==='message'&&d.reply&&!items.some(x=>x.kind==='final_answer'))row.append(el('p','',d.reply));
       panel.append(row);
     }
   }
 }
-async function loadHistory(){
+async function loadHistory(target='',scroll=0){
   const ref=route(archiveAgent)?.routeRef;
   if(!ref)return;
   resetHistory();
+  activeTask=target;
   const version=historyEpoch;
-  $('archiveTitle').textContent=archiveAgent+' · 任务历史';
+  $('archiveTitle').textContent=archiveAgent+' / 工作台';
   $('historyCount').textContent='正在读取历史…';
   let next=null;
   try{
@@ -345,16 +362,53 @@ async function loadHistory(){
       if(version!==historyEpoch)return;
       archiveEvents.push(...page.events);
       next=page.next;
+      if(next&&!target&&!renderedTask&&archiveEvents.length)historyIndex();
       $('historyCount').textContent='已读取 '+archiveEvents.length+' 条记录…';
     }while(next);
-    historyIndex();$('exportHistory').disabled=!archiveEvents.length;
+    if(target&&!archiveEvents.some(e=>e.event===target)){
+      $('historyCount').textContent='当前工作空间中找不到该任务';
+      $('timeline').append(el('p','warning','请检查链接或选择其他成员。'));
+      return;
+    }
+    renderedTask='';
+    const position=target?scroll:$('timeline').scrollTop;
+    historyIndex();
+    if(!target||target===activeTask)$('timeline').scrollTop=position;
+    $('taskIndex').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});
+    $('exportHistory').disabled=!archiveEvents.length;
   }catch(e){if(version===historyEpoch)$('historyCount').textContent='加载未完成，请刷新重试 · '+e.message}
 }
-$('openHistory').onclick=()=>{archiveAgent=[...selected][0];$('archive').showModal();loadHistory()};
-$('reloadHistory').onclick=loadHistory;
+const editor=document.querySelector('.composer'), notice=$('notice');
+function openDesk(agent,target=''){
+  if(!roster.includes(agent)||!enabled(agent)||sending)return;
+  archiveAgent=agent;
+  multi=false;selected=new Set([agent]);render();
+  $('agentPicker').replaceChildren(...roster.filter(enabled).map(n=>new Option(n,n,false,n===agent)));
+  $('writeTask').append(notice,editor);
+  $('body').placeholder='向 '+agent+' 发送新任务（独立会话）';
+  if(!$('archive').open)$('archive').showModal();
+  loadHistory(target);
+}
+function restoreTask(){
+  const [,agent,id]=location.hash.match(/^#thread\/([A-Za-z]+)\/([^/]+)$/)||[];
+  if(agent&&!$('body').value){
+    try{openDesk(agent,decodeURIComponent(id))}catch{}
+  }
+}
+$('agentPicker').onchange=e=>{
+  if(sending||$('body').value){e.target.value=archiveAgent;notice.textContent='请先完成当前消息';return}
+  notice.textContent='';openDesk(e.target.value);
+};
+$('openHistory').onclick=()=>openDesk([...selected][0]);
+$('reloadHistory').onclick=()=>loadHistory(activeTask,$('timeline').scrollTop);
 $('closeHistory').onclick=()=>$('archive').close();
-$('archive').onclose=resetHistory;
-$('historyQuery').oninput=historyIndex;
+$('archive').onclose=()=>{
+  document.querySelector('.panel').append(notice,editor);
+  $('body').placeholder='输入消息…';
+  if(location.hash.startsWith('#thread/'))history.replaceState(history.state,'',location.pathname+location.search);
+  clearTimeout(searchTimer);resetHistory();
+};
+$('historyQuery').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(historyIndex,150)};
 $('exportHistory').onclick=()=>{
   const file=new Blob([JSON.stringify({organization:data.organizationRef,agent:archiveAgent,exportedAt:new Date().toISOString(),events:archiveEvents},null,2)],{type:'application/json'});
   const a=el('a');a.href=URL.createObjectURL(file);a.download=archiveAgent+'-history.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
