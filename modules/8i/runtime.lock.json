@@ -1,8 +1,8 @@
 {
   "runtimeArtifact": {
-    "image": "ghcr.io/8iops/8i-runtime@sha256:67c63ec62512b8da0f63467493ea71074641dfd16fdf3be3b9a736913b478a47",
+    "image": "ghcr.io/8iops/8i-runtime@sha256:b1d7546356fa676a30a0aa4b0a747efa300101a4cc3babde2f712ca19a2ab1ec",
     "producerRepository": "8iops/agent-gitops",
-    "sourceRevision": "d61bd71740edbbd407d0cdbfd256e8335dc9beb9"
+    "sourceRevision": "6629f331f5ad998263b1bdc316aa2d065f497576"
   },
   "producerRepository": "8iops/agent-gitops",
   "runtimeInterface": {
@@ -29,7 +29,8 @@
       "003_catalog.sql",
       "004_meta.sql",
       "005_activity.sql",
-      "006_inbox.sql"
+      "006_inbox.sql",
+      "008_hive.sql"
     ],
     "openAPIContracts": {
       "core": {
@@ -56,12 +57,12 @@
   "artifactVerification": {
     "verified": true,
     "method": "gh attestation verify",
-    "subjectDigest": "sha256:67c63ec62512b8da0f63467493ea71074641dfd16fdf3be3b9a736913b478a47",
-    "sourceRevision": "d61bd71740edbbd407d0cdbfd256e8335dc9beb9",
+    "subjectDigest": "sha256:b1d7546356fa676a30a0aa4b0a747efa300101a4cc3babde2f712ca19a2ab1ec",
+    "sourceRevision": "6629f331f5ad998263b1bdc316aa2d065f497576",
     "signerWorkflow": "8iops/agent-gitops/.github/workflows/8i-runtime-release.yml",
     "sourceRef": "refs/heads/main",
     "scope": "Reviewed release-time provenance and exact two-platform manifest verified; CLI checks locked consistency and does not verify OCI online on every installation",
-    "verificationRun": "https://github.com/8iops/agent-gitops/actions/runs/50410379973"
+    "verificationRun": "https://github.com/8iops/agent-gitops/actions/runs/50803820203"
   },
   "installationProfiles": {
     "core": {
@@ -89,14 +90,14 @@
   },
   "platformQualification": {
     "linux/amd64": {
-      "manifestDigest": "sha256:247ad7a63e39576abf09413963c772b90cd5a16f9a54569b93201246fc0bafce",
+      "manifestDigest": "sha256:358dab91f9c791d511a28d527b6d639058fc7d1e9ef5efc62dcc117518067bb4",
       "artifactVerified": true,
       "publishedContainerExecutionVerified": false,
       "acceptanceScope": "Attested index and platform descriptor verified. Execution of this image requires separate customer acceptance.",
       "postInstallAcceptanceRequired": true
     },
     "linux/arm64": {
-      "manifestDigest": "sha256:bd543f6061b90137d0aeb817fff84b40d415185dbce514c3da418386b58b0327",
+      "manifestDigest": "sha256:d4d0a4e89101555e17419269b589902cb4bd49c9dccc84840c77e725f4c030d3",
       "artifactVerified": true,
       "publishedContainerExecutionVerified": false,
       "acceptanceScope": "Attested index and platform descriptor verified. Execution of this image requires separate customer acceptance.",
