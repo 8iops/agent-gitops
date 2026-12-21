@@ -196,6 +196,9 @@ class AppServer:
                 directory = os.getenv('CENTURION_TOOL_SERVICE') in ('product', 'eighti')
                 servers = 're8ch_tenant={url="http://127.0.0.1:8766/mcp-tenant",required=' + ('false' if directory else 'true') + '}'
                 if directory:
+                    from mcp_proxy import DIRECTORY_READS
+                    reads = DIRECTORY_READS[os.environ["CENTURION_TOOL_SERVICE"]]
+                    servers = servers[:-1] + ',enabled_tools=' + json.dumps(reads) + '}'
                     servers += (',userhub={url="http://127.0.0.1:8766/mcp-org",required=false,'
                                 'enabled_tools=["tenant_organization_context_list","userhub_device_key","tenant_organization_context_select","eighti_inbox_count","catalog_register_draft"]}')
                 command += ['-c', 'mcp_servers={' + servers + '}']

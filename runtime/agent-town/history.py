@@ -61,6 +61,12 @@ def project(row, task):
         data['exitCode'] = item['exit_code']
     if all(type(q.get(k)) is int for k in ('completed_at_ms','started_at_ms')):
         data['duration_ms'] = q['completed_at_ms'] - q['started_at_ms']
+    else:
+        duration = item.get('duration')
+        if (isinstance(duration, dict) and type(duration.get('secs')) is int
+                and type(duration.get('nanos')) is int and 0 <= duration['nanos'] < 10**9
+                and 0 <= duration['secs'] <= 86400):
+            data['duration_ms'] = duration['secs'] * 1000 + duration['nanos'] // 10**6
     return 'tool', data
 
 
