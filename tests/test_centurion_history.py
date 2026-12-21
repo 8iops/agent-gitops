@@ -1,0 +1,28 @@
+from pathlib import Path
+import hashlib
+import json
+import runpy
+
+events = runpy.run_path(str(Path(__file__).resolve().parents[1] / "runtime/agent-town/history.py"))["events"]
+
+
+def test_retained_archive_excludes_private_items_and_marks_corrupt_records(tmp_path):
+    records = tmp_path / 'event-checkpoints'
+    records.mkdir()
+    archive = tmp_path / 'archived_sessions'
+    archive.mkdir()
+    (records / (hashlib.sha256(b'task').hexdigest()+'.json')).write_text(json.dumps(
+        dict(event_id='task', task_ref='centurion-onboarding', thread_id='thread', status='completed')))
+    rows = [dict(type='session_meta', payload=dict(id='thread'))]
+    for item in [dict(type='Reasoning',raw_content='private'),dict(type='McpToolCall',tool='lookup',arguments='private',result='private'),
+                 dict(type='AgentMessage',phase='final_answer',content=[dict(text='ok'*7000)]),
+                 dict(type='AgentMessage',phase='commentary',content=[dict(text='password: private')])]:
+        rows.append(dict(type='event_msg', timestamp='2026-12-21T10:00:00Z',
+                         payload=dict(type='item_completed',item=item,turn_id='turn')))
+    (archive/'test.jsonl').write_text('\n'.join(map(json.dumps,rows))+'\ntruncated')
+    output=list(events(tmp_path))
+    assert output==list(events(tmp_path))
+    assert 'private' not in json.dumps(output)
+    assert output[0]['data']['tool']=='lookup'
+    assert ''.join(row['data']['text'] for row in output if row['kind']=='final_answer')=='ok'*7000
+    assert output[-1]['data']['unreadable']==1

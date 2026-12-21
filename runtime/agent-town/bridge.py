@@ -533,6 +533,15 @@ def probe_rpc(deadline):
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == '/history' and os.getenv('CENTURION_NATIVE') == '1':
+            from history import events
+            self.send_response(200)
+            self.send_header('Content-Type','application/x-ndjson')
+            self.send_header('Cache-Control','no-store')
+            self.end_headers()
+            for entry in events(os.environ['CODEX_HOME']):
+                self.wfile.write(json.dumps(entry,ensure_ascii=False,sort_keys=True).encode()+b'\n')
+            return
         if self.path != '/healthz':
             self.send_error(404)
             return

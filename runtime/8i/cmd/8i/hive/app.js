@@ -98,6 +98,7 @@ function render(){
     b.querySelector('.dot').replaceWith(dot(n));
   }
   const n=[...selected][0];
+  $('openHistory').disabled=selected.size!==1||!enabled(n);
   const topic=$('topic');topic.replaceChildren();
   if(selected.size===1) topic.append(icon(n),el('span','',n),el('small','',!data?'未登录':!enabled(n)?'未获授权':state(n)==='work'?'处理中':state(n)==='on'?'已签到':'未确认'));
   else topic.append(el('span','',selected.size?'群发 · '+selected.size+' 位':'选择成员'));
@@ -158,7 +159,7 @@ function renderFeed(){
         a.append(el('small','',name+' · '+stamp(m.updatedAt)),document.createTextNode(m.reply));f.append(a);
       }
     }
-    if(!msgs.length)explain(f,'开始对话','每位成员约每 5 分钟检查一次收件箱。你发出的消息与回复只在自己的对话中显示。');
+    if(!msgs.length)explain(f,'开始对话','点击「任务历史」查看已有的执行记录。每位成员约每 5 分钟检查一次收件箱。你发出的消息与回复只在自己的对话中显示。');
   }
   f.scrollTop=bottom||f.dataset.key!==key ? f.scrollHeight : old;f.dataset.key=key;
 }
@@ -189,6 +190,7 @@ function renderList(){
   if(!list.children.length)explain(list,'没有匹配项','尝试其他名称或检查当前组织。');
 }
 function clear(){
+  $('archive').close();resetHistory();
   epoch++;data=directory=catalog=null;failed=[];$('body').value='';$('notice').textContent='';$('confirm').close();
   $('records').replaceChildren();$('preview').textContent='';$('sync').textContent='公开预览 · 登录后查看实时状态';render();
 }
@@ -214,7 +216,7 @@ async function refresh(){
     if(rev!==epoch)return;
     if(data && data.organizationRef!==ctx.organizationRef){clear();return}
     data=ctx;workspace=ctx.organizationRef;
-    $('sync').textContent='最近 100 条 · '+new Date().toLocaleTimeString('zh-CN')+' 更新';
+    $('sync').textContent='最近 100 条对话 · '+new Date().toLocaleTimeString('zh-CN')+' 更新';
     if(view!=='map'){
       const mode=view;
       const result=await api(mode);
@@ -274,3 +276,86 @@ fetch('/hive/portraits.json').then(r=>r.json()).then(p=>{
   portraits=p;build();render();refresh();
   if(!preview){setInterval(()=>{if(data)refresh()},20000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})}
 });
+
+let historyEpoch=0, archiveEvents=[], activeTask='', archiveAgent='';
+const eventLabels={message:'你的消息',request:'任务请求',task_started:'开始执行',commentary:'进度更新',final_answer:'最终回复',tool:'工具',usage:'模型用量',task_complete:'执行结束',turn_aborted:'执行中断',checkpoint:'任务状态'};
+const taskTitle=t=>({'centurion-inbox':'收件箱对话','centurion-onboarding':'身份与工具接入'}[t]||t);
+const fullTime=t=>new Date(t).toLocaleString('zh-CN',{hour12:false});
+function resetHistory(){
+  historyEpoch++;archiveEvents=[];activeTask='';
+  $('taskIndex').replaceChildren();$('timeline').replaceChildren();
+  $('historyQuery').value='';$('historyCount').textContent='';$('exportHistory').disabled=true;
+}
+function historyIndex(){
+  const tasks=new Map(), query=$('historyQuery').value.trim().toLowerCase();
+  for(const e of archiveEvents){
+    if(!tasks.has(e.event))tasks.set(e.event,[]);
+    tasks.get(e.event).push(e);
+  }
+  const matches=[...tasks].filter(([,items])=>!query||[taskTitle(items[0].task),JSON.stringify(items)].join(' ').toLowerCase().includes(query));
+  $('historyCount').textContent=matches.length+' / '+tasks.size+' 项任务 · '+archiveEvents.length+' 条记录';
+  if(!matches.some(([id])=>id===activeTask))activeTask=matches[0]?.[0]||'';
+  const list=$('taskIndex');list.replaceChildren();
+  const panel=$('timeline');panel.replaceChildren();panel.scrollTop=0;
+  if(!matches.length)panel.append(el('p','empty',query?'没有匹配的历史记录':'尚无可见任务。历史记录随收件检查同步。'));
+  for(const [id,items] of matches){
+    const first=items[0], cp=items.find(e=>e.kind==='checkpoint')?.data;
+    const title=taskTitle(first.task),status=cp?.task_result||cp?.status||items.find(e=>e.kind==='message')?.data.state||eventLabels[first.kind];
+    const b=el('button','taskLink');
+    b.setAttribute('aria-pressed',String(id===activeTask));
+    b.append(el('b','',title),el('small','',stamp(first.at)+' · '+status),el('span','',items.find(x=>['request','message'].includes(x.kind))?.data.text||id));
+    b.onclick=()=>{activeTask=id;historyIndex()};list.append(b);
+    if(id!==activeTask)continue;
+    const rows=[...items].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.seq-b.seq||a.part-b.part);
+    const thread=items.find(x=>x.thread);
+    const usage=items.filter(x=>x.kind==='usage').reduce((n,x)=>n+(x.data.total_tokens||0),0);
+    panel.append(el('div','mono eyebrow',fullTime(rows[0].at)),el('h2','',title+' · '+status),
+      el('p','metrics',[thread?.model,items.filter(x=>x.kind==='tool').length+' 次工具调用',usage.toLocaleString()+' tokens'].filter(Boolean).join('   /   ')));
+    const meta=el('details','meta');
+    meta.append(el('summary','','任务标识与校验信息'),el('pre','',JSON.stringify({event:id,thread:thread?.thread,checkpoint:cp},null,2)));panel.append(meta);
+    if(cp?.missingRollout||cp?.unreadable)panel.append(el('p','warning','部分源记录缺失或无法读取，详见校验信息。'));
+    for(const e of rows){
+      const d=e.data;
+      const compact=['usage','tool','checkpoint'].includes(e.kind);
+      const row=el(compact?'details':'section','historyItem '+e.kind);
+      let label=eventLabels[e.kind]||e.kind;
+      if(e.kind==='tool')label=[d.server,d.tool||d.type,d.status,d.exitCode!=null?'exit '+d.exitCode:'',d.duration_ms!=null?d.duration_ms+' ms':''].filter(Boolean).join(' · ');
+      if(e.kind==='usage')label+=' · '+d.total_tokens+' tokens';
+      if(e.kind==='checkpoint')label+=' · '+[d.status,d.task_result].filter(Boolean).join(' / ');
+      if(e.kind==='task_complete'&&d.duration_ms!=null)label+=' · '+(d.duration_ms/1000).toFixed(1)+' s';
+      row.append(el(compact?'summary':'small','',fullTime(e.at)+'   '+label));
+      if(compact)row.append(el('pre','',JSON.stringify({turn:e.turn,...d},null,2)));
+      else if(d.text)row.append(el('p','',d.text));
+      if(e.kind==='message'&&d.reply&&!items.some(x=>x.kind==='final_answer'))row.append(el('p','',d.reply));
+      panel.append(row);
+    }
+  }
+}
+async function loadHistory(){
+  const ref=route(archiveAgent)?.routeRef;
+  if(!ref)return;
+  resetHistory();
+  const version=historyEpoch;
+  $('archiveTitle').textContent=archiveAgent+' · 任务历史';
+  $('historyCount').textContent='正在读取历史…';
+  let next=null;
+  try{
+    do{
+      const page=await api('history',{route:ref,...next});
+      if(version!==historyEpoch)return;
+      archiveEvents.push(...page.events);
+      next=page.next;
+      $('historyCount').textContent='已读取 '+archiveEvents.length+' 条记录…';
+    }while(next);
+    historyIndex();$('exportHistory').disabled=!archiveEvents.length;
+  }catch(e){if(version===historyEpoch)$('historyCount').textContent='加载未完成，请刷新重试 · '+e.message}
+}
+$('openHistory').onclick=()=>{archiveAgent=[...selected][0];$('archive').showModal();loadHistory()};
+$('reloadHistory').onclick=loadHistory;
+$('closeHistory').onclick=()=>$('archive').close();
+$('archive').onclose=resetHistory;
+$('historyQuery').oninput=historyIndex;
+$('exportHistory').onclick=()=>{
+  const file=new Blob([JSON.stringify({organization:data.organizationRef,agent:archiveAgent,exportedAt:new Date().toISOString(),events:archiveEvents},null,2)],{type:'application/json'});
+  const a=el('a');a.href=URL.createObjectURL(file);a.download=archiveAgent+'-history.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+};

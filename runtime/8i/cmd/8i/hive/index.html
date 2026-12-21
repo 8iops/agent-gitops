@@ -46,7 +46,7 @@
  </section>
  <section class="panel">
   <div class="panelhead"><div class="mono eyebrow">02 / THREAD</div><div id="topic"></div><div id="recipients"></div></div>
-  <div class="tabs"><button class="active" data-tab="talk">对话</button><button data-tab="activity">活动记录</button></div>
+  <div class="tabs"><button class="active" data-tab="talk">对话</button><button data-tab="activity">活动记录</button><button id="openHistory" disabled>任务历史 ↗</button></div>
   <div id="feed"></div>
   <div id="notice" role="status"></div>
   <div class="composer"><textarea id="body" rows="3" maxlength="8192" aria-label="消息" placeholder="输入消息…"></textarea>
@@ -54,6 +54,15 @@
   </div>
  </section>
 </main>
+<dialog id="archive" aria-labelledby="archiveTitle">
+ <div class="archiveHead"><h2 id="archiveTitle">任务历史</h2><span class="grow"></span>
+ <button id="reloadHistory">刷新</button><button id="exportHistory" disabled>导出 JSON</button><button id="closeHistory" aria-label="关闭历史">✕</button></div>
+ <div class="archiveGrid">
+  <section class="archiveIndex"><input type="search" id="historyQuery" placeholder="搜索会话、工具、结果…" aria-label="搜索任务历史">
+   <small id="historyCount" role="status"></small><div id="taskIndex"></div></section>
+  <article id="timeline" aria-label="执行时间线"></article>
+ </div>
+</dialog>
 <dialog id="confirm"><h2>确认批量发送</h2><p id="confirmtext"></p><pre id="preview"></pre><div><button id="cancel">取消</button><button class="gold" id="accept">确认发送</button></div></dialog>
 <re8ch-footer active-product="8iops" locale="zh-CN" brand-logo="https://brand-assets.re8ch.com/SVG/logo.svg"></re8ch-footer>
 </body></html>
