@@ -88,7 +88,10 @@ hiveMessages=obj({"routeRef":text,"messageRef":text,"body":text,"createdAt":text
 resultTypes["HiveContext"]=obj({"organizationRef":text,"routes":{"type":"array","items":hiveRoutes},"messages":{"type":"array","items":hiveMessages}},("organizationRef","routes","messages"))
 resultTypes["HiveAccepted"]=obj({"accepted":{"type":"boolean"}},("accepted",))
 operation("/v1/hive/context","get","getHiveContext","HiveContext")
-operation("/v1/hive/report","post","reportHiveActivity","HiveAccepted",obj({"routeRef":meaningful(128),"messageRef":text,"state":{"enum":["idle","working","deferred","completed"]},"reply":text,"tools":{"type":"array","maxItems":32,"items":text}},("routeRef","state")))
+def variant(states,message=False,reply=False):
+ props=dict(routeRef=dict(type='string',pattern='^[a-zA-Z0-9_.:-]{1,128}$'),state=dict(type='string',enum=states),messageRef=dict(type='string',pattern='^msg_[a-zA-Z0-9_-]{1,124}$') if message else dict(const=''),reply=dict(type='string',pattern=r'^[^\x00]*\S[^\x00]*$',maxLength=8192) if reply else dict(const=''),tools=dict(type='array',maxItems=32 if message else 0,items=dict(type='string',pattern='^[a-zA-Z0-9_.:-]{1,120}$')))
+ return dict(type='object',properties=props,required=['routeRef','state']+['messageRef']*message+['reply']*reply,additionalProperties=False)
+operation("/v1/hive/report","post","reportHiveActivity","HiveAccepted",dict(oneOf=[variant(['idle']),variant(['working','deferred'],True),variant(['completed'],True,True)]))
 resultTypes["InboxReceipt"]=obj({"messageRef":text,"ackedAt":{"type":["string","null"],"format":"date-time"}},("messageRef","ackedAt"))
 fields={"routeRef":text,"replyTo":{"type":["string","null"]},"messageRef":text,"sender":text,"threadRef":text,"body":text,"createdAt":{"type":"string","format":"date-time"}}
 resultTypes["InboxMessages"]=obj({"messages":{"type":"array","maxItems":50,"items":obj(fields,fields)}},("messages",))
