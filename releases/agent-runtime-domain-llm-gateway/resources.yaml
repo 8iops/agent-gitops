@@ -260,6 +260,9 @@ spec:
 ---
 apiVersion: v1
 data:
+  HTTP_PROXY: ENC[AES256_GCM,data:H+OC+cAB1UjSBLOz/OrlPfDwY7h2Or6KMnCxuceeyUZNoZ0KfkenlxH61vQKc5xaU4YY4kRY/te0HWNw7nL/Tw==,iv:x4kCCR3XrLJsxYGWKI8J6x45Ev1d00hEGCwU5m4X3Z8=,tag:9awAlpFM5BFpUcQq0NV0hg==,type:str]
+  HTTPS_PROXY: ENC[AES256_GCM,data:q8Y1o6iEfScDidpzX40eBIVIQ4draLdUTdsP1DGmOblm/VGg7CiGWZiC0uHPFsfasO01zpMd6ORS4GkGRJDKVQ==,iv:ABf2Gx2QWvOFur6+/+Avz/IP6guU16UJieLUufuAmek=,tag:rIhQsG0VFg7ZTy43r4l1Og==,type:str]
+  NO_PROXY: ENC[AES256_GCM,data:c+pKVqJNrTlAA5sG+o/BOktUB1vzHAXcH/eHMAH1g78DloAIMjHdAbGvQIsvlKKncHZqCF0nWBduMMDioUlKMwW+rmAz5vjPmrYJXzY5qRdniNE=,iv:jXO5iheNrNX+BpndQsiUyubGXM05317wtXca5ALCVSs=,tag:1qOKghDcLnftNvFejyXFFA==,type:str]
   config.yaml: "model_list:\n  - model_name: deepseek-v4-flash\n    litellm_params:\n\
     \      model: deepseek/deepseek-v4-flash\n      api_key: os.environ/DEEPSEEK_API_KEY\n\
     \      api_base: https://api.deepseek.com\n      timeout: 120\n  - model_name:\
@@ -293,15 +296,12 @@ data:
     \  database_url: os.environ/DATABASE_URL\n  store_model_in_db: true\n  ui_access_mode:\
     \ admin_only\n  store_prompts_in_spend_logs: false\n  maximum_spend_logs_retention_period:\
     \ 30d\n  maximum_spend_logs_retention_interval: 1d\n"
-  HTTP_PROXY: ENC[AES256_GCM,data:H+OC+cAB1UjSBLOz/OrlPfDwY7h2Or6KMnCxuceeyUZNoZ0KfkenlxH61vQKc5xaU4YY4kRY/te0HWNw7nL/Tw==,iv:x4kCCR3XrLJsxYGWKI8J6x45Ev1d00hEGCwU5m4X3Z8=,tag:9awAlpFM5BFpUcQq0NV0hg==,type:str]
-  HTTPS_PROXY: ENC[AES256_GCM,data:q8Y1o6iEfScDidpzX40eBIVIQ4draLdUTdsP1DGmOblm/VGg7CiGWZiC0uHPFsfasO01zpMd6ORS4GkGRJDKVQ==,iv:ABf2Gx2QWvOFur6+/+Avz/IP6guU16UJieLUufuAmek=,tag:rIhQsG0VFg7ZTy43r4l1Og==,type:str]
-  NO_PROXY: ENC[AES256_GCM,data:c+pKVqJNrTlAA5sG+o/BOktUB1vzHAXcH/eHMAH1g78DloAIMjHdAbGvQIsvlKKncHZqCF0nWBduMMDioUlKMwW+rmAz5vjPmrYJXzY5qRdniNE=,iv:jXO5iheNrNX+BpndQsiUyubGXM05317wtXca5ALCVSs=,tag:1qOKghDcLnftNvFejyXFFA==,type:str]
 kind: ConfigMap
 metadata:
-  name: litellm-config
-  namespace: llm-gateway
   annotations:
     security.re8ch.com/restricted-data-sha256: '{"HTTP_PROXY":"299777b008a51eed0d9d9acefde29bbb2c5406b3e8d88e5544447188d5b2c7ed","HTTPS_PROXY":"299777b008a51eed0d9d9acefde29bbb2c5406b3e8d88e5544447188d5b2c7ed","NO_PROXY":"49181c0bc0046b700383284f438d27a814db06fc6a8278717829cf877765267c"}'
+  name: litellm-config
+  namespace: llm-gateway
 sops:
   age:
   - enc: '-----BEGIN AGE ENCRYPTED FILE-----
