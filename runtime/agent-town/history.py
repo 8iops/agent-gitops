@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 
-SECRET = re.compile(r"(?i)-----BEGIN .*PRIVATE KEY|\bsk-[\w-]{12,}|\bBearer\s+\S+|eyJ[\w-]+\.eyJ|(?:pass(?:word|wd)|secret|token|api[_-]?key|密码|密钥)\s*[\"']?\s*[:=：]\s*\S+|\b(?:ghp_|github_pat_|gho_|AKIA)[\w-]+")
+SECRET = re.compile(r"(?i)-----BEGIN .*PRIVATE KEY|\bsk-[\w-]{12,}|\bBearer\s+\S+|eyJ[\w-]+\.eyJ|(?:pass(?:word|wd)|secret|token|api[_-]?key|密码|密钥)\s*[\"']?\s*[:=：]\s*\S+|\b(?:gh[pousr]_|github_pat_|AKIA)[\w-]+")
 LABEL = re.compile(r"^[\w.:/-]{1,160}$")
 
 
@@ -47,7 +47,11 @@ def project(row, task):
         if task == 'centurion-inbox' and phase == 'commentary':
             return
         return phase or 'final_answer', {'text': display(text)}
-    if name in ('Reasoning','Plan','ContextCompaction'):
+    if name == 'Plan':
+        if task != 'centurion-inbox' and isinstance(item.get('text'), str):
+            return 'tool', {'type': 'Plan', 'text': display(item['text'])}
+        return
+    if name in ('Reasoning','ContextCompaction'):
         return
     data = {'type':label(name), 'status':label(item.get('status'))}
     for key in ('server','tool','id'):
