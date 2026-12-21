@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import ssl
@@ -21,6 +22,12 @@ def project():
     manifests = Path("releases/agent-runtime-exact-centurion/resources.yaml")
     accounts = {x["metadata"]["name"]: x["metadata"]["annotations"]["catalog.re8ch.com/account-ref"]
                 for x in yaml.safe_load_all(manifests.read_text())}
+    signer = json.loads(subprocess.run(
+        ["sops", "decrypt", str(directory / "github.enc.json")], capture_output=True, check=True
+    ).stdout)
+    if (signer["run"] != os.environ["GITHUB_RUN_ID"] or not signer["pem"]
+            or not re.fullmatch(r"[1-9]\d*(,[1-9]\d*)*", signer["orgs"])):
+        raise SystemExit("invalid GitHub App envelope")
     models = {}
     passwords = {}
     for agent in AGENTS:
@@ -55,7 +62,10 @@ def project():
                 "PATCH", f"/api/v1/namespaces/re8ch-centurion/secrets/centurion-{agent}-login",
                 headers={"Authorization": "Bearer " + config["users"][0]["user"]["token"],
                          "Content-Type": "application/merge-patch+json"},
-                body=json.dumps({"stringData": {"USERHUB_PASSWORD": password, "model.json": json.dumps(models[agent])}}).encode(), redirect=False, preload_content=False,
+                body=json.dumps({"stringData": {
+                    "GITHUB_APP_SIGNING_PEM": signer["pem"],
+                    "GITHUB_APP_ORG_IDS": signer["orgs"],
+                    "USERHUB_PASSWORD": password, "model.json": json.dumps(models[agent])}}).encode(), redirect=False, preload_content=False,
             )
             response.close()
             if response.status != 200:

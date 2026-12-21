@@ -30,3 +30,22 @@ def test_broker(monkeypatch):
         broker.resolve(auth, {3}, "org/other")
     install["suspended_at"] = "now"
     assert broker.resolve(auth, {3}, "") == []
+
+
+def test_signer_is_only_in_tool_container():
+    from pathlib import Path
+    import yaml
+
+    path = Path(__file__).resolve().parents[1] / "releases/agent-runtime-exact-centurion/resources.yaml"
+    for item in yaml.safe_load_all(path.read_text()):
+        pod = item["spec"]["template"]["spec"]
+        for container in pod["containers"]:
+            names = [e for e in container.get("env", []) if e["name"].startswith("GITHUB_APP_")]
+            if container["name"] != "userhub-tools":
+                assert not names
+                continue
+            assert len(names) == 2
+            for entry in names:
+                binding = entry["valueFrom"]["secretKeyRef"]
+                assert binding["name"] == item["metadata"]["name"] + "-login"
+                assert binding["key"] == entry["name"]

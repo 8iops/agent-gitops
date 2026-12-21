@@ -107,13 +107,13 @@ spec:
         - name: GITHUB_APP_SIGNING_PEM
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-aurora-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-aurora-login
               key: GITHUB_APP_ORG_IDS
               optional: true
         - name: USERHUB_PASSWORD
@@ -255,13 +255,13 @@ spec:
         - name: GITHUB_APP_SIGNING_PEM
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-eclipse-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-eclipse-login
               key: GITHUB_APP_ORG_IDS
               optional: true
         - name: USERHUB_PASSWORD
@@ -403,13 +403,13 @@ spec:
         - name: GITHUB_APP_SIGNING_PEM
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-magnetar-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-magnetar-login
               key: GITHUB_APP_ORG_IDS
               optional: true
         - name: USERHUB_PASSWORD
@@ -551,13 +551,13 @@ spec:
         - name: GITHUB_APP_SIGNING_PEM
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-nebula-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-nebula-login
               key: GITHUB_APP_ORG_IDS
               optional: true
         - name: USERHUB_PASSWORD
@@ -699,13 +699,13 @@ spec:
         - name: GITHUB_APP_SIGNING_PEM
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-pulsar-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-pulsar-login
               key: GITHUB_APP_ORG_IDS
               optional: true
         - name: USERHUB_PASSWORD
@@ -847,13 +847,13 @@ spec:
         - name: GITHUB_APP_SIGNING_PEM
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-quasar-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-quasar-login
               key: GITHUB_APP_ORG_IDS
               optional: true
         - name: USERHUB_PASSWORD
@@ -995,13 +995,13 @@ spec:
         - name: GITHUB_APP_SIGNING_PEM
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-redshift-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-redshift-login
               key: GITHUB_APP_ORG_IDS
               optional: true
         - name: USERHUB_PASSWORD
@@ -1143,13 +1143,13 @@ spec:
         - name: GITHUB_APP_SIGNING_PEM
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-solaris-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-solaris-login
               key: GITHUB_APP_ORG_IDS
               optional: true
         - name: USERHUB_PASSWORD
@@ -1291,13 +1291,13 @@ spec:
         - name: GITHUB_APP_SIGNING_PEM
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-supernova-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-supernova-login
               key: GITHUB_APP_ORG_IDS
               optional: true
         - name: USERHUB_PASSWORD
@@ -1439,13 +1439,13 @@ spec:
         - name: GITHUB_APP_SIGNING_PEM
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-zenith-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
-              name: centurion-github
+              name: centurion-zenith-login
               key: GITHUB_APP_ORG_IDS
               optional: true
         - name: USERHUB_PASSWORD
