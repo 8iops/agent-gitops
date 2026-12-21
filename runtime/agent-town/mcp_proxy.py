@@ -283,10 +283,12 @@ class Proxy:
             lease(self.endpoint_file, 'tools.service.re8ch.com')
         access, refresh, scope = sealed_session()
         native = os.getenv('CENTURION_NATIVE') == '1'
+        service = os.getenv('CENTURION_TOOL_SERVICE', 'tenant')
+        org_tools = native and organization == 'userhub' and service in ('eighti', 'product')
         if native:
-            if organization != 're8ch':
+            if organization != 're8ch' and not org_tools:
                 raise BoundaryError('only tenant transport available')
-            organization = scope
+            organization = "userhub" if org_tools else scope
         elif organization not in CONTEXT_PATHS.values() or (scope == 're8ch' and organization != scope):
             raise BoundaryError('unreviewed tool organization')
         session_id = headers.get('Mcp-Session-Id')
@@ -300,6 +302,9 @@ class Proxy:
                 self.sessions[session_key] = now
         accepted = {'Authorization': 'Bearer ' + access, 'X-RE8CH-Tenant': organization,
                     'Accept': 'application/json, text/event-stream'}
+        if native and (service == 'tenant' or org_tools):
+            # UserHub resolves the active membership on each request, including after selection.
+            del accepted['X-RE8CH-Tenant']
         for key in ('Mcp-Protocol-Version', 'Mcp-Session-Id', 'Last-Event-Id'):
             value = headers.get(key)
             if value:
@@ -316,13 +321,16 @@ class Proxy:
                         params = item.get('params')
                         if not isinstance(params, dict) or set(params) - {'name', 'arguments', '_meta', 'task'}:
                             raise BoundaryError('invalid tool call')
-                        if params.get('name') == 'tenant_organization_context_select':
-                            raise BoundaryError('global organization changes forbidden')
                 # Parse and forward the same JSON representation.
                 body = json.dumps(message, allow_nan=False).encode()
             accepted['Content-Type'] = 'application/json'
         upstream = NATIVE_UPSTREAM if native else UPSTREAM
-        if native and os.getenv('CENTURION_TOOL_SERVICE') in ('eighti', 'product'):
+        if org_tools and method == 'POST':
+            for item in message if isinstance(message, list) else [message]:
+                if item['method'] == 'tools/call' and item['params'].get('name') not in (
+                        'tenant_organization_context_list', 'tenant_organization_context_select'):
+                    raise BoundaryError('expected an organization tool')
+        if native and not org_tools and service in ('eighti', 'product'):
             product = os.environ['CENTURION_TOOL_SERVICE'] == 'product'
             allowed = ('agent_directory_list',) if product else ('oas_list_agents', 'oas_list_catalog')
             if organization != 're8ch' or method != 'POST':
@@ -381,7 +389,10 @@ def handler(proxy):
             self.close_connection = True
 
         def forward(self):
-            if (self.path not in CONTEXT_PATHS or (not getattr(self.server, 'private_relay', False) and (not self.client_address or self.client_address[0] != '127.0.0.1'))
+            organization = CONTEXT_PATHS.get(self.path)
+            if self.path == '/mcp-org' and os.getenv('CENTURION_NATIVE') == '1':
+                organization = 'userhub'
+            if (not organization or (not getattr(self.server, 'private_relay', False) and (not self.client_address or self.client_address[0] != '127.0.0.1'))
                     or self.headers.get('Origin') or self.headers.get('Authorization')
                     or self.headers.get('X-RE8CH-Tenant')):
                 self.reject(403)
@@ -396,7 +407,7 @@ def handler(proxy):
                 if self.command != 'POST' and length:
                     raise BoundaryError('unexpected transport body')
                 body = self.rfile.read(length) if length else b''
-                response, secrets = proxy.request(self.command, body, self.headers, CONTEXT_PATHS[self.path])
+                response, secrets = proxy.request(self.command, body, self.headers, organization)
                 content_type = response.headers.get('Content-Type', 'application/json')
                 event_stream = content_type.split(';', 1)[0].strip().lower() == 'text/event-stream'
                 prepared = None
