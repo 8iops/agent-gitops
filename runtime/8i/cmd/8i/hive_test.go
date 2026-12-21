@@ -25,7 +25,7 @@ func TestHiveSessionIsolation(t *testing.T) {
 	for _, x := range []struct {
 		path, from string
 		code       int
-	}{{"send", "https://8i.fyi", 403}, {"arbitrary", origin, 404}, {"send", origin, 200}, {"logout", origin, 204}, {"send", origin, 401}} {
+	}{{"send", "https://8i.fyi", 403}, {"arbitrary", origin, 404}, {"select-re8ch", origin, 404}, {"send", origin, 200}, {"logout", origin, 204}, {"send", origin, 401}} {
 		req := httptest.NewRequest("POST", origin+"/hive/api/"+x.path, strings.NewReader("{}"))
 		req.AddCookie(cookie)
 		req.Header.Set("Origin", x.from)

@@ -8,7 +8,30 @@ const el = (tag, cls, value) => {
 };
 const origin = 'https://eighti.service.re8ch.com';
 const preview = location.hostname === '8i.fyi' || location.hostname === 'www.8i.fyi';
-const entry = origin + '/login/hive';
+// Keep the session on its first-party origin, including in Safari.
+if(preview)location.replace(origin+'/hive/');
+const entry = origin + '/login/hive?fresh=1';
+let workspace=history.state?.hiveWorkspace || '';
+function updateWorkspace(){
+  const nav=$('navigator'), fallback=$('workspace');
+  const orgs=data?.organizations || [];
+  const ready=typeof nav.setWorkspaceDirectory==='function';
+  if(ready)nav.setWorkspaceDirectory(data?{selected:data.organizationRef,organizations:orgs}:null);
+  fallback.hidden=!orgs.length||(ready&&!matchMedia('(max-width:740px)').matches);
+  fallback.replaceChildren(...orgs.map(o=>new Option(o.label||o.ref,o.ref,false,o.ref===data.organizationRef)));
+}
+function chooseWorkspace(ref){
+  if(!data?.organizations?.some(o=>o.ref===ref)||ref===data.organizationRef||sending)return;
+  if($('body').value&&!confirm('切换本页组织会清空未发送的草稿，继续吗？')){updateWorkspace();return}
+  workspace=ref;
+  history.replaceState({...history.state,hiveWorkspace:ref},'');
+  clear();
+  refresh();
+}
+$('navigator').addEventListener('re8ch-workspace-change',e=>chooseWorkspace(e.detail.ref));
+$('workspace').onchange=e=>chooseWorkspace(e.target.value);
+customElements.whenDefined('re8ch-navigator').then(updateWorkspace);
+matchMedia('(max-width:740px)').addEventListener('change',updateWorkspace);
 const roster = 'Aurora Eclipse Magnetar Nebula Pulsar Quasar Redshift Solaris Supernova Zenith'.split(' ');
 const states = {working:'处理中',deferred:'等待重试',queued:'已排队',received:'已确认收取',completed:'已回复'};
 const labels = {map:'Centurion',directory:'实时目录',catalog:'工具目录'};
@@ -63,7 +86,8 @@ function render(){
   $('all').textContent=selected.size>1?'清空选择':'全选';
   $('all').disabled=sending;
   $('multi').disabled=sending;
-  $('login').hidden=!!data;
+  updateWorkspace();
+  $('login').hidden=!!data || typeof $('navigator').setWorkspaceDirectory==='function';
   $('logout').hidden=!data;
   $('org').textContent=data?.organizationRef || 'Centurion';
   $('stat').textContent=data ? roster.filter(enabled).length+' / 10 可发消息':'';
@@ -99,13 +123,12 @@ function renderFeed(){
   if(!data) return explain(f,'连接你的工作空间','通过 Re8ch Identity Federation 登录，查看实时目录、发起对话和追踪回复。',true);
   if(data.organizationRef!=='re8ch'){
     explain(f,'切换至 re8ch','你当前在 '+data.organizationRef+'。Centurion 的对话需要 re8ch 成员身份。');
-    const button=el('button','gold','切换到 re8ch');
-    button.onclick=async()=>{
-      if(!window.confirm('切换到 re8ch 会同时更改这个账号在其他会话中的当前组织。继续吗？'))return;
-      button.disabled=true;
-      try{await api('select-re8ch',{});clear();location.reload()}catch(e){button.disabled=false;$('notice').textContent='未能切换，请确认成员身份或重新登录'}
-    };
-    f.firstChild.append(button);return;
+    if(data.organizations?.some(o=>o.ref==='re8ch')){
+      const button=el('button','gold','仅本页切换到 re8ch');
+      button.onclick=()=>chooseWorkspace('re8ch');
+      f.firstChild.append(button);
+    }
+    return;
   }
   if(!selected.size)return explain(f,'选择收件人','点击左侧成员或蜂格。');
   if(![...selected].every(enabled))return explain(f,'当前组织没有完整发送权限','请检查 Re8ch 当前组织和收件箱授权。仅已授权成员可接收消息。');
@@ -152,6 +175,7 @@ function renderList(){
   });
   if(view==='directory'){
     for(const n of roster)if(route(n)&&!rows.some(row=>row[2]===n))rows.push([n,'Centurion · 最近签到 '+stamp(route(n).seenAt),n]);
+    for(const row of rows){if(row[2]&&state(row[2]))row[1]='收件箱已签到 · '+stamp(route(row[2]).seenAt)}
     if(directory.directoryPartial)list.append(el('p','','部分目录源暂时不可用'));
   }
   for(const [title,subtitle,n,url] of rows){
@@ -169,9 +193,15 @@ function clear(){
   $('records').replaceChildren();$('preview').textContent='';$('sync').textContent='公开预览 · 登录后查看实时状态';render();
 }
 async function api(action,body){
-  const res=await fetch('/hive/api/'+action,{method:body?'POST':'GET',headers:{'X-8i-Hive':'1','Content-Type':'application/json'},
+  const res=await fetch('/hive/api/'+action,{method:body?'POST':'GET',headers:{'X-8i-Hive':'1',...(workspace?{'X-8i-Workspace':workspace}:{}),'Content-Type':'application/json'},
     body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(20000)});
-  if(res.status===401){if(data)clear();throw Error('请登录')}
+  if(res.status===401){
+    if(action==='context' && workspace){
+      workspace='';history.replaceState({...history.state,hiveWorkspace:''},'');clear();
+      return api('context');
+    }
+    if(data)clear();throw Error('请登录')
+  }
   if(!res.ok)throw Error('HTTP '+res.status);
   return res.status===204?null:(await res.json()).result;
 }
@@ -183,7 +213,7 @@ async function refresh(){
     const ctx=await api('context');
     if(rev!==epoch)return;
     if(data && data.organizationRef!==ctx.organizationRef){clear();return}
-    data=ctx;
+    data=ctx;workspace=ctx.organizationRef;
     $('sync').textContent='最近 100 条 · '+new Date().toLocaleTimeString('zh-CN')+' 更新';
     if(view!=='map'){
       const mode=view;
@@ -194,7 +224,7 @@ async function refresh(){
     }
     render();
   }catch(e){if(e.message!=='请登录')$('sync').textContent='刷新失败 · '+e.message}
-  finally{busy=false}
+  finally{busy=false;if(rev!==epoch&&!data&&workspace)refresh()}
 }
 function switchView(v){
   view=v;
@@ -233,7 +263,7 @@ $('cancel').onclick=()=>$('confirm').close();
 $('send').onclick=send;
 $('body').oninput=()=>{$('send').disabled=!$('body').value.trim()};
 $('body').onkeydown=e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey))send()};
-$('logout').onclick=async()=>{try{await api('logout',{});clear()}catch(e){$('notice').textContent='退出失败，请重试'}};
+$('logout').onclick=async()=>{try{await api('logout',{});workspace='';history.replaceState({...history.state,hiveWorkspace:''},'');clear()}catch(e){$('notice').textContent='退出失败，请重试'}};
 $('all').onclick=()=>{multi=true;selected=selected.size>1?new Set():new Set(roster.filter(n=>!data||enabled(n)));render()};
 $('multi').onclick=()=>{multi=!multi;if(!multi)selected=new Set([[...selected][0]||'Aurora']);render()};
 $('filter').oninput=renderList;
