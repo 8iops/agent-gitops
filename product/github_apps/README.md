@@ -171,3 +171,19 @@ access is checked before modification. The worker removes stale repositories
 first and reads back each change. For a partial failure, re-read live scope
 and reconcile against a fresh authorized snapshot. To remove the installation
 use leave. Standalone customers receive an owner action link instead.
+
+## Centurion repository access
+
+Only the isolated userhub-tools container receives the sealed
+8i-agent Environment binding via each per-agent login Secret. GITHUB_APP_SIGNING_PEM must belong
+to the 8i-agent App. GITHUB_APP_ORG_IDS is a comma-separated list of approved
+numeric organization IDs for this fleet. Each allowed organization grants this
+fleet access to every repository selected for that installation. The enterprise
+installer and individual agent signers are separate and cannot replace this
+credential. Missing configuration leaves GitHub operations unavailable.
+
+Run 8i-github list for live installation discovery. The invocation
+8i-github OWNER/REPO git clone https://github.com/OWNER/REPO.git or
+8i-github OWNER/REPO gh issue list requests a short-lived read token for one
+repository. Add --write before OWNER/REPO for an authorized mutation. The
+invoked process and its descendants can access that token until expiry.

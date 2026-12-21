@@ -808,6 +808,8 @@ def main():
         sealed_session()
     if (os.getenv("CENTURION_NATIVE") == "1" and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub"
             and os.getenv("CENTURION_TOOL_SERVICE") == "product" and os.getenv("CENTURION_SOURCE_REVISION")):
+        from product.github_apps.centurion import start
+        start()
         threading.Thread(target=inbox_loop, daemon=True).start()
     if os.getenv('RE8CH_RELAY_UNIX') == '1':
         from private_relay import serve_root
