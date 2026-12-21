@@ -28,3 +28,19 @@ def test_existing_centurion_inventory():
     assert spec["inventory"]["digest"] == "sha256:" + hashlib.sha256(
         (json.dumps(ids, separators=(",", ":")) + "\n").encode()
     ).hexdigest()
+
+
+def test_isolated_production_credentials():
+    path = Path(__file__).resolve().parents[1] / "releases/agent-runtime-exact-centurion/resources.yaml"
+    for item in yaml.safe_load_all(path.read_text()):
+        pod = item["spec"]["template"]["spec"]
+        app, relay, tools = pod["containers"]
+        assert app["command"][-1] == "app"
+        assert relay["name"] == "litellm" and tools["name"] == "userhub-tools"
+        assert len({c["image"] for c in pod["containers"] + pod["initContainers"]}) == 1
+        assert pod["volumes"][0]["secret"]["items"] == [{"key": "model.json", "path": "model.json"}]
+        assert all("valueFrom" not in e for c in (app, relay) for e in c["env"])
+        assert not app.get("volumeMounts") and not tools.get("volumeMounts")
+        secret = item["metadata"]["name"] + "-login"
+        assert pod["volumes"][0]["secret"]["secretName"] == secret
+        assert tools["env"][-1]["valueFrom"]["secretKeyRef"]["name"] == secret
