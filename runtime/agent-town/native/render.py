@@ -45,7 +45,7 @@ def render(directory, bindings, image, *, acceptance=False):
             b = {"model": DEFAULT_MODEL, **bindings[name]}
             tools = b.pop("toolOrganization", None)
             service = b.pop("toolService", "tenant")
-            if service not in ("tenant", "eighti") or (service == "eighti" and tools != "re8ch"):
+            if service not in ("tenant", "eighti", "product") or (service != "tenant" and tools != "re8ch"):
                 raise ValueError("invalid directory service")
             password = b.pop("passwordLogin", False)
             if type(password) is not bool or (password and not tools):

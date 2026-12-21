@@ -348,6 +348,8 @@ def run_event(envelope):
                             'It prefers an enrolled UserHub device key and uses a password only when no key is configured. '
                             'If authentication fails, stop and report the missing grant or login error. Never read or print secrets.'
                             if scope else ' Tenant tools are disabled.')
+            if scope and os.getenv('CENTURION_TOOL_SERVICE') == 'product':
+                tenant_scope += ' Use agent_directory_list for native 8i directory reads. Other operations are unavailable on this connection.'
             if scope and os.getenv('CENTURION_TOOL_SERVICE') == 'eighti':
                 tenant_scope += ' This connection provides 8i directory reads only. Discover oas_list_agents and oas_list_catalog before use.'
         if test_guest_scope():

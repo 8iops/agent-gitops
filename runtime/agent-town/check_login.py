@@ -17,14 +17,29 @@ def main():
                "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
     eighti = os.environ.get("CENTURION_TOOL_SERVICE") == "eighti"
     endpoint = proxy.EIGHTI_UPSTREAM if eighti else proxy.NATIVE_UPSTREAM
+    product = os.environ.get("CENTURION_TOOL_SERVICE") == "product"
+    tool = "agent_directory_list" if product else "oas_list_catalog"
+    if product:
+        endpoint = proxy.PRODUCT_UPSTREAM
+        permitted = os.environ["AGENT_TOWN_AGENT_REF"] in {
+            "centurion-eclipse", "centurion-supernova", "centurion-pulsar", "centurion-redshift"}
+        print("Checking active organization", flush=True)
+        proxy.require_re8ch(transport, token, permitted and os.getenv("INITIALIZE_MISSING") == "true")
+        print("Checking own inbox", flush=True)
+        inbox = urllib.request.Request("https://eighti.service.re8ch.com/v1/inbox/list", data=b"{}",
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        with transport.open(inbox, timeout=20) as response:
+            if not isinstance(json.loads(response.read(proxy.MAX_RESPONSE)).get("messages"), list):
+                raise SystemExit("Invalid inbox result")
+            print("Own inbox read succeeded")
     steps = [
         (1, "initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
                            "clientInfo": {"name": "centurion", "version": "1"}}),
         (None, "notifications/initialized", {}),
         (2, "tools/list", {}),
     ]
-    if eighti:
-        steps.append((3, "tools/call", {"name": "oas_list_catalog", "arguments": {}}))
+    if eighti or product:
+        steps.append((3, "tools/call", {"name": tool, "arguments": {}}))
     for number, method, params in steps:
         print("Checking", method, flush=True)
         body = dict(jsonrpc="2.0", method=method, params=params)
@@ -48,12 +63,12 @@ def main():
                 if not isinstance(tools, list) or not tools:
                     raise SystemExit("No tools published")
                 print("Published tool count", len(tools))
-                if eighti and not any(t.get("name") == "oas_list_catalog" for t in tools):
-                    raise SystemExit("Catalog read unavailable")
+                if (eighti or product) and not any(t.get("name") == tool for t in tools):
+                    raise SystemExit("Requested read unavailable")
             if method == "tools/call":
                 if message["result"].get("isError") or not message["result"].get("content"):
-                    raise SystemExit("Catalog read denied")
-                print("Authenticated Catalog read succeeded")
+                    raise SystemExit("Requested read denied")
+                print("Authenticated read succeeded", tool)
 
 
 if __name__ == "__main__":
