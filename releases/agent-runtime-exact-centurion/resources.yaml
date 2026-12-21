@@ -1,0 +1,259 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: centurion-aurora
+  namespace: re8ch-centurion
+  annotations:
+    catalog.re8ch.com/service-ref: 8iops/agent-runtime.v1
+    catalog.re8ch.com/instance-ref: eighti-runtime
+    catalog.re8ch.com/consumer-org: re8ch
+    catalog.re8ch.com/account-ref: a5881e3d-c8ca-4662-9d0f-bd41b3e79dcd
+spec:
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      initContainers:
+      - name: acceptance
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+      containers:
+      - name: codex
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: centurion-eclipse
+  namespace: re8ch-centurion
+  annotations:
+    catalog.re8ch.com/service-ref: 8iops/agent-runtime.v1
+    catalog.re8ch.com/instance-ref: eighti-runtime
+    catalog.re8ch.com/consumer-org: re8ch
+    catalog.re8ch.com/account-ref: 789281c2-4061-4e77-b9fd-39d7cec19a86
+spec:
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      initContainers:
+      - name: acceptance
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+      containers:
+      - name: codex
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: centurion-magnetar
+  namespace: re8ch-centurion
+  annotations:
+    catalog.re8ch.com/service-ref: 8iops/agent-runtime.v1
+    catalog.re8ch.com/instance-ref: eighti-runtime
+    catalog.re8ch.com/consumer-org: re8ch
+    catalog.re8ch.com/account-ref: 01c1f48a-4dbb-41c3-b40f-91eaf95601d3
+spec:
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      initContainers:
+      - name: acceptance
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+      containers:
+      - name: codex
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: centurion-nebula
+  namespace: re8ch-centurion
+  annotations:
+    catalog.re8ch.com/service-ref: 8iops/agent-runtime.v1
+    catalog.re8ch.com/instance-ref: eighti-runtime
+    catalog.re8ch.com/consumer-org: re8ch
+    catalog.re8ch.com/account-ref: 684ba73e-9b76-4304-a596-b1b79369503c
+spec:
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      initContainers:
+      - name: acceptance
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+      containers:
+      - name: codex
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: centurion-pulsar
+  namespace: re8ch-centurion
+  annotations:
+    catalog.re8ch.com/service-ref: 8iops/agent-runtime.v1
+    catalog.re8ch.com/instance-ref: eighti-runtime
+    catalog.re8ch.com/consumer-org: re8ch
+    catalog.re8ch.com/account-ref: c0205824-f743-4fb2-829e-fc5787c37332
+spec:
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      initContainers:
+      - name: acceptance
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+      containers:
+      - name: codex
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: centurion-quasar
+  namespace: re8ch-centurion
+  annotations:
+    catalog.re8ch.com/service-ref: 8iops/agent-runtime.v1
+    catalog.re8ch.com/instance-ref: eighti-runtime
+    catalog.re8ch.com/consumer-org: re8ch
+    catalog.re8ch.com/account-ref: 45904ee8-df18-48f2-b5aa-0366a8631a47
+spec:
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      initContainers:
+      - name: acceptance
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+      containers:
+      - name: codex
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: centurion-redshift
+  namespace: re8ch-centurion
+  annotations:
+    catalog.re8ch.com/service-ref: 8iops/agent-runtime.v1
+    catalog.re8ch.com/instance-ref: eighti-runtime
+    catalog.re8ch.com/consumer-org: re8ch
+    catalog.re8ch.com/account-ref: c5eb8c4e-b5df-4fdb-85d8-ef0efabe1f82
+spec:
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      initContainers:
+      - name: acceptance
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+      containers:
+      - name: codex
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: centurion-solaris
+  namespace: re8ch-centurion
+  annotations:
+    catalog.re8ch.com/service-ref: 8iops/agent-runtime.v1
+    catalog.re8ch.com/instance-ref: eighti-runtime
+    catalog.re8ch.com/consumer-org: re8ch
+    catalog.re8ch.com/account-ref: 8336188a-26d4-4f98-98e8-04a4afda6bd3
+spec:
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      initContainers:
+      - name: acceptance
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+      containers:
+      - name: codex
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: centurion-supernova
+  namespace: re8ch-centurion
+  annotations:
+    catalog.re8ch.com/service-ref: 8iops/agent-runtime.v1
+    catalog.re8ch.com/instance-ref: eighti-runtime
+    catalog.re8ch.com/consumer-org: re8ch
+    catalog.re8ch.com/account-ref: 89231e9b-a323-4034-80a3-c04e068269f7
+spec:
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      initContainers:
+      - name: acceptance
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+      containers:
+      - name: codex
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: centurion-zenith
+  namespace: re8ch-centurion
+  annotations:
+    catalog.re8ch.com/service-ref: 8iops/agent-runtime.v1
+    catalog.re8ch.com/instance-ref: eighti-runtime
+    catalog.re8ch.com/consumer-org: re8ch
+    catalog.re8ch.com/account-ref: 719d72b1-ce78-467a-9cdf-76c852ebf379
+spec:
+  replicas: 1
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      initContainers:
+      - name: acceptance
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4
+      containers:
+      - name: codex
+        image: ghcr.io/8iops/agent-town-runtime@sha256:23a191158b21b6ac0ffe5b92597d3453d4b716dd22a84897fafe04571a3900e4

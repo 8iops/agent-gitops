@@ -338,13 +338,48 @@ jobs:
           path: '${{ runner.temp }}/workflow-failure.json'
           retention-days: 30
           if-no-files-found: error
+  seal-centurion:
+    needs: [validate, compile-sign]
+    if: >-
+      github.ref == 'refs/heads/main' && inputs.execute && !inputs.dry_run &&
+      inputs.mode == 'publish' && inputs.expected_source_commit == github.sha &&
+      inputs.reuse_digest == '' && !inputs.reset_blocked &&
+      inputs.contract == 'contracts/agent-runtime-exact-centurion.yaml' &&
+      needs.validate.outputs.namespace == 're8ch-centurion' && needs.validate.outputs.cluster == 're8ch' &&
+      needs.validate.outputs.environment == 'release-executor-agent-runtime'
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    environment: 8i-${{ matrix.agent }}
+    strategy:
+      matrix:
+        agent: [aurora, eclipse, magnetar, nebula, pulsar, quasar, redshift, solaris, supernova, zenith]
+    steps:
+      - run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 https://github.com/getsops/sops/releases/download/v3.13.1/sops-v3.13.1.linux.amd64 -o "$RUNNER_TEMP/sops"
+          echo "620a9d7e3352ababeca6908cea24a6e8b14ce89a448ddbd3f94f1ef3398f470a  $RUNNER_TEMP/sops" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/sops"
+      - env:
+          AGENT: ${{ matrix.agent }}
+          USERHUB_PASSWORD: ${{ secrets.USERHUB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$USERHUB_PASSWORD"
+          python -c 'import json,os; print(json.dumps(dict(agent=os.environ["AGENT"],password=os.environ["USERHUB_PASSWORD"],run=os.environ["GITHUB_RUN_ID"])))' | \
+            "$RUNNER_TEMP/sops" encrypt --age age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj --input-type json --output-type json /dev/stdin > "$RUNNER_TEMP/$AGENT.enc.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: centurion-sealed-${{ github.run_id }}-${{ matrix.agent }}
+          path: ${{ runner.temp }}/${{ matrix.agent }}.enc.json
+          retention-days: 1
+          if-no-files-found: error
   execute:
     concurrency:
       group: agent-runtime-runtime-write
       queue: max
       cancel-in-progress: false
-    if: always() && inputs.execute && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.compile-sign.result == 'success' || (inputs.mode == 'reconcile' && needs.compile-sign.result == 'skipped'))
-    needs: [validate, compile-sign]
+    if: always() && (needs.seal-centurion.result == 'success' || needs.seal-centurion.result == 'skipped') && inputs.execute && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.compile-sign.result == 'success' || (inputs.mode == 'reconcile' && needs.compile-sign.result == 'skipped'))
+    needs: [validate, compile-sign, seal-centurion]
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (inputs.contract == 'contracts/agent-runtime-domain-git-workspaces.yaml' || inputs.contract == 'contracts/agent-runtime-domain-mail-system.yaml') && 30 || 15 }}
     environment: ${{ needs.validate.outputs.environment }}
@@ -457,6 +492,17 @@ jobs:
           exit "$executor_status"
           RE8CH_WRITER_BODY
           python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: success() && needs.seal-centurion.result == 'success'
+        with:
+          pattern: centurion-sealed-${{ github.run_id }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/sealed
+      - name: Project Centurion logins
+        if: success() && needs.seal-centurion.result == 'success'
+        run: |
+          python operations/releases/refresh_kubeconfig.py
+          python operations/releases/project_centurion.py
       - name: Project isolated OpenAI provider slots and roll out
         if: >-
           success() && inputs.project_litellm_openai && inputs.mode == 'publish' &&

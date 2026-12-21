@@ -1,0 +1,60 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-centurion
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: re8ch-centurion
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-centurion
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-exact-centurion
+    resources:
+    - apps/StatefulSet
+    objectNames:
+    - centurion-aurora
+    - centurion-eclipse
+    - centurion-magnetar
+    - centurion-nebula
+    - centurion-pulsar
+    - centurion-quasar
+    - centurion-redshift
+    - centurion-solaris
+    - centurion-supernova
+    - centurion-zenith
+    allowClusterScoped: false
+    requireExisting: true
+    forceConflictObjects:
+    - apps/StatefulSet/re8ch-centurion/centurion-aurora
+    - apps/StatefulSet/re8ch-centurion/centurion-eclipse
+    - apps/StatefulSet/re8ch-centurion/centurion-magnetar
+    - apps/StatefulSet/re8ch-centurion/centurion-nebula
+    - apps/StatefulSet/re8ch-centurion/centurion-pulsar
+    - apps/StatefulSet/re8ch-centurion/centurion-quasar
+    - apps/StatefulSet/re8ch-centurion/centurion-redshift
+    - apps/StatefulSet/re8ch-centurion/centurion-solaris
+    - apps/StatefulSet/re8ch-centurion/centurion-supernova
+    - apps/StatefulSet/re8ch-centurion/centurion-zenith
+  inventory:
+    digest: sha256:4b31fe8696e7c2e682a97cc7f43af35cf60a6f5088e7860a6b5e12f7396d40c9
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []
