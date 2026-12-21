@@ -270,3 +270,18 @@ def test_continuous_model_still_checks_account(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_TOWN_AGENT_REF", B)
     with pytest.raises(ValueError):
         native.check_binding(tmp_path, "centurion-auto")
+
+
+def test_owner_chatgpt_sign_in_bypasses_relay_key(monkeypatch):
+    monkeypatch.setenv("CENTURION_MODEL_SOURCE", "chatgpt-account")
+    monkeypatch.setenv("OPENAI_API_KEY", "local-relay-only")
+    monkeypatch.setenv("AGENT_TOWN_MODEL_AUTH", "gateway")  # restored after the test
+    native.app_model_auth()
+    import os
+    assert os.environ["AGENT_TOWN_MODEL_AUTH"] == "chatgpt-account"
+    assert "OPENAI_API_KEY" not in os.environ
+    monkeypatch.setenv("CENTURION_MODEL_SOURCE", "litellm")
+    monkeypatch.setenv("AGENT_TOWN_MODEL_AUTH", "gateway")
+    monkeypatch.setenv("OPENAI_API_KEY", "placeholder")
+    native.app_model_auth()
+    assert os.environ["OPENAI_API_KEY"] == "local-relay-only"
