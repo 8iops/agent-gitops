@@ -224,3 +224,24 @@ def test_direct_litellm_requires_no_userhub_session(tmp_path, monkeypatch):
         path.write_text(json.dumps({**record, **change}))
         with pytest.raises(ValueError):
             native.check_binding(tmp_path, "centurion-auto")
+
+
+def test_onboarding_turn_without_source_or_userhub(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+    bridge = native.bridge
+    for key, value in dict(CENTURION_NATIVE="1", AGENT_TOWN_AGENT_REF=A, CODEX_HOME=str(tmp_path),
+                           AGENT_TOWN_MODEL="centurion-auto",
+                           AGENT_TOWN_COLLEAGUE_EXPIRES_AT="2099-01-01T00:00:00Z").items():
+        monkeypatch.setenv(key, value)
+    server = Mock()
+    server.process.poll.return_value = None
+    server.request.return_value = {"thread": {"id": "thread-1"}}
+    server.receive.return_value = {"params": {"turn": {"status": "completed"}}}
+    monkeypatch.setattr(bridge, "SERVER", server)
+    monkeypatch.setattr(bridge, "fixed_git", Mock(side_effect=AssertionError("unexpected git")))
+    event = dict(event_id="first", task_ref="centurion-onboarding", source_repository="8iops/agent-gitops",
+                 source_revision="1"*40, source_url="https://github.com/8iops/agent-gitops/issues/1295")
+    result = bridge.run_event(event)
+    assert result["status"] == "completed" and not result["has_changes"]
+    assert bridge.run_event(event) == result
+    assert server.receive.call_count == 1

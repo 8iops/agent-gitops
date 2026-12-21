@@ -393,26 +393,28 @@ def run_event(envelope):
         report_path = records / (event_hash + '.report.md')
         report_path.write_text(report)
         report_path.chmod(0o600)
-        new_files = fixed_git(workspace, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0')
-        new_files = [name for name in new_files if name]
-        if len(new_files) > 64:
-            raise ValueError('too many new task files')
-        for name in new_files:
-            path = workspace / name
-            if path.is_symlink() or not path.is_file() or re.search(r'(^|/)(\.env(?:\.|$)|[^/]*\.(?:pem|key)$)', name, re.I):
-                raise ValueError('private or special task file rejected')
-        if new_files:
-            fixed_git(workspace, ['add', '-N', '--', *new_files])
-        fixed_git(workspace, ['diff', '--check'])
-        patch = fixed_git(workspace, ['diff', '--binary', value['source_revision'], '--'])
-        if len(patch.encode()) > 512 * 1024 or re.search(r'-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|\bsk-[a-zA-Z0-9_-]{24,}', patch):
-            raise ValueError('patch exceeds private artifact boundary')
+        patch = ''
+        if not onboarding:
+            new_files = fixed_git(workspace, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0')
+            new_files = [name for name in new_files if name]
+            if len(new_files) > 64:
+                raise ValueError('too many new task files')
+            for name in new_files:
+                path = workspace / name
+                if path.is_symlink() or not path.is_file() or re.search(r'(^|/)(\.env(?:\.|$)|[^/]*\.(?:pem|key)$)', name, re.I):
+                    raise ValueError('private or special task file rejected')
+            if new_files:
+                fixed_git(workspace, ['add', '-N', '--', *new_files])
+            fixed_git(workspace, ['diff', '--check'])
+            patch = fixed_git(workspace, ['diff', '--binary', value['source_revision'], '--'])
+            if len(patch.encode()) > 512 * 1024 or re.search(r'-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|\bsk-[a-zA-Z0-9_-]{24,}', patch):
+                raise ValueError('patch exceeds private artifact boundary')
         patch_path = records / (event_hash + '.patch')
         patch_path.write_text(patch)
         patch_path.chmod(0o600)
         markers = re.findall(r'(?m)^RESULT:\s*(READY|BLOCKED|NO_ACTION)\b', report)
         task_result = markers[-1] if markers else 'UNKNOWN'
-        checkpoint.update(provider_budget_stopped=provider_stopped, token_usage=server.token_usage, task_result=task_result, fixed_checks='git-diff-check-only', sandbox_boundary='isolated-guest-loopback' if os.getenv('AGENT_TOWN_ISOLATED_GUEST') == '1' else 'reviewed-external-pod', status='completed' if turn['status'] == 'completed' else 'failed', turn_status=turn['status'], report_sha256=hashlib.sha256(report.encode()).hexdigest(), patch_sha256=hashlib.sha256(patch.encode()).hexdigest(), has_changes=bool(patch), publication='not-published', runtime_acceptance='not-performed')
+        checkpoint.update(provider_budget_stopped=provider_stopped, token_usage=server.token_usage, task_result=task_result, fixed_checks='no-source' if onboarding else 'git-diff-check-only', sandbox_boundary='isolated-guest-loopback' if os.getenv('AGENT_TOWN_ISOLATED_GUEST') == '1' else 'reviewed-external-pod', status='completed' if turn['status'] == 'completed' else 'failed', turn_status=turn['status'], report_sha256=hashlib.sha256(report.encode()).hexdigest(), patch_sha256=hashlib.sha256(patch.encode()).hexdigest(), has_changes=bool(patch), publication='not-published', runtime_acceptance='not-performed')
         rest = re.search(r'(?m)^REST_SECONDS: ([1-9][0-9]{0,4})\nRESULT: (?:READY|NO_ACTION)\s*\Z', report)
         if rest and turn['status'] == 'completed' and int(rest[1]) <= 86400:
             checkpoint['rest_seconds'] = int(rest[1])
