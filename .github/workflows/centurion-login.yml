@@ -1,0 +1,71 @@
+name: Centurion environment login
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Select one published tool service
+        type: choice
+        options: [product, eighti, tenant]
+        default: product
+      initialize_missing:
+        description: Initialize re8ch only for the four unselected member accounts
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.repository == '8iops/agent-gitops'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      max-parallel: 2
+      fail-fast: false
+      matrix:
+        include:
+          - agent: eclipse
+            user: 789281c2-4061-4e77-b9fd-39d7cec19a86
+          - agent: supernova
+            user: 89231e9b-a323-4034-80a3-c04e068269f7
+          - agent: nebula
+            user: 684ba73e-9b76-4304-a596-b1b79369503c
+          - agent: pulsar
+            user: c0205824-f743-4fb2-829e-fc5787c37332
+          - agent: magnetar
+            user: 01c1f48a-4dbb-41c3-b40f-91eaf95601d3
+          - agent: aurora
+            user: a5881e3d-c8ca-4662-9d0f-bd41b3e79dcd
+          - agent: quasar
+            user: 45904ee8-df18-48f2-b5aa-0366a8631a47
+          - agent: redshift
+            user: c5eb8c4e-b5df-4fdb-85d8-ef0efabe1f82
+          - agent: zenith
+            user: 719d72b1-ce78-467a-9cdf-76c852ebf379
+          - agent: solaris
+            user: 8336188a-26d4-4f98-98e8-04a4afda6bd3
+    environment: 8i-${{ matrix.agent }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify own UserHub identity and discover tenant tools
+        env:
+          INITIALIZE_MISSING: ${{ inputs.initialize_missing }}
+          CENTURION_TOOL_SERVICE: ${{ inputs.service }}
+          USERHUB_PASSWORD: ${{ secrets.USERHUB_PASSWORD }}
+          AGENT_TOWN_AGENT_REF: centurion-${{ matrix.agent }}
+          RE8CH_AGENT_USER_ID: ${{ matrix.user }}
+          CENTURION_DEVICE_KEY_ID: ${{ vars.CENTURION_DEVICE_KEY_ID }}
+        run: python3 runtime/agent-town/check_login.py
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error

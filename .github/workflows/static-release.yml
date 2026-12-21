@@ -48,6 +48,10 @@ on:
         description: Read-only fixed native ToolHive auth diagnosis with redacted output
         type: boolean
         default: false
+      project_litellm_openai:
+        description: Project both reviewed OpenAI slots for the exact LiteLLM main revision
+        type: boolean
+        default: false
       reset_blocked:
         description: Clear a blocked accepted release without applying runtime objects
         type: boolean
@@ -334,13 +338,104 @@ jobs:
           path: '${{ runner.temp }}/workflow-failure.json'
           retention-days: 30
           if-no-files-found: error
+  seal-centurion:
+    needs: [validate, compile-sign]
+    if: >-
+      github.ref == 'refs/heads/main' && inputs.execute && !inputs.dry_run &&
+      inputs.mode == 'publish' && inputs.expected_source_commit == github.sha &&
+      inputs.reuse_digest == '' && !inputs.reset_blocked &&
+      inputs.contract == 'contracts/agent-runtime-exact-centurion.yaml' &&
+      needs.validate.outputs.namespace == 're8ch-centurion' && needs.validate.outputs.cluster == 're8ch' &&
+      needs.validate.outputs.environment == 'release-executor-agent-runtime'
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    environment: 8i-${{ matrix.agent }}
+    strategy:
+      matrix:
+        agent: [aurora, eclipse, magnetar, nebula, pulsar, quasar, redshift, solaris, supernova, zenith]
+    steps:
+      - run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 https://github.com/getsops/sops/releases/download/v3.13.1/sops-v3.13.1.linux.amd64 -o "$RUNNER_TEMP/sops"
+          echo "620a9d7e3352ababeca6908cea24a6e8b14ce89a448ddbd3f94f1ef3398f470a  $RUNNER_TEMP/sops" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/sops"
+      - env:
+          AGENT: ${{ matrix.agent }}
+          CENTURION_MODEL: ${{ secrets.CENTURION_MODEL }}
+          USERHUB_PASSWORD: ${{ secrets.USERHUB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$USERHUB_PASSWORD"
+          python -c 'import json,os; print(json.dumps(dict(agent=os.environ["AGENT"],model=json.loads(os.environ["CENTURION_MODEL"]),password=os.environ["USERHUB_PASSWORD"],run=os.environ["GITHUB_RUN_ID"])))' | \
+            "$RUNNER_TEMP/sops" encrypt --age age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj --input-type json --output-type json /dev/stdin > "$RUNNER_TEMP/$AGENT.enc.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: centurion-sealed-${{ github.run_id }}-${{ matrix.agent }}
+          path: ${{ runner.temp }}/${{ matrix.agent }}.enc.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: |
+          python -c 'import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))' > "$RUNNER_TEMP/workflow-failure.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: 'workflow-failure-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}'
+          path: '${{ runner.temp }}/workflow-failure.json'
+          retention-days: 30
+          if-no-files-found: error
+  seal-github:
+    needs: [validate, compile-sign]
+    if: >-
+      github.ref == 'refs/heads/main' && inputs.execute && !inputs.dry_run &&
+      inputs.mode == 'publish' && inputs.expected_source_commit == github.sha &&
+      inputs.reuse_digest == '' && !inputs.reset_blocked &&
+      inputs.contract == 'contracts/agent-runtime-exact-centurion.yaml' &&
+      needs.validate.outputs.namespace == 're8ch-centurion' && needs.validate.outputs.cluster == 're8ch' &&
+      needs.validate.outputs.environment == 'release-executor-agent-runtime'
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    environment: 8i-agent
+    steps:
+      - run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 https://github.com/getsops/sops/releases/download/v3.13.1/sops-v3.13.1.linux.amd64 -o "$RUNNER_TEMP/sops"
+          echo "620a9d7e3352ababeca6908cea24a6e8b14ce89a448ddbd3f94f1ef3398f470a  $RUNNER_TEMP/sops" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/sops"
+      - env:
+          APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
+          APP_ORG_IDS: ${{ vars.APP_ORG_IDS }}
+        run: |
+          set -euo pipefail
+          test -n "$APP_ORG_IDS"
+          printf '%s' "$APP_SIGNING_PEM" | openssl rsa -check -noout >/dev/null
+          python -c 'import json,os; print(json.dumps(dict(orgs=os.environ["APP_ORG_IDS"],pem=os.environ["APP_SIGNING_PEM"],run=os.environ["GITHUB_RUN_ID"])))' | \
+            "$RUNNER_TEMP/sops" encrypt --age age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj --input-type json --output-type json /dev/stdin > "$RUNNER_TEMP/github.enc.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: centurion-sealed-${{ github.run_id }}-github
+          path: ${{ runner.temp }}/github.enc.json
+          retention-days: 1
+          if-no-files-found: error
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: |
+          python -c 'import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))' > "$RUNNER_TEMP/workflow-failure.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: 'workflow-failure-${{ github.job }}-0-${{ github.run_id }}-${{ github.run_attempt }}'
+          path: '${{ runner.temp }}/workflow-failure.json'
+          retention-days: 30
+          if-no-files-found: error
   execute:
     concurrency:
       group: agent-runtime-runtime-write
       queue: max
       cancel-in-progress: false
-    if: always() && inputs.execute && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.compile-sign.result == 'success' || (inputs.mode == 'reconcile' && needs.compile-sign.result == 'skipped'))
-    needs: [validate, compile-sign]
+    if: always() && needs.seal-github.result == needs.seal-centurion.result && (needs.seal-centurion.result == 'success' || needs.seal-centurion.result == 'skipped') && inputs.execute && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.compile-sign.result == 'success' || (inputs.mode == 'reconcile' && needs.compile-sign.result == 'skipped'))
+    needs: [validate, compile-sign, seal-centurion, seal-github]
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ (inputs.contract == 'contracts/agent-runtime-domain-git-workspaces.yaml' || inputs.contract == 'contracts/agent-runtime-domain-mail-system.yaml') && 30 || 15 }}
     environment: ${{ needs.validate.outputs.environment }}
@@ -396,6 +491,17 @@ jobs:
           EXECUTOR_TOKEN="$token" python operations/releases/kube_endpoint.py
           echo "KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
           echo "EXECUTOR_AUDIENCE=$EXECUTOR_AUDIENCE" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: success() && needs.seal-centurion.result == 'success'
+        with:
+          pattern: centurion-sealed-${{ github.run_id }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/sealed
+      - name: Project Centurion logins
+        if: success() && needs.seal-centurion.result == 'success'
+        run: |
+          python operations/releases/refresh_kubeconfig.py
+          python operations/releases/project_centurion.py
       - name: Pull signed digest, resume durable state and reconcile
         id: reconcile
         env:
@@ -453,6 +559,35 @@ jobs:
           exit "$executor_status"
           RE8CH_WRITER_BODY
           python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
+      - name: Project isolated OpenAI provider slots and roll out
+        if: >-
+          success() && inputs.project_litellm_openai && inputs.mode == 'publish' &&
+          inputs.execute && !inputs.dry_run && !inputs.reset_blocked && !inputs.force_takeover &&
+          inputs.reuse_digest == '' && inputs.expected_source_commit == github.sha &&
+          inputs.contract == 'contracts/agent-runtime-domain-llm-gateway.yaml' &&
+          needs.validate.outputs.namespace == 'llm-gateway' && needs.validate.outputs.cluster == 're8ch' &&
+          needs.validate.outputs.environment == 'release-executor-agent-runtime'
+        env:
+          OPENAI_API_KEY_PRIMARY: ${{ secrets.OPENAI_API_KEY_PRIMARY }}
+          OPENAI_API_KEY_SECONDARY: ${{ secrets.OPENAI_API_KEY_SECONDARY }}
+        run: |
+          set -euo pipefail
+          python operations/releases/refresh_kubeconfig.py
+          python operations/releases/project_litellm.py
+          unset OPENAI_API_KEY_PRIMARY OPENAI_API_KEY_SECONDARY
+          kubectl --namespace llm-gateway rollout restart deployment/litellm
+          deadline=$((SECONDS + 240))
+          while (( SECONDS < deadline )); do
+            if kubectl --request-timeout=10s --namespace llm-gateway get deployment/litellm -o json |
+              jq -e '
+                .spec.replicas as $desired |
+                $desired > 0 and .metadata.generation == .status.observedGeneration and
+                .status.updatedReplicas == $desired and .status.replicas == $desired and
+                .status.availableReplicas == $desired and .status.readyReplicas == $desired
+              ' >/dev/null; then exit 0; fi
+            sleep 5
+          done
+          exit 1
       - name: Observe runtime health (read-only)
         if: always()
         env:

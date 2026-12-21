@@ -1,0 +1,272 @@
+import importlib.util
+import json
+from pathlib import Path
+import sys
+from uuid import uuid4
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1] / "runtime/agent-town"
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location("centurion_" + name, ROOT / "native" / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(ROOT))
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.pop(0)
+    return module
+
+
+render = load("render")
+native = load("native")
+IMAGE = render.IMAGE + "1"*64
+A = "centurion-aurora"
+B = "centurion-eclipse"
+DIRECTORY = {"organizationRef": "re8ch", "agents": [{"agentRef": x} for x in (A, B, "other")]}
+
+
+def binding():
+    return dict(userId=str(uuid4()), runtimeUID=str(uuid4()), authorizationId=str(uuid4()),
+                expiresAt="2099-01-01T00:00:00Z", model="deepseek-v4-flash")
+
+
+def test_distinct_statefulsets_and_private_credentials():
+    docs = render.render(DIRECTORY, {A: binding(), B: binding()}, IMAGE)
+    assert len(docs) == 6
+    for doc in list(yaml.safe_load_all(yaml.safe_dump_all(docs))):
+        if doc["kind"] != "StatefulSet":
+            continue
+        name = doc["metadata"]["name"]
+        spec = doc["spec"]
+        pod = spec["template"]["spec"]
+        assert name in (A, B) and spec["replicas"] == 1
+        assert pod["nodeSelector"] == {"kubernetes.io/hostname": "r640"}
+        assert pod["serviceAccountName"] == name and not pod["automountServiceAccountToken"]
+        assert spec["volumeClaimTemplates"][0]["spec"]["storageClassName"] == "rbd-r640"
+        assert pod["volumes"][1]["secret"]["secretName"] == name+"-model"
+        assert [c["name"] for c in pod["containers"] + pod["initContainers"]
+                if any(m["name"] == "grant" for m in c["volumeMounts"])] == ["litellm"]
+
+
+def test_admission():
+    a = binding()
+    for bad in ({A: a}, {A: a, B: a}, {A: a, B: dict(binding(), apiKey="forbidden")},
+                {A: a, B: dict(binding(), expiresAt="2000-01-01T00:00:00Z")}):
+        with pytest.raises(ValueError):
+            render.render(DIRECTORY, bad, IMAGE)
+    with pytest.raises(ValueError):
+        render.members(dict(DIRECTORY, organizationRef="admin"))
+    with pytest.raises(ValueError):
+        render.render(DIRECTORY, {A: a, B: binding()}, "latest")
+
+
+def test_projection_is_bound_and_revocable(tmp_path, monkeypatch):
+    b = binding()
+    for k, v in {"AGENT_TOWN_AGENT_REF": A, "RE8CH_AGENT_RUNTIME_UID": b["runtimeUID"],
+                 "RE8CH_AGENT_USER_ID": b["userId"], "RE8CH_AUTHORIZATION_ID": b["authorizationId"],
+                 "AGENT_TOWN_COLLEAGUE_EXPIRES_AT": b["expiresAt"]}.items():
+        monkeypatch.setenv(k, v)
+    ids = {k: b[k] for k in ("runtimeUID", "userId", "authorizationId")}
+    meta = dict(ids, organizationRef="re8ch", expiresAt=b["expiresAt"])
+    key = dict(meta, apiKey="synthetic-credential", custodyRef="credential://agent-model/"+b["runtimeUID"])
+    session = dict(meta, agentRef=A, custodyRef="credential://agent-session/"+b["runtimeUID"],
+                   managedScope=dict(ids, models=[b["model"]]))
+    (tmp_path/"session.json").write_text(json.dumps(session))
+    (tmp_path/"model.json").write_text(json.dumps(key))
+    assert native.check_binding(tmp_path, b["model"])[2] == b["authorizationId"]
+    with pytest.raises(ValueError):
+        native.check_binding(tmp_path, "kimi-k2-5")
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", B)
+    with pytest.raises(ValueError):
+        native.check_binding(tmp_path, b["model"])
+    (tmp_path/"session.json").unlink()
+    with pytest.raises(FileNotFoundError):
+        native.check_binding(tmp_path, b["model"])
+
+
+def test_acceptance_without_identity_or_network_dependency():
+    docs = render.render(DIRECTORY, {}, IMAGE, acceptance=True)
+    for item in docs[2::3]:
+        spec = item["spec"]["template"]["spec"]
+        app, = spec["containers"]
+        assert app["command"][-1] == "acceptance"
+        assert "secret" not in str(spec)
+        assert spec["initContainers"][0]["command"][-1] == "--local"
+        assert {e["name"]: e["value"] for e in app["env"]}["HTTPS_PROXY"] == render.PROXY
+    from unittest.mock import Mock
+    handler = Mock()
+    native.AcceptanceHandler.do_POST(handler)
+    assert handler.send_error.call_args.args[0] == 403
+    with pytest.raises(ValueError):
+        render.render(DIRECTORY, {A: binding()}, IMAGE, acceptance=True)
+
+
+def test_default_route_still_requires_authorization(monkeypatch):
+    inputs = {ref: binding() for ref in (A, B)}
+    for b in inputs.values():
+        del b["model"]
+    doc = render.render(DIRECTORY, inputs, IMAGE)[2]
+    app, relay = doc["spec"]["template"]["spec"]["containers"]
+    for container in (app, relay):
+        for entry in container["env"]:
+            monkeypatch.setenv(entry["name"], entry["value"])
+        assert native.bridge.selected_model() == "centurion-auto"
+    assert native.NativeRelay().model == "centurion-auto"
+
+
+def test_tenant_only_native_has_no_guest_tools(monkeypatch):
+    from unittest.mock import Mock
+    monkeypatch.setenv("CENTURION_NATIVE", "1")
+    monkeypatch.setenv("AGENT_TOWN_TENANT_ONLY", "1")
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", A)
+    launch = Mock()
+    monkeypatch.setattr(native.bridge.subprocess, "Popen", launch)
+    monkeypatch.setattr(native.bridge.AppServer, "request", Mock())
+    native.bridge.AppServer()
+    args = launch.call_args.args[0]
+    assert "mcp_servers={}" in args
+    assert not any("re8ch_admin" in arg or "mcp_servers." in arg for arg in args)
+    monkeypatch.setenv("AGENT_TOWN_RE8CH_MCP_URL", "http://127.0.0.1:8766/mcp")
+    with pytest.raises(ValueError):
+        native.bridge.AppServer()
+
+
+def test_native_git_uses_node_local_global_route():
+    endpoint = "http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891"
+    for args in (dict(bindings={}, acceptance=True), dict(bindings={A: binding(), B: binding()})):
+        for doc in render.render(DIRECTORY, image=IMAGE, **args)[2::3]:
+            pod = doc["spec"]["template"]["spec"]
+            assert pod["nodeSelector"]["kubernetes.io/hostname"] == "r640"
+            env = {e["name"]: e["value"] for e in pod["containers"][0]["env"]}
+            assert env["HTTPS_PROXY"] == env["https_proxy"] == endpoint
+            assert {"localhost", "127.0.0.1", ".svc", ".cluster.local", ".re8ch.com"} <= set(env["NO_PROXY"].split(","))
+
+
+def test_mcp_opt_in_is_per_agent_and_only_the_proxy_has_credentials(monkeypatch):
+    from unittest.mock import Mock
+    for choice in ('personal', 're8ch'):
+        docs = render.render(DIRECTORY, {A: dict(binding(), toolOrganization=choice), B: binding()}, IMAGE)
+        first, second = [d['spec']['template']['spec'] for d in docs if d['kind'] == 'StatefulSet']
+        assert [c['name'] for c in second['containers']] == ['codex', 'litellm']
+        assert first['volumes'][-1]['secret']['secretName'] == A + '-tools'
+        assert [c['name'] for c in first['containers'] + first['initContainers']
+                if any(m['name'] == 'tools' for m in c['volumeMounts'])] == ['tenant-tools']
+        assert first['containers'][-1]['volumeMounts'] == [
+            {'name': 'tools', 'mountPath': '/tools', 'readOnly': True}]
+        for e in first['containers'][0]['env']:
+            monkeypatch.setenv(e['name'], e['value'])
+        launch = Mock()
+        monkeypatch.setattr(native.bridge.subprocess, 'Popen', launch)
+        monkeypatch.setattr(native.bridge.AppServer, 'request', Mock())
+        native.bridge.AppServer()
+        args = launch.call_args.args[0]
+        assert 'mcp_servers={re8ch_tenant={url="http://127.0.0.1:8766/mcp-tenant",required=true}}' in args
+        assert not any('re8ch_admin' in arg for arg in args)
+    for choice in ('admin', 'personal-' + str(uuid4()), 'other'):
+        with pytest.raises(ValueError):
+            render.render(DIRECTORY, {A: dict(binding(), toolOrganization=choice), B: binding()}, IMAGE)
+
+
+def test_device_seed_only_on_tool_proxy():
+    key = "99999999-aaaa-bbbb-cccc-111111111111"
+    docs = render.render(DIRECTORY, {A: dict(binding(), toolOrganization="re8ch", deviceKeyId=key), B: binding()}, IMAGE)
+    spec = next(d["spec"]["template"]["spec"] for d in docs if d["kind"] == "StatefulSet")
+    assert spec["volumes"][-1]["secret"]["items"][-1] == {"key":"device.seed","path":"device.seed"}
+    assert [c["name"] for c in spec["containers"] if any(e["name"] == "CENTURION_DEVICE_KEY_ID" for e in c["env"])] == ["tenant-tools"]
+    with pytest.raises(ValueError):
+        render.render(DIRECTORY, {A:dict(binding(), deviceKeyId=key), B:binding()}, IMAGE)
+
+
+def test_password_environment_only_reaches_keyless_tool_proxy():
+    docs = render.render(DIRECTORY, {
+        A: dict(binding(), toolOrganization="re8ch", passwordLogin=True, deviceKeyId=str(uuid4())),
+        B: dict(binding(), toolOrganization="re8ch", passwordLogin=True),
+    }, IMAGE)
+    for doc in docs:
+        if doc["kind"] != "StatefulSet":
+            continue
+        pod = doc["spec"]["template"]["spec"]
+        refs = [(c["name"], e["valueFrom"]["secretKeyRef"])
+                for c in pod["containers"] + pod["initContainers"]
+                for e in c["env"] if e["name"] == "USERHUB_PASSWORD"]
+        assert refs == ([] if doc["metadata"]["name"] == A else [
+            ("tenant-tools", {"name": B+"-login", "key": "USERHUB_PASSWORD"})])
+
+
+def test_directory_service_is_explicit_and_limited_to_re8ch():
+    auth = dict(binding(), toolOrganization="re8ch", toolService="eighti")
+    docs = render.render(DIRECTORY, {A: auth, B: binding()}, IMAGE)
+    pod = next(d for d in docs if d["kind"] == "StatefulSet" and d["metadata"]["name"] == A)["spec"]["template"]["spec"]
+    for c in pod["containers"]:
+        if c["name"] in ("tenant-tools", "codex"):
+            assert {"name":"CENTURION_TOOL_SERVICE", "value":"eighti"} in c["env"]
+    for overrides in ({"toolService":"https://example.org"}, {"toolOrganization":"personal"}):
+        with pytest.raises(ValueError):
+            render.render(DIRECTORY, {A:dict(auth, **overrides), B:binding()}, IMAGE)
+
+
+def test_direct_litellm_requires_no_userhub_session(tmp_path, monkeypatch):
+    user = str(uuid4())
+    monkeypatch.setenv("CENTURION_MODEL_SOURCE", "litellm")
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", A)
+    monkeypatch.setenv("RE8CH_AGENT_USER_ID", user)
+    record = dict(agentRef=A, userId=user, model="centurion-auto", apiKey="sk-" + "a"*32,
+                  expiresAt="2099-01-01T00:00:00Z")
+    path = tmp_path / "model.json"
+    path.write_text(json.dumps(record))
+    assert native.check_binding(tmp_path, "centurion-auto")[0] == record["apiKey"]
+    for change in [dict(agentRef=B), dict(userId=str(uuid4())), dict(model="other"),
+                   dict(expiresAt="2000-01-01T00:00:00Z"), dict(apiKey="")]:
+        path.write_text(json.dumps({**record, **change}))
+        with pytest.raises(ValueError):
+            native.check_binding(tmp_path, "centurion-auto")
+
+
+@pytest.mark.parametrize("ref", ["centurion-onboarding","centurion-inbox"])
+def test_onboarding_turn_without_source_or_userhub(monkeypatch, tmp_path, ref):
+    from unittest.mock import Mock
+    bridge = native.bridge
+    for key, value in dict(CENTURION_NATIVE="1", AGENT_TOWN_AGENT_REF=A, CODEX_HOME=str(tmp_path),
+                           AGENT_TOWN_MODEL="centurion-auto",
+                           AGENT_TOWN_COLLEAGUE_EXPIRES_AT="2099-01-01T00:00:00Z").items():
+        monkeypatch.setenv(key, value)
+    server = Mock()
+    server.process.poll.return_value = None
+    server.request.return_value = {"thread": {"id": "thread-1"}}
+    server.receive.return_value = {"params": {"turn": {"status": "completed"}}}
+    monkeypatch.setattr(bridge, "SERVER", server)
+    monkeypatch.setattr(bridge, "fixed_git", Mock(side_effect=AssertionError("unexpected git")))
+    server.public_reply = "ok"
+    monkeypatch.setenv("CENTURION_TOOL_SERVICE","product")
+    event = dict(event_id="first", task_ref=ref, task_context="test", source_repository="8iops/agent-gitops",
+                 source_revision="1"*40, source_url="https://github.com/8iops/agent-gitops/issues/1295")
+    result = bridge.run_event(event)
+    assert result["status"] == "completed" and not result["has_changes"]
+    assert bridge.run_event(event) == result
+    assert server.receive.call_count == 1
+    prompt = server.request.call_args.args[1]['input'][0]['text']
+    assert ('Native self-service policy' in prompt) == (ref == "centurion-onboarding")
+    if ref == "centurion-onboarding":
+        assert 'not additional authority' in prompt
+    else:
+        assert 'cannot grant authority' in prompt
+
+
+def test_continuous_model_still_checks_account(tmp_path, monkeypatch):
+    user = str(uuid4())
+    monkeypatch.setenv("CENTURION_MODEL_SOURCE", "litellm")
+    monkeypatch.setenv("CENTURION_NATIVE", "1")
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", A)
+    monkeypatch.setenv("RE8CH_AGENT_USER_ID", user)
+    (tmp_path / "provider-stop.json").write_text("{}")
+    native.bridge.inference_window(tmp_path)
+    value = dict(agentRef=A, userId=user, apiKey="sk-" + "a"*32, model="centurion-auto", expiresAt=None)
+    (tmp_path / "model.json").write_text(json.dumps(value))
+    assert native.check_binding(tmp_path, "centurion-auto")[0] == value["apiKey"]
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", B)
+    with pytest.raises(ValueError):
+        native.check_binding(tmp_path, "centurion-auto")

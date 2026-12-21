@@ -244,3 +244,300 @@ def test_oversized_sse_event_interrupts_transport_instead_of_normal_eof(servers,
     with pytest.raises((ConnectionResetError, http.client.IncompleteRead)):
         with call(url) as result:
             result.read()
+
+
+def test_native_organization_selection_and_session_isolation(custody, servers, monkeypatch, tmp_path):
+    url, scoped = servers
+    tenant = url + '-tenant'
+    assert proxy.NATIVE_UPSTREAM == 'https://tools.service.re8ch.com/tenant-plugin/mcp'
+    monkeypatch.setattr(proxy, 'NATIVE_UPSTREAM', proxy.UPSTREAM.replace('tenant-native', 'tenant-plugin'))
+    root = tmp_path / 'tools'
+    generation = root / 'generation'
+    generation.mkdir(parents=True)
+    (root / '..data').symlink_to(generation)
+    monkeypatch.setattr(proxy, 'NATIVE_ROOT', root)
+    auth = '11111111-aaaa-bbbb-cccc-111111111111'
+    for key, value in dict(CENTURION_NATIVE='1', AGENT_TOWN_TENANT_ONLY='1',
+                           CENTURION_TOOL_ORGANIZATION='personal', AGENT_TOWN_AGENT_REF='centurion-aurora',
+                           RE8CH_AUTHORIZATION_ID=auth).items():
+        monkeypatch.setenv(key, value)
+    data = dict(custody[1], agentRef='centurion-aurora',
+                managedScope=dict(userId=USER, runtimeUID=RUNTIME, authorizationId=auth))
+    path = generation / 'session.json'
+    path.write_text(json.dumps(data))
+    with call(tenant) as response:
+        assert response.status == 200
+    assert Upstream.calls[-1]['path'] == '/tenant-plugin/mcp'
+    assert 'X-RE8CH-Tenant' not in Upstream.calls[-1]['headers']
+    assert Upstream.calls[-1]['headers']['Authorization'] == 'Bearer ' + data['session']['access_token']
+    monkeypatch.setenv('CENTURION_TOOL_ORGANIZATION', 're8ch')
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        call(tenant, {'Mcp-Session-Id': 'own-agent-session'})
+    assert exc.value.code == 404
+    with call(tenant) as response:
+        assert response.status == 200
+    assert 'X-RE8CH-Tenant' not in Upstream.calls[-1]['headers']
+    before = len(Upstream.calls)
+    with pytest.raises(urllib.error.HTTPError):
+        call(url)
+    message = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+               'params': {'name': 'tenant_organization_context_select', 'arguments': {'tenantRef': 're8ch'}}}
+    for target in ('re8ch', 'personal-' + USER):
+        message['params']['arguments']['tenantRef'] = target
+        for body in (message, [message]):
+            response, _ = scoped.request('POST', json.dumps(body).encode(), {}, 're8ch')
+            response.close()
+            assert Upstream.calls[-1]['body'] == body
+            assert 'X-RE8CH-Tenant' not in Upstream.calls[-1]['headers']
+    assert len(Upstream.calls) == before + 4
+    before = len(Upstream.calls)
+    with pytest.raises(proxy.BoundaryError):
+        scoped.request('POST', json.dumps(dict(message, Params=message['params'])).encode(), {}, 're8ch')
+    for change in (dict(agentRef='other'), dict(managedScope={}), dict(userId=RUNTIME),
+                   dict(session={'access_token': 'agent:identity'})):
+        path.write_text(json.dumps({**data, **change}))
+        with pytest.raises(urllib.error.HTTPError):
+            call(tenant)
+    path.write_text(json.dumps(data))
+    for bad in ('admin', 'personal-' + RUNTIME, ''):
+        monkeypatch.setenv('CENTURION_TOOL_ORGANIZATION', bad)
+        with pytest.raises(urllib.error.HTTPError):
+            call(tenant)
+    assert len(Upstream.calls) == before
+
+
+def test_private_device_login(tmp_path, monkeypatch):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    key = Ed25519PrivateKey.generate()
+    key_id = '11111111-aaaa-bbbb-cccc-111111111111'
+    challenge = f'userhub:centurion:re8ch:v1:{key_id}:{USER}:{RUNTIME}:22222222-aaaa-bbbb-cccc-111111111111'
+    (tmp_path / 'device.seed').write_bytes(key.private_bytes_raw())
+    calls = []
+
+    def post(action, payload):
+        calls.append(action)
+        assert payload['keyId'] == key_id
+        if action == 'challenge':
+            return {'challenge': challenge}
+        assert action == 'login' and payload['challenge'] == challenge
+        key.public_key().verify(base64.urlsafe_b64decode(payload['signature'] + '=='), challenge.encode())
+        return dict(scope='agent:identity', audience='centurion', accessToken='a' * 43,
+                    expiresAt=(dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=250)).isoformat())
+
+    monkeypatch.setattr(proxy, '_userhub', post)
+    monkeypatch.setattr(proxy, '_device_lease', None)
+    for _ in range(2):
+        assert proxy.device_login(tmp_path, key_id, USER, RUNTIME) is None
+    assert calls == ['challenge', 'login']
+    with pytest.raises(proxy.BoundaryError):
+        proxy.device_login(tmp_path, key_id, RUNTIME, USER)
+    assert calls[-1] == 'challenge'
+    assert proxy._device_lease is None
+
+
+def test_password_login_bound_cached_and_no_device_downgrade(monkeypatch):
+    import io
+    monkeypatch.setenv("USERHUB_PASSWORD", "test-only")
+    monkeypatch.delenv("CENTURION_DEVICE_KEY_ID", raising=False)
+    monkeypatch.setattr(proxy, "_password_lease", None)
+    expiry = int(time.time()) + 300
+    claims = dict(sub=USER, iss=proxy.ISSUER, aud="authenticated", role="authenticated", exp=expiry)
+    token = "test." + encode(claims) + ".stub"
+    calls = []
+
+    class Transport:
+        def open(self, req, timeout):
+            assert req.full_url == proxy.ISSUER + "/token?grant_type=password"
+            calls.append(json.loads(req.data)["email"])
+            return io.BytesIO(json.dumps(dict(user=dict(id=USER, email="eclipse@re8ch.com"),
+                access_token=token, expires_at=expiry)).encode())
+
+    monkeypatch.setattr(proxy.urllib.request, "build_opener", lambda *a: Transport())
+    for _ in range(2):
+        assert proxy.password_login("centurion-eclipse", USER) == token
+    assert calls == ["eclipse@re8ch.com"]
+    with pytest.raises(proxy.BoundaryError):
+        proxy.password_login("centurion-aurora", USER)
+    monkeypatch.setenv("CENTURION_DEVICE_KEY_ID", RUNTIME)
+    with pytest.raises(proxy.BoundaryError):
+        proxy.password_login("centurion-eclipse", USER)
+    assert len(calls) == 2
+
+
+def test_directory_route_is_separate_and_read_only(monkeypatch):
+    monkeypatch.setenv("CENTURION_NATIVE", "1")
+    monkeypatch.setenv("CENTURION_TOOL_SERVICE", "eighti")
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("test-access", "", "re8ch"))
+    instance = proxy.Proxy()
+    seen = []
+    def capture(req, timeout):
+        seen.append(req.full_url)
+        raise TimeoutError()
+    monkeypatch.setattr(instance.transport, "open", capture)
+    def call(name):
+        instance.request("POST", json.dumps(dict(jsonrpc="2.0", method="tools/call", id=1,
+            params=dict(name=name, arguments={}))).encode(), {}, "re8ch")
+    with pytest.raises(proxy.BoundaryError):
+        call("tenant_secret_upsert")
+    with pytest.raises(TimeoutError):
+        call("oas_list_catalog")
+    assert seen == ["https://tools.service.re8ch.com/8iops/mcp"]
+
+
+def test_initialize_only_unselected_membership():
+    import io
+    calls = []
+    selected = None
+
+    class Transport:
+        def open(self, req, timeout):
+            nonlocal selected
+            calls.append(req.full_url.split("/")[-1])
+            if calls[-1] == "select_active_organization":
+                assert selected is None
+                selected = "re8ch"
+                return io.BytesIO(b"{}")
+            rows = [dict(tenant_ref="re8ch", tenant_role="operator", is_active=selected=="re8ch")]
+            if selected == "other":
+                rows.append(dict(tenant_ref="other", is_active=True))
+            return io.BytesIO(json.dumps(rows).encode())
+
+    with pytest.raises(proxy.BoundaryError):
+        proxy.require_re8ch(Transport(), "stub")
+    proxy.require_re8ch(Transport(), "stub", True)
+    assert selected == "re8ch"
+    selected = "other"
+    with pytest.raises(proxy.BoundaryError):
+        proxy.require_re8ch(Transport(), "stub", True)
+    assert calls.count("select_active_organization") == 1
+
+
+def test_native_inbox_envelope(monkeypatch):
+    import sys
+    monkeypatch.syspath_prepend(str(ROOT / "runtime/agent-town"))
+    import check_login
+    good = {"operationId": "op_1", "result": {"messages": []}}
+    assert check_login.valid_inbox(good)
+    for value in (None, {}, good["result"], dict(good, error={"code":"denied"}),
+                  dict(good, result={"messages":None}), dict(good, operationId="")):
+        assert not check_login.valid_inbox(value)
+
+
+@pytest.mark.parametrize("service", ["product", "eighti"])
+def test_directory_allows_organization_selection_without_tenant_pin(monkeypatch, service):
+    monkeypatch.setenv("CENTURION_NATIVE", "1")
+    monkeypatch.setenv("CENTURION_TOOL_SERVICE", service)
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("test-access", "", "re8ch"))
+    instance = proxy.Proxy()
+    requests = []
+
+    def capture(req, timeout):
+        requests.append(req)
+        raise TimeoutError()
+
+    monkeypatch.setattr(instance.transport, "open", capture)
+    for name in ("tenant_organization_context_list", "tenant_organization_context_select"):
+        data = dict(jsonrpc="2.0", method="tools/call", id=1, params=dict(name=name, arguments={}))
+        with pytest.raises(TimeoutError):
+            instance.request("POST", json.dumps(data).encode(), {}, "userhub")
+        assert requests[-1].full_url == proxy.NATIVE_UPSTREAM
+        assert "x-re8ch-tenant" not in dict((k.lower(), v) for k, v in requests[-1].header_items())
+
+
+@pytest.mark.parametrize("outcome", ["idle", "deferred", "delivered"])
+def test_idle_inbox_and_receipt_order(monkeypatch, outcome):
+    import io
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", "centurion-eclipse")
+    monkeypatch.setenv("CENTURION_SOURCE_REVISION", "a"*40)
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("private-bearer", "", "re8ch"))
+    monkeypatch.setattr(proxy, "require_re8ch", lambda *_: None)
+    calls = []
+    class Client:
+        def open(self, request, timeout):
+            calls.append(request.full_url.split("/")[-1])
+            if calls[-1] == "report":
+                state = json.loads(request.data)["state"]
+                calls[-1] = state
+                result = {"result": {"accepted": True}}
+            elif calls[-1] == "event":
+                assert request.get_header("Authorization") is None
+                data = json.loads(request.data)
+                assert data["task_ref"] == "centurion-inbox"
+                result = {"event_id": data["event_id"], "status": "completed" if outcome == "delivered" else "failed"}
+            else:
+                assert request.get_header("Authorization") == "Bearer private-bearer"
+                messages = [] if outcome == "idle" else [dict(routeRef="direct:centurion-eclipse",
+                    messageRef="msg_1", sender="user", threadRef="thread", body="hi")]
+                result = {"operationId": "op", "result": {"messages": messages}}
+            return io.BytesIO(json.dumps(result).encode())
+    assert proxy.poll_inbox(Client()) == outcome
+    assert calls == {"idle": ["list", "idle"], "deferred": ["list", "working", "event", "deferred"], "delivered": ["list", "working", "event", "completed", "ack"]}[outcome]
+
+
+def test_userhub_discovery_before_login(monkeypatch):
+    monkeypatch.setattr(proxy, "sealed_session", lambda: pytest.fail("unexpected login"))
+    msg = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
+    tools = proxy.userhub_message(None, msg)["result"]["tools"]
+    assert {x["name"] for x in tools} == {"tenant_organization_context_list",
+        "userhub_device_key","tenant_organization_context_select", "eighti_inbox_count"}
+
+
+def test_device_enrollment_custody(tmp_path, monkeypatch):
+    monkeypatch.setattr(proxy, 'DEVICE_ROOT', tmp_path)
+    monkeypatch.setenv('RE8CH_AGENT_USER_ID', USER)
+    monkeypatch.setenv('RE8CH_AGENT_RUNTIME_UID', RUNTIME)
+    monkeypatch.setenv('USERHUB_PASSWORD', 'fixture')
+    calls = []
+
+    def rpc(params):
+        calls.append(params)
+        assert params['p_subject'] == USER and params['p_runtime'] == RUNTIME
+        if params['p_action'] == 'revoke':
+            return dict(state='revoked', keyId=USER)
+        assert params['p_action'] == 'request'
+        return dict(state='pending', keyId=USER, validUntil=params['p_until'])
+
+    result = proxy.enrollment('request', rpc)
+    assert 'seed' not in result and result == proxy.enrollment('request', rpc)
+    assert len(calls) == 1
+    raw = (tmp_path / 'keys.bin').read_bytes()
+    assert b'seed' not in raw and USER.encode() not in raw
+    monkeypatch.setenv('USERHUB_PASSWORD', 'changed')
+    with pytest.raises(proxy.BoundaryError):
+        proxy.enrollment('verify', rpc)
+    monkeypatch.setenv('USERHUB_PREVIOUS_PASSWORD', 'fixture')
+    assert result == proxy.enrollment('request', rpc)
+    monkeypatch.delenv('USERHUB_PREVIOUS_PASSWORD')
+    proofs = []
+    monkeypatch.setattr(proxy, 'device_login', lambda *args, seed: proofs.append(seed))
+    assert proxy.enrollment('verify', rpc)['state'] == 'verified'
+    assert 'seed' not in proxy.enrollment('verify', rpc)
+    assert len(proofs[0]) == 32 and proofs[0] == proofs[1]
+    assert proxy.enrollment('revoke_active', rpc)['state'] == 'revoked'
+    assert proxy.enrollment('verify', rpc)['state'] == 'missing'
+
+
+def test_device_resubmit_only_after_expiry(monkeypatch):
+    monkeypatch.setenv('RE8CH_AGENT_USER_ID', USER)
+    monkeypatch.setenv('RE8CH_AGENT_RUNTIME_UID', RUNTIME)
+    store = {'active': {'keyId': RUNTIME}}
+    monkeypatch.setattr(proxy, 'load_keys', lambda binding: store.copy())
+    monkeypatch.setattr(proxy, 'save_keys', lambda binding, data: store.update(data))
+    calls = []
+
+    def submit(params):
+        assert params['p_action'] == 'request'
+        calls.append(params)
+        return dict(state='pending', keyId=USER, validUntil=params['p_until'])
+
+    assert proxy.enrollment('resubmit', submit)['state'] == 'missing'
+    first = proxy.enrollment('request', submit)
+    assert proxy.enrollment('resubmit', submit) == first
+    assert len(calls) == 1
+    store['pending']['approveBefore'] = '2000-01-01T00:00:00+00:00'
+    assert 'nextStep' in proxy.enrollment('request', submit)
+    renewed = proxy.enrollment('resubmit', submit)
+    assert len(calls) == 2 and 'seed' not in renewed
+    assert renewed['publicKey'] == first['publicKey']
+    assert store['active']['keyId'] == RUNTIME
+    assert store['previous'][0]['keyId'] == USER

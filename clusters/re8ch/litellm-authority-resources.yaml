@@ -56,6 +56,30 @@ data:
           model: openai/*
           api_key: os.environ/OPENAI_API_KEY_SECONDARY
           timeout: 600
+      - model_name: centurion-auto
+        litellm_params:
+          model: openai/gpt-6.3-astra
+          api_key: os.environ/OPENAI_API_KEY_PRIMARY
+          order: 1
+          timeout: 90
+      - model_name: centurion-auto
+        litellm_params:
+          model: openai/gpt-6.3-astra
+          api_key: os.environ/OPENAI_API_KEY_SECONDARY
+          order: 1
+          timeout: 90
+      - model_name: centurion-auto
+        litellm_params:
+          model: openai/gpt-6.2-sol
+          api_key: os.environ/OPENAI_API_KEY_PRIMARY
+          order: 2
+          timeout: 90
+      - model_name: centurion-auto
+        litellm_params:
+          model: openai/gpt-6.2-sol
+          api_key: os.environ/OPENAI_API_KEY_SECONDARY
+          order: 2
+          timeout: 90
       - model_name: xai/*
         litellm_params:
           model: xai/*
@@ -88,24 +112,24 @@ data:
       store_prompts_in_spend_logs: false
       maximum_spend_logs_retention_period: 30d
       maximum_spend_logs_retention_interval: 1d
-  HTTP_PROXY: ENC[AES256_GCM,data:lIr91giBp7gYNJqsd97fnGeCpxx1dAj/PL84QRksXpLm0bf7mOsJYZfiAgp8Xbv3qgDhwmofAHmJK2eO9cKy4g==,iv:mQoFr+9K649qyFsDYQXIHSqRcp7BqJE9yBvNR8vcyK8=,tag:33/9txGWeRDh7NL0U6HroQ==,type:str]
-  HTTPS_PROXY: ENC[AES256_GCM,data:+qFOTr0PLyqNfOspn4Noqn1CJCZzF/1k/To0UIrQzgdoqkEc7A4BU3/r1D81CygYmKVRqKHdgtanFbhYmoL6nA==,iv:OvmFZm9GY9td5xUbt4RNf8KYmDO2Au0Ot5fGpYH/8So=,tag:pyUH9/mZdXhW7L+1D3z0+A==,type:str]
-  NO_PROXY: ENC[AES256_GCM,data:b/UeIOu8uI6VyqWwz8rZZgAe8fvKWOqg0QrnFAGU6nPbZi8/v0wqpvmJn1GtOURyMBXCgfd4t6yqXAEEWTJ7Wqzd0U7rpeoUpoT42Jb8R7z7SMA=,iv:HfNyXGKs7PmbXoo4MhBkMsTMPzJt94U4jix4HDnab5A=,tag:yMI8A2bq6zQtW6XSfEkezA==,type:str]
+  HTTP_PROXY: ENC[AES256_GCM,data:lcCh0fwxYMUAjrDJS3mDb/Id6zyWV5nDVxbSJBLPox4vvuw/GwXx0ykPTI/j56N5KYyGN6dJacUsSDyYGVKDaQ==,iv:1hAUYYtcd7EtchFOg2x+sXlx/ocYTiAtbYPFXIYe8rE=,tag:Y3cw3PAmcxTlXdkwV4QpBw==,type:str]
+  HTTPS_PROXY: ENC[AES256_GCM,data:fdo1d4hferNeSmCZ8hI0CmVp87sCUQRSBxWqUHYlvd2MeB/RX0/Yxe2a+XKo03u8SNSMN1wkawZCAoAVNApsEA==,iv:PIk/UVyWFwzn3NTYdwI0Rg3b6sdDeEVaPoQ9HqxqGJk=,tag:4uQooQQzcDA+2PV4kJJg1w==,type:str]
+  NO_PROXY: ENC[AES256_GCM,data:97hEzdEUGZDT1U2BulqT5zkDVxuCRaGhy0s4mS7ROo1Qw4ub5ZFhRV4eCmEln2Ja4k0PQtL/1ngjCLUTR3KdZGUkdCMjolXSx96JAqy2F15vHMA=,iv:fC/q5xVgA8sHwOMG1ewvQ/bHUDB0SprqJdkYWjklOWE=,tag:v6G+s7N3RhNBY/4wU3ziEg==,type:str]
 sops:
-  age:
-  - enc: |
-      -----BEGIN AGE ENCRYPTED FILE-----
-      YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBVSGpTU1l4VFhXVThsSC9Q
-      NnUwSTV5OW10VEUzSUFPSUhVSFpZR3Nvb0E4Cm5HMnJiU0Z5NmNETHZkZGcrcEF4
-      N2Jxb1dnbGlaWmFROWlGZmlyZ3RrTFUKLS0tIDdzZ3kxMUFWdjJUZ29ZTWU2VjJp
-      N1VtQlBmcGFDWExnSllHVVNpaGF4ZUkKHX1Wv1qxIosVCNoCwKy17cB2p2QQrumM
-      SGYiXKiBh+ciMKss0g/j9Thpmd4B5/6QyTTx95zASmiJpLw28nZKrQ==
-      -----END AGE ENCRYPTED FILE-----
-    recipient: age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj
-  encrypted_regex: ^(HTTP_PROXY|HTTPS_PROXY|NO_PROXY)$
-  lastmodified: '2026-12-06T22:57:40Z'
-  mac: ENC[AES256_GCM,data:DLnKF28AqHjwUyWiPHNhiGJy4cwiUqdU0e9urc5QNQrwxi2Mbusfr/b52VDogBY9HLaSdNdJoR8j3K57Dw/9KpJlaCPu2GFSgh98c19Xxh1jrP27wbpMB7Cify2D7CkTmBjl+4rxTgXP8RbIKkhsHS0waWBsxxNhyderxb4/jXo=,iv:ZFAKlds0SObTVW+QoBpddvwgIjiQguBUOmPamFqI6uw=,tag:hxotlTAY+O5nmTspsV7dZA==,type:str]
-  version: 3.13.1
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBHNWRwUjlhYlRLU0lEYkI2
+            SDlRTUo4YnVQUmJyQ1prK0czUisxczcvUW1vCmZ2Zmx2R3FPV1VUT2dNVFk2MDIw
+            SHEwbmd3NzV2ZzQ0NW5uZmx3OGpEbnMKLS0tIGZaR1RSWFZnM1R0aXcxVWJ3dG5v
+            aHQxY0h6YklvTncvZVMvcDZTY1pVSUUK4bwpaxgyPZCzyLdUsLTKyVRgEuE2t9CM
+            8TDHk726SKVjH/uPUSfB+rEytvdP/FHbMwT4QZq2GF7rIDvKXAy6EA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj
+    encrypted_regex: ^(HTTP_PROXY|HTTPS_PROXY|NO_PROXY)$
+    lastmodified: "2026-12-20T20:55:07Z"
+    mac: ENC[AES256_GCM,data:NGpu+zaTWUxqZ5cKNb+VTDwF6yjJgP5jMYpwaMgddRCD4TKrI5dD2+e8ViTZlzSzEBfQWITLQZ4ZnTEeDZybf7h5jMQhBkKYu1TKaxj0cMQnTOTgEJ5jDV+sW1y8BQLjOmvNr1vFElFpr97qfqXwFtwfwatEeB0qJeR4W/IUiZc=,iv:RwpqZLz9UzMjRKaL3KVla2EFvh/Agdk9Y+SPKp28/yc=,tag:vECI1SK1jIz7mG3hqE08Ig==,type:str]
+    version: 3.13.3
 ---
 apiVersion: v1
 kind: Service
@@ -231,6 +255,8 @@ spec:
       app.kubernetes.io/name: litellm
   template:
     metadata:
+      annotations:
+        re8ch.com/model-config-sha256: 499b034b87d89866a3e57deba367cddf377b2a7af1fb57523fdc56b6a8858fe4
       labels:
         app.kubernetes.io/name: litellm
     spec:

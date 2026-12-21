@@ -121,6 +121,12 @@ func run(ctx context.Context) error {
 	return serve(ctx, c, auth)
 }
 func main() {
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "--check-recovery", "--check-restart", "--check-admin-recovery", "--check-admin-restart":
+			os.Exit(checkRecovery(os.Stdin, os.Stdout, time.Now(), os.Args[1]))
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	if err := run(ctx); err != nil {

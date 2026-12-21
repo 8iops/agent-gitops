@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "issuer": "https://auth.re8ch.com",
+  "sites": [
+    {
+      "origin": "https://8i.fyi",
+      "page": "/hive/",
+      "canonical": "https://eighti.service.re8ch.com/hive/"
+    },
+    {
+      "origin": "https://eighti.service.re8ch.com",
+      "page": "/hive/",
+      "directory": "/hive/api/context",
+      "membership": "userhub",
+      "centurionOrganization": "re8ch",
+      "scope": "page"
+    }
+  ]
+}

@@ -236,3 +236,26 @@ The trusted provider must prepopulate the exact source workspace; the isolated
 model does not clone through a general GitHub network permission. Real negative
 checks against envd, private root files/sockets and external destinations remain
 mandatory before credential-bearing operation.
+
+## Owner ChatGPT sign-in (personal internal lane)
+
+`AGENT_TOWN_MODEL_AUTH=chatgpt-account` runs the same official App Server on the
+owner's own ChatGPT plan instead of the gateway key. It is for the owner's
+internal work orders only; customer work orders stay on the gateway.
+
+- The owner signs in once with the official `codex login --device-auth` using
+  this agent's `CODEX_HOME`. The resulting `auth.json` stays on that persistent
+  volume with mode 0600; Codex refreshes it in place. Never copy it to another
+  Pod, runner or concurrent stream, never commit it, and never reseed it over a
+  refreshed file.
+- The bridge refuses to start without that file, with a group/world-readable
+  file, or when any API key or gateway URL is present, so it never falls back
+  to the gateway silently. It passes `forced_login_method="chatgpt"` and uses
+  the built-in `openai` provider.
+- One event at a time (the existing lock) is the one serialized stream the
+  sign-in may serve.
+- A plan usage-window error writes `subscription-pause.json` with the reset
+  time and answers 429; the caller keeps the lease queued. Inference resumes
+  after the reset. No provider, key or account is switched automatically.
+- The reviewed inference cutoff `AGENT_TOWN_COLLEAGUE_EXPIRES_AT` applies
+  unchanged.

@@ -70,7 +70,7 @@ func (r *Runtime) endpoint(auth Authenticator, handler func(context.Context, *ht
 			finish(401, nil, errors.New("identity_required"))
 			return
 		}
-		p, e := auth.Authenticate(req.Context(), strings.TrimPrefix(h, "Bearer "))
+		p, usage, e := authenticateRead(req.Context(), auth, strings.TrimPrefix(h, "Bearer "))
 		if e != nil || !validPrincipal(p) {
 			finish(401, nil, errors.New("identity_denied"))
 			return
@@ -80,7 +80,13 @@ func (r *Runtime) endpoint(auth Authenticator, handler func(context.Context, *ht
 			finish(503, nil, errors.New("operation_store_unavailable"))
 			return
 		}
-		result, e := handler(req.Context(), req, p)
+		var result any
+		if usage != nil {
+			e = usage.check(req.Context(), r)
+		}
+		if e == nil {
+			result, e = handler(req.Context(), req, p)
+		}
 		status := 200
 		code := ""
 		state := "Completed"
@@ -101,7 +107,7 @@ func (r *Runtime) endpoint(auth Authenticator, handler func(context.Context, *ht
 			e = errors.New(code)
 		}
 		storedResult := result
-		if req.URL.Path == "/v1/catalog/invoke" {
+		if strings.HasPrefix(req.URL.Path, "/internal/hive/") || req.URL.Path == "/v1/hive/context" || req.URL.Path == "/v1/catalog/invoke" || strings.HasPrefix(req.URL.Path, "/v1/inbox/") {
 			storedResult = map[string]any{"outputRetained": false}
 		}
 		outcome, _ := json.Marshal(Response{OperationID: id, Result: storedResult, Error: func() *APIError {
@@ -112,6 +118,18 @@ func (r *Runtime) endpoint(auth Authenticator, handler func(context.Context, *ht
 		}()})
 		persist, cancel := context.WithTimeout(context.WithoutCancel(req.Context()), 3*time.Second)
 		defer cancel()
+		if e == nil && usage != nil {
+			if err := usage.complete(persist, r, id, string(outcome)); err == nil {
+				finish(status, result, nil)
+				return
+			} else {
+				status, state, result, e = 503, "Unknown", nil, errors.New("delegated_read_unavailable")
+				if errors.Is(err, denyDirectory) {
+					status, state, e = 403, "Rejected", errors.New("delegated_read_denied")
+				}
+				outcome, _ = json.Marshal(Response{OperationID: id, Error: &APIError{Code: e.Error(), Message: e.Error()}})
+			}
+		}
 		_, writeErr := r.s.db.ExecContext(persist, `UPDATE eighti.operations SET state=$1,status=$2,response=$3::jsonb,finished_at=now() WHERE operation_id=$4`, state, status, string(outcome), id)
 		if writeErr != nil {
 			finish(503, nil, errors.New("operation_outcome_unknown"))
@@ -125,9 +143,16 @@ func validPrincipal(p Principal) bool {
 }
 func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 	mux.Handle("GET /docs/", docsHandler())
+	mux.Handle("POST /internal/hive/devices", r.endpoint(auth, r.reviewDevices))
+	mux.Handle("POST /internal/hive/append", r.endpoint(auth, r.appendHistory))
+	mux.Handle("POST /internal/hive/history", r.endpoint(auth, r.readHistory))
 	r.stalwartRoutes(mux, auth)
 	r.connectionRoutes(mux, auth)
 	r.presenceRoutes(mux, auth)
+	r.inboxRoutes(mux, auth)
+	mux.Handle("GET /v1/hive/context", r.endpoint(auth, r.hiveContext))
+	mux.Handle("POST /v1/hive/report", r.endpoint(auth, r.hiveReport))
+	r.activityRoutes(mux, auth)
 	mux.Handle("POST /v1/meta/operations", r.endpoint(r.metaAuthenticator(auth), r.metaOperation))
 	r.catalogLifecycleRoutes(mux, auth)
 	mux.Handle("GET /v1/skills", r.endpoint(auth, func(ctx context.Context, req *http.Request, p Principal) (any, error) {
@@ -200,13 +225,7 @@ func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 		}
 		return map[string]any{"sessionRef": req.PathValue("sessionRef"), "ended": true}, nil
 	}))
-	mux.Handle("GET /v1/catalog", r.endpoint(auth, func(ctx context.Context, _ *http.Request, p Principal) (any, error) {
-		items, e := r.Catalog(ctx, p.Organization)
-		if e != nil {
-			return nil, fail(503, "catalog_unavailable")
-		}
-		return map[string]any{"organizationRef": p.Organization, "items": items}, nil
-	}))
+	mux.Handle("GET /v1/catalog", r.endpoint(auth, r.readCatalog))
 	mux.Handle("GET /v1/operations/{operationId}", r.endpoint(auth, func(ctx context.Context, req *http.Request, p Principal) (any, error) {
 		var state string
 		var response json.RawMessage
@@ -297,4 +316,12 @@ func (r *Runtime) describe(ctx context.Context, p Principal, ref string, in desc
 	}
 	_, e := r.s.db.ExecContext(ctx, `INSERT INTO eighti.agent_sessions(session_ref,tenant,subject,display_name,activity_category,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '2 minutes') ON CONFLICT(session_ref) DO UPDATE SET display_name=excluded.display_name,activity_category=excluded.activity_category,heartbeat_at=now(),expires_at=excluded.expires_at`, ref, p.Organization, p.Subject, in.DisplayName, in.ActivityCategory)
 	return map[string]any{"published": e == nil, "agentRef": ref}, e
+}
+
+func (r *Runtime) readCatalog(ctx context.Context, _ *http.Request, p Principal) (any, error) {
+	items, e := r.Catalog(ctx, p.Organization)
+	if e != nil {
+		return nil, fail(503, "catalog_unavailable")
+	}
+	return map[string]any{"organizationRef": p.Organization, "items": items}, nil
 }

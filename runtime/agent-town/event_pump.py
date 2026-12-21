@@ -124,8 +124,12 @@ def source_envelope(task):
     return {'event_id': event_id(AGENT, task['taskRef'], task['sourceUpdatedAt']), 'task_ref': task['taskRef'], 'source_repository': owner, 'source_revision': revision, 'source_url': source, 'task_title': str(task.get('title') or '')[:240], 'task_context': context}
 
 def heartbeat(task=None, degraded=False):
-    observed = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0).isoformat().replace('+00:00', 'Z')
-    rpc('record_agent_heartbeat', {'p_agent_ref': AGENT, 'p_event_id': event_id('heartbeat', AGENT, observed, task.get('taskRef') if task else 'idle', degraded), 'p_reported_state': 'degraded' if degraded else 'working' if task else 'idle', 'p_activity_category': 'coordination' if task else 'none', 'p_sandbox_state': 'unknown', 'p_observed_at': observed, 'p_public_status_url': task.get('sourceUrl') if task else None, 'p_public_work_url': task.get('sourceUrl') if task else None})
+    # A remote guest can be offline while its host queue is healthy.
+    if not managed_transport():
+        observed = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0).isoformat().replace('+00:00', 'Z')
+        # Ownership and transport admission do not establish model progress.
+        state = 'degraded' if degraded else 'waiting' if task else 'idle'
+        rpc('record_agent_heartbeat', {'p_agent_ref': AGENT, 'p_event_id': event_id('heartbeat', AGENT, observed, task.get('taskRef') if task else 'idle', state), 'p_reported_state': state, 'p_activity_category': 'none', 'p_sandbox_state': 'unknown', 'p_observed_at': observed, 'p_public_status_url': task.get('sourceUrl') if task else None, 'p_public_work_url': task.get('sourceUrl') if task else None})
     atomic(STATE / 'queue-ready.json', {'observed_at': int(time.time()), 'agent': AGENT, 'channel': CHANNEL})
 
 def transition(task, action, evidence=None):
@@ -308,6 +312,48 @@ def guest_source(task):
                              str(task.get("sourceUrl") or "")) is not None)
 
 
+def schedule_rest(result):
+    seconds = result.get('rest_seconds')
+    if type(seconds) is int and 1 <= seconds <= 86400:
+        atomic(STATE / (event_id(AGENT, CHANNEL) + '.wake'),
+               {'until': time.time() + seconds})
+
+
+def resting():
+    path = STATE / (event_id(AGENT, CHANNEL) + '.wake')
+    if not path.exists():
+        return False
+    if time.time() < json.loads(path.read_text())['until']:
+        return True
+    path.unlink()
+    return False
+
+
+def explore_idle():
+    # A reviewed source permits discovery only. Never synthesize a task/lease.
+    owner = os.getenv('AGENT_TOWN_IDLE_SOURCE')
+    if not owner or TASK or AGENT in GUEST_CHANNELS:
+        return
+    if owner not in OWNERS or AGENT not in CANONICAL_AGENTS:
+        raise ValueError('idle source is not reviewed')
+    path = STATE / (event_id(AGENT, CHANNEL, owner) + '.discovery')
+    state = json.loads(path.read_text()) if path.exists() else {}
+    now = time.time()
+    if now < state.get('next_probe', 0):
+        return
+    # Reserve the attempt before network I/O so failures/restarts cannot spin.
+    state['next_probe'] = now + 3600
+    atomic(path, state)
+    revision = source_revision(owner)
+    if revision == state.get('source_revision'):
+        return
+    state.update(source_revision=revision, source_repository=owner,
+                 candidate_id=event_id(AGENT, CHANNEL, owner, revision),
+                 observed_at=now, status='awaiting-admission')
+    atomic(path, state)
+    LOG.info('new idle source candidate awaiting admission')
+
+
 def cycle():
     guest = AGENT in GUEST_CHANNELS
     if guest:
@@ -319,6 +365,7 @@ def cycle():
     if managed_transport():
         managed_credentials()
     STATE.mkdir(parents=True, exist_ok=True)
+    asleep = resting()
     tasks = rpc('agent_bulletin_for_agent', {'p_agent_ref': AGENT, 'p_channel_ref': CHANNEL}) or []
     now = dt.datetime.now(dt.timezone.utc)
     for task in tasks:
@@ -338,6 +385,9 @@ def cycle():
         checkpoint_path = STATE / (event_id(AGENT, task['taskRef'], task['sourceUpdatedAt']) + '.json')
         checkpoint = json.loads(checkpoint_path.read_text()) if checkpoint_path.exists() else {}
         if checkpoint.get('result_applied'):
+            continue
+        # Rest defers new work, never status/result recovery of an uncertain submit.
+        if asleep and not (managed_transport() and checkpoint.get('native_submit_started') is True):
             continue
         expires = task.get('claimExpiresAt')
         expired = not expires or dt.datetime.fromisoformat(expires.replace('Z', '+00:00')) <= now
@@ -384,6 +434,8 @@ def cycle():
             evidence.append('urn:sha256:' + result['report_sha256'])
         action = result_action(task, result)
         transition(task, action, evidence)
+        if action == 'complete':
+            schedule_rest(result)
         if guest and action == 'complete':
             checkpoint['completed_guest'] = AGENT
         checkpoint['result_applied'] = True
@@ -392,6 +444,8 @@ def cycle():
         heartbeat()
         return True
     heartbeat()
+    if not asleep:
+        explore_idle()
     return False
 
 def worker_lock():

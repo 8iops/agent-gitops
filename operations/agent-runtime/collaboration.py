@@ -7,6 +7,10 @@ run, binding, case and provider challenge. Both are SHA-256 hex, as is the
 distinct receipt for each observation. observedAt is Unix seconds. Record
 first successful reads and peer observations before starting monitor coverage.
 Monitor rows also require zero sent and markedRead counts for the whole window.
+For hive-24h, use opaque subjects agent-01 through agent-10, distinct
+bindings and a common run. All non-monitor cases must occur in the common
+window. idleTurns counts unsolicited turns during declared sleep, excluding
+planned wakeups. Only pass private evidence to this command.
 The verifier checks consistency, not signatures or source authenticity.
 """
 import argparse
@@ -53,6 +57,22 @@ CONTINUOUS = {
 }
 
 
+HIVE_SUBJECTS = tuple(f'agent-{i:02}' for i in range(1, 11))
+HIVE = {
+    'inbox': ('recipient', 'signed-message', 'sender-verified'),
+    'thread': ('recipient', 'thread-targeted', 'same-thread-reply'),
+    'replay': ('recipient', 'duplicate-send', 'one-delivery'),
+    'denial': ('audit', 'ungranted-control', 'denied-no-effect'),
+    'wake': ('supervisor', 'scheduled-rest', 'resumed-once'),
+    'pool': ('meter', 'shared-request', 'aggregate-limit-respected'),
+    'gateway': CASES['gateway'],
+    'mail': CASES['mail'],
+    'discussion': ('github', 'discussion-reply', 'installation-matched'),
+    'restart': CASES['restart'],
+    'soak': CASES['soak'],
+}
+
+
 def score(run, subject, rows, cases=CASES):
     seen = set()
     evidence = {}
@@ -88,8 +108,10 @@ def score(run, subject, rows, cases=CASES):
 
 def joint_score(run, rows, profile='full'):
     """Compare one private run, including simultaneous monitor coverage."""
-    cases = {'full': CASES, 'read-only': READ_ONLY, 'read-only-24h': CONTINUOUS}[profile]
-    groups = {role: [] for role in SUBJECTS}
+    cases = {'full': CASES, 'read-only': READ_ONLY, 'read-only-24h': CONTINUOUS,
+             'hive-24h': HIVE}[profile]
+    subjects = HIVE_SUBJECTS if profile == 'hive-24h' else SUBJECTS
+    groups = {role: [] for role in subjects}
     bindings, correlations = {}, {}
     ready_at = 0
     receipts = set()
@@ -112,7 +134,7 @@ def joint_score(run, rows, profile='full'):
             observed = row['observedAt']
             if type(observed) is not int or not 0 < observed <= now:
                 raise ValueError('invalid observation time')
-            if row['case'] in READ_ONLY:
+            if profile != 'hive-24h' and row['case'] in READ_ONLY:
                 ready_at = max(ready_at, observed)
         groups[subject].append(row)
         receipts.add(row['receipt'])
@@ -134,6 +156,8 @@ def joint_score(run, rows, profile='full'):
             end = stop
         if end - first != row['coveredSeconds']:
             raise ValueError('duration mismatch')
+        if profile == 'hive-24h' and end > observed:
+            raise ValueError('premature monitor receipt')
         windows[subject] = first, end
         if profile == 'read-only-24h':
             if end > observed or any(type(row[k]) is not int or row[k] != 0
@@ -151,6 +175,15 @@ def joint_score(run, rows, profile='full'):
                 for row in group:
                     if row['case'] in ('renewal', 'recovery') and not start <= row['observedAt'] < stop:
                         report[subject][row['case']] = 'failed'
+        if profile == 'hive-24h':
+            for subject, group in groups.items():
+                for row in group:
+                    observed = row['observedAt']
+                    if row['case'] == 'soak':
+                        if observed < windows[subject][1]:
+                            report[subject]['soak'] = 'failed'
+                    elif not start <= observed < stop:
+                        report[subject][row['case']] = 'failed'
         if common < 86400:
             for result in report.values():
                 result['soak'] = 'failed'
@@ -160,11 +193,11 @@ def joint_score(run, rows, profile='full'):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run')
-    parser.add_argument('subject', nargs='?', help='omit for all three test roles')
-    parser.add_argument('--profile', choices=('full', 'read-only', 'read-only-24h'), default='full')
+    parser.add_argument('subject', nargs='?', help='omit for all participants')
+    parser.add_argument('--profile', choices=('full', 'read-only', 'read-only-24h', 'hive-24h'), default='full')
     args = parser.parse_args()
     if args.profile != 'full' and args.subject is not None:
-        parser.error('read-only profiles require all three subjects')
+        parser.error('this profile requires all participants')
     try:
         rows = (json.loads(line) for line in sys.stdin)
         if args.subject is None:

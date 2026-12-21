@@ -1,5 +1,6 @@
 """Identity-scoped loopback MCP transport. Credential custody remains private."""
 import base64
+import hashlib
 import datetime as dt
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -15,8 +16,14 @@ import urllib.error
 import urllib.request
 
 UPSTREAM = 'https://tools.service.re8ch.com/tenant-native/mcp'
+# The native ToolHive session adapter drops tenant assertions. The published
+# plugin endpoint sends them directly to tenant-api for every request.
+NATIVE_UPSTREAM = 'https://tools.service.re8ch.com/tenant-plugin/mcp'
+PRODUCT_UPSTREAM = 'https://eighti.service.re8ch.com/mcp'
+EIGHTI_UPSTREAM = 'https://tools.service.re8ch.com/8iops/mcp'
 ISSUER = 'https://db-rw.re8ch.com/auth/v1'
 CONTEXT_PATHS = {'/mcp': 'admin', '/mcp-tenant': 're8ch'}
+NATIVE_ROOT = Path('/tools')
 MAX_BODY = 1024 * 1024
 MAX_RESPONSE = 16 * 1024 * 1024
 UUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
@@ -39,6 +46,154 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+# The UserHub proof does not replace the independently authorized tool bearer.
+_device_lock = threading.Lock()
+_device_lease = None
+
+
+def _userhub(action, payload):
+    url = 'https://api.re8ch.com/auth/v2/agent-session/key/' + action
+    request = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                     headers={'Content-Type': 'application/json'})
+    transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with transport.open(request, timeout=6) as response:
+        raw = response.read(2049)
+        if response.status != 200 or len(raw) > 2048:
+            raise BoundaryError('invalid UserHub response')
+    result = json.loads(raw)
+    if not isinstance(result, dict):
+        raise BoundaryError('invalid UserHub response')
+    return result
+
+
+def device_login(generation, key_id, user, uid, *, seed=None):
+    global _device_lease
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    if not all(isinstance(v, str) and UUID.fullmatch(v) for v in (key_id, user, uid)):
+        raise BoundaryError('invalid UserHub key binding')
+    binding = (generation, key_id, user, uid)
+    with _device_lock:
+        if _device_lease and _device_lease[0] == binding and time.monotonic() < _device_lease[1]:
+            return
+        _device_lease = None
+        if seed is None:
+            with (generation / 'device.seed').open('rb') as stream:
+                seed = stream.read(33)
+        key = Ed25519PrivateKey.from_private_bytes(seed)
+        start = time.monotonic()
+        challenge = _userhub('challenge', {'keyId': key_id}).get('challenge')
+        prefix = f'userhub:centurion:re8ch:v1:{key_id}:{user}:{uid}:'
+        if (not isinstance(challenge, str) or not challenge.startswith(prefix)
+                or not UUID.fullmatch(challenge[len(prefix):])):
+            raise BoundaryError('UserHub challenge binding differs')
+        signature = base64.urlsafe_b64encode(key.sign(challenge.encode())).rstrip(b'=').decode()
+        session = _userhub('login', dict(keyId=key_id, challenge=challenge, signature=signature))
+        token = session.get('accessToken')
+        if (session.get('scope') != 'agent:identity' or session.get('audience') != 'centurion'
+                or not isinstance(token, str) or not re.fullmatch('[a-zA-Z0-9_-]{43}', token)
+                or not isinstance(session.get('expiresAt'), str)):
+            raise BoundaryError('invalid UserHub identity lease')
+        expiry = dt.datetime.fromisoformat(session['expiresAt'].replace('Z', '+00:00'))
+        now = dt.datetime.now(dt.timezone.utc)
+        if not expiry.tzinfo or not 10 < (expiry - now).total_seconds() <= 300:
+            raise BoundaryError('invalid UserHub identity lifetime')
+        # Never persist or forward the opaque identity token to MCP.
+        _device_lease = binding, start + (expiry - now).total_seconds() - 10
+
+
+_password_lock = threading.Lock()
+_password_lease = None
+
+
+def require_re8ch(transport, token, initialize=False):
+    def rpc(name, body):
+        request = urllib.request.Request(
+            'https://db-rw.re8ch.com/identity/rest/v1/rpc/' + name,
+            data=json.dumps(body).encode(), headers={'Authorization': 'Bearer ' + token,
+            'Content-Type': 'application/json', 'Accept': 'application/json'})
+        with transport.open(request, timeout=10) as response:
+            return json.loads(response.read(65536))
+
+    rows = rpc('my_tenant_runtime_contexts', {})
+    active = [row['tenant_ref'] for row in rows if row.get('is_active') is True]
+    if active == ['re8ch']:
+        return
+    if (initialize and not active and any(row.get('tenant_ref') == 're8ch'
+            and row.get('is_active') is False and row.get('tenant_role') in ('operator', 'viewer')
+            for row in rows)):
+        rpc('select_active_organization', {'p_tenant_ref': 're8ch'})
+        return require_re8ch(transport, token)
+    raise BoundaryError('active re8ch membership required')
+
+
+def password_login(ref, user):
+    global _password_lease
+    if 'CENTURION_DEVICE_KEY_ID' in os.environ:
+        raise BoundaryError('device login required')
+    if not re.fullmatch(r'centurion-[a-z]+', ref) or not UUID.fullmatch(user):
+        raise BoundaryError('invalid account')
+    email = ref.removeprefix('centurion-') + '@re8ch.com'
+    with _password_lock:
+        if _password_lease and _password_lease[:2] == (ref, user) and _password_lease[2] > time.time() + 60:
+            return _password_lease[3]
+        _password_lease = None
+        password = os.environ.get('USERHUB_PASSWORD')
+        if not password:
+            raise BoundaryError('missing account password')
+        request = urllib.request.Request(ISSUER + '/token?grant_type=password',
+            data=json.dumps(dict(email=email, password=password)).encode(),
+            headers={'Content-Type': 'application/json'})
+        transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        try:
+            with transport.open(request, timeout=12) as response:
+                data = json.loads(response.read(65537))
+            if data['user']['id'] != user or data['user']['email'] != email:
+                raise ValueError()
+            expiry = int(data['expires_at'])
+            if expiry <= time.time() + 60:
+                raise ValueError()
+            token = data['access_token']
+            validate_bearer(token, user)
+        except Exception:
+            raise BoundaryError('UserHub password login failed') from None
+        _password_lease = (ref, user, expiry, token)
+        return token
+
+
+def native_session(user, uid):
+    choice = os.getenv('CENTURION_TOOL_ORGANIZATION')
+    if choice not in ('re8ch', 'personal') or os.getenv('AGENT_TOWN_TENANT_ONLY') != '1':
+        raise BoundaryError('native tenant tools not authorized')
+    if os.getenv("CENTURION_LOGIN_SOURCE") == "userhub":
+        if choice != "re8ch" or os.getenv("CENTURION_TOOL_SERVICE") != "product":
+            raise BoundaryError("invalid UserHub service")
+        return password_login(os.environ["AGENT_TOWN_AGENT_REF"], user), "", choice
+    # Resolve a complete immutable Secret projection for each request.
+    root = NATIVE_ROOT
+    generation = (root / '..data').resolve(strict=True)
+    if generation.parent != root:
+        raise BoundaryError('invalid tool projection')
+    with (generation / 'session.json').open('rb') as stream:
+        raw = stream.read(32769)
+    if len(raw) > 32768:
+        raise BoundaryError('oversized tool projection')
+    value = json.loads(raw)
+    scope = value.get('managedScope') or {}
+    if (value.get('agentRef') != os.environ['AGENT_TOWN_AGENT_REF']
+            or scope.get('userId') != user or scope.get('runtimeUID') != uid
+            or scope.get('authorizationId') != os.environ['RE8CH_AUTHORIZATION_ID']):
+        raise BoundaryError('tool authorization binding differs')
+    # Assertion only. The upstream verifies the bearer and active membership.
+    tenant = 're8ch' if choice == 're8ch' else 'personal-' + user
+    if 'CENTURION_DEVICE_KEY_ID' not in os.environ and 'USERHUB_PASSWORD' in os.environ:
+        validate_metadata(value, user, uid, 're8ch')
+        return password_login(value['agentRef'], user), '', tenant
+    session = validate_session(value, user, uid, 're8ch', tenant)
+    if 'CENTURION_DEVICE_KEY_ID' in os.environ:
+        device_login(generation, os.environ['CENTURION_DEVICE_KEY_ID'], user, uid)
+    return session
+
+
 def sealed_session():
     """Read one complete private file; never read a caller-selected token/path."""
     user = os.environ.get('RE8CH_AGENT_USER_ID', '')
@@ -47,6 +202,8 @@ def sealed_session():
     organization = os.environ.get('RE8CH_MCP_ORGANIZATION', '')
     if not UUID.fullmatch(user) or not UUID.fullmatch(uid):
         raise BoundaryError('exact agent identity binding is required')
+    if os.getenv('CENTURION_NATIVE') == '1':
+        return native_session(user, uid)
     if not all(re.fullmatch(r'[a-z][a-z0-9-]{0,62}', v) for v in (custody_org, organization)):
         raise BoundaryError('reviewed custody and tool organizations are required')
     tenant_only = (os.getenv('AGENT_TOWN_AGENT_REF', '').startswith('town-test-')
@@ -65,7 +222,10 @@ def sealed_session():
         raw = file.read(32769)
     if len(raw) > 32768:
         raise BoundaryError('session custody file exceeds boundary')
-    value = json.loads(raw)
+    return validate_session(json.loads(raw), user, uid, custody_org, organization)
+
+
+def validate_metadata(value, user, uid, custody_org):
     if (value.get('userId') != user or value.get('runtimeUID') != uid
             or value.get('organizationRef') != custody_org
             or value.get('custodyRef') != 'credential://agent-session/' + uid):
@@ -73,8 +233,17 @@ def sealed_session():
     expiry = dt.datetime.fromisoformat(value['expiresAt'].replace('Z', '+00:00'))
     if expiry.tzinfo is None or expiry <= dt.datetime.now(dt.timezone.utc):
         raise BoundaryError('sealed session lease expired')
+
+
+def validate_session(value, user, uid, custody_org, organization):
+    validate_metadata(value, user, uid, custody_org)
     session = value.get('session') or {}
     access = session.get('access_token', '')
+    validate_bearer(access, user)
+    return access, session.get('refresh_token', ''), organization
+
+
+def validate_bearer(access, user):
     parts = access.split('.')
     if len(parts) != 3 or len(access) > 16384:
         raise BoundaryError('normal authenticated agent bearer required')
@@ -84,7 +253,6 @@ def sealed_session():
             or claims.get('sub') != user or claims.get('role') != 'authenticated'
             or not isinstance(claims.get('exp'), (int, float)) or claims['exp'] <= time.time()):
         raise BoundaryError('normal agent bearer identity or expiry differs')
-    return access, session.get('refresh_token', ''), organization
 
 
 def validate_message(body):
@@ -101,6 +269,227 @@ def validate_message(body):
         elif 'id' not in message or not ('result' in message or 'error' in message):
             raise BoundaryError('invalid MCP protocol response')
     return value
+
+
+DEVICE_ROOT = Path('/device')
+_enrollment_lock = threading.Lock()
+
+
+def read_device_file(path):
+    with open(path, 'rb', opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise BoundaryError('invalid device record')
+        return f.read(16384)
+
+
+def device_cipher(password, salt):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+    if not password:
+        raise BoundaryError('missing device protection')
+    return AESGCM(Scrypt(salt=salt, length=32, n=2**15, r=8, p=3).derive(password.encode()))
+
+
+def load_keys(binding):
+    from cryptography.exceptions import InvalidTag
+    try:
+        raw = read_device_file(DEVICE_ROOT / 'keys.bin')
+    except FileNotFoundError:
+        return {}
+    for name in ('USERHUB_PASSWORD', 'USERHUB_PREVIOUS_PASSWORD'):
+        if not os.getenv(name):
+            continue
+        try:
+            clear = device_cipher(os.environ[name], raw[:16]).decrypt(raw[16:28], raw[28:], binding)
+        except InvalidTag:
+            continue
+        keys = json.loads(clear)
+        if name == 'USERHUB_PREVIOUS_PASSWORD':
+            save_keys(binding, keys)
+        return keys
+    raise BoundaryError('device protection mismatch')
+
+
+def save_keys(binding, keys):
+    import tempfile
+    salt, nonce = os.urandom(16), os.urandom(12)
+    ciphertext = device_cipher(os.environ['USERHUB_PASSWORD'], salt).encrypt(
+        nonce, json.dumps(keys).encode(), binding)
+    with tempfile.NamedTemporaryFile(dir=DEVICE_ROOT, delete=False) as f:
+        f.write(salt + nonce + ciphertext)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, DEVICE_ROOT / 'keys.bin')
+
+
+def prove_device(record, user, uid):
+    device_login(DEVICE_ROOT, record['keyId'], user, uid,
+                 seed=base64.b64decode(record['seed'], validate=True))
+
+
+def enrollment(action, submit):
+    """Keep pending and active keys separate so renewal never interrupts service."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    user, uid = (os.environ[k] for k in ('RE8CH_AGENT_USER_ID', 'RE8CH_AGENT_RUNTIME_UID'))
+    if not UUID.fullmatch(user) or not UUID.fullmatch(uid):
+        raise BoundaryError('invalid identity')
+    binding = f'centurion:v1:{user}:{uid}'.encode()
+    with _enrollment_lock:
+        keys = load_keys(binding)
+        now = dt.datetime.now(dt.timezone.utc)
+        params = dict(p_tenant='re8ch', p_subject=user, p_runtime=uid, p_key=None,
+                      p_public=None, p_until=None)
+        if action in ('request', 'resubmit'):
+            pending = {k: v for k, v in keys.get('pending', {}).items() if k != 'seed'}
+            if pending and dt.datetime.fromisoformat(pending['approveBefore']) > now:
+                return pending
+            if pending and action == 'request':
+                return dict(pending, nextStep='verify if approved or resubmit for owner review')
+            if action == 'resubmit' and not pending:
+                return {'state': 'missing'}
+            # UserHub supersedes only unapproved requests. Keep the original key
+            # and identifiers until expiry in case the old request was approved.
+            if pending:
+                seed = base64.b64decode(keys['pending']['seed'], validate=True)
+                prior = [v for v in keys.get('previous', [])
+                         if dt.datetime.fromisoformat(v['validUntil']) > now]
+                keys['previous'] = prior + [keys['pending']]
+            else:
+                seed = os.urandom(32)
+            public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
+            until = now + dt.timedelta(days=7, minutes=-1)
+            params.update(p_public=base64.urlsafe_b64encode(public).decode().rstrip('='),
+                          p_until=until.isoformat())
+            response = submit(dict(params, p_action='request'))
+            key = response['keyId']
+            if response['state'] != 'pending' or not UUID.fullmatch(key):
+                raise BoundaryError('invalid request')
+            keys['pending'] = dict(seed=base64.b64encode(seed).decode(), keyId=key, state='pending', publicKey=params['p_public'],
+                                   subjectId=user, runtimeUID=uid, validUntil=response['validUntil'],
+                                   approveBefore=(now + dt.timedelta(minutes=15)).isoformat())
+        elif action == 'verify':
+            slot = 'pending' if 'pending' in keys else 'active'
+            if slot not in keys:
+                return {'state': 'missing'}
+            key = keys[slot]['keyId']
+            prove_device(keys[slot], user, uid)
+            if slot == 'pending':
+                if 'active' in keys:
+                    old = keys['active']['keyId']
+                    result = submit(dict(params, p_action='revoke', p_key=old))
+                    if result != dict(state='revoked', keyId=old):
+                        raise BoundaryError('previous key still active')
+                keys['active'] = dict(keys.pop('pending'), state='verified')
+        elif action in ('revoke_pending', 'revoke_active'):
+            slot = action.split('_')[1]
+            if slot not in keys:
+                return {'state': 'missing'}
+            key = keys[slot]['keyId']
+            if submit(dict(params, p_action='revoke', p_key=key)) != dict(state='revoked', keyId=key):
+                raise BoundaryError('revocation failed')
+            del keys[slot]
+        else:
+            raise BoundaryError('invalid action')
+        save_keys(binding, keys)
+        if action.startswith('revoke_'):
+            return {'state': 'revoked', 'keyId': key}
+        record = keys['active' if action == 'verify' else 'pending']
+        return {k: v for k, v in record.items() if k != 'seed'}
+
+
+def offer_device(transport, access, record):
+    # Never serialize the key store or any caller-supplied fields.
+    fields = ('keyId', 'subjectId', 'runtimeUID', 'publicKey', 'validUntil', 'approveBefore')
+    device = {k: record[k] for k in fields}
+    route = 'direct:' + os.environ['AGENT_TOWN_AGENT_REF']
+    request = urllib.request.Request('https://eighti.service.re8ch.com/internal/hive/append',
+        data=json.dumps(dict(route=route, device=device)).encode(),
+        headers={'Authorization': 'Bearer '+access, 'Content-Type':'application/json'})
+    with transport.open(request, timeout=10) as res:
+        if res.status != 200:
+            raise BoundaryError("review queue unavailable")
+
+
+def userhub_call(transport, name, args):
+    access, _, _ = sealed_session()
+
+    def post(url, params):
+        request = urllib.request.Request(url, data=json.dumps(params).encode(), headers={
+            'Authorization': 'Bearer ' + access, 'Content-Type': 'application/json', 'Accept': 'application/json'})
+        with transport.open(request, timeout=20) as response:
+            data = response.read(MAX_RESPONSE + 1)
+        if len(data) > MAX_RESPONSE or access.encode() in data:
+            raise BoundaryError("invalid identity response")
+        return json.loads(data)
+
+    rpc = "https://db-rw.re8ch.com/identity/rest/v1/rpc/"
+    if name == "userhub_device_key" and isinstance(args, dict) and set(args) == {"action"}:
+        record = enrollment(args["action"], lambda payload: post(rpc + "agent_key_enrollment", payload))
+        if args["action"] in ("request", "resubmit") and record.get("state") == "pending" and "nextStep" not in record:
+            offer_device(transport, access, record)
+        return record
+
+    def contexts():
+        return [dict(tenantRef=r["tenant_ref"], active=r["is_active"], role=r.get("tenant_role"))
+                for r in post(rpc + "my_tenant_runtime_contexts", {})]
+
+    if name == "tenant_organization_context_list" and args == {}:
+        return contexts()
+    if name == "tenant_organization_context_select" and isinstance(args, dict) and set(args) == {"tenantRef"}:
+        tenant = args["tenantRef"]
+        if not isinstance(tenant, str) or not tenant or tenant not in [r["tenantRef"] for r in contexts()]:
+            raise BoundaryError("unknown membership")
+        post(rpc + "select_active_organization", {"p_tenant_ref": tenant})
+        rows = contexts()
+        if [r["tenantRef"] for r in rows if r["active"]] != [tenant]:
+            raise BoundaryError("selection not confirmed")
+        return rows
+    if name == "eighti_inbox_count" and args == {}:
+        require_re8ch(transport, access)
+        value = post("https://eighti.service.re8ch.com/v1/inbox/list", {})
+        if value.get("error") or not value.get("operationId") or not isinstance(value["result"]["messages"], list):
+            raise BoundaryError("invalid inbox result")
+        return {"messagesReturned": len(value["result"]["messages"])}
+    raise BoundaryError("unsupported operation")
+
+
+def userhub_message(transport, body):
+    request = validate_message(body)
+    if not isinstance(request, dict):
+        raise BoundaryError("single request required")
+    method = request["method"]
+    params = request.get("params", {})
+    if method.startswith("notifications/"):
+        return None
+    if "id" not in request:
+        raise BoundaryError("request id required")
+    reply = {"jsonrpc": "2.0", "id": request["id"]}
+    if method == "initialize":
+        reply["result"] = dict(protocolVersion=params.get("protocolVersion", "2025-03-26"),
+                               capabilities={"tools": {}}, serverInfo={"name": "userhub", "version": "1"})
+    elif method == "tools/list":
+        empty = {"type": "object", "properties": {}, "additionalProperties": False}
+        reply["result"] = {"tools": [
+            dict(name="tenant_organization_context_list", description="List my memberships and active organization.", inputSchema=empty),
+            dict(name="tenant_organization_context_select", description="Change my active organization across sessions.",
+                 inputSchema=dict(empty, properties={"tenantRef": {"type": "string"}}, required=["tenantRef"])),
+            dict(name="userhub_device_key", description="Request a seven-day device key for independent owner approval within 15 minutes. Resubmit refreshes an expired request without revoking any active key. Verify signs a UserHub challenge and replaces any previous active key after approval. Revoke only on explicit instruction.",
+                 inputSchema=dict(empty, properties={"action": {"type": "string", "enum": [
+                     "request", "resubmit", "verify", "revoke_pending", "revoke_active"]}}, required=["action"])),
+            dict(name="eighti_inbox_count", description="Read my re8ch inbox and return count only.", inputSchema=empty)]}
+    elif method == "tools/call":
+        try:
+            value = userhub_call(transport, params["name"], params.get("arguments", {}))
+            reply["result"] = {"content": [{"type": "text", "text": json.dumps(value)}]}
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            detail = f"HTTP {exc.code}" if isinstance(exc, urllib.error.HTTPError) else type(exc).__name__
+            reply["result"] = {"isError": True, "content": [{"type": "text", "text": "UserHub operation failed " + detail}]}
+    elif method == "ping":
+        reply["result"] = {}
+    else:
+        reply["error"] = {"code": -32601, "message": "Method not found"}
+    return reply
 
 
 class Proxy:
@@ -121,7 +510,14 @@ class Proxy:
             from controlled_endpoint import lease
             lease(self.endpoint_file, 'tools.service.re8ch.com')
         access, refresh, scope = sealed_session()
-        if organization not in CONTEXT_PATHS.values() or (scope == 're8ch' and organization != scope):
+        native = os.getenv('CENTURION_NATIVE') == '1'
+        service = os.getenv('CENTURION_TOOL_SERVICE', 'tenant')
+        org_tools = native and organization == 'userhub' and service in ('eighti', 'product')
+        if native:
+            if organization != 're8ch' and not org_tools:
+                raise BoundaryError('only tenant transport available')
+            organization = "userhub" if org_tools else scope
+        elif organization not in CONTEXT_PATHS.values() or (scope == 're8ch' and organization != scope):
             raise BoundaryError('unreviewed tool organization')
         session_id = headers.get('Mcp-Session-Id')
         session_key = (organization, session_id)
@@ -134,6 +530,9 @@ class Proxy:
                 self.sessions[session_key] = now
         accepted = {'Authorization': 'Bearer ' + access, 'X-RE8CH-Tenant': organization,
                     'Accept': 'application/json, text/event-stream'}
+        if native and (service == 'tenant' or org_tools):
+            # UserHub resolves the active membership on each request, including after selection.
+            del accepted['X-RE8CH-Tenant']
         for key in ('Mcp-Protocol-Version', 'Mcp-Session-Id', 'Last-Event-Id'):
             value = headers.get(key)
             if value:
@@ -141,9 +540,36 @@ class Proxy:
                     raise BoundaryError('invalid MCP transport header')
                 accepted[key] = value
         if method == 'POST':
-            validate_message(body)
+            message = validate_message(body)
+            if native:
+                for item in message if isinstance(message, list) else [message]:
+                    if any(k.lower() in ('params', 'method') and k != k.lower() for k in item):
+                        raise BoundaryError('ambiguous tool request')
+                    if item.get('method') == 'tools/call':
+                        params = item.get('params')
+                        if not isinstance(params, dict) or set(params) - {'name', 'arguments', '_meta', 'task'}:
+                            raise BoundaryError('invalid tool call')
+                # Parse and forward the same JSON representation.
+                body = json.dumps(message, allow_nan=False).encode()
             accepted['Content-Type'] = 'application/json'
-        request = urllib.request.Request(UPSTREAM, data=body if method == 'POST' else None, headers=accepted, method=method)
+        upstream = NATIVE_UPSTREAM if native else UPSTREAM
+        if org_tools and method == 'POST':
+            for item in message if isinstance(message, list) else [message]:
+                if item['method'] == 'tools/call' and item['params'].get('name') not in (
+                        'tenant_organization_context_list', 'tenant_organization_context_select'):
+                    raise BoundaryError('expected an organization tool')
+        if native and not org_tools and service in ('eighti', 'product'):
+            product = os.environ['CENTURION_TOOL_SERVICE'] == 'product'
+            allowed = ('agent_directory_list',) if product else ('oas_list_agents', 'oas_list_catalog')
+            if organization != 're8ch' or method != 'POST':
+                raise BoundaryError('8i directory requires re8ch POST')
+            for item in message if isinstance(message, list) else [message]:
+                if item['method'] == 'tools/call' and item['params'].get('name') not in allowed:
+                    raise BoundaryError('unsupported directory tool')
+            if product:
+                require_re8ch(self.transport, access)
+            upstream = PRODUCT_UPSTREAM if product else EIGHTI_UPSTREAM
+        request = urllib.request.Request(upstream, data=body if method == 'POST' else None, headers=accepted, method=method)
         try:
             response = self.transport.open(request, timeout=180)
         except urllib.error.HTTPError as error:
@@ -191,7 +617,10 @@ def handler(proxy):
             self.close_connection = True
 
         def forward(self):
-            if (self.path not in CONTEXT_PATHS or (not getattr(self.server, 'private_relay', False) and (not self.client_address or self.client_address[0] != '127.0.0.1'))
+            organization = CONTEXT_PATHS.get(self.path)
+            if self.path == '/mcp-org' and os.getenv('CENTURION_NATIVE') == '1':
+                organization = 'userhub'
+            if (not organization or (not getattr(self.server, 'private_relay', False) and (not self.client_address or self.client_address[0] != '127.0.0.1'))
                     or self.headers.get('Origin') or self.headers.get('Authorization')
                     or self.headers.get('X-RE8CH-Tenant')):
                 self.reject(403)
@@ -206,7 +635,20 @@ def handler(proxy):
                 if self.command != 'POST' and length:
                     raise BoundaryError('unexpected transport body')
                 body = self.rfile.read(length) if length else b''
-                response, secrets = proxy.request(self.command, body, self.headers, CONTEXT_PATHS[self.path])
+                if (organization == "userhub" and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub"
+                        and os.getenv("CENTURION_TOOL_SERVICE") == "product"):
+                    if self.command != "POST":
+                        self.reject(405, "POST")
+                        return
+                    reply = userhub_message(proxy.transport, body)
+                    raw = b"" if reply is None else json.dumps(reply).encode()
+                    self.send_response(202 if reply is None else 200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                response, secrets = proxy.request(self.command, body, self.headers, organization)
                 content_type = response.headers.get('Content-Type', 'application/json')
                 event_stream = content_type.split(';', 1)[0].strip().lower() == 'text/event-stream'
                 prepared = None
@@ -284,9 +726,126 @@ def handler(proxy):
     return Handler
 
 
+def poll_inbox(transport):
+    agent = os.environ["AGENT_TOWN_AGENT_REF"]
+    route = "direct:" + agent
+    token, _, _ = sealed_session()
+    require_re8ch(transport, token)
+
+    def inbox(action, **values):
+        req = urllib.request.Request("https://eighti.service.re8ch.com/v1/inbox/" + action,
+            data=json.dumps(dict(routeRef=route, **values)).encode(),
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        with transport.open(req, timeout=20) as response:
+            data = response.read(MAX_RESPONSE + 1)
+        if len(data) > MAX_RESPONSE or token.encode() in data:
+            raise BoundaryError("invalid inbox response")
+        envelope = json.loads(data)
+        if envelope.get("error") or not envelope.get("operationId"):
+            raise BoundaryError("inbox operation failed")
+        return envelope["result"]
+
+    def report(state, ref="", reply="", tools=None):
+        req = urllib.request.Request("https://eighti.service.re8ch.com/v1/hive/report",
+            data=json.dumps(dict(routeRef=route, messageRef=ref, state=state, reply=reply, tools=tools or [])).encode(),
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        with transport.open(req, timeout=20) as response:
+            if json.loads(response.read(4096))["result"]["accepted"] is not True:
+                raise BoundaryError("hive report unavailable")
+
+    messages = inbox("list")["messages"]
+    if not messages:
+        report("idle")
+        return "idle"
+    message = messages[0]
+    ref = message["messageRef"]
+    if message["routeRef"] != route or not ref or not isinstance(message["body"], str):
+        raise BoundaryError("invalid delivery")
+    identity = hashlib.sha256((route + "/" + ref).encode()).hexdigest()
+    context = {k: message[k] for k in ("sender", "messageRef", "threadRef", "body")}
+    event = dict(event_id="inbox-" + identity, task_ref="centurion-inbox",
+                 source_repository="8iops/agent-gitops", source_revision=os.environ["CENTURION_SOURCE_REVISION"],
+                 source_url="https://github.com/8iops/agent-gitops/issues/1301",
+                 task_title="8i inbox", task_context=json.dumps(context, ensure_ascii=False, sort_keys=True))
+    try:
+        report("working", ref)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 409:
+            raise
+    req = urllib.request.Request("http://127.0.0.1:8765/event", data=json.dumps(event).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with transport.open(req, timeout=500) as response:
+        result = json.loads(response.read(65536))
+    if result.get("event_id") != event["event_id"] or result.get("status") != "completed":
+        report("deferred", ref)
+        return "deferred"
+    report("completed", ref, result.get("publicReply") or "未返回可公开的回复。", result.get("tools"))
+    inbox("ack", messageRef=ref)
+    return "delivered"
+
+
+def sync_history(transport, known):
+    route = 'direct:' + os.environ['AGENT_TOWN_AGENT_REF']
+    token, _, _ = sealed_session()
+    # Retry missed publication on the existing inbox heartbeat after a restart.
+    user, uid = (os.environ[k] for k in ('RE8CH_AGENT_USER_ID','RE8CH_AGENT_RUNTIME_UID'))
+    try:
+        record = load_keys(f'centurion:v1:{user}:{uid}'.encode()).get('pending')
+        if (record and record['keyId'] not in known and
+                dt.datetime.fromisoformat(record['approveBefore']) > dt.datetime.now(dt.timezone.utc)):
+            offer_device(transport, token, record)
+            known.add(record['keyId'])
+    except Exception as exc:
+        print("device review deferred", type(exc).__name__, flush=True)
+    batch = []
+    def flush():
+        if not batch:
+            return
+        req = urllib.request.Request('https://eighti.service.re8ch.com/internal/hive/append',
+            data=json.dumps(dict(route=route, events=[json.loads(line) for _,line in batch]),ensure_ascii=False).encode(),
+            headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+        with transport.open(req,timeout=20) as res:
+            if not json.load(res)['result']['accepted']:
+                raise BoundaryError('history unavailable')
+        known.update(key for key,_ in batch)
+        batch.clear()
+    with transport.open('http://127.0.0.1:8765/history',timeout=25) as source:
+        for line in source:
+            digest = hashlib.sha256(line).digest()
+            if digest in known:
+                continue
+            if len(batch)>=100 or sum(len(b) for _,b in batch)+len(line)>800000:
+                flush()
+            batch.append((digest,line))
+        flush()
+
+
+def inbox_loop():
+    known = set()
+    transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    offset = int(hashlib.sha256(os.environ["AGENT_TOWN_AGENT_REF"].encode()).hexdigest(), 16) % 300
+    while True:
+        time.sleep(300 - (time.time() - offset) % 300)
+        try:
+            status = poll_inbox(transport)
+        except Exception as exc:
+            status = "deferred " + type(exc).__name__
+        print("8i inbox", status, flush=True)
+        try:
+            sync_history(transport, known)
+        except Exception as exc:
+            print("8i history deferred", type(exc).__name__, flush=True)
+
+
 def main():
-    # Fail before listening if a normal, own-identity session is not available.
-    sealed_session()
+    # A direct product session is acquired on the first MCP request.
+    if not (os.getenv("CENTURION_NATIVE") == "1" and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub"):
+        sealed_session()
+    if (os.getenv("CENTURION_NATIVE") == "1" and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub"
+            and os.getenv("CENTURION_TOOL_SERVICE") == "product" and os.getenv("CENTURION_SOURCE_REVISION")):
+        from product.github_apps.centurion import start
+        start()
+        threading.Thread(target=inbox_loop, daemon=True).start()
     if os.getenv('RE8CH_RELAY_UNIX') == '1':
         from private_relay import serve_root
         serve_root('mcp', handler(Proxy()))

@@ -1,8 +1,8 @@
 {
   "runtimeArtifact": {
-    "image": "ghcr.io/8iops/8i-runtime@sha256:7d037106a8b4ad8af98032bdb1517f93c5f296e9b20537e7a76d7e349c154137",
+    "image": "ghcr.io/8iops/8i-runtime@sha256:56650457d31952b99ad47632df73ed1663eb76ec004cd79ca44f31e8c88a4884",
     "producerRepository": "8iops/agent-gitops",
-    "sourceRevision": "2515b055ee3bb7f40b41f98fe2c63c849cabb056"
+    "sourceRevision": "76d88a9d0b7c889205be5a2c7e41e68d98d94035"
   },
   "producerRepository": "8iops/agent-gitops",
   "runtimeInterface": {
@@ -26,13 +26,18 @@
     "requiredDatabaseMigrations": [
       "001_product.sql",
       "002_presence.sql",
-      "003_catalog.sql"
+      "003_catalog.sql",
+      "004_meta.sql",
+      "005_activity.sql",
+      "006_inbox.sql",
+      "008_hive.sql",
+      "009_history.sql"
     ],
     "openAPIContracts": {
       "core": {
         "path": "/api/openapi.json",
-        "operations": 22,
-        "canonicalJSONSHA256": "11f6746a2ee1080206615614c74ff79283f7933e31386957a76cd00b7350a62f"
+        "operations": 31,
+        "canonicalJSONSHA256": "ee6bb8dbdac7d1f0a5ed655c46f7a730855dee9f50b0f2802b16c137a5ef8dac"
       },
       "provider": {
         "path": "/api/stalwart/openapi.json",
@@ -45,19 +50,20 @@
     "Customer-specific authenticated business acceptance remains mandatory; one independent customer acceptance does not qualify other customer configurations",
     "Stalwart customer component, credential lifecycle and data preservation acceptance remain incomplete",
     "Agenttown customer component lifecycle acceptance remains incomplete",
-    "The source interface includes operateMeta. The pinned release predates this extension. Require a verified replacement image, migration 004 and an authorized Catalog binding before enabling it."
+    "Meta requires an authorized Catalog binding.",
+    "Inbox delivery requires explicit recipient routes and sender grants. Both platform images require fresh execution evidence."
   ],
   "sourceEvidence": "No tenant-mcp/shared host runtime may be installed as the 8i product.",
   "schemaVersion": 2,
   "artifactVerification": {
     "verified": true,
     "method": "gh attestation verify",
-    "subjectDigest": "sha256:7d037106a8b4ad8af98032bdb1517f93c5f296e9b20537e7a76d7e349c154137",
-    "sourceRevision": "2515b055ee3bb7f40b41f98fe2c63c849cabb056",
+    "subjectDigest": "sha256:56650457d31952b99ad47632df73ed1663eb76ec004cd79ca44f31e8c88a4884",
+    "sourceRevision": "76d88a9d0b7c889205be5a2c7e41e68d98d94035",
     "signerWorkflow": "8iops/agent-gitops/.github/workflows/8i-runtime-release.yml",
     "sourceRef": "refs/heads/main",
     "scope": "Reviewed release-time provenance and exact two-platform manifest verified; CLI checks locked consistency and does not verify OCI online on every installation",
-    "verificationRun": "https://github.com/8iops/agent-gitops/actions/runs/47706464919"
+    "verificationRun": "https://github.com/8iops/agent-gitops/actions/runs/50889984706"
   },
   "installationProfiles": {
     "core": {
@@ -85,17 +91,17 @@
   },
   "platformQualification": {
     "linux/amd64": {
-      "manifestDigest": "sha256:f00535b410b551bb71606c8d3e9f5a9b604ec9113f6f0ea3cc7a7729c104df94",
+      "manifestDigest": "sha256:0a3c6616d77e3b93485af5e2ea35ab37a15b6fc196f36964829d53ffdce620d6",
       "artifactVerified": true,
       "publishedContainerExecutionVerified": false,
-      "acceptanceScope": "Published child architecture/config and provenance verified; this batch did not execute this container leaf",
+      "acceptanceScope": "Attested index and platform descriptor verified. Execution of this image requires separate customer acceptance.",
       "postInstallAcceptanceRequired": true
     },
     "linux/arm64": {
-      "manifestDigest": "sha256:b6aff10963e3c0f49ab0bef2e51324b6c213bcd229dcec305c3fee186582f515",
+      "manifestDigest": "sha256:6d11178b12e593fd2e3c2bbb3b1bdbd2ef0ab590d5f2a9a1e1659b2c68c2348e",
       "artifactVerified": true,
-      "publishedContainerExecutionVerified": true,
-      "acceptanceScope": "Independent native customer install, reconcile, upgrade, revoke/reinstall and real OIDC persisted-record recovery",
+      "publishedContainerExecutionVerified": false,
+      "acceptanceScope": "Attested index and platform descriptor verified. Execution of this image requires separate customer acceptance.",
       "postInstallAcceptanceRequired": true
     }
   }

@@ -583,7 +583,7 @@ spec:
         - name: LOOPBACK_IMAGE_PATH
           value: /data/cube-recovery/cubelet-xfs.img
         - name: LOOPBACK_SIZE
-          value: 52G
+          value: 88G
         - name: CHECK_MEMORY
           value: 'true'
         - name: MIN_MEMORY_KB
@@ -748,7 +748,7 @@ spec:
           value: cube-shim
         - name: CUBE_ROLE
           value: install
-        image: cube-sandbox-int.tencentcloudcr.com/cube-sandbox/cube-shim:v0.6.0@sha256:f9bf3fd2538b7ecc15c30b51f67244c4b20cd5563939cbe07442620f9dcc0b88
+        image: ghcr.io/8iops/cubesandbox-shim:source-a035e9be5ed771a465b2d98d9a2692b61acc462b@sha256:2550fc714b24de6809788353a0a916c4df6317b883757d6e529488c5d2eebeb1
         imagePullPolicy: IfNotPresent
         name: cube-shim-install
         resources:
@@ -2776,56 +2776,6 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: cube-compocv-router
-  policyTypes:
-  - Ingress
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: cube-custody-api
-  namespace: cube-trial
-spec:
-  ingress:
-  - from:
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: tenant-infrastructure
-      podSelector:
-        matchLabels:
-          app: tenant-api
-    ports:
-    - port: 3000
-      protocol: TCP
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/component: api
-      app.kubernetes.io/instance: cube-recovery
-      app.kubernetes.io/name: cube
-  policyTypes:
-  - Ingress
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: cube-custody-cube-proxy
-  namespace: cube-trial
-spec:
-  ingress:
-  - from:
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: tenant-infrastructure
-      podSelector:
-        matchLabels:
-          app: tenant-api
-    ports:
-    - port: 80
-      protocol: TCP
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/component: cube-proxy
-      app.kubernetes.io/instance: cube-recovery
-      app.kubernetes.io/name: cube
   policyTypes:
   - Ingress
 ---

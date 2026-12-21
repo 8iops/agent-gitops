@@ -590,8 +590,6 @@ rules:
   - networkpolicies
   resourceNames:
   - cube-compocv-router
-  - cube-custody-api
-  - cube-custody-cube-proxy
   - cube-recovery-internal
   - cube-warehouse-minio
   verbs:

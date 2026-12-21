@@ -10,18 +10,19 @@ SPEC.loader.exec_module(growth)
 
 
 def state():
-    return dict(regularFile=True, backingFile=str(growth.BACKING), mountSource=growth.LOOP,
+    return dict(parentMount=['/', '/dev/mapper/ubuntu--vg-ubuntu--lv', 'ext4'], rootDevice=True, loopInodeMatches=True, regularFile=True, backingFile=str(growth.BACKING), mountSource=growth.LOOP,
                 filesystem='xfs', fileBytes=growth.OLD, loopBytes=growth.OLD,
                 filesystemBytes=growth.OLD, parentAvailableBytes=growth.PARENT_FLOOR + growth.TARGET - growth.OLD)
 
 
 def test_growth_keeps_parent_floor_and_exact_target():
     result = growth.plan(state())
-    assert result['growBytes'] == 11 * growth.GIB
+    assert result['growBytes'] == 12 * growth.GIB
     assert result['parentAvailableAfterBytes'] == growth.PARENT_FLOOR
 
 
 @pytest.mark.parametrize('field,value', [
+    ('parentMount', ['/', '/dev/sda2', 'ext4']), ('rootDevice', False), ('loopInodeMatches', False),
     ('regularFile', False), ('backingFile', '/data/some-other-image'),
     ('mountSource', '/dev/sda2'), ('filesystem', 'ext4'),
     ('fileBytes', growth.OLD - 1), ('loopBytes', growth.TARGET),

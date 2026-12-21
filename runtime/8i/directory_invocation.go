@@ -18,8 +18,8 @@ import (
 
 // Operator-owned public pins. Removal or rotation requires an updated deployment.
 type directoryAuthority struct {
-	Issuer, Audience, Owner, Tenant, Binding, MetaBinding string
-	JWKS                                                  jose.JSONWebKeySet
+	Issuer, Audience, Owner, Tenant, Binding, MetaBinding, CatalogBinding string
+	JWKS                                                                  jose.JSONWebKeySet
 }
 type directoryClaims struct {
 	jwt.Claims
@@ -37,6 +37,15 @@ func (a directoryAuthority) Authenticate(_ context.Context, raw string) (Princip
 	return a.verify(raw, a.Binding, "tool://8iops/agent-directory", "agents.read")
 }
 
+type catalogReadAuthority struct{ directoryAuthority }
+
+func (a catalogReadAuthority) Authenticate(_ context.Context, raw string) (Principal, error) {
+	if a.CatalogBinding == "" || a.CatalogBinding == a.Binding || a.CatalogBinding == a.MetaBinding {
+		return Principal{}, denyDirectory
+	}
+	return a.verify(raw, a.CatalogBinding, "tool://8iops/tool-catalog", "catalog.read")
+}
+
 type metaAuthority struct{ directoryAuthority }
 
 func (a metaAuthority) Authenticate(_ context.Context, raw string) (Principal, error) {
@@ -47,6 +56,9 @@ func (a metaAuthority) Authenticate(_ context.Context, raw string) (Principal, e
 }
 
 func (a directoryAuthority) verify(raw, binding, tool, scope string) (Principal, error) {
+	return a.verifyInto(raw, binding, tool, scope, &directoryClaims{})
+}
+func (a directoryAuthority) verifyInto(raw, binding, tool, scope string, c *directoryClaims) (Principal, error) {
 	token, err := jwt.ParseSigned(raw, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil || len(token.Headers) != 1 || token.Headers[0].KeyID == "" {
 		return Principal{}, denyDirectory
@@ -55,9 +67,9 @@ func (a directoryAuthority) verify(raw, binding, tool, scope string) (Principal,
 	if len(keys) != 1 {
 		return Principal{}, denyDirectory
 	}
-	var c directoryClaims
+
 	now := time.Now()
-	if token.Claims(keys[0].Key, &c) != nil || c.ValidateWithLeeway(jwt.Expected{Issuer: a.Issuer, Time: now}, 0) != nil ||
+	if token.Claims(keys[0].Key, c) != nil || c.ValidateWithLeeway(jwt.Expected{Issuer: a.Issuer, Time: now}, 0) != nil ||
 		len(c.Audience) != 1 || c.Audience[0] != a.Audience || c.Subject == "00000000-0000-0000-0000-000000000000" || !directoryID.MatchString(c.Subject) || !directoryID.MatchString(c.ID) ||
 		c.IssuedAt == nil || c.Expiry == nil || !c.Expiry.Time().After(now) || c.Expiry.Time().Sub(c.IssuedAt.Time()) > 300*time.Second ||
 		c.Tenant != a.Tenant || c.Owner != a.Owner || c.Binding != binding || c.Tool != tool ||
@@ -68,7 +80,7 @@ func (a directoryAuthority) verify(raw, binding, tool, scope string) (Principal,
 }
 
 // Unverified hints only select a stricter verifier. They never grant identity.
-func directoryDispatch(native, delegated, meta http.Handler) http.Handler {
+func directoryDispatch(native, delegated, meta, catalog http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := r.Header.Values("Authorization")
 		if len(h) > 1 {
@@ -83,6 +95,10 @@ func directoryDispatch(native, delegated, meta http.Handler) http.Handler {
 				if json.Unmarshal(data, &hints) == nil && (hints["binding_ref"] != nil || hints["tool_ref"] != nil) {
 					if meta != nil && r.Method == "POST" && r.URL.RequestURI() == "/v1/meta/operations" {
 						meta.ServeHTTP(w, r)
+						return
+					}
+					if catalog != nil && r.Method == "GET" && r.URL.RequestURI() == "/v1/catalog" && r.ContentLength == 0 {
+						catalog.ServeHTTP(w, r)
 						return
 					}
 					if r.Method != "GET" || r.URL.RequestURI() != "/v1/agents" || r.ContentLength != 0 {
@@ -128,5 +144,12 @@ func (r *Runtime) WithDirectoryInvocation(native http.Handler, config string) (h
 		}
 		meta = r.endpoint(metaAuthority{a}, r.metaOperation)
 	}
-	return directoryDispatch(native, read, meta), nil
+	var catalog http.Handler
+	if a.CatalogBinding != "" {
+		if a.CatalogBinding == a.Binding || a.CatalogBinding == a.MetaBinding || !regexp.MustCompile("^toolbind_[0-9a-f]{32}$").MatchString(a.CatalogBinding) {
+			return nil, denyDirectory
+		}
+		catalog = r.endpoint(catalogReadAuthority{a}, r.readCatalog)
+	}
+	return directoryDispatch(native, read, meta, catalog), nil
 }

@@ -35,6 +35,14 @@ resultTypes['ExternalEnded']=obj({"agentRef":text,"ended":{"type":"boolean"}},('
 externalRef={"type":"string","minLength":8,"maxLength":256,"pattern":"^[^\\u0000\\r\\n]*$"}
 operation('/v1/presence/upsert','post','upsertPresence','ExternalPresence',obj({"sessionRef":externalRef,"displayName":meaningful(80),"activityCategory":{"enum":["none","coordination","research","planning","implementation","review","testing","security","release","operations","reporting","waiting_approval"]},"reportedState":states},('sessionRef','displayName','activityCategory','reportedState')))
 operation('/v1/presence/end','post','endPresence','ExternalEnded',obj({"sessionRef":externalRef},('sessionRef',)))
+DT={"type":"string","format":"date-time"}
+WORKREF={"type":"string","pattern":"^(github:(pr|run):|agenttown:(run|task):|workorder:)[!-~]{1,240}$"}
+EVENT=obj({"eventId":{"type":"string","pattern":"^aae_[a-f0-9]{32}$"},"harness":{"type":"string","pattern":"^[a-z0-9][a-z0-9._-]{0,63}$"},"kind":{"enum":["tool_call","task_start","task_end","handoff","review","error"]},"toolName":{"type":["string","null"],"pattern":"^[A-Za-z0-9_.:-]{1,128}$"},"activityCategory":{"enum":["none","coordination","research","planning","implementation","review","testing","security","release","operations","reporting","waiting_approval"]},"outcome":{"enum":["ok","error","denied","timeout","cancelled"]},"errorClass":{"type":["string","null"],"pattern":"^[a-z0-9][a-z0-9_.-]{0,63}$"},"latencyMs":{"type":["integer","null"],"minimum":0,"maximum":86400000},"attemptSeq":{"type":["integer","null"],"minimum":1,"maximum":1000000},"workRef":{"oneOf":[WORKREF,{"type":"null"}]},"occurredAt":DT},("eventId","harness","kind","activityCategory","outcome","occurredAt"))
+resultTypes['ActivityRecorded']=obj({"agentRef":text,"accepted":{"type":"integer"},"duplicates":{"type":"integer"}},("agentRef","accepted","duplicates"))
+STORED=obj({**EVENT["properties"],"agentRef":text},("eventId","agentRef","harness","kind","activityCategory","outcome","occurredAt"))
+resultTypes['Activity']=obj({"organizationRef":text,"events":{"type":"array","items":STORED}},("organizationRef","events"))
+operation('/v1/activity/record','post','recordActivity','ActivityRecorded',obj({"sessionRef":externalRef,"events":{"type":"array","minItems":1,"maxItems":100,"items":EVENT}},("sessionRef","events")))
+operation('/v1/activity','get','listActivity','Activity',parameters=[{"name":"since","in":"query","required":False,"schema":DT},{"name":"limit","in":"query","required":False,"schema":{"type":"integer","minimum":1,"maximum":1000}},{"name":"workRef","in":"query","required":False,"schema":WORKREF}])
 
 describe=obj({"displayName":meaningful(120),"activityCategory":{"enum":["coordination","research","planning","implementation","review","testing","security","release","operations","reporting","waiting_approval"]}},('displayName','activityCategory'))
 operation('/v1/sessions','post','createSession','Presence',describe)
@@ -74,6 +82,27 @@ operation('/v1/catalog/publications','get','listCatalogPublications','CatalogPub
 operation('/v1/catalog','get','listCatalog','Catalog')
 operation('/v1/catalog/invoke','post','invokeCatalog','Invocation',obj({"serverRef":nonempty,"revisionRef":nonempty,"toolName":nonempty,"arguments":{"type":"object"}},('serverRef','revisionRef','toolName','arguments')))
 operation('/v1/operations/{operationId}','get','getOperation','Operation',parameters=[{"name":"operationId","in":"path","required":True,"schema":ID}])
+nullableString={"type":["string","null"]}
+hiveRoutes=obj({"routeRef":text,"agentRef":text,"label":text,"seenAt":nullableString,"expiresAt":text})
+hiveMessages=obj({"routeRef":text,"messageRef":text,"body":text,"createdAt":text,"ackedAt":nullableString,"state":text,"updatedAt":nullableString,"reply":nullableString,"tools":{"type":["array","null"],"items":text}})
+resultTypes["HiveContext"]=obj({"organizationRef":text,"routes":{"type":"array","items":hiveRoutes},"messages":{"type":"array","items":hiveMessages}},("organizationRef","routes","messages"))
+resultTypes["HiveAccepted"]=obj({"accepted":{"type":"boolean"}},("accepted",))
+operation("/v1/hive/context","get","getHiveContext","HiveContext")
+def variant(states,message=False,reply=False):
+ props=dict(routeRef=dict(type='string',pattern='^[a-zA-Z0-9_.:-]{1,128}$'),state=dict(type='string',enum=states),messageRef=dict(type='string',pattern='^msg_[a-zA-Z0-9_-]{1,124}$') if message else dict(const=''),reply=dict(type='string',pattern=r'^[^\x00]*\S[^\x00]*$',maxLength=8192) if reply else dict(const=''),tools=dict(type='array',maxItems=32 if message else 0,items=dict(type='string',pattern='^[a-zA-Z0-9_.:-]{1,120}$')))
+ return dict(type='object',properties=props,required=['routeRef','state']+['messageRef']*message+['reply']*reply,additionalProperties=False)
+operation("/v1/hive/report","post","reportHiveActivity","HiveAccepted",dict(oneOf=[variant(['idle']),variant(['working','deferred'],True),variant(['completed'],True,True)]))
+resultTypes["InboxReceipt"]=obj({"messageRef":text,"ackedAt":{"type":["string","null"],"format":"date-time"}},("messageRef","ackedAt"))
+fields={"routeRef":text,"replyTo":{"type":["string","null"]},"messageRef":text,"sender":text,"threadRef":text,"body":text,"createdAt":{"type":"string","format":"date-time"}}
+resultTypes["InboxMessages"]=obj({"messages":{"type":"array","maxItems":50,"items":obj(fields,fields)}},("messages",))
+route={"routeRef":meaningful(128)}
+operation("/v1/inbox/send","post","sendInboxMessage","InboxReceipt",obj({**route,"replyTo":meaningful(128),"requestKey":meaningful(128),"body":meaningful(8192)},("routeRef","requestKey","body")))
+operation("/v1/inbox/list","post","listInboxMessages","InboxMessages",obj(route))
+operation("/v1/inbox/ack","post","ackInboxMessage","InboxReceipt",obj({**route,"messageRef":meaningful(128)},("routeRef","messageRef")))
+routeFields={"routeRef":text,"agentRef":text,"kind":{"enum":["agent","thread"]},"label":text,"expiresAt":{"type":"string","format":"date-time"}}
+resultTypes["InboxRoutes"]=obj({"routes":{"type":"array","maxItems":100,"items":obj(routeFields,routeFields)}},("routes",))
+operation("/v1/inbox/routes","get","listInboxRoutes","InboxRoutes",parameters=[{"name":"after","in":"query","required":False,"schema":meaningful(128)}])
+operation("/v1/inbox/receipt","post","getInboxReceipt","InboxReceipt",obj({"messageRef":meaningful(128)},("messageRef",)))
 doc={"openapi":"3.1.0","info":{"title":"8i Product Core API","version":"0.1.0","description":"Independent product runtime. MCP is an adapter. Native session presence is product-owned. No federation or host control endpoints are claimed."},"servers":[{"url":"/"}],"security":[{"bearerAuth":[]}],"paths":paths,"components":{"securitySchemes":{"bearerAuth":{"type":"http","scheme":"bearer"}},"schemas":{"Error":error,**resultTypes}},"x-coverage-gaps":["production OIDC and deployment","Agenttown and Stalwart managed adapters","legacy customer Catalog import and schema composition","arbitrary upstream authentication modes","MCP transport operation correlation"]}
 doc['x-upstream-binding-policy']={"ownerOrganization":"must match published owner","allowedTools":"nonempty exact customer-owned upstream name allowlist","minimumRole":{"enum":["viewer","operator","admin"],"default":"operator","authority":"customer custody only; publication/arguments/readOnlyHint cannot override"}}
 resultTypes['Connection']=obj({'connectionRef':text,'credentialRef':text,'accountId':text,'state':{'enum':['Ready','Revoked','ReauthorizationRequired']},'scopes':{'type':'array','items':text},'expiresAt':{'type':'string','format':'date-time'}},('connectionRef','credentialRef','accountId','state','scopes','expiresAt'))

@@ -48,13 +48,19 @@ type request struct {
 
 func validate(g grant, r request, now time.Time) error {
 	allowed := role.MatchString(g.AgentRef) && !g.TenantOnly || centurion.MatchString(g.AgentRef) && g.TenantOnly
-	if g.identity != r.identity || !allowed || !uuid.MatchString(g.UserID) || !uuid.MatchString(g.RuntimeUID) || !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(g.SandboxID) ||
-		g.Tenant != "re8ch" || g.State != "running" || g.NetworkClass != "restricted" ||
-		g.Model != r.Model || (r.Model != "gpt-5.6-sol" && r.Model != "gpt-6.1-sol") ||
-		!r.Cutoff.After(now) || r.Cutoff.After(g.Cutoff) {
+	if !allowed || !validTarget(g, r, now) {
 		return rejected
 	}
 	return nil
+}
+func validTarget(g grant, r request, now time.Time) bool {
+	if g.identity != r.identity || !uuid.MatchString(g.UserID) || !uuid.MatchString(g.RuntimeUID) || !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(g.SandboxID) ||
+		g.Tenant != "re8ch" || g.State != "running" || g.NetworkClass != "restricted" ||
+		g.Model != r.Model || (r.Model != "gpt-5.6-sol" && r.Model != "gpt-6.1-sol") ||
+		!r.Cutoff.After(now) || r.Cutoff.After(g.Cutoff) {
+		return false
+	}
+	return true
 }
 
 // Every path component must be protected before the next one is accessed.
@@ -99,6 +105,9 @@ func copyChecked(src, hash string, out io.Writer) error {
 		return err
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil || info.Size() > 320<<20 {
+		return rejected
+	}
 	sum := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(out, sum), io.LimitReader(f, 320<<20)); err != nil {
 		return err
@@ -109,7 +118,11 @@ func copyChecked(src, hash string, out io.Writer) error {
 	return nil
 }
 
-func install(base string, apply bool, deps func(string, bool) error) error {
+func install(base string, mode string, deps func(string, bool) error) error {
+	apply := mode == "install"
+	if !apply && mode != "check" && mode != "verify" {
+		return rejected
+	}
 	stage := filepath.Join(base, ".town-incoming")
 	for _, d := range []string{base, stage} {
 		if err := trusted(d, true); err != nil {
@@ -128,15 +141,20 @@ func install(base string, apply bool, deps func(string, bool) error) error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return err
 	}
-	var g grant
-	var r request
-	if read(filepath.Join(base, ".town-authority.json"), &g) != nil || read(filepath.Join(stage, "request.json"), &r) != nil || validate(g, r, time.Now()) != nil {
+	approved, err := loadApproval(base, stage, time.Now())
+	if err != nil {
 		return rejected
 	}
+	unchanged := func() bool {
+		current, err := loadApproval(base, stage, time.Now())
+		return err == nil && approved == current
+	}
 	dirs := []string{"codex-cli-0.174.0", "agent-tools", "agent-town"}
-	for _, d := range dirs {
-		if _, err := os.Lstat(filepath.Join(base, d)); !os.IsNotExist(err) {
-			return errors.New("existing runtime requires separate upgrade")
+	if mode != "verify" {
+		for _, d := range dirs {
+			if _, err := os.Lstat(filepath.Join(base, d)); !os.IsNotExist(err) {
+				return errors.New("existing runtime requires separate upgrade")
+			}
 		}
 	}
 	tmp := ""
@@ -151,10 +169,18 @@ func install(base string, apply bool, deps func(string, bool) error) error {
 		return rejected
 	}
 	manifest := strings.TrimSpace(hashes) + "\n" + relayDigest + "  agent-tools/github-socket"
+	expected := map[string]string{}
 	for _, line := range strings.Split(manifest, "\n") {
 		h, name, ok := strings.Cut(line, "  ")
 		if !ok || !filepath.IsLocal(name) || filepath.Clean(name) != name {
 			return rejected
+		}
+		if mode == "verify" {
+			expected[filepath.Join(base, name)] = h
+			for dir := filepath.Dir(name); dir != "."; dir = filepath.Dir(dir) {
+				expected[filepath.Join(base, dir)] = ""
+			}
+			continue
 		}
 		src := filepath.Join(stage, name)
 		dir := ""
@@ -196,18 +222,42 @@ func install(base string, apply bool, deps func(string, bool) error) error {
 			return rejected
 		}
 	}
-	if validate(g, r, time.Now()) != nil {
+	if !unchanged() {
 		return rejected
 	}
-	if err := deps(stage, apply); err != nil {
+	if mode == "verify" {
+		// A lost receipt must never cause a package transaction to be replayed.
+		for _, dir := range dirs {
+			err := filepath.WalkDir(filepath.Join(base, dir), func(path string, entry os.DirEntry, err error) error {
+				hash, known := expected[path]
+				if err != nil || !known || trusted(path, hash == "") != nil {
+					return rejected
+				}
+				info, err := entry.Info()
+				if err != nil || info.Mode()&(os.ModePerm|os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0755 {
+					return rejected
+				}
+				delete(expected, path)
+				if hash != "" {
+					return copyChecked(path, hash, io.Discard)
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+		}
+		if len(expected) != 0 {
+			return rejected
+		}
+	} else if err := deps(stage, apply); err != nil {
 		return err
+	}
+	if !unchanged() {
+		return rejected
 	}
 	if !apply {
 		return nil
-	}
-	var current grant
-	if read(filepath.Join(base, ".town-authority.json"), &current) != nil || g != current || validate(current, r, time.Now()) != nil {
-		return rejected
 	}
 	// Publish launcher last. Never replace a configured guest.
 	for i, d := range dirs {
@@ -224,10 +274,10 @@ func install(base string, apply bool, deps func(string, bool) error) error {
 }
 
 func main() {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || os.Geteuid() != 0 || len(os.Args) != 2 || (os.Args[1] != "check" && os.Args[1] != "install") {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || os.Geteuid() != 0 || len(os.Args) != 2 || (os.Args[1] != "check" && os.Args[1] != "install" && os.Args[1] != "verify") {
 		os.Exit(2)
 	}
-	if err := install("/opt", os.Args[1] == "install", dependencies); err != nil {
+	if err := install("/opt", os.Args[1], dependencies); err != nil {
 		var stage stageError
 		if errors.As(err, &stage) {
 			fmt.Fprintln(os.Stderr, "guest installation rejected", stage)

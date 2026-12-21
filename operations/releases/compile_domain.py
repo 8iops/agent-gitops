@@ -35,6 +35,11 @@ TOOLHIVE_DELEGATED_CHILD_NAMES = {
     ('core', 'serviceaccounts'): {'mobile-control-gateway-backend'},
     ('toolhive.stacklok.dev', 'mcpservers'): {'mobile-control-gateway-backend'},
 }
+# Keep ingress with bounded-agent-session-bootstrap until a reviewed transfer.
+CUSTODY_BOOTSTRAP_POLICIES = {
+    'networking.k8s.io/NetworkPolicy/cube-trial/cube-custody-api',
+    'networking.k8s.io/NetworkPolicy/cube-trial/cube-custody-cube-proxy',
+}
 PUBLISHABLE_EMPTY_SECRETS = {
     'core/Secret/tenant-infrastructure/mcp-catalog-database',
 }
@@ -64,6 +69,7 @@ def handed_over():
 def classify(item,reserved):
     ident=object_identity(item)
     if ident in reserved:return 'existing-release-contract'
+    if ident in CUSTODY_BOOTSTRAP_POLICIES:return 'agent-session-bootstrap-owned'
     if ident in handed_over():return 'mail-handover-released'
     if is_shared_workload(item):return 'legacy-shared-runtime-frozen'
     if group(item)=='rbac.authorization.k8s.io':return 'platform-owned-rbac'
