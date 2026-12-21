@@ -9,9 +9,9 @@
     },
     "namespace": "customer-a-8i",
     "runtimeArtifact": {
-      "image": "ghcr.io/8iops/8i-runtime@sha256:67c63ec62512b8da0f63467493ea71074641dfd16fdf3be3b9a736913b478a47",
+      "image": "ghcr.io/8iops/8i-runtime@sha256:b1d7546356fa676a30a0aa4b0a747efa300101a4cc3babde2f712ca19a2ab1ec",
       "producerRepository": "8iops/agent-gitops",
-      "sourceRevision": "d61bd71740edbbd407d0cdbfd256e8335dc9beb9"
+      "sourceRevision": "6629f331f5ad998263b1bdc316aa2d065f497576"
     },
     "identity": {
       "issuer": "https://identity.customer-a.example",
