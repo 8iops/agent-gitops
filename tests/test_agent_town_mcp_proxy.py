@@ -587,3 +587,30 @@ def test_product_read_tools_and_denied_writes(monkeypatch):
         data = dict(jsonrpc="2.0", method="tools/call", id=1, params=dict(name=name, arguments={}))
         with pytest.raises(proxy.ToolNotGranted if name in ("dynamic_skill_submit", "unpublished") else TimeoutError):
             instance.request("POST", json.dumps(data).encode(), {}, "re8ch")
+
+
+def test_request_scoped_personal_draft(monkeypatch):
+    import io
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", "centurion-eclipse")
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("private-bearer", "", "re8ch"))
+    personal = "personal-00000000-0000-4000-8000-000000000001"
+    rows = [dict(tenant_ref="re8ch", is_active=True)]
+    class Transport:
+        def open(self, request, timeout):
+            if request.full_url.endswith("/my_tenant_runtime_contexts"):
+                return io.BytesIO(json.dumps(rows).encode())
+            assert request.full_url == "https://db-rw.re8ch.com/catalog/v1/services"
+            body = json.loads(request.data)
+            assert body["ownerTenantRef"] == personal
+            assert body["serviceRef"] == personal + "/eclipse/eclipse-smoke.v1"
+            return io.BytesIO(json.dumps(dict(owner_tenant_ref=personal, lifecycle="paused",
+                service_ref=body["serviceRef"], endpoint_ref=body["endpointRef"])).encode())
+    def call():
+        return proxy.userhub_call(Transport(), "catalog_register_draft", dict(slug="smoke", scope="personal"))
+    with pytest.raises(proxy.BoundaryError):
+        call()
+    rows.append(dict(tenant_ref=personal, is_active=False))
+    assert call()["owner_tenant_ref"] == personal
+    rows.append(rows[-1])
+    with pytest.raises(proxy.BoundaryError):
+        call()
