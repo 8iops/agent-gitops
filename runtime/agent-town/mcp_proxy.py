@@ -161,6 +161,10 @@ def native_session(user, uid):
     choice = os.getenv('CENTURION_TOOL_ORGANIZATION')
     if choice not in ('re8ch', 'personal') or os.getenv('AGENT_TOWN_TENANT_ONLY') != '1':
         raise BoundaryError('native tenant tools not authorized')
+    if os.getenv("CENTURION_LOGIN_SOURCE") == "userhub":
+        if choice != "re8ch" or os.getenv("CENTURION_TOOL_SERVICE") != "product":
+            raise BoundaryError("invalid UserHub service")
+        return password_login(os.environ["AGENT_TOWN_AGENT_REF"], user), "", choice
     # Resolve a complete immutable Secret projection for each request.
     root = NATIVE_ROOT
     generation = (root / '..data').resolve(strict=True)
@@ -486,8 +490,9 @@ def handler(proxy):
 
 
 def main():
-    # Fail before listening if a normal, own-identity session is not available.
-    sealed_session()
+    # A direct product session is acquired on the first MCP request.
+    if not (os.getenv("CENTURION_NATIVE") == "1" and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub"):
+        sealed_session()
     if os.getenv('RE8CH_RELAY_UNIX') == '1':
         from private_relay import serve_root
         serve_root('mcp', handler(Proxy()))
