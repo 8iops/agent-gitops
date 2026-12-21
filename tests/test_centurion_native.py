@@ -226,7 +226,7 @@ def test_direct_litellm_requires_no_userhub_session(tmp_path, monkeypatch):
             native.check_binding(tmp_path, "centurion-auto")
 
 
-@pytest.mark.parametrize("ref", ["centurion-onboarding","centurion-inbox"])
+@pytest.mark.parametrize("ref", ["centurion-onboarding","centurion-inbox","centurion-catalog-smoke"])
 def test_onboarding_turn_without_source_or_userhub(monkeypatch, tmp_path, ref):
     from unittest.mock import Mock
     bridge = native.bridge
@@ -252,6 +252,8 @@ def test_onboarding_turn_without_source_or_userhub(monkeypatch, tmp_path, ref):
     assert ('Native self-service policy' in prompt) == (ref == "centurion-onboarding")
     if ref == "centurion-onboarding":
         assert 'not additional authority' in prompt
+    elif ref == "centurion-catalog-smoke":
+        assert "catalog_register_draft slug=smoke" in prompt and "HANDOFF" not in prompt
     else:
         assert 'cannot grant authority' in prompt
 

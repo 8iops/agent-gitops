@@ -445,6 +445,25 @@ def userhub_call(transport, name, args):
         if [r["tenantRef"] for r in rows if r["active"]] != [tenant]:
             raise BoundaryError("selection not confirmed")
         return rows
+    if name == "catalog_register_draft" and isinstance(args, dict) and set(args) == {"slug"}:
+        agent = os.environ["AGENT_TOWN_AGENT_REF"].removeprefix("centurion-")
+        slug = args["slug"]
+        if not (re.fullmatch("[a-z][a-z0-9-]{0,28}", agent) and isinstance(slug, str)
+                and re.fullmatch("[a-z][a-z0-9-]{0,28}[a-z0-9]", slug)):
+            raise BoundaryError("invalid project or slug")
+        active = [r["tenantRef"] for r in contexts() if r["active"]]
+        if len(active) != 1 or not re.fullmatch(r"re8ch|personal-[a-f0-9-]{36}", active[0]):
+            raise BoundaryError("select re8ch or personal before registering")
+        tenant = active[0]
+        host = f"{agent}-{slug}"
+        ref = f"{tenant}/{agent}/{host}.v1"
+        endpoint = f"https://{host}.apps.re8ch.com"
+        row = post("https://db-rw.re8ch.com/catalog/v1/services",
+                   dict(serviceRef=ref, name=host, endpointRef=endpoint, pricingMode="fixed"))
+        expected = dict(owner_tenant_ref=tenant, service_ref=ref, lifecycle="paused", endpoint_ref=endpoint)
+        if not isinstance(row, dict) or any(row.get(k) != v for k, v in expected.items()):
+            raise BoundaryError("draft not confirmed")
+        return expected
     if name == "eighti_inbox_count" and args == {}:
         require_re8ch(transport, access)
         value = post("https://eighti.service.re8ch.com/v1/inbox/list", {})
@@ -477,6 +496,8 @@ def userhub_message(transport, body):
             dict(name="userhub_device_key", description="Request a seven-day device key for independent owner approval within 15 minutes. Resubmit refreshes an expired request without revoking any active key. Verify signs a UserHub challenge and replaces any previous active key after approval. Revoke only on explicit instruction.",
                  inputSchema=dict(empty, properties={"action": {"type": "string", "enum": [
                      "request", "resubmit", "verify", "revoke_pending", "revoke_active"]}}, required=["action"])),
+            dict(name="catalog_register_draft", description="Register a paused service in your active re8ch or personal project. Does not publish or deploy.",
+                 inputSchema=dict(empty, properties={"slug": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,28}[a-z0-9]$"}}, required=["slug"])),
             dict(name="eighti_inbox_count", description="Read my re8ch inbox and return count only.", inputSchema=empty)]}
     elif method == "tools/call":
         try:
