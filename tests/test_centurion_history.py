@@ -26,3 +26,23 @@ def test_retained_archive_excludes_private_items_and_marks_corrupt_records(tmp_p
     assert output[0]['data']['tool']=='lookup'
     assert ''.join(row['data']['text'] for row in output if row['kind']=='final_answer')=='ok'*7000
     assert output[-1]['data']['unreadable']==1
+
+
+def test_public_plan_and_installation_token():
+    project = events.__globals__['project']
+    item = dict(type='Plan', text='verify access')
+    row = dict(type='event_msg', payload=dict(type='item_completed', item=item))
+    assert project(row, 'centurion-onboarding')[1]['text'] == 'verify access'
+    assert project(row, 'centurion-inbox') is None
+    item['text'] = 'ghs_' + 'x'*40
+    assert 'ghs_' not in str(project(row, 'centurion-onboarding'))
+
+
+def test_only_explicit_final_outcome_counts():
+    result = runpy.run_path(str(Path(__file__).resolve().parents[1] / "runtime/agent-town/bridge.py"))["final_result"]
+    assert result("核验完成\n**RESULT：ready**") == 'READY'
+    assert result("RESULT: READY\nRESULT: BLOCKED") == 'BLOCKED'
+    assert result("RESULT: READY\n未能登录") == 'UNKNOWN'
+    assert result("RESULT: 已切换") == 'UNKNOWN'
+    assert result(None) == 'UNKNOWN'
+    assert result("RESULT: NO_ACTION") == 'NO_ACTION'
