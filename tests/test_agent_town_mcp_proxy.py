@@ -402,3 +402,14 @@ def test_initialize_only_unselected_membership():
     with pytest.raises(proxy.BoundaryError):
         proxy.require_re8ch(Transport(), "stub", True)
     assert calls.count("select_active_organization") == 1
+
+
+def test_native_inbox_envelope(monkeypatch):
+    import sys
+    monkeypatch.syspath_prepend(str(ROOT / "runtime/agent-town"))
+    import check_login
+    good = {"operationId": "op_1", "result": {"messages": []}}
+    assert check_login.valid_inbox(good)
+    for value in (None, {}, good["result"], dict(good, error={"code":"denied"}),
+                  dict(good, result={"messages":None}), dict(good, operationId="")):
+        assert not check_login.valid_inbox(value)

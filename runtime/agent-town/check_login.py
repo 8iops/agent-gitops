@@ -6,6 +6,13 @@ import urllib.request
 import mcp_proxy as proxy
 
 
+def valid_inbox(envelope):
+    return (isinstance(envelope, dict) and not envelope.get("error")
+            and isinstance(envelope.get("operationId"), str) and bool(envelope["operationId"])
+            and isinstance(envelope.get("result"), dict)
+            and isinstance(envelope["result"].get("messages"), list))
+
+
 def main():
     if os.environ.get("CENTURION_DEVICE_KEY_ID"):
         raise SystemExit("Enrolled device required. Run the device check inside its assigned workload.")
@@ -29,7 +36,7 @@ def main():
         inbox = urllib.request.Request("https://eighti.service.re8ch.com/v1/inbox/list", data=b"{}",
             headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
         with transport.open(inbox, timeout=20) as response:
-            if not isinstance(json.loads(response.read(proxy.MAX_RESPONSE)).get("messages"), list):
+            if not valid_inbox(json.loads(response.read(proxy.MAX_RESPONSE))):
                 raise SystemExit("Invalid inbox result")
             print("Own inbox read succeeded")
     steps = [
@@ -66,7 +73,8 @@ def main():
                 if (eighti or product) and not any(t.get("name") == tool for t in tools):
                     raise SystemExit("Requested read unavailable")
             if method == "tools/call":
-                if message["result"].get("isError") or not message["result"].get("content"):
+                if message["result"].get("isError") or not (
+                        message["result"].get("content") or message["result"].get("structuredContent")):
                     raise SystemExit("Requested read denied")
                 print("Authenticated read succeeded", tool)
 
