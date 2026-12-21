@@ -90,6 +90,15 @@ def check_binding(generation, model):
     return grant
 
 
+def app_model_auth():
+    """Owner ChatGPT sign-in (CODEX_HOME/auth.json, no relay or key) or the local relay."""
+    if os.getenv("CENTURION_MODEL_SOURCE") == "chatgpt-account":
+        os.environ.pop("OPENAI_API_KEY", None)
+        os.environ["AGENT_TOWN_MODEL_AUTH"] = "chatgpt-account"
+    else:
+        os.environ["OPENAI_API_KEY"] = "local-relay-only"
+
+
 class AcceptanceHandler(bridge.Handler):
     def do_POST(self):
         self.send_error(403, "credential-free acceptance only")
@@ -107,7 +116,7 @@ if __name__ == "__main__":
         acceptance = sys.argv[1] == "acceptance"
         if not acceptance:
             bridge.inference_deadline()
-        os.environ["OPENAI_API_KEY"] = "local-relay-only"
+        app_model_auth()
         Path(os.environ["CODEX_HOME"]).mkdir(mode=0o700, exist_ok=True)
         bridge.SERVER = bridge.AppServer()
         server = ThreadingHTTPServer(("127.0.0.1", 8765), AcceptanceHandler if acceptance else bridge.Handler)
