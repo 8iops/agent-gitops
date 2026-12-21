@@ -44,3 +44,15 @@ def test_isolated_production_credentials():
         secret = item["metadata"]["name"] + "-login"
         assert pod["volumes"][0]["secret"]["secretName"] == secret
         assert tools["env"][-1]["valueFrom"]["secretKeyRef"]["name"] == secret
+
+
+def test_no_calendar_cutoff_and_staggered_polling():
+    path = Path(__file__).resolve().parents[1] / "releases/agent-runtime-exact-centurion/resources.yaml"
+    for item in yaml.safe_load_all(path.read_text()):
+        app, relay, tools = item["spec"]["template"]["spec"]["containers"]
+        for c in (app, relay):
+            env = {e["name"]: e.get("value") for e in c["env"]}
+            assert env["CENTURION_MODEL_SOURCE"] == "litellm"
+            assert "AGENT_TOWN_COLLEAGUE_EXPIRES_AT" not in env
+        rev = next(e["value"] for e in tools["env"] if e["name"] == "CENTURION_SOURCE_REVISION")
+        assert len(rev) == 40 and int(rev, 16)
