@@ -161,6 +161,10 @@ def native_session(user, uid):
     choice = os.getenv('CENTURION_TOOL_ORGANIZATION')
     if choice not in ('re8ch', 'personal') or os.getenv('AGENT_TOWN_TENANT_ONLY') != '1':
         raise BoundaryError('native tenant tools not authorized')
+    if os.getenv("CENTURION_LOGIN_SOURCE") == "userhub":
+        if choice != "re8ch" or os.getenv("CENTURION_TOOL_SERVICE") != "product":
+            raise BoundaryError("invalid UserHub service")
+        return password_login(os.environ["AGENT_TOWN_AGENT_REF"], user), "", choice
     # Resolve a complete immutable Secret projection for each request.
     root = NATIVE_ROOT
     generation = (root / '..data').resolve(strict=True)

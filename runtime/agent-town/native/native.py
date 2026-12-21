@@ -1,4 +1,6 @@
 """Account-bound LiteLLM relay and private App Server entry points."""
+import datetime as dt
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -39,6 +41,23 @@ def check_binding(generation, model):
         if len(data) > 32768:
             raise ValueError("oversized projection")
         return data
+
+    if os.getenv("CENTURION_MODEL_SOURCE") == "litellm":
+        raw = read("model.json")
+        record = json.loads(raw)
+        key = record["apiKey"]
+        if (set(record) != {"agentRef", "userId", "model", "apiKey", "expiresAt"}
+                or record["agentRef"] != os.environ["AGENT_TOWN_AGENT_REF"]
+                or record["userId"] != os.environ["RE8CH_AGENT_USER_ID"]
+                or not model_relay.UUID.fullmatch(record["userId"])
+                or record["model"] != model or model != "centurion-auto"
+                or not isinstance(key, str) or not key.startswith("sk-")
+                or len(key) < 16 or not key.isprintable() or not key.isascii() or " " in key):
+            raise ValueError("wrong LiteLLM binding")
+        expiry = dt.datetime.fromisoformat(record["expiresAt"].replace("Z", "+00:00"))
+        if expiry.tzinfo is None or expiry <= dt.datetime.now(dt.timezone.utc):
+            raise ValueError("expired LiteLLM key")
+        return key, expiry, hashlib.sha256(raw).hexdigest()
 
     session = read("session.json")
     meta = json.loads(session)

@@ -18,13 +18,24 @@ AGENTS = "aurora eclipse magnetar nebula pulsar quasar redshift solaris supernov
 
 def project():
     directory = Path(os.environ["RUNNER_TEMP"]) / "sealed"
+    manifests = Path("releases/agent-runtime-exact-centurion/resources.yaml")
+    accounts = {x["metadata"]["name"]: x["metadata"]["annotations"]["catalog.re8ch.com/account-ref"]
+                for x in yaml.safe_load_all(manifests.read_text())}
+    models = {}
     passwords = {}
     for agent in AGENTS:
         result = subprocess.run(["sops", "decrypt", str(directory / f"{agent}.enc.json")], capture_output=True, check=True)
         record = json.loads(result.stdout)
         if record["agent"] != agent or record["run"] != os.environ["GITHUB_RUN_ID"] or not record["password"]:
             raise SystemExit("invalid login envelope")
+        model = record["model"]
+        if (model["agentRef"] != "centurion-" + agent or model["userId"] != accounts[model["agentRef"]]
+                or model["model"] != "centurion-auto" or not model["apiKey"].startswith("sk-")):
+            raise SystemExit("invalid model binding")
+        models[agent] = model
         passwords[agent] = record["password"]
+    if len({m["apiKey"] for m in models.values()}) != len(AGENTS):
+        raise SystemExit("duplicate model material")
     if len(set(passwords.values())) != len(AGENTS):
         raise SystemExit("duplicate login material")
     config = yaml.safe_load(Path(os.environ["KUBECONFIG"]).read_text())
@@ -44,7 +55,7 @@ def project():
                 "PATCH", f"/api/v1/namespaces/re8ch-centurion/secrets/centurion-{agent}-login",
                 headers={"Authorization": "Bearer " + config["users"][0]["user"]["token"],
                          "Content-Type": "application/merge-patch+json"},
-                body=json.dumps({"stringData": {"USERHUB_PASSWORD": password}}).encode(), redirect=False, preload_content=False,
+                body=json.dumps({"stringData": {"USERHUB_PASSWORD": password, "model.json": json.dumps(models[agent])}}).encode(), redirect=False, preload_content=False,
             )
             response.close()
             if response.status != 200:

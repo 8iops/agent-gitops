@@ -207,3 +207,20 @@ def test_directory_service_is_explicit_and_limited_to_re8ch():
     for overrides in ({"toolService":"https://example.org"}, {"toolOrganization":"personal"}):
         with pytest.raises(ValueError):
             render.render(DIRECTORY, {A:dict(auth, **overrides), B:binding()}, IMAGE)
+
+
+def test_direct_litellm_requires_no_userhub_session(tmp_path, monkeypatch):
+    user = str(uuid4())
+    monkeypatch.setenv("CENTURION_MODEL_SOURCE", "litellm")
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", A)
+    monkeypatch.setenv("RE8CH_AGENT_USER_ID", user)
+    record = dict(agentRef=A, userId=user, model="centurion-auto", apiKey="sk-" + "a"*32,
+                  expiresAt="2099-01-01T00:00:00Z")
+    path = tmp_path / "model.json"
+    path.write_text(json.dumps(record))
+    assert native.check_binding(tmp_path, "centurion-auto")[0] == record["apiKey"]
+    for change in [dict(agentRef=B), dict(userId=str(uuid4())), dict(model="other"),
+                   dict(expiresAt="2000-01-01T00:00:00Z"), dict(apiKey="")]:
+        path.write_text(json.dumps({**record, **change}))
+        with pytest.raises(ValueError):
+            native.check_binding(tmp_path, "centurion-auto")

@@ -361,11 +361,12 @@ jobs:
           chmod +x "$RUNNER_TEMP/sops"
       - env:
           AGENT: ${{ matrix.agent }}
+          CENTURION_MODEL: ${{ secrets.CENTURION_MODEL }}
           USERHUB_PASSWORD: ${{ secrets.USERHUB_PASSWORD }}
         run: |
           set -euo pipefail
           test -n "$USERHUB_PASSWORD"
-          python -c 'import json,os; print(json.dumps(dict(agent=os.environ["AGENT"],password=os.environ["USERHUB_PASSWORD"],run=os.environ["GITHUB_RUN_ID"])))' | \
+          python -c 'import json,os; print(json.dumps(dict(agent=os.environ["AGENT"],model=json.loads(os.environ["CENTURION_MODEL"]),password=os.environ["USERHUB_PASSWORD"],run=os.environ["GITHUB_RUN_ID"])))' | \
             "$RUNNER_TEMP/sops" encrypt --age age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj --input-type json --output-type json /dev/stdin > "$RUNNER_TEMP/$AGENT.enc.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
@@ -446,6 +447,17 @@ jobs:
           EXECUTOR_TOKEN="$token" python operations/releases/kube_endpoint.py
           echo "KUBECONFIG=$kubeconfig" >> "$GITHUB_ENV"
           echo "EXECUTOR_AUDIENCE=$EXECUTOR_AUDIENCE" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: success() && needs.seal-centurion.result == 'success'
+        with:
+          pattern: centurion-sealed-${{ github.run_id }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/sealed
+      - name: Project Centurion logins
+        if: success() && needs.seal-centurion.result == 'success'
+        run: |
+          python operations/releases/refresh_kubeconfig.py
+          python operations/releases/project_centurion.py
       - name: Pull signed digest, resume durable state and reconcile
         id: reconcile
         env:
@@ -503,17 +515,6 @@ jobs:
           exit "$executor_status"
           RE8CH_WRITER_BODY
           python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/shared-writer-body.sh"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        if: success() && needs.seal-centurion.result == 'success'
-        with:
-          pattern: centurion-sealed-${{ github.run_id }}-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/sealed
-      - name: Project Centurion logins
-        if: success() && needs.seal-centurion.result == 'success'
-        run: |
-          python operations/releases/refresh_kubeconfig.py
-          python operations/releases/project_centurion.py
       - name: Project isolated OpenAI provider slots and roll out
         if: >-
           success() && inputs.project_litellm_openai && inputs.mode == 'publish' &&
