@@ -246,7 +246,7 @@ def test_oversized_sse_event_interrupts_transport_instead_of_normal_eof(servers,
             result.read()
 
 
-def test_native_pinned_tenant_and_session_isolation(custody, servers, monkeypatch, tmp_path):
+def test_native_organization_selection_and_session_isolation(custody, servers, monkeypatch, tmp_path):
     url, scoped = servers
     tenant = url + '-tenant'
     assert proxy.NATIVE_UPSTREAM == 'https://tools.service.re8ch.com/tenant-plugin/mcp'
@@ -268,7 +268,7 @@ def test_native_pinned_tenant_and_session_isolation(custody, servers, monkeypatc
     with call(tenant) as response:
         assert response.status == 200
     assert Upstream.calls[-1]['path'] == '/tenant-plugin/mcp'
-    assert Upstream.calls[-1]['headers']['X-RE8CH-Tenant'] == 'personal-' + USER
+    assert 'X-RE8CH-Tenant' not in Upstream.calls[-1]['headers']
     assert Upstream.calls[-1]['headers']['Authorization'] == 'Bearer ' + data['session']['access_token']
     monkeypatch.setenv('CENTURION_TOOL_ORGANIZATION', 're8ch')
     with pytest.raises(urllib.error.HTTPError) as exc:
@@ -276,15 +276,23 @@ def test_native_pinned_tenant_and_session_isolation(custody, servers, monkeypatc
     assert exc.value.code == 404
     with call(tenant) as response:
         assert response.status == 200
-    assert Upstream.calls[-1]['headers']['X-RE8CH-Tenant'] == 're8ch'
+    assert 'X-RE8CH-Tenant' not in Upstream.calls[-1]['headers']
     before = len(Upstream.calls)
     with pytest.raises(urllib.error.HTTPError):
         call(url)
     message = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
-               'params': {'name': 'tenant_organization_context_select', 'arguments': {'tenantRef': 'admin'}}}
-    for body in (message, [message], dict(message, Params=message['params'])):
-        with pytest.raises(proxy.BoundaryError):
-            scoped.request('POST', json.dumps(body).encode(), {}, 're8ch')
+               'params': {'name': 'tenant_organization_context_select', 'arguments': {'tenantRef': 're8ch'}}}
+    for target in ('re8ch', 'personal-' + USER):
+        message['params']['arguments']['tenantRef'] = target
+        for body in (message, [message]):
+            response, _ = scoped.request('POST', json.dumps(body).encode(), {}, 're8ch')
+            response.close()
+            assert Upstream.calls[-1]['body'] == body
+            assert 'X-RE8CH-Tenant' not in Upstream.calls[-1]['headers']
+    assert len(Upstream.calls) == before + 4
+    before = len(Upstream.calls)
+    with pytest.raises(proxy.BoundaryError):
+        scoped.request('POST', json.dumps(dict(message, Params=message['params'])).encode(), {}, 're8ch')
     for change in (dict(agentRef='other'), dict(managedScope={}), dict(userId=RUNTIME),
                    dict(session={'access_token': 'agent:identity'})):
         path.write_text(json.dumps({**data, **change}))
@@ -413,3 +421,24 @@ def test_native_inbox_envelope(monkeypatch):
     for value in (None, {}, good["result"], dict(good, error={"code":"denied"}),
                   dict(good, result={"messages":None}), dict(good, operationId="")):
         assert not check_login.valid_inbox(value)
+
+
+@pytest.mark.parametrize("service", ["product", "eighti"])
+def test_directory_allows_organization_selection_without_tenant_pin(monkeypatch, service):
+    monkeypatch.setenv("CENTURION_NATIVE", "1")
+    monkeypatch.setenv("CENTURION_TOOL_SERVICE", service)
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("test-access", "", "re8ch"))
+    instance = proxy.Proxy()
+    requests = []
+
+    def capture(req, timeout):
+        requests.append(req)
+        raise TimeoutError()
+
+    monkeypatch.setattr(instance.transport, "open", capture)
+    for name in ("tenant_organization_context_list", "tenant_organization_context_select"):
+        data = dict(jsonrpc="2.0", method="tools/call", id=1, params=dict(name=name, arguments={}))
+        with pytest.raises(TimeoutError):
+            instance.request("POST", json.dumps(data).encode(), {}, "userhub")
+        assert requests[-1].full_url == proxy.NATIVE_UPSTREAM
+        assert "x-re8ch-tenant" not in dict((k.lower(), v) for k, v in requests[-1].header_items())

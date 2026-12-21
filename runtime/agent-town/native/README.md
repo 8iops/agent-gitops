@@ -33,12 +33,10 @@ for the alias in managedScope.models and the upstream LiteLLM grant.
 
 ## Optional tenant tools
 
-Leave toolOrganization absent for no MCP access. The authenticated inventory
-may pin each agent to re8ch or personal. The latter asserts personal-<user UUID>.
-Use the published /tenant-plugin/mcp route, which preserves the tenant assertion.
-The tenant service verifies the GoTrue bearer and the account's active membership
-on the upstream path. A mismatch does not trigger an organization switch or
-fallback. Account-wide organization selection calls are blocked locally.
+Leave toolOrganization absent for no MCP access. Native tenant calls follow
+the account's current UserHub organization. Agents can list memberships and
+select an organization with tenant_organization_context_select. The upstream
+checks membership. Selection affects the account's other sessions as well.
 
 Only the tenant-tools sidecar mounts the separate broker-owned <agentRef>-tools
 Secret. Project session.json with the sealed agent session, agentRef and the
