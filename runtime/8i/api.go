@@ -107,7 +107,7 @@ func (r *Runtime) endpoint(auth Authenticator, handler func(context.Context, *ht
 			e = errors.New(code)
 		}
 		storedResult := result
-		if req.URL.Path == "/v1/catalog/invoke" || strings.HasPrefix(req.URL.Path, "/v1/inbox/") {
+		if strings.HasPrefix(req.URL.Path, "/internal/hive/") || req.URL.Path == "/v1/hive/context" || req.URL.Path == "/v1/catalog/invoke" || strings.HasPrefix(req.URL.Path, "/v1/inbox/") {
 			storedResult = map[string]any{"outputRetained": false}
 		}
 		outcome, _ := json.Marshal(Response{OperationID: id, Result: storedResult, Error: func() *APIError {
@@ -143,6 +143,8 @@ func validPrincipal(p Principal) bool {
 }
 func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 	mux.Handle("GET /docs/", docsHandler())
+	mux.Handle("POST /internal/hive/append", r.endpoint(auth, r.appendHistory))
+	mux.Handle("POST /internal/hive/history", r.endpoint(auth, r.readHistory))
 	r.stalwartRoutes(mux, auth)
 	r.connectionRoutes(mux, auth)
 	r.presenceRoutes(mux, auth)

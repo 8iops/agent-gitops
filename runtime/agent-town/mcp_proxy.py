@@ -633,7 +633,34 @@ def poll_inbox(transport):
     return "delivered"
 
 
+def sync_history(transport, known):
+    route = 'direct:' + os.environ['AGENT_TOWN_AGENT_REF']
+    token, _, _ = sealed_session()
+    batch = []
+    def flush():
+        if not batch:
+            return
+        req = urllib.request.Request('https://eighti.service.re8ch.com/internal/hive/append',
+            data=json.dumps(dict(route=route, events=[json.loads(line) for _,line in batch]),ensure_ascii=False).encode(),
+            headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+        with transport.open(req,timeout=20) as res:
+            if not json.load(res)['result']['accepted']:
+                raise BoundaryError('history unavailable')
+        known.update(key for key,_ in batch)
+        batch.clear()
+    with transport.open('http://127.0.0.1:8765/history',timeout=25) as source:
+        for line in source:
+            digest = hashlib.sha256(line).digest()
+            if digest in known:
+                continue
+            if len(batch)>=100 or sum(len(b) for _,b in batch)+len(line)>800000:
+                flush()
+            batch.append((digest,line))
+        flush()
+
+
 def inbox_loop():
+    known = set()
     transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     offset = int(hashlib.sha256(os.environ["AGENT_TOWN_AGENT_REF"].encode()).hexdigest(), 16) % 300
     while True:
@@ -643,6 +670,10 @@ def inbox_loop():
         except Exception as exc:
             status = "deferred " + type(exc).__name__
         print("8i inbox", status, flush=True)
+        try:
+            sync_history(transport, known)
+        except Exception as exc:
+            print("8i history deferred", type(exc).__name__, flush=True)
 
 
 def main():

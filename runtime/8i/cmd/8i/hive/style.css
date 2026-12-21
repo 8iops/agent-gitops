@@ -82,3 +82,26 @@ re8ch-navigator,re8ch-footer{display:block}
 @media(min-width:1000px){main{height:calc(100dvh - 138px)}}
 
 @media(max-width:740px){#workspace{max-width:28vw}header{gap:6px}.brand{font-size:16px}}
+
+#archive{width:min(1140px,96vw);height:min(850px,93dvh);max-width:none;max-height:none;padding:0;overflow:hidden}
+#archive[open]{display:flex;flex-direction:column}
+#archive .archiveHead{display:flex;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}
+.archiveHead h2{margin:0;font-size:18px}
+#archive .archiveGrid{display:grid;grid-template-columns:minmax(230px,29%) 1fr;gap:0;min-height:0;flex:1;grid-template-rows:minmax(0,1fr)}
+.archiveIndex,#timeline{min-width:0;overflow:auto;padding:18px}
+.archiveIndex{border-right:1px solid var(--line);background:#141416;height:100%}
+#historyQuery{background:#212125;border:1px solid #39393d;width:100%;padding:10px 12px;border-radius:9px}
+#historyCount{display:block;margin:14px 0}
+.taskLink{display:block;text-align:left;width:100%;padding:13px;margin-bottom:6px}
+.taskLink[aria-pressed=true]{background:#382e1e;color:var(--gold)}
+.taskLink span,.taskLink small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:12px}
+.taskLink span{color:#bcbab2;margin-top:5px}
+#timeline{height:100%;padding:26px clamp(18px,4vw,54px);overflow-wrap:anywhere}
+#timeline h2{font-size:21px;margin:10px 0 4px}
+.metrics,.warning,#openHistory{color:var(--gold)}
+.meta,.historyItem{padding:12px 0;border-bottom:1px solid #343436}
+#timeline summary{cursor:pointer;color:#bbbcc2;font-size:13px}
+#timeline pre{white-space:pre-wrap;font-size:12px;color:#cdced6;overflow-wrap:anywhere}
+.historyItem p{white-space:pre-wrap;line-height:1.75;margin:6px 0}
+.historyItem.final_answer small{color:var(--green)}
+@media(max-width:740px){#archive .archiveGrid{grid-template-columns:1fr;grid-template-rows:166px minmax(0,1fr)}.archiveIndex{padding:10px;border-bottom:1px solid var(--line)}#taskIndex{display:flex;overflow:auto}.taskLink{flex:none;width:185px;padding:7px}#historyCount{margin:5px 0}#archive .archiveHead{padding:10px;gap:3px}.archiveHead h2{font-size:14px}.archiveHead button{padding:6px;font-size:12px}}

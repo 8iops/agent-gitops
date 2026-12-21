@@ -19,6 +19,7 @@ RUN python3 -m venv /opt/agent-checks && /opt/agent-checks/bin/pip install --no-
 WORKDIR /opt/codex
 RUN curl -fsSL --retry 3 https://github.com/openai/codex/releases/download/rust-v0.174.0/codex-app-server-package-x86_64-unknown-linux-musl.tar.gz -o /tmp/codex.tar.gz && echo '506db37aa1abaeb3ef44abadb4f9971e2b54fd692acc5792f4fd77971d7c2eb2  /tmp/codex.tar.gz' | sha256sum -c - && tar -xzf /tmp/codex.tar.gz && rm /tmp/codex.tar.gz && bin/codex-app-server --version && git --version && python3 --version && command -v bwrap
 ENV PATH="/opt/agent-checks/bin:/opt/codex/bin:/opt/codex/codex-path:/usr/bin:/bin" CODEX_HOME="/state/aurora" PYTHONDONTWRITEBYTECODE=1
+COPY runtime/agent-town/history.py /app/history.py
 COPY runtime/agent-town/bridge.py /app/bridge.py
 COPY runtime/agent-town/native/native.py runtime/agent-town/native/verify.py /app/
 COPY runtime/agent-town/event_pump.py /app/event_pump.py

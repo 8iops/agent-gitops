@@ -2,8 +2,10 @@ package eighti
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,7 +46,11 @@ func TestPostgreSQLInbox(t *testing.T) {
 	mux := http.NewServeMux()
 	r.routes(mux, authFunc(func(_ context.Context, s string) (Principal, error) {
 		org, sub, _ := strings.Cut(s, "/")
-		return Principal{Organization: org, Subject: sub, Role: "viewer"}, nil
+		role := "viewer"
+		if sub == "owner" {
+			role = "admin"
+		}
+		return Principal{Organization: org, Subject: sub, Role: role}, nil
 	}))
 	call := func(path, who, body string, status int) map[string]any {
 		t.Helper()
@@ -75,6 +81,32 @@ func TestPostgreSQLInbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err = db.Exec(`INSERT INTO eighti.inbox_grants VALUES ('re8ch','a','owner',now()+interval '1 hour')`); err != nil {
+		t.Fatal(err)
+	}
+	const history = "/internal/hive/history"
+	const appendPath = "/internal/hive/append"
+	const page = `{"route":"a"}`
+	rows := []string{}
+	for i := 0; i < 53; i++ {
+		rows = append(rows, fmt.Sprintf(`{"event":"onboard","task":"setup","at":"2026-12-21T09:00:00Z","kind":"tool","seq":%d,"data":{"type":"mcp"}}`, i))
+	}
+	batch := `{"route":"a","events":[` + strings.Join(rows, ",") + `]}`
+	call(appendPath, "re8ch/eve", batch, 403)
+	call(appendPath, "re8ch/bob", batch, 200)
+	call(appendPath, "re8ch/bob", batch, 200)
+	call(history, "other/owner", page, 403)
+	if len(call(history, "re8ch/alice", page, 200)["events"].([]any)) != 0 {
+		t.Fatal("ordinary sender saw operational history")
+	}
+	firstPage := call(history, "re8ch/owner", page, 200)
+	cursor := firstPage["next"].(map[string]any)
+	cursor["route"] = "a"
+	b, _ := json.Marshal(cursor)
+	second := call(history, "re8ch/owner", string(b), 200)
+	if len(firstPage["events"].([]any)) != 50 || len(second["events"].([]any)) != 3 || second["next"] != nil {
+		t.Fatal("replay or pagination loss")
+	}
 	call("/aurora", "other/alice", msg, 403)
 	call("/aurora", "re8ch/eve", msg, 403)
 	call("/zenith", "re8ch/alice", msg, 403)
@@ -83,6 +115,26 @@ func TestPostgreSQLInbox(t *testing.T) {
 	if got["messageRef"] == nil || got["messageRef"] != call("send", "re8ch/alice", `{"routeRef":"a","body":"ping","requestKey":"alias"}`, 200)["messageRef"] {
 		t.Fatal("alias duplicated delivery")
 	}
+	if len(call(history, "re8ch/alice", page, 200)["events"].([]any)) != 1 {
+		t.Fatal("own message absent")
+	}
+	if len(call(history, "re8ch/owner", page, 200)["events"].([]any)) != 50 {
+		t.Fatal("missing history")
+	}
+	inboxID := fmt.Sprintf("inbox-%x", sha256.Sum256([]byte("a/"+got["messageRef"].(string))))
+	call(appendPath, "re8ch/bob", strings.ReplaceAll(strings.ReplaceAll(batch, "onboard", inboxID), "setup", "centurion-inbox"), 200)
+	if len(call(history, "re8ch/alice", page, 200)["events"].([]any)) != 50 {
+		t.Fatal("sender history missing")
+	}
+	private := call(history, "re8ch/owner", page, 200)
+	privateJSON, _ := json.Marshal(private)
+	if strings.Contains(string(privateJSON), inboxID) || strings.Contains(string(privateJSON), "ping") {
+		t.Fatal("owner saw private delivery")
+	}
+	if _, err = db.Exec(`DELETE FROM eighti.inbox_grants WHERE sender='owner' AND tenant='re8ch'`); err != nil {
+		t.Fatal(err)
+	}
+	call(history, "re8ch/owner", page, 403)
 	report := `{"routeRef":"a","messageRef":"` + got["messageRef"].(string) + `","state":"completed","reply":"done","tools":["lookup"]}`
 	call("/v1/hive/report", "re8ch/eve", report, 403)
 	call("/v1/hive/report", "re8ch/bob", report, 200)
