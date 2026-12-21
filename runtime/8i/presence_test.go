@@ -153,4 +153,21 @@ func TestPostgreSQLActivityLedger(t *testing.T) {
 	if c, v := call("GET", "/v1/activity", "mallory", ""); c != 200 || len(v["events"].([]any)) != 0 {
 		t.Fatal("cross-tenant leak", c, v)
 	}
+	if admin := os.Getenv("EIGHTI_TEST_ADMIN_DATABASE_URL"); admin != "" {
+		adb, e := sql.Open("pgx", admin)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer adb.Close()
+		if _, e = adb.Exec(`INSERT INTO eighti.meta_instances VALUES('activity-fixture','fixture-instance','svc','activity-fixture','srv') ON CONFLICT DO NOTHING`); e != nil {
+			t.Fatal(e)
+		}
+		if _, e = adb.Exec(`INSERT INTO eighti.meta_objects(tenant,instance_ref,kind,ref,subject,definition) VALUES('activity-fixture','fixture-instance','agent','centurion-fixture','alice','{}') ON CONFLICT DO NOTHING`); e != nil {
+			t.Fatal(e)
+		}
+		_, v := call("GET", "/v1/activity", "bob", "")
+		if ev := v["events"].([]any); len(ev) != 1 || ev[0].(map[string]any)["registeredAgentRef"] != "centurion-fixture" {
+			t.Fatal("registered Agent not resolved from writer subject", v)
+		}
+	}
 }

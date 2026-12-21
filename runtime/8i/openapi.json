@@ -5207,6 +5207,9 @@
                 },
                 "agentRef": {
                   "type": "string"
+                },
+                "registeredAgentRef": {
+                  "type": "string"
                 }
               },
               "required": [
