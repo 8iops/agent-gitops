@@ -44,6 +44,9 @@ def render(directory, bindings, image, *, acceptance=False):
         if not acceptance:
             b = {"model": DEFAULT_MODEL, **bindings[name]}
             tools = b.pop("toolOrganization", None)
+            service = b.pop("toolService", "tenant")
+            if service not in ("tenant", "eighti") or (service == "eighti" and tools != "re8ch"):
+                raise ValueError("invalid directory service")
             password = b.pop("passwordLogin", False)
             if type(password) is not bool or (password and not tools):
                 raise ValueError("password login requires authorized tools")
@@ -84,6 +87,7 @@ def render(directory, bindings, image, *, acceptance=False):
                        RE8CH_AUTHORIZATION_ID=b["authorizationId"])
         if tools:
             env["CENTURION_TOOL_ORGANIZATION"] = tools
+            env["CENTURION_TOOL_SERVICE"] = service
         verify = dict(common, name="acceptance", volumeMounts=mounts, workingDir="/state",
                       env=[dict(name="CENTURION_CHECK_CONTAINER", value="1")],
                       command=["python3", "/app/verify.py", "/state", "--local"])
@@ -108,7 +112,7 @@ def render(directory, bindings, image, *, acceptance=False):
         if tools:
             pod["volumes"].append(dict(name="tools", secret=dict(secretName=name+"-tools",
                 defaultMode=0o440, items=[dict(key="session.json", path="session.json")])))
-            keys = {"CENTURION_NATIVE", "CENTURION_TOOL_ORGANIZATION", "AGENT_TOWN_AGENT_REF",
+            keys = {"CENTURION_NATIVE", "CENTURION_TOOL_SERVICE", "CENTURION_TOOL_ORGANIZATION", "AGENT_TOWN_AGENT_REF",
                     "AGENT_TOWN_TENANT_ONLY", "RE8CH_AGENT_USER_ID", "RE8CH_AGENT_RUNTIME_UID",
                     "RE8CH_AUTHORIZATION_ID"}
             pod["containers"].append(dict(common, name="tenant-tools",

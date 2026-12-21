@@ -354,3 +354,23 @@ def test_password_login_bound_cached_and_no_device_downgrade(monkeypatch):
     with pytest.raises(proxy.BoundaryError):
         proxy.password_login("centurion-eclipse", USER)
     assert len(calls) == 2
+
+
+def test_directory_route_is_separate_and_read_only(monkeypatch):
+    monkeypatch.setenv("CENTURION_NATIVE", "1")
+    monkeypatch.setenv("CENTURION_TOOL_SERVICE", "eighti")
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("test-access", "", "re8ch"))
+    instance = proxy.Proxy()
+    seen = []
+    def capture(req, timeout):
+        seen.append(req.full_url)
+        raise TimeoutError()
+    monkeypatch.setattr(instance.transport, "open", capture)
+    def call(name):
+        instance.request("POST", json.dumps(dict(jsonrpc="2.0", method="tools/call", id=1,
+            params=dict(name=name, arguments={}))).encode(), {}, "re8ch")
+    with pytest.raises(proxy.BoundaryError):
+        call("tenant_secret_upsert")
+    with pytest.raises(TimeoutError):
+        call("oas_list_catalog")
+    assert seen == ["https://tools.service.re8ch.com/8iops/mcp"]

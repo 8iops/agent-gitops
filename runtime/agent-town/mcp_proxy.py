@@ -18,6 +18,7 @@ UPSTREAM = 'https://tools.service.re8ch.com/tenant-native/mcp'
 # The native ToolHive session adapter drops tenant assertions. The published
 # plugin endpoint sends them directly to tenant-api for every request.
 NATIVE_UPSTREAM = 'https://tools.service.re8ch.com/tenant-plugin/mcp'
+EIGHTI_UPSTREAM = 'https://tools.service.re8ch.com/8iops/mcp'
 ISSUER = 'https://db-rw.re8ch.com/auth/v1'
 CONTEXT_PATHS = {'/mcp': 'admin', '/mcp-tenant': 're8ch'}
 NATIVE_ROOT = Path('/tools')
@@ -298,7 +299,15 @@ class Proxy:
                 # Parse and forward the same JSON representation.
                 body = json.dumps(message, allow_nan=False).encode()
             accepted['Content-Type'] = 'application/json'
-        request = urllib.request.Request(NATIVE_UPSTREAM if native else UPSTREAM, data=body if method == 'POST' else None, headers=accepted, method=method)
+        upstream = NATIVE_UPSTREAM if native else UPSTREAM
+        if native and os.getenv('CENTURION_TOOL_SERVICE') == 'eighti':
+            if organization != 're8ch' or method != 'POST':
+                raise BoundaryError('8i directory requires re8ch POST')
+            for item in message if isinstance(message, list) else [message]:
+                if item['method'] == 'tools/call' and item['params'].get('name') not in ('oas_list_agents', 'oas_list_catalog'):
+                    raise BoundaryError('unsupported directory tool')
+            upstream = EIGHTI_UPSTREAM
+        request = urllib.request.Request(upstream, data=body if method == 'POST' else None, headers=accepted, method=method)
         try:
             response = self.transport.open(request, timeout=180)
         except urllib.error.HTTPError as error:

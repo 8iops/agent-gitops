@@ -195,3 +195,15 @@ def test_password_environment_only_reaches_keyless_tool_proxy():
                 for e in c["env"] if e["name"] == "USERHUB_PASSWORD"]
         assert refs == ([] if doc["metadata"]["name"] == A else [
             ("tenant-tools", {"name": B+"-login", "key": "USERHUB_PASSWORD"})])
+
+
+def test_directory_service_is_explicit_and_limited_to_re8ch():
+    auth = dict(binding(), toolOrganization="re8ch", toolService="eighti")
+    docs = render.render(DIRECTORY, {A: auth, B: binding()}, IMAGE)
+    pod = next(d for d in docs if d["kind"] == "StatefulSet" and d["metadata"]["name"] == A)["spec"]["template"]["spec"]
+    for c in pod["containers"]:
+        if c["name"] in ("tenant-tools", "codex"):
+            assert {"name":"CENTURION_TOOL_SERVICE", "value":"eighti"} in c["env"]
+    for overrides in ({"toolService":"https://example.org"}, {"toolOrganization":"personal"}):
+        with pytest.raises(ValueError):
+            render.render(DIRECTORY, {A:dict(auth, **overrides), B:binding()}, IMAGE)
