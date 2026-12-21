@@ -28,6 +28,27 @@ spec:
         path:
           type: ReplaceFullPath
           replaceFullPath: /mcp
+    - cors:
+        allowHeaders:
+        - Authorization
+        - Content-Type
+        - Accept
+        - Mcp-Session-Id
+        - MCP-Protocol-Version
+        - X-RE8CH-Tenant
+        allowMethods:
+        - GET
+        - POST
+        - DELETE
+        - OPTIONS
+        allowOrigins:
+        - https://biziops.github.io
+        exposeHeaders:
+        - Mcp-Session-Id
+        - WWW-Authenticate
+        - X-Request-Id
+        maxAge: 600
+      type: CORS
     backendRefs:
     - name: tenant-api
       port: 19449
