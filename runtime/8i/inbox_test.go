@@ -49,7 +49,7 @@ func TestPostgreSQLInbox(t *testing.T) {
 	call := func(path, who, body string, status int) map[string]any {
 		t.Helper()
 		method := "POST"
-		if strings.HasPrefix(path, "routes") {
+		if strings.HasPrefix(path, "routes") || path == "/v1/hive/context" {
 			method = "GET"
 		}
 		if !strings.HasPrefix(path, "/") {
@@ -82,6 +82,17 @@ func TestPostgreSQLInbox(t *testing.T) {
 	got := call("/aurora", "re8ch/alice", msg, 200)
 	if got["messageRef"] == nil || got["messageRef"] != call("send", "re8ch/alice", `{"routeRef":"a","body":"ping","requestKey":"alias"}`, 200)["messageRef"] {
 		t.Fatal("alias duplicated delivery")
+	}
+	report := `{"routeRef":"a","messageRef":"` + got["messageRef"].(string) + `","state":"completed","reply":"done","tools":["lookup"]}`
+	call("/v1/hive/report", "re8ch/eve", report, 403)
+	call("/v1/hive/report", "re8ch/bob", report, 200)
+	call("/v1/hive/report", "re8ch/bob", report, 200)
+	call("/v1/hive/report", "re8ch/bob", strings.Replace(report, "done", "changed", 1), 409)
+	if len(call("/v1/hive/context", "re8ch/eve", "", 200)["messages"].([]any)) != 0 {
+		t.Fatal("cross-sender disclosure")
+	}
+	if call("/v1/hive/context", "re8ch/alice", "", 200)["messages"].([]any)[0].(map[string]any)["reply"] != "done" {
+		t.Fatal("missing reply")
 	}
 	_, err = db.Exec(`INSERT INTO eighti.inbox_routes VALUES ('re8ch','b','other','',now()+interval '1 hour','centurion-aurora','agent','Aurora');
  INSERT INTO eighti.inbox_grants VALUES ('re8ch','b','alice',now()+interval '1 hour')`)

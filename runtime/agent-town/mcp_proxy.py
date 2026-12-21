@@ -594,8 +594,17 @@ def poll_inbox(transport):
             raise BoundaryError("inbox operation failed")
         return envelope["result"]
 
+    def report(state, ref="", reply="", tools=None):
+        req = urllib.request.Request("https://eighti.service.re8ch.com/v1/hive/report",
+            data=json.dumps(dict(routeRef=route, messageRef=ref, state=state, reply=reply, tools=tools or [])).encode(),
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        with transport.open(req, timeout=20) as response:
+            if json.loads(response.read(4096))["result"]["accepted"] is not True:
+                raise BoundaryError("hive report unavailable")
+
     messages = inbox("list")["messages"]
     if not messages:
+        report("idle")
         return "idle"
     message = messages[0]
     ref = message["messageRef"]
@@ -607,12 +616,19 @@ def poll_inbox(transport):
                  source_repository="8iops/agent-gitops", source_revision=os.environ["CENTURION_SOURCE_REVISION"],
                  source_url="https://github.com/8iops/agent-gitops/issues/1301",
                  task_title="8i inbox", task_context=json.dumps(context, ensure_ascii=False, sort_keys=True))
+    try:
+        report("working", ref)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 409:
+            raise
     req = urllib.request.Request("http://127.0.0.1:8765/event", data=json.dumps(event).encode(),
                                  headers={"Content-Type": "application/json"})
     with transport.open(req, timeout=500) as response:
         result = json.loads(response.read(65536))
     if result.get("event_id") != event["event_id"] or result.get("status") != "completed":
+        report("deferred", ref)
         return "deferred"
+    report("completed", ref, result.get("publicReply") or "未返回可公开的回复。", result.get("tools"))
     inbox("ack", messageRef=ref)
     return "delivered"
 

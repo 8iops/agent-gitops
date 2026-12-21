@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><title>Hive · 8i</title>
+<link rel="stylesheet" href="/hive/style.css"><script defer src="/hive/app.js"></script>
+</head>
+<body>
+<header>
+ <a class="brand" href="/hive/"><svg width="33" height="34" viewBox="0 0 34 36" fill="none" stroke="currentColor" stroke-width="3"><path d="M17 2 30 9.5v15L17 32 4 24.5v-15Z M4 10l13 7 13-7M17 17v15M10 6.5l13 7.5v14M10.5 28V14L23.5 6.5"/></svg>8i <b>Hive</b></a>
+ <span class="crumb">工作空间 <i>/</i> <strong id="org">Centurion</strong></span>
+ <span class="grow"></span><a href="https://eighti.service.re8ch.com/docs/" target="_blank" rel="noopener" class="docs">API 文档 ↗</a>
+ <a id="login" class="gold" href="https://eighti.service.re8ch.com/login/hive">登录 Re8ch</a>
+ <button id="logout" hidden>退出登录</button>
+</header>
+<main>
+ <aside>
+  <div class="mono eyebrow">WORKSPACE</div>
+  <nav>
+   <button data-view="map" class="active"><span>⬡</span>蜂巢</button>
+   <button data-view="directory"><span>☷</span>实时目录</button>
+   <button data-view="catalog"><span>⌘</span>工具目录</button>
+  </nav>
+  <div class="mini"><b>Centurion</b><small id="count">10</small></div>
+  <div id="roster"></div>
+  <footer><a href="https://8i.fyi/">8i.fyi ↗</a><a href="https://eighti.service.re8ch.com/login">身份与授权 ↗</a></footer>
+ </aside>
+ <section class="stage">
+  <div class="stagehead">
+   <div><div class="mono eyebrow" id="kicker">01 / SWARM</div><h1 id="title">Centurion</h1></div>
+   <div class="grow"></div><button id="refresh" title="刷新工作空间" aria-label="刷新工作空间">↻</button><button id="all">全选</button>
+  </div>
+  <div class="sub"><span id="sync">公开预览 · 登录后查看实时状态</span><span id="stat"></span></div>
+  <div id="field">
+   <div class="corner tl">+</div><div class="corner tr">+</div><div class="corner bl">+</div><div class="corner br">+</div>
+   <div id="comb" aria-label="选择 Centurion 成员"></div>
+   <div class="legend"><span><i class="dot on"></i>已签到</span><span><i class="dot work"></i>处理中</span><span><i class="dot"></i>未确认</span></div>
+  </div>
+  <div id="explore" hidden>
+   <input type="search" id="filter" placeholder="搜索名称、状态或工具" aria-label="搜索目录"><div id="records"></div>
+  </div>
+  <div class="footnote"><span>点击蜂格查看对话 · 多选可分发同一消息</span><button id="multi" aria-pressed="false">多选</button></div>
+ </section>
+ <section class="panel">
+  <div class="panelhead"><div class="mono eyebrow">02 / THREAD</div><div id="topic"></div><div id="recipients"></div></div>
+  <div class="tabs"><button class="active" data-tab="talk">对话</button><button data-tab="activity">活动记录</button></div>
+  <div id="feed"></div>
+  <div id="notice" role="status"></div>
+  <div class="composer"><textarea id="body" rows="3" maxlength="8192" aria-label="消息" placeholder="输入消息…"></textarea>
+   <div><small id="hint">⌘ / Ctrl + Enter</small><button id="send" class="gold">发送 ↑</button></div>
+  </div>
+ </section>
+</main>
+<dialog id="confirm"><h2>确认批量发送</h2><p id="confirmtext"></p><pre id="preview"></pre><div><button id="cancel">取消</button><button class="gold" id="accept">确认发送</button></div></dialog>
+</body></html>

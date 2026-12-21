@@ -82,6 +82,13 @@ operation('/v1/catalog/publications','get','listCatalogPublications','CatalogPub
 operation('/v1/catalog','get','listCatalog','Catalog')
 operation('/v1/catalog/invoke','post','invokeCatalog','Invocation',obj({"serverRef":nonempty,"revisionRef":nonempty,"toolName":nonempty,"arguments":{"type":"object"}},('serverRef','revisionRef','toolName','arguments')))
 operation('/v1/operations/{operationId}','get','getOperation','Operation',parameters=[{"name":"operationId","in":"path","required":True,"schema":ID}])
+nullableString={"type":["string","null"]}
+hiveRoutes=obj({"routeRef":text,"agentRef":text,"label":text,"seenAt":nullableString,"expiresAt":text})
+hiveMessages=obj({"routeRef":text,"messageRef":text,"body":text,"createdAt":text,"ackedAt":nullableString,"state":text,"updatedAt":nullableString,"reply":nullableString,"tools":{"type":["array","null"],"items":text}})
+resultTypes["HiveContext"]=obj({"organizationRef":text,"routes":{"type":"array","items":hiveRoutes},"messages":{"type":"array","items":hiveMessages}},("organizationRef","routes","messages"))
+resultTypes["HiveAccepted"]=obj({"accepted":{"type":"boolean"}},("accepted",))
+operation("/v1/hive/context","get","getHiveContext","HiveContext")
+operation("/v1/hive/report","post","reportHiveActivity","HiveAccepted",obj({"routeRef":meaningful(128),"messageRef":text,"state":{"enum":["idle","working","deferred","completed"]},"reply":text,"tools":{"type":"array","maxItems":32,"items":text}},("routeRef","state")))
 resultTypes["InboxReceipt"]=obj({"messageRef":text,"ackedAt":{"type":["string","null"],"format":"date-time"}},("messageRef","ackedAt"))
 fields={"routeRef":text,"replyTo":{"type":["string","null"]},"messageRef":text,"sender":text,"threadRef":text,"body":text,"createdAt":{"type":"string","format":"date-time"}}
 resultTypes["InboxMessages"]=obj({"messages":{"type":"array","maxItems":50,"items":obj(fields,fields)}},("messages",))

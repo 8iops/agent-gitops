@@ -31,9 +31,22 @@ func loginHandler(next http.Handler, issuer, clientID, origin string) http.Handl
 	enabled := err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && origin == "https://"+u.Host &&
 		regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`).MatchString(clientID) && strings.HasSuffix(issuer, "/auth/v1")
 	redirect := origin + "/login/callback"
+	sessions := &hiveSessions{values: make(map[string]hiveSession)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/hive" {
+			http.Redirect(w, r, "/hive/", 302)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/hive/api/") {
+			sessions.api(w, r, next, origin)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/hive/") || (r.URL.Path == "/" && enabled) {
+			hiveAssets(w, r)
+			return
+		}
 		switch r.URL.Path {
-		case "/", "/login", "/login/start", "/login/catalog", "/login/callback":
+		case "/", "/login", "/login/start", "/login/catalog", "/login/hive", "/login/callback":
 		default:
 			next.ServeHTTP(w, r)
 			return
@@ -58,7 +71,7 @@ func loginHandler(next http.Handler, issuer, clientID, origin string) http.Handl
 			return
 		}
 		cookie := &http.Cookie{Name: loginCookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 300}
-		if r.URL.Path == "/login/start" || r.URL.Path == "/login/catalog" {
+		if r.URL.Path == "/login/start" || r.URL.Path == "/login/catalog" || r.URL.Path == "/login/hive" {
 			var seed [64]byte
 			rand.Read(seed[:])
 			state := base64.RawURLEncoding.EncodeToString(seed[:32])
@@ -66,6 +79,9 @@ func loginHandler(next http.Handler, issuer, clientID, origin string) http.Handl
 			challenge := sha256.Sum256([]byte(verifier))
 			if r.URL.Path == "/login/catalog" {
 				state = "catalog_" + state
+			}
+			if r.URL.Path == "/login/hive" {
+				state = "hive_" + state
 			}
 			cookie.Value = state + "." + verifier
 			http.SetCookie(w, cookie)
@@ -88,6 +104,10 @@ func loginHandler(next http.Handler, issuer, clientID, origin string) http.Handl
 			nonce = strings.TrimPrefix(state, "catalog_")
 			path = "/v1/catalog"
 		}
+		hive := strings.HasPrefix(state, "hive_")
+		if hive {
+			nonce = strings.TrimPrefix(state, "hive_")
+		}
 		if !loginValue.MatchString(nonce) || !loginValue.MatchString(verifier) || q.Get("state") != state {
 			http.Error(w, "invalid login state", 400)
 			return
@@ -96,6 +116,10 @@ func loginHandler(next http.Handler, issuer, clientID, origin string) http.Handl
 		defer cancel()
 		access := exchangeCode(ctx, w, issuer, clientID, redirect, q.Get("code"), verifier)
 		if access == "" {
+			return
+		}
+		if hive {
+			sessions.start(w, r, access)
 			return
 		}
 		// Use the normal OIDC and active membership checks. No browser token or persistent session.

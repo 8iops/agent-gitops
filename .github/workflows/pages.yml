@@ -2,7 +2,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "operations/agent-town/**", "modules/8i/components/**", "operations/modules/selection.py", "runtime/8i/openapi.json", "customers/**", "operations/customers/render_status.py", "api/tenant/**", "api/agent/**", "api/ownership.json", "docs/DOMAIN-OWNERSHIP.md", ".github/workflows/pages.yml"]
+    paths: ["site/**", "runtime/8i/cmd/8i/hive/**", "operations/agent-town/**", "modules/8i/components/**", "operations/modules/selection.py", "runtime/8i/openapi.json", "customers/**", "operations/customers/render_status.py", "api/tenant/**", "api/agent/**", "api/ownership.json", "docs/DOMAIN-OWNERSHIP.md", ".github/workflows/pages.yml"]
   workflow_dispatch:
   workflow_run:
     workflows: [customer-report, AgentTown task, agent-runtime-reconcile]
@@ -31,6 +31,7 @@ jobs:
         run: |
           python api/tenant/generate.py --check
           python api/agent/generate.py --check
+          cp -R runtime/8i/cmd/8i/hive site/hive
           mkdir -p site/api/tenant/docs site/api/agent
           cp api/tenant/index.html api/tenant/openapi.json site/api/tenant/
           cp api/agent/index.html api/agent/openapi.json site/api/agent/
