@@ -66,7 +66,7 @@ def test_litellm_routes_openai_across_two_write_only_secret_slots():
     assert "kind: Secret" not in RELEASE.read_text()
 
 
-def test_centurion_auto_keeps_quality_order_and_existing_provider_slots():
+def test_centurion_auto_keeps_quality_order_and_healthy_provider_slot():
     import hashlib
     docs = list(yaml.safe_load_all(RELEASE.read_text()))
     config = next(d for d in docs if d['kind'] == 'ConfigMap' and d['metadata']['name'] == 'litellm-config')
@@ -77,7 +77,7 @@ def test_centurion_auto_keeps_quality_order_and_existing_provider_slots():
         {'model': 'openai/' + model, 'api_key': 'os.environ/OPENAI_API_KEY_' + slot,
          'order': order, 'timeout': 90}
         for order, model in enumerate(('gpt-6.3-astra', 'gpt-6.2-sol'), 1)
-        for slot in ('PRIMARY', 'SECONDARY')
+        for slot in ('SECONDARY',)
     ]
     deploy = next(d for d in docs if d['kind'] == 'Deployment' and d['metadata']['name'] == 'litellm')
     annotations = deploy['spec']['template']['metadata']['annotations']
