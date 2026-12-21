@@ -56,6 +56,20 @@ func TestSignedOIDCClaimsAndResolverBinding(t *testing.T) {
 	if p, e := a.Authenticate(context.Background(), token); e != nil || p.Subject != "alice" || p.Organization != "customer" {
 		t.Fatalf("canonical RPC %v %+v", e, p)
 	}
+	rpc = []any{map[string]any{"tenant_ref": "admin", "tenant_role": "admin", "is_active": true}, map[string]any{"tenant_ref": "re8ch", "tenant_role": "viewer", "is_active": false}}
+	for _, tc := range []struct{ want, org, role string }{{"", "re8ch", "viewer"}, {"admin", "admin", "admin"}, {"re8ch", "re8ch", "viewer"}} {
+		ctx := WithHiveWorkspace(context.Background(), tc.want)
+		p, e := a.Authenticate(ctx, token)
+		if e != nil || p.Organization != tc.org || p.Role != tc.role || len(ctx.Value(pageKey{}).(*pageScope).organizations) != 2 {
+			t.Fatalf("workspace %+v %v", p, e)
+		}
+	}
+	if _, e := a.Authenticate(WithHiveWorkspace(context.Background(), "foreign"), token); e == nil {
+		t.Fatal("foreign workspace")
+	}
+	if p, e := a.Authenticate(context.Background(), token); e != nil || p.Organization != "admin" {
+		t.Fatal("global context changed")
+	}
 	for _, bad := range []any{[]any{}, []any{map[string]any{"tenant_ref": "customer", "tenant_role": "superuser", "is_active": true}}, []any{map[string]any{"tenant_ref": "customer", "tenant_role": "operator", "is_active": false}}, []any{map[string]any{"tenant_ref": "customer", "tenant_role": "operator", "is_active": true}, map[string]any{"tenant_ref": "other", "tenant_role": "admin", "is_active": true}}} {
 		rpc = bad
 		if _, e := a.Authenticate(context.Background(), token); e == nil {

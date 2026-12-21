@@ -93,5 +93,13 @@ func (r *Runtime) hiveContext(ctx context.Context, req *http.Request, p Principa
 	if err != nil {
 		return nil, err
 	}
+	if page, _ := ctx.Value(pageKey{}).(*pageScope); page != nil {
+		var result map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &result); err != nil {
+			return nil, err
+		}
+		result["organizations"], _ = json.Marshal(page.organizations)
+		return result, nil
+	}
 	return json.RawMessage(raw), nil
 }

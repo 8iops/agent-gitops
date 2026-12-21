@@ -20,6 +20,22 @@ type Principal struct {
 type Authenticator interface {
 	Authenticate(context.Context, string) (Principal, error)
 }
+type pageKey struct{}
+type workspace struct {
+	Ref   string `json:"ref"`
+	Label string `json:"label"`
+}
+type pageScope struct {
+	requested     string
+	organizations []workspace
+}
+
+// Only the first-party Hive handler can opt in. Verify the selected membership
+// on every request, without modifying UserHub's account-wide active organization.
+func WithHiveWorkspace(ctx context.Context, requested string) context.Context {
+	return context.WithValue(ctx, pageKey{}, &pageScope{requested: requested})
+}
+
 type OIDC struct {
 	verifier    *oidc.IDTokenVerifier
 	resolver    string
@@ -72,12 +88,29 @@ func (a *OIDC) Authenticate(ctx context.Context, token string) (Principal, error
 			Organization string `json:"tenant_ref"`
 			Role         string `json:"tenant_role"`
 			Active       bool   `json:"is_active"`
+			Label        string `json:"display_name"`
 		}
 		if json.NewDecoder(http.MaxBytesReader(nil, res.Body, 16384)).Decode(&rows) != nil {
 			return p, errors.New("invalid organization context")
 		}
+		page, _ := ctx.Value(pageKey{}).(*pageScope)
+		selected := ""
+		if page != nil {
+			selected = page.requested
+			seen := map[string]bool{}
+			for _, row := range rows {
+				if !validPrincipal(Principal{verified.Subject, row.Organization, row.Role}) || seen[row.Organization] {
+					return Principal{}, errors.New("invalid workspace membership")
+				}
+				seen[row.Organization] = true
+				page.organizations = append(page.organizations, workspace{row.Organization, row.Label})
+			}
+			if selected == "" && seen["re8ch"] {
+				selected = "re8ch"
+			}
+		}
 		for _, row := range rows {
-			if row.Active {
+			if (selected == "" && row.Active) || (selected != "" && row.Organization == selected) {
 				if p.Organization != "" {
 					return Principal{}, errors.New("ambiguous active organization")
 				}

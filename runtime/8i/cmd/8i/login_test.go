@@ -89,4 +89,32 @@ func TestBrowserLogin(t *testing.T) {
 	if request(h, callback+q.Get("state"), cookie).Code != 403 || calls != 2 {
 		t.Fatal("catalog membership check missing")
 	}
+
+	w = request(h, origin+"/login/hive", nil)
+	dest, err = w.Result().Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q = dest.Query()
+	challenge = q.Get("code_challenge")
+	w = request(h, callback+q.Get("state"), w.Result().Cookies()[0])
+	if w.Code != 303 {
+		t.Fatalf("hive login %d", w.Code)
+	}
+	var session *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == hiveCookie {
+			session = c
+		}
+	}
+	if session == nil {
+		t.Fatal("missing session")
+	}
+	w = request(h, origin+"/login/hive", session)
+	if w.Code != 303 || w.Header().Get("Location") != "/hive/" {
+		t.Fatal("repeated OAuth redirect")
+	}
+	if w = request(h, origin+"/login/hive/", nil); w.Header().Get("Location") != "/login/hive" {
+		t.Fatal("trailing slash")
+	}
 }

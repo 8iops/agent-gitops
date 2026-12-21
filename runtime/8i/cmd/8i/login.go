@@ -33,6 +33,27 @@ func loginHandler(next http.Handler, issuer, clientID, origin string) http.Handl
 	redirect := origin + "/login/callback"
 	sessions := &hiveSessions{values: make(map[string]hiveSession)}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/login/hive/" {
+			http.Redirect(w, r, "/login/hive", http.StatusSeeOther)
+			return
+		}
+		if r.URL.Path == "/login/hive" && r.Method == "GET" && !r.URL.Query().Has("fresh") {
+			if c, e := r.Cookie(hiveCookie); e == nil {
+				sessions.Lock()
+				session, ok := sessions.values[c.Value]
+				sessions.Unlock()
+				if ok && time.Now().Before(session.until) {
+					http.Redirect(w, r, "/hive/", http.StatusSeeOther)
+					return
+				}
+			}
+		}
+		if r.URL.Path == "/.well-known/re8ch-workspaces.json" {
+			w.Header().Set("Content-Type", "application/json")
+			b, _ := hiveFiles.ReadFile("hive/workspaces.json")
+			w.Write(b)
+			return
+		}
 		if r.URL.Path == "/hive" {
 			http.Redirect(w, r, "/hive/", 302)
 			return
