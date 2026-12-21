@@ -374,3 +374,31 @@ def test_directory_route_is_separate_and_read_only(monkeypatch):
     with pytest.raises(TimeoutError):
         call("oas_list_catalog")
     assert seen == ["https://tools.service.re8ch.com/8iops/mcp"]
+
+
+def test_initialize_only_unselected_membership():
+    import io
+    calls = []
+    selected = None
+
+    class Transport:
+        def open(self, req, timeout):
+            nonlocal selected
+            calls.append(req.full_url.split("/")[-1])
+            if calls[-1] == "select_active_organization":
+                assert selected is None
+                selected = "re8ch"
+                return io.BytesIO(b"{}")
+            rows = [dict(tenant_ref="re8ch", tenant_role="operator", is_active=selected=="re8ch")]
+            if selected == "other":
+                rows.append(dict(tenant_ref="other", is_active=True))
+            return io.BytesIO(json.dumps(rows).encode())
+
+    with pytest.raises(proxy.BoundaryError):
+        proxy.require_re8ch(Transport(), "stub")
+    proxy.require_re8ch(Transport(), "stub", True)
+    assert selected == "re8ch"
+    selected = "other"
+    with pytest.raises(proxy.BoundaryError):
+        proxy.require_re8ch(Transport(), "stub", True)
+    assert calls.count("select_active_organization") == 1

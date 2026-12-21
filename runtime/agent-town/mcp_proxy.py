@@ -18,6 +18,7 @@ UPSTREAM = 'https://tools.service.re8ch.com/tenant-native/mcp'
 # The native ToolHive session adapter drops tenant assertions. The published
 # plugin endpoint sends them directly to tenant-api for every request.
 NATIVE_UPSTREAM = 'https://tools.service.re8ch.com/tenant-plugin/mcp'
+PRODUCT_UPSTREAM = 'https://eighti.service.re8ch.com/mcp'
 EIGHTI_UPSTREAM = 'https://tools.service.re8ch.com/8iops/mcp'
 ISSUER = 'https://db-rw.re8ch.com/auth/v1'
 CONTEXT_PATHS = {'/mcp': 'admin', '/mcp-tenant': 're8ch'}
@@ -99,6 +100,27 @@ def device_login(generation, key_id, user, uid):
 
 _password_lock = threading.Lock()
 _password_lease = None
+
+
+def require_re8ch(transport, token, initialize=False):
+    def rpc(name, body):
+        request = urllib.request.Request(
+            'https://db-rw.re8ch.com/identity/rest/v1/rpc/' + name,
+            data=json.dumps(body).encode(), headers={'Authorization': 'Bearer ' + token,
+            'Content-Type': 'application/json', 'Accept': 'application/json'})
+        with transport.open(request, timeout=10) as response:
+            return json.loads(response.read(65536))
+
+    rows = rpc('my_tenant_runtime_contexts', {})
+    active = [row['tenant_ref'] for row in rows if row.get('is_active') is True]
+    if active == ['re8ch']:
+        return
+    if (initialize and not active and any(row.get('tenant_ref') == 're8ch'
+            and row.get('is_active') is False and row.get('tenant_role') in ('operator', 'viewer')
+            for row in rows)):
+        rpc('select_active_organization', {'p_tenant_ref': 're8ch'})
+        return require_re8ch(transport, token)
+    raise BoundaryError('active re8ch membership required')
 
 
 def password_login(ref, user):
@@ -300,13 +322,17 @@ class Proxy:
                 body = json.dumps(message, allow_nan=False).encode()
             accepted['Content-Type'] = 'application/json'
         upstream = NATIVE_UPSTREAM if native else UPSTREAM
-        if native and os.getenv('CENTURION_TOOL_SERVICE') == 'eighti':
+        if native and os.getenv('CENTURION_TOOL_SERVICE') in ('eighti', 'product'):
+            product = os.environ['CENTURION_TOOL_SERVICE'] == 'product'
+            allowed = ('agent_directory_list',) if product else ('oas_list_agents', 'oas_list_catalog')
             if organization != 're8ch' or method != 'POST':
                 raise BoundaryError('8i directory requires re8ch POST')
             for item in message if isinstance(message, list) else [message]:
-                if item['method'] == 'tools/call' and item['params'].get('name') not in ('oas_list_agents', 'oas_list_catalog'):
+                if item['method'] == 'tools/call' and item['params'].get('name') not in allowed:
                     raise BoundaryError('unsupported directory tool')
-            upstream = EIGHTI_UPSTREAM
+            if product:
+                require_re8ch(self.transport, access)
+            upstream = PRODUCT_UPSTREAM if product else EIGHTI_UPSTREAM
         request = urllib.request.Request(upstream, data=body if method == 'POST' else None, headers=accepted, method=method)
         try:
             response = self.transport.open(request, timeout=180)

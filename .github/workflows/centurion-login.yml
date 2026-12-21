@@ -5,8 +5,12 @@ on:
       service:
         description: Select one published tool service
         type: choice
-        options: [eighti, tenant]
-        default: eighti
+        options: [product, eighti, tenant]
+        default: product
+      initialize_missing:
+        description: Initialize re8ch only for the four unselected member accounts
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -46,6 +50,7 @@ jobs:
           persist-credentials: false
       - name: Verify own UserHub identity and discover tenant tools
         env:
+          INITIALIZE_MISSING: ${{ inputs.initialize_missing }}
           CENTURION_TOOL_SERVICE: ${{ inputs.service }}
           USERHUB_PASSWORD: ${{ secrets.USERHUB_PASSWORD }}
           AGENT_TOWN_AGENT_REF: centurion-${{ matrix.agent }}
