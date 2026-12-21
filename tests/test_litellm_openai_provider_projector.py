@@ -45,7 +45,9 @@ def test_projector_workflow_is_protected_and_does_not_persist_keys():
     text = step["run"] + (ROOT / "operations/releases/project_litellm.py").read_text()
     assert "/api/v1/namespaces/llm-gateway/secrets/litellm-openai-provider-credentials" in text
     assert "redirect=False" in text and "preload_content=False" in text
-    assert "rollout status deployment/litellm" in text
+    assert "get deployment/litellm -o json" in text
+    assert "rollout status" not in text
+    assert ".metadata.generation == .status.observedGeneration" in text
     assert "litellm-provider-credentials" not in text
     assert "kubectl get" not in text
     assert "provider.patch.json" not in text
