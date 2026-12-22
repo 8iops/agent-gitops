@@ -11,7 +11,7 @@
 <re8ch-navigator id="navigator" product="8iops" brand="8i" locale="zh-CN" home-href="https://8i.fyi/" account-href="https://eighti.service.re8ch.com/login/hive" theme="dark"></re8ch-navigator>
 <header>
  <a class="brand" href="/hive/"><svg width="28" height="29" viewBox="0 0 34 36" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M17 2 30 9.5v15L17 32 4 24.5v-15Z M4 10l13 7 13-7M17 17v15M10 6.5l13 7.5v14M10.5 28V14L23.5 6.5"/></svg>8i <b>Hive</b></a>
- <nav aria-label="视图"><button data-view="agents" aria-pressed="true">Agent</button><button data-view="catalog" aria-pressed="false">工具目录</button></nav>
+ <nav aria-label="视图"><button data-view="agents" aria-pressed="true">Agent</button><button data-view="comb" aria-pressed="false">蜂巢</button><button data-view="catalog" aria-pressed="false">工具目录</button></nav>
  <span class="grow"></span>
  <select id="workspace" hidden aria-label="当前页面组织"></select>
  <a class="docs" href="https://eighti.service.re8ch.com/docs/" target="_blank" rel="noopener">API 文档 ↗</a>
@@ -35,10 +35,14 @@
   <p id="sync" role="status"></p>
  </section>
  <section class="detail" aria-label="所选 agent">
-  <button id="back">← 全部 agent</button>
-  <div id="who"></div>
-  <dl id="signals"></dl>
-  <div class="tabs" id="tabs"><button data-tab="talk" aria-pressed="true">对话</button><button data-tab="history" aria-pressed="false">任务记录</button></div>
+  <div class="threadhead">
+   <button id="back" aria-label="全部 agent">←</button>
+   <div id="who"></div><span class="grow"></span>
+   <div class="tabs" id="tabs"><button data-tab="talk" aria-pressed="true">对话</button><button data-tab="history" aria-pressed="false">任务记录</button></div>
+   <button id="toggleSummary" aria-expanded="true" aria-controls="summary">概要</button>
+  </div>
+  <div class="threadbody">
+  <div class="thread">
   <div id="feed"></div>
   <div id="history" hidden>
    <div class="historybar"><input type="search" id="historyQuery" placeholder="搜索会话、工具、结果" aria-label="搜索任务记录"><button id="reloadHistory">刷新</button><button id="exportHistory" disabled>导出 JSON</button></div>
@@ -47,9 +51,24 @@
   </div>
   <div id="notice" role="status"></div>
   <div class="composer"><textarea id="body" rows="2" maxlength="8192" aria-label="消息"></textarea>
-   <div><small id="hint"></small><button id="send" class="gold">发送</button></div>
+   <div><span id="recipient"></span><small id="hint"></small><button id="send" aria-label="发送"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button></div>
+  </div>
+  </div>
+  <aside id="summary" aria-label="概要"><dl id="signals"></dl><h2>产出</h2><div id="outputs"></div></aside>
   </div>
  </section>
+</main>
+
+<main id="comb" hidden>
+ <div class="combbar">
+  <div class="choice" role="group" aria-label="分类器"><span>分类器</span><button data-classify="duty">职责</button><button data-classify="state">状态</button><button data-classify="access">派发权限</button></div>
+  <div class="choice" role="group" aria-label="过滤器"><span>过滤器</span><button data-pass="all">全部</button><button data-pass="ready">可派发</button><button data-pass="open">有未完成任务</button><button data-pass="attention">需要注意</button></div>
+  <span class="grow"></span>
+  <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
+ </div>
+ <div id="scene"></div>
+ <p class="key">六角外壳是隔离边界，内核是节点，下方薄片是你在该 agent 中的任务记录（最多画 5 片）。底座按分类器包络，罩子只包住通过过滤器的 agent。连线只从你的收件箱通向可派发的 agent，agent 之间互不相连。</p>
+ <section id="cellcard" hidden aria-live="polite"></section>
 </main>
 
 <main id="catalog" hidden>

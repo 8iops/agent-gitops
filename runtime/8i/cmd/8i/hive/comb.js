@@ -1,0 +1,268 @@
+// The 3D comb. It draws what app.js gives it and decides nothing about access.
+//
+// One cell is one agent: the hexagonal shell is its isolation boundary, the core is
+// the running node, and the plates are task records. Cells never touch or link to each
+// other. The only edges run from the caller's inbox to cells the caller may dispatch to.
+import * as T from './three.module.min.js';
+
+const COLORS = {on: 0x6cdcb0, work: 0xffbf40, late: 0xff9a76, '': 0x8f8e95};
+const TINTS = [0x7aa2ff, 0xc79bff, 0x5fd0d8, 0xf0a36b, 0x9fce6a, 0xe58fb4];
+const SHELL = 1, STEP = SHELL * Math.sqrt(3) + 0.1;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Axial hex coordinates, nearest first, so any count packs into one round cluster.
+function spiral(count) {
+  const spots = [];
+  for (let q = -6; q <= 6; q++) for (let r = -6; r <= 6; r++) {
+    const x = STEP * (q + r / 2), z = STEP * r * Math.sqrt(3) / 2;
+    spots.push([x, z, Math.round(Math.hypot(x, z) * 1e4), Math.atan2(z, x)]);
+  }
+  return spots.sort((a, b) => a[2] - b[2] || a[3] - b[3]).slice(0, count);
+}
+
+// Rounded outline around a set of cells: the hull of a circle drawn at every centre.
+function outline(points, radius) {
+  const all = points.flatMap(([x, z]) => Array.from({length: 24}, (_, i) =>
+    [x + radius * Math.cos(i * Math.PI / 12), z + radius * Math.sin(i * Math.PI / 12)]));
+  all.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = list => {
+    const out = [];
+    for (const p of list) {
+      while (out.length > 1) {
+        const [a, b] = out.slice(-2);
+        if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
+        out.pop();
+      }
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return [...half(all), ...half([...all].reverse())];
+}
+
+function envelope(points, radius, bottom, height, color, opacity) {
+  const ring = outline(points, radius), group = new T.Group();
+  const shape = new T.Shape(ring.map(([x, z]) => new T.Vector2(x, -z)));
+  const body = new T.Mesh(new T.ExtrudeGeometry(shape, {depth: height, bevelEnabled: false}),
+    new T.MeshBasicMaterial({color, transparent: true, opacity, depthWrite: false, side: T.DoubleSide}));
+  body.rotation.x = -Math.PI / 2;
+  body.position.y = bottom;
+  group.add(body);
+  for (const y of [bottom, bottom + height]) {
+    const line = new T.LineLoop(new T.BufferGeometry().setFromPoints(ring.map(([x, z]) => new T.Vector3(x, y, z))),
+      new T.LineBasicMaterial({color, transparent: true, opacity: 0.55}));
+    group.add(line);
+  }
+  return group;
+}
+
+export function mount(box, onPick) {
+  const canvas = document.createElement('canvas');
+  const labels = document.createElement('div');
+  labels.className = 'cells';
+  canvas.setAttribute('aria-hidden', 'true');
+  const renderer = new T.WebGLRenderer({canvas, antialias: true, alpha: true});
+  box.replaceChildren(canvas, labels);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const scene = new T.Scene(), world = new T.Group(), camera = new T.PerspectiveCamera(32, 1, 0.1, 200);
+  scene.add(world, new T.HemisphereLight(0xffffff, 0x30303a, 2.4));
+  const sun = new T.DirectionalLight(0xffffff, 2.2);
+  sun.position.set(-4, 9, 6);
+  scene.add(sun);
+
+  const start = () => layout() === 'row' ? 0.72 : 0.95;
+  let yaw = -0.18, pitch = 0, zoom = 1, bounds = [], shape = '', latest = [], drag = null, frame = 0, alive = true;
+  let tags = [], pulses = [], signature = '';
+
+  function dispose() {
+    world.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+    world.clear();
+  }
+
+  function cell(c, x, z) {
+    const color = COLORS[c.state], group = new T.Group(), dim = c.pass ? 1 : 0.3;
+    const hex = new T.CylinderGeometry(SHELL, SHELL, 1.5, 6);
+    const shell = new T.Mesh(hex, new T.MeshStandardMaterial({color: 0xdfe6f5, transparent: true, opacity: 0.1 * dim, roughness: 0.2, depthWrite: false}));
+    const edges = new T.LineSegments(new T.EdgesGeometry(hex), new T.LineBasicMaterial({color, transparent: true, opacity: 0.85 * dim}));
+    const core = new T.Mesh(new T.IcosahedronGeometry(0.34, 3),
+      new T.MeshStandardMaterial({color, emissive: color, emissiveIntensity: 0.35, roughness: 0.35, transparent: true, opacity: dim}));
+    core.position.y = 0.4;
+    group.add(shell, edges, core);
+    for (let i = 0; i < Math.min(c.memory, 5); i++) {
+      const plate = new T.Mesh(new T.CylinderGeometry(0.62, 0.62, 0.06, 6),
+        new T.MeshStandardMaterial({color: 0xaeb8cf, transparent: true, opacity: 0.8 * dim, roughness: 0.5}));
+      plate.position.y = -0.64 + i * 0.12;
+      group.add(plate);
+    }
+    group.position.set(x, c.pass ? 0 : -0.5, z);
+    return {group};
+  }
+
+  const layout = () => box.clientWidth > box.clientHeight * 1.3 ? 'row' : 'stagger';
+  function update(groups) {
+    latest = groups;
+    if (shape !== layout()) pitch = start();
+    shape = layout();
+    const next = shape + JSON.stringify(groups);
+    if (next === signature) return;
+    signature = next;
+    const focused = document.activeElement?.dataset?.cell;
+    dispose();
+    pulses = []; tags = []; bounds = [];
+    labels.replaceChildren();
+    const clusters = groups.map(g => {
+      // Cells inside the filter come first, so its membrane is one closed volume.
+      const list = [...g.cells].sort((a, b) => b.pass - a.pass), spots = spiral(list.length);
+      return {...g, list, spots, size: Math.max(...spots.map(s => Math.hypot(s[0], s[1]))) + 1.45};
+    });
+    // A wide view places the clusters side by side on a shallow arc. A narrow one
+    // staggers them in depth, each just clear of the ones before it.
+    const centres = [];
+    if (shape === 'row') {
+      let x = 0;
+      clusters.forEach((g, i) => { x += i ? clusters[i - 1].size + g.size + 0.5 : 0; centres.push([x, 0]); });
+      for (const c of centres) { c[0] -= x / 2; c[1] = -(x ? (c[0] / x) ** 2 : 0) * 3; }
+    } else {
+      clusters.forEach((g, i) => {
+        const x = clusters.length > 1 ? (i % 2 ? 2.4 : -2.4) : 0;
+        const z = centres.reduce((far, [px, pz], j) => {
+          const gap = clusters[j].size + g.size + 0.4;
+          return Math.max(far, pz + Math.sqrt(Math.max(0, gap ** 2 - (x - px) ** 2)));
+        }, 0);
+        centres.push([x, z]);
+      });
+      const depth = centres.at(-1)[1];
+      for (const c of centres) c[1] -= depth / 2;
+    }
+    const hub = new T.Mesh(new T.OctahedronGeometry(0.34), new T.MeshStandardMaterial({color: 0xf3f1ed, emissive: 0x777777, roughness: 0.4}));
+    const top = new T.Vector3(shape === 'row' ? 0 : 1.5, 4, shape === 'row' ? -2 : centres[0][1] - 2);
+    hub.position.copy(top);
+    world.add(hub);
+    bounds.push(top.clone().add(new T.Vector3(0, 1.1, 0)));
+    tag('我的收件箱', 'hub', top.clone().add(new T.Vector3(0, 0.55, 0)));
+
+    clusters.forEach((g, i) => {
+      const [cx, cz] = centres[i];
+      const at = g.spots.map(([x, z]) => [cx + x, cz + z]);
+      const tint = TINTS[i % TINTS.length];
+      world.add(envelope(at, 1.38, -1.1, 0.16, tint, 0.16));
+      const passing = at.filter((_, n) => g.list[n].pass);
+      if (passing.length) world.add(envelope(passing, 1.16, -0.9, 2.05, tint, 0.05));
+      const front = at.reduce((best, p) => p[1] > best[1] ? p : best);
+      tag(g.label + ' ' + g.list.length, 'group', new T.Vector3(cx, -1.1, front[1] + 1.85));
+      for (let k = 0; k < 8; k++) for (const y of [-1.3, 1.2]) {
+        bounds.push(new T.Vector3(cx + (g.size + 0.3) * Math.cos(k * Math.PI / 4), y, cz + (g.size + 0.3) * Math.sin(k * Math.PI / 4)));
+      }
+      g.list.forEach((c, n) => {
+        const [x, z] = at[n], made = cell(c, x, z);
+        world.add(made.group);
+        tag(c.name, 'cell', new T.Vector3(x, made.group.position.y - 0.35, z), c);
+        if (!c.linked) return;
+        const end = new T.Vector3(x, made.group.position.y + 0.75, z);
+        const curve = new T.QuadraticBezierCurve3(top, new T.Vector3(x * 0.8, top.y, z * 0.8), end);
+        world.add(new T.Line(new T.BufferGeometry().setFromPoints(curve.getPoints(28)),
+          new T.LineBasicMaterial({color: c.open ? COLORS.work : 0xb8bccb, transparent: true, opacity: (c.open ? 0.75 : 0.22) * (c.pass ? 1 : 0.3)})));
+        if (c.open && c.pass) {
+          const bead = new T.Mesh(new T.SphereGeometry(0.09, 12, 12), new T.MeshBasicMaterial({color: COLORS.work}));
+          world.add(bead);
+          pulses.push({bead, curve, offset: n * 0.37});
+        }
+      });
+    });
+    if (focused) labels.querySelector(`[data-cell="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
+    draw();
+  }
+
+  function tag(text, kind, at, c) {
+    const node = document.createElement(c ? 'button' : 'span');
+    node.className = 'tag ' + kind;
+    node.textContent = text;
+    if (c) {
+      node.dataset.cell = c.ref;
+      node.setAttribute('aria-label', c.name + '，' + c.stateLabel);
+      node.setAttribute('aria-pressed', String(c.active));
+      node.classList.toggle('faded', !c.pass);
+      node.onclick = () => onPick(c.ref);
+    }
+    labels.append(node);
+    tags.push({node, at});
+  }
+
+  // Put every cluster in view for the current angle, then apply the person's zoom.
+  function frameAll() {
+    const away = new T.Vector3(Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw));
+    const target = new T.Vector3(), point = new T.Vector3(), side = new T.Vector3(), up = new T.Vector3();
+    const slope = Math.tan(camera.fov * Math.PI / 360);
+    let distance = 30;
+    const aim = d => {
+      camera.position.copy(target).addScaledVector(away, d);
+      camera.lookAt(target);
+      camera.updateMatrixWorld();
+    };
+    for (let i = 0; i < 7; i++) {
+      aim(distance);
+      const box = [Infinity, -Infinity, Infinity, -Infinity];
+      for (const b of bounds) {
+        point.copy(b).project(camera);
+        box[0] = Math.min(box[0], point.x); box[1] = Math.max(box[1], point.x);
+        box[2] = Math.min(box[2], point.y); box[3] = Math.max(box[3], point.y);
+      }
+      side.setFromMatrixColumn(camera.matrixWorld, 0);
+      up.setFromMatrixColumn(camera.matrixWorld, 1);
+      target.addScaledVector(side, (box[0] + box[1]) / 2 * distance * slope * camera.aspect)
+        .addScaledVector(up, (box[2] + box[3]) / 2 * distance * slope);
+      distance *= Math.max(box[1] - box[0], box[3] - box[2]) / 1.88;
+    }
+    aim(distance / zoom);
+  }
+
+  function paint(now) {
+    frame = 0;
+    if (!alive || !box.clientWidth) return;
+    const w = box.clientWidth, h = box.clientHeight;
+    if (canvas.dataset.size !== w + 'x' + h) {
+      canvas.dataset.size = w + 'x' + h;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    frameAll();
+    for (const p of pulses) p.bead.position.copy(p.curve.getPoint(calm.matches ? 0.6 : (now / 2200 + p.offset) % 1));
+    renderer.render(scene, camera);
+    const point = new T.Vector3();
+    for (const {node, at} of tags) {
+      point.copy(at).project(camera);
+      node.style.transform = `translate(-50%,-50%) translate(${((point.x + 1) * w / 2).toFixed(1)}px,${((1 - point.y) * h / 2).toFixed(1)}px)`;
+      node.style.zIndex = String(1000 - Math.round(point.z * 900));
+    }
+    // With no task in flight the comb is still, so it costs nothing while open.
+    if (pulses.length && !calm.matches && !document.hidden) draw();
+  }
+  function draw() { if (!frame && alive) frame = requestAnimationFrame(paint); }
+
+  canvas.onpointerdown = e => { drag = [e.clientX, e.clientY, yaw, pitch]; canvas.setPointerCapture(e.pointerId); };
+  canvas.onpointermove = e => {
+    if (!drag) return;
+    yaw = drag[2] - (e.clientX - drag[0]) * 0.008;
+    pitch = Math.min(1.45, Math.max(0.3, drag[3] + (e.clientY - drag[1]) * 0.006));
+    draw();
+  };
+  canvas.onlostpointercapture = () => { drag = null; };
+  const watch = new ResizeObserver(() => { if (latest.length && layout() !== shape) update(latest); else draw(); });
+  watch.observe(box);
+  const wake = () => draw();
+  document.addEventListener('visibilitychange', wake);
+  return {
+    update,
+    zoom(by) { zoom = by ? Math.min(3, Math.max(0.6, zoom * by)) : 1; if (!by) { yaw = -0.18; pitch = start(); } draw(); },
+    dispose() {
+      alive = false;
+      cancelAnimationFrame(frame);
+      watch.disconnect();
+      document.removeEventListener('visibilitychange', wake);
+      dispose();
+      renderer.dispose();
+      box.replaceChildren();
+    },
+  };
+}

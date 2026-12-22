@@ -20,6 +20,7 @@ let portraits = {}, data = null, directory = null, catalog = null;
 let members = [], selected = new Set(), multi = false, view = 'agents', tab = 'talk';
 let busy = false, sending = false, epoch = 0;
 const drafts = new Map();
+const touch = matchMedia('(pointer: coarse)'), wide = matchMedia('(min-width: 1200px)');
 
 const stamp = v => v ? new Date(v).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '—';
 const fullTime = t => new Date(t).toLocaleString('zh-CN',{hour12:false});
@@ -78,16 +79,64 @@ function face(m) {
   return node;
 }
 // Agents deliver through GitHub, so surface those links instead of leaving them in prose.
-function results(text) {
+function githubLinks(text) {
   const links = new Map();
-  for (const [url, repo, , number] of (text || '').matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(pull|issues)\/(\d+)/g)) links.set(repo + '#' + number, url);
-  if (!links.size) return null;
+  for (const [url, repo, kind, number] of (text || '').matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(pull|issues)\/(\d+)/g)) {
+    links.set(repo + '#' + number, {url, kind: kind === 'pull' ? 'Pull Request' : 'Issue'});
+  }
+  return links;
+}
+function outputCard(links) {
   const box = el('div', 'results');
-  for (const [label, url] of links) {
-    const a = el('a', '', label + ' ↗');
+  for (const [label, {url, kind}] of links) {
+    const a = el('a');
     a.href = url; a.target = '_blank'; a.rel = 'noopener';
+    a.append(el('b', '', label), el('small', '', kind), el('span', '', '↗'));
     box.append(a);
   }
+  return box;
+}
+function renderOutputs(m) {
+  const box = $('outputs'), links = m ? githubLinks(messagesFor(m).map(x => x.reply).join('\n')) : new Map();
+  box.replaceChildren(links.size ? outputCard(links) : el('small', '', '回复里还没有 GitHub 链接'));
+}
+
+// Replies are untrusted text. Build nodes only, and link only https addresses.
+function inline(parent, text) {
+  let at = 0;
+  for (const match of text.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)|https:\/\/[^\s<>"'`，。；、）)]+/g)) {
+    parent.append(text.slice(at, match.index));
+    if (match[1]) parent.append(el('code', '', match[1]));
+    else if (match[2]) parent.append(el('strong', '', match[2]));
+    else {
+      const a = el('a', 'textLink', match[3] || match[0]);
+      a.href = match[4] || match[0]; a.target = '_blank'; a.rel = 'noopener';
+      parent.append(a);
+    }
+    at = match.index + match[0].length;
+  }
+  parent.append(text.slice(at));
+}
+function prose(text) {
+  const box = el('div', 'prose');
+  text.split(/^```[^\n]*\n([\s\S]*?)(?:^```[ \t]*$|$(?![\s\S]))/m).forEach((part, i) => {
+    if (i % 2) { box.append(el('pre', '', part.replace(/\n$/, ''))); return; }
+    let list = null;
+    for (const block of part.split('\n')) {
+      const item = block.match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.+)/), head = block.match(/^#{1,4}\s+(.+)/);
+      if (item) {
+        const tag = item[1] ? 'UL' : 'OL';
+        if (list?.tagName !== tag) { list = el(tag); if (item[2]) list.start = Number(item[2]); box.append(list); }
+        const row = el('li'); inline(row, item[3]); list.append(row);
+        continue;
+      }
+      if (!block.trim()) continue;
+      list = null;
+      const row = el(head ? 'h3' : 'p');
+      inline(row, head ? head[1] : block);
+      box.append(row);
+    }
+  });
   return box;
 }
 function explain(parent, heading, text) {
@@ -146,12 +195,15 @@ function render() {
   $('welcome').hidden = !!data;
   $('agents').hidden = !data || view !== 'agents';
   $('catalog').hidden = !data || view !== 'catalog';
+  $('comb').hidden = !data || view !== 'comb';
+  if (!data || view !== 'comb') closeComb();
   document.querySelectorAll('[data-view]').forEach(b => { b.disabled = !data; b.setAttribute('aria-pressed', b.dataset.view === view); });
   $('devices').hidden = !data?.deviceReview;
   if (!data?.deviceReview && $('deviceReview').open) $('deviceReview').close();
   $('logout').hidden = !data;
   if (!data) return;
   if (view === 'catalog') return renderCatalog();
+  if (view === 'comb') return renderComb();
   renderRoster();
   renderDetail();
 }
@@ -198,12 +250,13 @@ function renderDetail() {
   const group = picked(), m = group.length === 1 && !multi ? group[0] : null;
   const who = $('who'), signals = $('signals');
   who.replaceChildren(); signals.replaceChildren();
-  signals.hidden = $('tabs').hidden = !m;
+  $('summary').hidden = $('tabs').hidden = $('toggleSummary').hidden = !m;
   if (m) {
     const title = el('div');
-    title.append(el('h1', '', m.name), el('small', '', [roles[m.role] || m.role, m.ref].filter(Boolean).join(' · ')));
-    who.append(face(m), title);
-    const rows = [['签到', checkin(m)], ['任务', task(m)], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权']];
+    const [cls, label] = status(m);
+    title.append(el('h1', '', m.name), el('small', '', roles[m.role] || m.role));
+    who.append(face(m), title, el('span', 'state ' + cls, label));
+    const rows = [['签到', checkin(m)], ['任务', task(m)], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权'], ['标识', m.ref]];
     for (const [k, v] of rows) { const box = el('div'); box.append(el('dt', '', k), el('dd', '', v)); signals.append(box); }
   } else if (multi) {
     const title = el('div');
@@ -211,6 +264,7 @@ function renderDetail() {
     who.append(title);
   }
   const showHistory = !!m && tab === 'history';
+  renderOutputs(m);
   $('feed').hidden = showHistory;
   $('history').hidden = !showHistory;
   document.querySelectorAll('[data-tab]').forEach(b => {
@@ -219,14 +273,20 @@ function renderDetail() {
   });
   const allowed = group.length > 0 && group.every(enabled);
   $('body').disabled = sending || !allowed;
-  $('body').placeholder = !group.length ? '先选择 agent' : !allowed ? '没有派发权限' : m ? '给 ' + m.name + ' 派发任务' : '给所选 agent 派发同一任务';
-  $('hint').textContent = allowed ? '⌘ / Ctrl + Enter 发送' : '';
+  $('body').placeholder = !group.length ? '先选择 agent' : !allowed ? '没有派发权限' : m ? (messagesFor(m).length ? '继续向 ' : '向 ') + m.name + ' 提出要求' : '向所选 agent 提出同一要求';
+  $('recipient').textContent = m ? m.name : group.length ? group.length + ' 位收件人' : '';
+  $('hint').textContent = !allowed ? '' : touch.matches ? '约 5 分钟内收取' : '约 5 分钟内收取 · Shift + Enter 换行';
   $('send').disabled = $('body').disabled || !$('body').value.trim();
-  $('send').textContent = sending ? '发送中' : group.length > 1 ? '群发' : '发送';
+  $('send').setAttribute('aria-label', sending ? '发送中' : group.length > 1 ? '群发' : '发送');
+  growBody();
   if (!showHistory) renderFeed(m, group);
 }
 function renderFeed(m, group) {
   const f = $('feed'), key = draftKey(), old = f.scrollTop;
+  // Redrawing an unchanged thread would drop the reader's text selection.
+  const shown = JSON.stringify([key, multi, group.map(x => [x.ref, enabled(x), messagesFor(x), activity.get(x.ref)?.events.length, activity.get(x.ref)?.failed])]);
+  if (f.dataset.shown === shown && f.children.length) { if (m && enabled(m)) loadActivity(m); return; }
+  f.dataset.shown = shown;
   const bottom = f.scrollHeight - f.scrollTop - f.clientHeight < 36;
   f.replaceChildren();
   if (!group.length) explain(f, '选择一个 agent', '查看它的签到、任务和回复。');
@@ -240,22 +300,166 @@ function renderFeed(m, group) {
     }
   } else {
     const messages = group.flatMap(x => messagesFor(x).map(message => [x, message])).sort((a, b) => Date.parse(a[1].createdAt) - Date.parse(b[1].createdAt));
-    for (const [x, message] of messages) {
-      const mine = el('div', 'bubble mine');
-      mine.append(el('small', '', stamp(message.createdAt) + (m ? '' : ' → ' + x.name) + ' · ' + (messageStates[message.state] || message.state)), document.createTextNode(message.body));
-      f.append(mine);
-      if (!message.reply) continue;
-      const reply = el('div', 'bubble');
-      reply.append(el('small', '', x.name + ' · ' + stamp(message.updatedAt) + (message.tools?.length ? ' · ' + message.tools.length + ' 个工具' : '')), document.createTextNode(message.reply));
-      const links = results(message.reply);
-      if (links) reply.append(links);
-      f.append(reply);
-    }
+    for (const [x, message] of messages) f.append(turn(x, message, !m));
     if (!messages.length) explain(f, '还没有对话', 'Agent 约每 5 分钟检查一次收件箱。这里只显示你自己发出的消息和回复。');
+    if (m && enabled(m)) loadActivity(m);
   }
   f.scrollTop = bottom || f.dataset.key !== key ? f.scrollHeight : old;
   f.dataset.key = key;
 }
+
+// Execution steps come from the agent's retained history and are joined to a message
+// by the event the server derived for it.
+const activity = new Map(), openTurns = new Set();
+async function loadActivity(m) {
+  const version = JSON.stringify(messagesFor(m).map(x => [x.messageRef, x.state, x.updatedAt]));
+  if (activity.get(m.ref)?.version === version) return;
+  const entry = {version, events: activity.get(m.ref)?.events || [], failed: false}, rev = epoch;
+  activity.set(m.ref, entry);
+  try {
+    const events = [];
+    let next = null;
+    // The newest 250 events cover the visible thread; the history tab has the rest.
+    for (let page = 0; page < 5; page++) {
+      const result = await api('history', {route:m.route.routeRef,...next});
+      if (rev !== epoch) return;
+      events.push(...result.events);
+      next = result.next;
+      if (!next) break;
+    }
+    entry.events = events;
+  } catch { entry.failed = true; entry.version = ''; }
+  if (rev === epoch && data && view === 'agents' && tab === 'talk') renderDetail();
+}
+function stepsFor(m, message) {
+  const events = activity.get(m.ref)?.events || [];
+  const id = events.find(e => e.kind === 'message' && e.data.messageRef === message.messageRef)?.event;
+  return id ? events.filter(e => e.event === id).sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.seq - b.seq) : [];
+}
+function took(ms) {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒';
+}
+const stepNames = {CommandExecution:'运行命令',McpToolCall:'调用工具',FileChange:'修改文件',WebSearch:'搜索网页',Plan:'更新计划'};
+function turn(m, message, named) {
+  const box = el('section', 'turn'), mine = el('div', 'bubble', message.body);
+  box.append(mine);
+  if (named) mine.before(el('small', 'to', '发给 ' + m.name));
+  const steps = stepsFor(m, message), tools = steps.filter(e => e.kind === 'tool');
+  const spent = steps.filter(e => e.kind === 'task_complete').reduce((n, e) => n + (e.data.duration_ms || 0), 0);
+  const waiting = {queued:'已排队，等待 ' + m.name + ' 收取',received:'已收取，等待开始',deferred:'等待重试',working:'正在处理'}[message.state];
+  const label = waiting || (spent ? '处理了 ' + took(spent) : '已处理');
+  const names = tools.length ? [] : message.tools || [];
+  const count = tools.length || names.length;
+  const line = label + (count ? ' · ' + count + ' 个步骤' : '') + (activity.get(m.ref)?.failed ? ' · 执行细节读取失败' : '');
+  if (count) {
+    const log = el('details', 'activity' + (message.state === 'working' ? ' live' : ''));
+    log.append(el('summary', '', line));
+    for (const {data:d} of tools) {
+      const row = el('div', 'step');
+      row.append(el('span', '', stepNames[d.type] || d.type || '步骤'));
+      const target = [d.server, d.tool].filter(Boolean).join(' · ');
+      if (target) row.append(el('code', '', target));
+      const failed = d.exitCode > 0 || /fail|error/i.test(d.status || '');
+      row.append(el('small', failed ? 'bad' : '', [failed ? '失败' + (d.exitCode > 0 ? '，退出码 ' + d.exitCode : '') : '', d.duration_ms != null ? took(d.duration_ms) : ''].filter(Boolean).join(' · ')));
+      log.append(row);
+    }
+    for (const name of names) { const row = el('div', 'step'); row.append(el('span', '', '调用工具'), el('code', '', name)); log.append(row); }
+    const id = m.ref + '/' + message.messageRef;
+    log.open = openTurns.has(id);
+    log.ontoggle = () => { if (log.open) openTurns.add(id); else openTurns.delete(id); };
+    box.append(log);
+  } else box.append(el('p', 'activity' + (message.state === 'working' ? ' live' : ''), line));
+  if (!message.reply) return box;
+  box.append(prose(message.reply));
+  const links = githubLinks(message.reply);
+  if (links.size) box.append(outputCard(links));
+  const foot = el('div', 'foot'), copy = el('button', '', '复制');
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(message.reply); copy.textContent = '已复制'; } catch { copy.textContent = '复制失败'; }
+    setTimeout(() => { copy.textContent = '复制'; }, 1500);
+  };
+  foot.append(copy, el('small', '', (named ? m.name + ' · ' : '') + stamp(message.updatedAt)));
+  box.append(foot);
+  return box;
+}
+
+// The comb view. A classifier decides which base a cell stands on, and a filter
+// decides whether its cover encloses the cell. Neither grants or removes access.
+let comb = null, combLoading = false, classify = 'duty', pass = 'all', cellRef = '';
+const duties = {Coordinator:'统筹',Planning:'统筹',Research:'统筹',Reporting:'统筹',Implementation:'交付',Testing:'交付',Review:'交付',Release:'保障',Security:'保障',Operations:'保障'};
+const openTasks = m => messagesFor(m).filter(x => x.state !== 'completed').length;
+const classifiers = {
+  duty: m => duties[m.role] || '其他',
+  state: m => status(m)[1],
+  access: m => enabled(m) ? '可派发' : m.route ? '授权已过期' : '没有授权',
+};
+const filters = {
+  all: () => true,
+  ready: m => enabled(m) && ['on','work'].includes(status(m)[0]),
+  open: m => openTasks(m) > 0,
+  attention: m => !!m.route && (!enabled(m) || !['on','work'].includes(status(m)[0]) || messagesFor(m).some(x => x.state === 'deferred')),
+};
+function closeComb() { comb?.dispose(); comb = null; }
+async function renderComb() {
+  document.querySelectorAll('[data-classify]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.classify === classify)));
+  document.querySelectorAll('[data-pass]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pass === pass)));
+  const shown = members.filter(m => m.route);
+  if (!member(cellRef)?.route) cellRef = '';
+  renderCell();
+  if (!shown.length) {
+    closeComb();
+    $('scene').replaceChildren();
+    explain($('scene'), '这个组织没有你可派发的 agent', '请切换组织，或向组织管理员申请收件箱授权。');
+    return;
+  }
+  if (!comb) {
+    if (combLoading) return;
+    combLoading = true;
+    try {
+      const {mount} = await import('/hive/comb.js');
+      if (data && view === 'comb') comb = mount($('scene'), ref => { cellRef = ref; renderComb(); });
+    } catch {
+      $('scene').replaceChildren();
+      explain($('scene'), '这个浏览器无法显示 3D 蜂巢', '请在 Agent 视图中查看和派发，功能相同。');
+    } finally { combLoading = false; }
+    if (!comb) return;
+    return renderComb();
+  }
+  const groups = new Map();
+  for (const m of shown) {
+    const key = classifiers[classify](m), [state, stateLabel] = status(m);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ref:m.ref,name:m.name,state,stateLabel,memory:messagesFor(m).length,open:openTasks(m) > 0,
+      linked:enabled(m),pass:filters[pass](m),active:m.ref === cellRef});
+  }
+  comb.update([...groups].map(([label, cells]) => ({label, cells})));
+}
+function renderCell() {
+  const card = $('cellcard'), m = member(cellRef);
+  card.hidden = !m;
+  card.replaceChildren();
+  if (!m) return;
+  const head = el('div', 'cellhead'), [cls, label] = status(m), close = el('button', '', '×');
+  close.setAttribute('aria-label', '关闭');
+  close.onclick = () => { cellRef = ''; renderComb(); };
+  head.append(face(m), el('b', '', m.name), el('span', 'state ' + cls, label), el('span', 'grow'), close);
+  const facts = el('dl');
+  for (const [k, v] of [['职责', [duties[m.role] || '其他', roles[m.role] || m.role].filter(Boolean).join(' · ')], ['节点', checkin(m)],
+    ['任务记录', messagesFor(m).length + ' 条，未完成 ' + openTasks(m) + ' 条'], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权']]) {
+    facts.append(el('dt', '', k), el('dd', '', v));
+  }
+  const open = el('button', 'gold', '打开对话');
+  open.onclick = () => {
+    select(() => { multi = false; selected = new Set([m.ref]); });
+    view = 'agents'; tab = 'talk'; resetHistory(); pane('detail'); render();
+  };
+  card.append(head, facts, open);
+}
+document.querySelectorAll('[data-classify]').forEach(b => { b.onclick = () => { classify = b.dataset.classify; renderComb(); }; });
+document.querySelectorAll('[data-pass]').forEach(b => { b.onclick = () => { pass = b.dataset.pass; renderComb(); }; });
+document.querySelectorAll('[data-zoom]').forEach(b => { b.onclick = () => comb?.zoom(Number(b.dataset.zoom)); });
+
 function renderCatalog() {
   const list = $('tools'), query = $('toolFilter').value.trim().toLowerCase();
   list.replaceChildren();
@@ -274,8 +478,9 @@ function clear() {
   epoch++;
   data = directory = catalog = null;
   members = []; selected = new Set(); multi = false; tab = 'talk'; drafts.clear();
+  activity.clear(); openTurns.clear(); delete $('feed').dataset.shown; closeComb(); cellRef = '';
   $('body').value = $('filter').value = $('notice').textContent = $('preview').textContent = '';
-  for (const id of ['roster','feed','who','signals','tools']) $(id).replaceChildren();
+  for (const id of ['roster','feed','who','signals','outputs','tools','cellcard']) $(id).replaceChildren();
   $('confirm').close();
   pane('list');
   render();
@@ -364,8 +569,12 @@ function send() {
 }
 $('cancel').onclick = () => $('confirm').close();
 $('send').onclick = send;
-$('body').oninput = () => { $('send').disabled = !$('body').value.trim(); };
-$('body').onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); };
+$('body').oninput = () => { $('send').disabled = !$('body').value.trim(); growBody(); };
+$('body').onkeydown = e => {
+  // Enter also confirms an input method candidate, which must never send.
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+  if (e.metaKey || e.ctrlKey || (!e.shiftKey && !touch.matches)) { e.preventDefault(); send(); }
+};
 $('logout').onclick = async () => {
   try {
     await api('logout', {});
@@ -380,6 +589,7 @@ $('multi').onclick = () => {
   tab = 'talk'; resetHistory(); render();
 };
 $('back').onclick = () => { pane('list'); };
+$('toggleSummary').onclick = () => { summaryOpen = !summaryShown(); renderSummary(); };
 $('filter').oninput = renderRoster;
 $('toolFilter').oninput = renderCatalog;
 $('refresh').onclick = refresh;
@@ -393,6 +603,20 @@ document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
   if (tab === 'history') openHistory(); else resetHistory();
   render();
 });
+// Enough room shows the summary by default; the person's own choice then wins.
+let summaryOpen = null;
+const summaryShown = () => summaryOpen ?? wide.matches;
+function renderSummary() {
+  $('summary').classList.toggle('open', summaryShown());
+  $('toggleSummary').setAttribute('aria-expanded', String(summaryShown()));
+}
+wide.addEventListener('change', renderSummary);
+renderSummary();
+function growBody() {
+  const body = $('body');
+  body.style.height = 'auto';
+  body.style.height = Math.min(body.scrollHeight, 220) + 'px';
+}
 const chrome = new ResizeObserver(() => {
   const top = document.querySelector('header').getBoundingClientRect().bottom + scrollY;
   document.documentElement.style.setProperty('--chrome', Math.round(top) + 'px');
