@@ -121,8 +121,8 @@ reviewed artifact profile remains unqualified even when its schema is supported.
 ## Promoted artifact and evidence scope
 
 The runtime lock and both installation examples use the immutable image from
-[release 50889984706](https://github.com/8iops/agent-gitops/actions/runs/50889984706),
-built from `76d88a9d0b7c889205be5a2c7e41e68d98d94035`. The release records
+[release 51186435336](https://github.com/8iops/agent-gitops/actions/runs/51186435336),
+built from `14a7eb903c61eb86ac791cee29bb811e3971263f`. The release records
 the index digest and its Linux amd64 and arm64 children. The contract covers
 31 core operations, 21 provider operations and custody snapshot version 1.
 
