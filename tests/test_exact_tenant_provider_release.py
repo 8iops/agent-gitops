@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASE_ID = "agent-runtime-exact-tenant-provider-reconciler"
 IMAGE = (
     "registry.re8ch.com/image/re8ch-ai-operations@sha256:"
-    "2b5979945b006dbaf1b935d6106fdcc28df5050671880ea3057d60632d6cc672"
+    "2da70ef79625dd469d6cb845e18c3674481c7b64e8bef3587b04ec8973c19fb7"
 )
 
 
@@ -32,7 +32,10 @@ def test_exact_provider_release_preserves_the_live_digest_pinned_deployment():
         "tpl-78dc15ba4e8a43ff8078f848"
     )
     pod_spec = deployment["spec"]["template"]["spec"]
-    assert pod_spec["imagePullSecrets"] == []
+    assert pod_spec["imagePullSecrets"] == [{"name": "harbor-registry-pull"}]
+    assert next(item for item in env if item["name"] == "KUBERNETES_SERVICE_HOST")["valueFrom"]["fieldRef"]["fieldPath"] == "status.hostIP"
+    terms = pod_spec["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+    assert terms[0]["matchExpressions"][0]["values"] == ["r640"]
     assert pod_spec["volumes"][0]["image"]["reference"] == (
         "ghcr.io/stalwartlabs/cli@sha256:"
         "5b70732cb69cdab3ff0894c501544cf0bfa180fa75bcd0eeba4eebe04c1064e1"
