@@ -19,6 +19,14 @@ RUN python3 -m venv /opt/agent-checks && /opt/agent-checks/bin/pip install --no-
 WORKDIR /opt/codex
 RUN curl -fsSL --retry 3 https://github.com/openai/codex/releases/download/rust-v0.174.0/codex-app-server-package-x86_64-unknown-linux-musl.tar.gz -o /tmp/codex.tar.gz && echo '506db37aa1abaeb3ef44abadb4f9971e2b54fd692acc5792f4fd77971d7c2eb2  /tmp/codex.tar.gz' | sha256sum -c - && tar -xzf /tmp/codex.tar.gz && rm /tmp/codex.tar.gz && bin/codex-app-server --version && git --version && python3 --version && command -v bwrap
 ENV PATH="/opt/agent-checks/bin:/opt/codex/bin:/opt/codex/codex-path:/usr/bin:/bin" CODEX_HOME="/state/aurora" PYTHONDONTWRITEBYTECODE=1
+RUN set -eu; \
+    ln -s codex-app-server /opt/codex/bin/apply_patch; \
+    test "$(command -v apply_patch)" = /opt/codex/bin/apply_patch; \
+    scratch="$(mktemp -d)"; \
+    trap 'rm -rf "$scratch"' EXIT; \
+    cd "$scratch"; \
+    printf '%s\n' '*** Begin Patch' '*** Add File: probe.txt' '+patched' '*** End Patch' | apply_patch; \
+    test "$(cat probe.txt)" = patched
 COPY product/github_apps/centurion.py product/github_apps/hosted.py product/github_apps/installer.py product/github_apps/inspect_consumer.py product/github_apps/catalog.json /app/product/github_apps/
 COPY runtime/agent-town/8i-github /usr/bin/8i-github
 COPY runtime/agent-town/history.py /app/history.py
