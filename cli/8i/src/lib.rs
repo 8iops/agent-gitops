@@ -5,6 +5,10 @@ pub mod delivery;
 pub mod installer;
 pub mod kube;
 pub mod mailbox;
+#[cfg(unix)]
+pub mod node;
+#[cfg(unix)]
+pub mod node_agents;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 pub fn commitment(v: &Value) -> String {

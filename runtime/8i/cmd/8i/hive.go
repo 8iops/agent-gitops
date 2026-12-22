@@ -54,7 +54,9 @@ func (s *hiveSessions) api(w http.ResponseWriter, r *http.Request, next http.Han
 		http.Error(w, "forbidden", 403)
 		return
 	}
-	routes := map[string]string{"POST /hive/api/devices": "/internal/hive/devices", "POST /hive/api/history": "/internal/hive/history", "GET /hive/api/directory": "/v1/agents", "GET /hive/api/catalog": "/v1/catalog", "GET /hive/api/context": "/v1/hive/context", "POST /hive/api/send": "/v1/inbox/send", "POST /hive/api/logout": "logout"}
+	routes := map[string]string{"POST /hive/api/devices": "/internal/hive/devices", "POST /hive/api/history": "/internal/hive/history", "GET /hive/api/directory": "/v1/agents", "GET /hive/api/catalog": "/v1/catalog", "GET /hive/api/context": "/v1/hive/context", "POST /hive/api/send": "/v1/inbox/send", "POST /hive/api/logout": "logout",
+		"GET /hive/api/nodes": "/internal/hive/nodes", "POST /hive/api/node-pair": "/internal/hive/node-pair", "POST /hive/api/node-send": "/internal/hive/node-send",
+		"POST /hive/api/node-cancel": "/internal/hive/node-cancel", "POST /hive/api/node-remove": "/internal/hive/node-remove"}
 	path, ok := routes[r.Method+" "+r.URL.Path]
 	if !ok || r.URL.RawQuery != "" {
 		http.NotFound(w, r)
