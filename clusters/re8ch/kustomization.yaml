@@ -24,6 +24,21 @@ patches:
     - op: remove
       path: /spec/externalIPs
 - path: postgresql-provider-profile-image-patch.yaml
+- target:
+    group: networking.k8s.io
+    version: v1
+    kind: NetworkPolicy
+    namespace: tenant-infrastructure
+    name: postgresql-provider
+  patch: |-
+    - op: add
+      path: /spec/ingress/0
+      value:
+        from:
+        - podSelector:
+            matchLabels: {app: workload-executor}
+        ports:
+        - {port: 8080, protocol: TCP}
 - path: catalog-runtime-rotation-patch.yaml
 - path: agent-session-custody-env-patch.yaml
 - path: tenant-api-current-runtime-patch.yaml
