@@ -484,9 +484,11 @@ def catalog_lifecycle(call, ref, args):
             raise BoundaryError("invalid namespace")
         if "port" in body and (type(body["port"]) is not int or not 1024 <= body["port"] <= 65535):
             raise BoundaryError("invalid port")
+        dedicated = r"registry\.re8ch\.com/[a-z0-9._-]+/" + re.escape(ref.split("/", 1)[1])
+        shared = re.escape("workload-images.service.re8ch.com/re8ch/workloads/" + ref)
+        pinned = rf"(?:{dedicated}|{shared})@sha256:[0-9a-f]{{64}}"
         for field in ("image", "expectedImage"):
-            if field in body and not re.fullmatch(r"registry\.re8ch\.com/[a-z0-9._-]+/" +
-                    re.escape(ref.split("/", 1)[1]) + "@sha256:[0-9a-f]{64}", body[field]):
+            if field in body and not re.fullmatch(pinned, body[field]):
                 raise BoundaryError("immutable service image required")
         result = call(base + "workloads/" + action, body)
     if not isinstance(result, dict) or result.get("serviceRef") != ref:
