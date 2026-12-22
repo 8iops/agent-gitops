@@ -218,13 +218,6 @@ spec:
           value: /etc/re8ch/modules/modules.json
         - name: DYNAMIC_SKILL_DB
           value: /var/lib/tenant-platform/dynamic-skills.db
-        - name: DYNAMIC_SKILL_ADMIN_TOKEN
-          valueFrom:
-            secretKeyRef:
-              key: token
-              name: admin-vmcp-backend-auth
-        - name: ADMIN_LISTEN_PORT
-          value: '19450'
         envFrom:
         - secretRef:
             name: tenant-claim-internal-auth
@@ -235,7 +228,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: registry.re8ch.com/image/re8ch-tenant-mcp@sha256:9d61353a1ecdfbadbf0618f65c68fcd0994a53421e2b6b535e9bce6f87e62e0b
+        image: ghcr.io/re8ch/service-backend-catalog-runtime@sha256:43ce6ba503a8697daa6d5260de14d4553d87c043deb1619e74c7241d76bc851a
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
@@ -248,8 +241,6 @@ spec:
         ports:
         - containerPort: 19448
           name: http
-        - containerPort: 19450
-          name: skill-admin
         readinessProbe:
           failureThreshold: 3
           httpGet:
@@ -350,9 +341,6 @@ spec:
   - name: http
     port: 19448
     targetPort: http
-  - name: skill-admin
-    port: 19450
-    targetPort: skill-admin
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -366,6 +354,19 @@ spec:
   policyTypes:
   - Ingress
   ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: payments
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: re8ch-catalog
+    - podSelector:
+        matchLabels:
+          app: harbor-supply-chain
+    ports:
+    - protocol: TCP
+      port: 19448
   - from:
     - namespaceSelector:
         matchLabels:
@@ -387,16 +388,6 @@ spec:
     ports:
     - protocol: TCP
       port: 19448
-  - from:
-    - podSelector:
-        matchLabels:
-          app: postgresql-provider
-    - podSelector:
-        matchLabels:
-          app: admin-api
-    ports:
-    - protocol: TCP
-      port: 19450
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

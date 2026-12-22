@@ -108,11 +108,23 @@ def test_automatic_rollback_rejects_cached_shared_binary_before_decryption_or_ap
     assert commands == []
 
 
-def test_renamed_catalog_candidate_is_skipped_before_cluster_state_read():
+def test_renamed_catalog_candidate_is_skipped_before_cluster_state_read(tmp_path):
     entry = {"release-id": "agent-runtime-exact-catalog-runtime-manager", "namespace": "tenant-infrastructure",
              "contract": "contracts/agent-runtime-exact-catalog-runtime-manager.yaml"}
+    import shutil
+    import yaml
+    contract = tmp_path / entry["contract"]
+    contract.parent.mkdir()
+    shutil.copy(ROOT / entry["contract"], contract)
+    source = yaml.safe_load(contract.read_text())["spec"]["source"]["path"]
+    shutil.copytree(ROOT / source, tmp_path / source)
+    manifest = tmp_path / source / "resources.yaml"
+    docs = list(yaml.safe_load_all(manifest.read_text()))
+    deployment = next(obj for obj in docs if obj and obj["kind"] == "Deployment")
+    deployment["spec"]["template"]["spec"]["containers"][0]["image"] = "registry.example/re8ch-tenant-mcp:old"
+    manifest.write_text(yaml.safe_dump_all(docs))
     calls = []
-    selected, skipped, invalid = selector.select([entry], ROOT, lambda *a, **k: calls.append(a))
+    selected, skipped, invalid = selector.select([entry], tmp_path, lambda *a, **k: calls.append(a))
     assert selected == [] and invalid == [] and calls == []
     assert skipped == [(entry["release-id"], "legacy-shared-runtime-frozen")]
 
