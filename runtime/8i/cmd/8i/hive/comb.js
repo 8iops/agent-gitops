@@ -70,9 +70,9 @@ export function mount(box, onPick) {
   sun.position.set(-4, 9, 6);
   scene.add(sun);
 
-  const start = () => layout() === 'row' ? 0.72 : 0.95;
+  const start = () => layout() === 'row' ? 0.8 : 0.95;
   let yaw = -0.18, pitch = 0, zoom = 1, bounds = [], shape = '', latest = [], drag = null, frame = 0, alive = true;
-  let tags = [], pulses = [], signature = '';
+  let tags = [], pulses = [], shells = [], signature = '', inbox = true;
 
   function dispose() {
     world.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
@@ -87,6 +87,12 @@ export function mount(box, onPick) {
     const core = new T.Mesh(new T.IcosahedronGeometry(0.34, 3),
       new T.MeshStandardMaterial({color, emissive: color, emissiveIntensity: 0.35, roughness: 0.35, transparent: true, opacity: dim}));
     core.position.y = 0.4;
+    if (c.active) {
+      shell.material.color.set(0xffbf40); shell.material.opacity = 0.3;
+      edges.material.color.set(0xffbf40); edges.material.opacity = 1;
+    }
+    shell.userData.ref = c.ref;
+    shells.push(shell);
     group.add(shell, edges, core);
     for (let i = 0; i < Math.min(c.memory, 5); i++) {
       const plate = new T.Mesh(new T.CylinderGeometry(0.62, 0.62, 0.06, 6),
@@ -99,29 +105,31 @@ export function mount(box, onPick) {
   }
 
   const layout = () => box.clientWidth > box.clientHeight * 1.3 ? 'row' : 'stagger';
-  function update(groups) {
-    latest = groups;
+  function update(groups, linked = true) {
+    latest = groups; inbox = linked;
     if (shape !== layout()) pitch = start();
     shape = layout();
-    const next = shape + JSON.stringify(groups);
+    const next = shape + inbox + JSON.stringify(groups);
     if (next === signature) return;
     signature = next;
     const focused = document.activeElement?.dataset?.cell;
     dispose();
-    pulses = []; tags = []; bounds = [];
+    pulses = []; tags = []; bounds = []; shells = [];
     labels.replaceChildren();
     const clusters = groups.map(g => {
       // Cells inside the filter come first, so its membrane is one closed volume.
       const list = [...g.cells].sort((a, b) => b.pass - a.pass), spots = spiral(list.length);
       return {...g, list, spots, size: Math.max(...spots.map(s => Math.hypot(s[0], s[1]))) + 1.45};
     });
-    // A wide view places the clusters side by side on a shallow arc. A narrow one
+    // A wide view sets the clusters side by side, every second one forward, so they fill
+    // the page instead of forming a thin line. A narrow one
     // staggers them in depth, each just clear of the ones before it.
     const centres = [];
     if (shape === 'row') {
       let x = 0;
-      clusters.forEach((g, i) => { x += i ? clusters[i - 1].size + g.size + 0.5 : 0; centres.push([x, 0]); });
-      for (const c of centres) { c[0] -= x / 2; c[1] = -(x ? (c[0] / x) ** 2 : 0) * 3; }
+      clusters.forEach((g, i) => { x += i ? (clusters[i - 1].size + g.size + 0.5) * 0.76 : 0; centres.push([x, 0]); });
+      const forward = Math.max(...clusters.map(g => g.size)) * 1.3;
+      centres.forEach((c, i) => { c[0] -= x / 2; if (centres.length > 1) c[1] = (i % 2 ? 0.5 : -0.5) * forward; });
     } else {
       clusters.forEach((g, i) => {
         const x = clusters.length > 1 ? (i % 2 ? 2.4 : -2.4) : 0;
@@ -134,12 +142,14 @@ export function mount(box, onPick) {
       const depth = centres.at(-1)[1];
       for (const c of centres) c[1] -= depth / 2;
     }
-    const hub = new T.Mesh(new T.OctahedronGeometry(0.34), new T.MeshStandardMaterial({color: 0xf3f1ed, emissive: 0x777777, roughness: 0.4}));
-    const top = new T.Vector3(shape === 'row' ? 0 : 1.5, 4, shape === 'row' ? -2 : centres[0][1] - 2);
-    hub.position.copy(top);
-    world.add(hub);
-    bounds.push(top.clone().add(new T.Vector3(0, 1.1, 0)));
-    tag('我的收件箱', 'hub', top.clone().add(new T.Vector3(0, 0.55, 0)));
+    const top = new T.Vector3(shape === 'row' ? 0 : 1.5, 4, shape === 'row' ? -3.5 : centres[0][1] - 2);
+    if (inbox) {
+      const hub = new T.Mesh(new T.OctahedronGeometry(0.34), new T.MeshStandardMaterial({color: 0xf3f1ed, emissive: 0x777777, roughness: 0.4}));
+      hub.position.copy(top);
+      world.add(hub);
+      bounds.push(top.clone().add(new T.Vector3(0, 1.1, 0)));
+      tag('我的收件箱', 'hub', top.clone().add(new T.Vector3(0, 0.55, 0)));
+    }
 
     clusters.forEach((g, i) => {
       const [cx, cz] = centres[i];
@@ -178,6 +188,12 @@ export function mount(box, onPick) {
     node.className = 'tag ' + kind;
     node.textContent = text;
     if (c) {
+      if (c.face) {
+        const face = document.createElement('img');
+        face.src = c.face; face.alt = '';
+        node.prepend(face);
+      }
+      node.title = c.stateLabel;
       node.dataset.cell = c.ref;
       node.setAttribute('aria-label', c.name + '，' + c.stateLabel);
       node.setAttribute('aria-pressed', String(c.active));
@@ -240,15 +256,28 @@ export function mount(box, onPick) {
   }
   function draw() { if (!frame && alive) frame = requestAnimationFrame(paint); }
 
+  // The cell itself is a target too, not only its label. A drag never picks.
+  const ray = new T.Raycaster(), aimed = new T.Vector2();
+  function hit(e) {
+    const area = canvas.getBoundingClientRect();
+    aimed.set((e.clientX - area.left) / area.width * 2 - 1, 1 - (e.clientY - area.top) / area.height * 2);
+    ray.setFromCamera(aimed, camera);
+    return ray.intersectObjects(shells, false)[0]?.object.userData.ref;
+  }
+  canvas.onpointerup = e => {
+    if (!drag || Math.hypot(e.clientX - drag[0], e.clientY - drag[1]) > 5) return;
+    const ref = hit(e);
+    if (ref) onPick(ref);
+  };
   canvas.onpointerdown = e => { drag = [e.clientX, e.clientY, yaw, pitch]; canvas.setPointerCapture(e.pointerId); };
   canvas.onpointermove = e => {
-    if (!drag) return;
+    if (!drag) { canvas.classList.toggle('aim', !!hit(e)); return; }
     yaw = drag[2] - (e.clientX - drag[0]) * 0.008;
     pitch = Math.min(1.45, Math.max(0.3, drag[3] + (e.clientY - drag[1]) * 0.006));
     draw();
   };
   canvas.onlostpointercapture = () => { drag = null; };
-  const watch = new ResizeObserver(() => { if (latest.length && layout() !== shape) update(latest); else draw(); });
+  const watch = new ResizeObserver(() => { if (latest.length && layout() !== shape) update(latest, inbox); else draw(); });
   watch.observe(box);
   const wake = () => draw();
   document.addEventListener('visibilitychange', wake);

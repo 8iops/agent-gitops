@@ -35,6 +35,10 @@ func TestHiveSessionIsolation(t *testing.T) {
 		if w.Code != x.code {
 			t.Fatalf("%s got %d", x.path, w.Code)
 		}
+		// An open tab must learn about a new release even when its session ended with it.
+		if len(hiveBuild) != 16 || w.Header().Get("X-8i-Hive-Build") != hiveBuild {
+			t.Fatalf("%s does not name its release", x.path)
+		}
 	}
 }
 
