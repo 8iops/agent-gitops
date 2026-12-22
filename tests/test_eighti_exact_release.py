@@ -106,3 +106,12 @@ def test_plugin_needs_directory_and_preserves_existing_host_and_shadow():
  env.remove({'name':'EIGHTI_PLUGIN_MCP','value':'true'})
  m.CUSTOMER['pluginMCP']=False
  assert (enabled,contract)==m.render(*args,directory=pins)
+
+
+def test_public_directory_only_links_the_public_product_repository():
+ import json
+ m=module()
+ objects,_=m.render('ghcr.io/8iops/8i-runtime@sha256:'+'a'*64,'b'*40)
+ env=objects[1]['spec']['template']['spec']['containers'][0]['env']
+ value,=[e['value'] for e in env if e['name']=='EIGHTI_PUBLIC_DIRECTORY']
+ assert json.loads(value)=={'organization':'re8ch','repositories':['8iops/agent-gitops']}
