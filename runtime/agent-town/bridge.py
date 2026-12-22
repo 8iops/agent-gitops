@@ -199,7 +199,7 @@ class AppServer:
                     from mcp_proxy import DIRECTORY_READS
                     reads = DIRECTORY_READS[os.environ["CENTURION_TOOL_SERVICE"]]
                     servers = servers[:-1] + ',enabled_tools=' + json.dumps(reads) + '}'
-                    if os.getenv("CENTURION_LOGIN_SOURCE") == "userhub" and os.getenv("CENTURION_TOOL_SERVICE") == "product":
+                    if os.getenv("CENTURION_TOOL_SERVICE") == "product":
                         servers += ',catalog={url="http://127.0.0.1:8766/mcp-catalog",required=false}'
                     servers += (',userhub={url="http://127.0.0.1:8766/mcp-org",required=false,'
                                 'enabled_tools=["tenant_organization_context_list","userhub_device_key","tenant_organization_context_select","eighti_inbox_count","catalog_register_draft","catalog_lifecycle"]}')
