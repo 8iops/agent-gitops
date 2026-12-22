@@ -296,3 +296,19 @@ def test_owner_chatgpt_sign_in_bypasses_relay_key(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "placeholder")
     native.app_model_auth()
     assert os.environ["OPENAI_API_KEY"] == "local-relay-only"
+
+
+def test_product_app_discovers_catalog_without_proxy_credentials(monkeypatch):
+    from unittest.mock import Mock
+    monkeypatch.syspath_prepend(str(ROOT))
+    for key, value in {"CENTURION_NATIVE": "1", "AGENT_TOWN_TENANT_ONLY": "1",
+                       "CENTURION_TOOL_ORGANIZATION": "re8ch", "CENTURION_TOOL_SERVICE": "product",
+                       "AGENT_TOWN_MODEL": "centurion-auto"}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv("CENTURION_LOGIN_SOURCE", raising=False)
+    launch = Mock()
+    monkeypatch.setattr(native.bridge.subprocess, 'Popen', launch)
+    monkeypatch.setattr(native.bridge.AppServer, 'request', Mock())
+    native.bridge.AppServer()
+    assert any('catalog={url="http://127.0.0.1:8766/mcp-catalog",required=false}' in a
+               for a in launch.call_args.args[0])

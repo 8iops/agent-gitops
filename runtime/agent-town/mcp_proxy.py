@@ -676,6 +676,47 @@ def userhub_message(transport, body):
     return reply
 
 
+def catalog_message(body):
+    message = validate_message(body)
+    if type(message) is not dict or message.get("method") not in {
+            "initialize", "notifications/initialized", "notifications/cancelled",
+            "ping", "tools/list", "tools/call"}:
+        raise ToolNotGranted("Catalog accepts a single MCP tool request")
+    if message["method"] == "tools/call":
+        params = message.get("params")
+        if (not isinstance(params, dict) or not isinstance(params.get("name"), str)
+                or not re.fullmatch(r"oas_[A-Za-z0-9_.-]+", params["name"])
+                or not isinstance(params.get("arguments", {}), dict)):
+            raise ToolNotGranted("published OpenAPI operation required")
+    return message
+
+
+def catalog_page(raw, stream=False):
+    # tenant-mcp reserves oas_ for active Catalog OpenAPI projections.
+    lines = raw.splitlines() if stream else []
+    if stream:
+        data = [line[5:].lstrip() for line in lines if line.startswith(b"data:")]
+        if not data:
+            return raw
+        raw = b"\n".join(data)
+    try:
+        message = json.loads(raw)
+        result = message.get("result")
+        if isinstance(result, dict) and "tools" in result:
+            if not isinstance(result["tools"], list):
+                raise ValueError()
+            result["tools"] = [tool for tool in result["tools"]
+                               if tool["name"].startswith("oas_")
+                               and tool.get("_meta", {}).get("re8ch.com/catalog")]
+        encoded = json.dumps(message, allow_nan=False).encode()
+    except (AttributeError, ValueError, TypeError, KeyError) as exc:
+        raise ResponseBoundaryError("invalid Catalog response") from exc
+    if stream:
+        headers = [line for line in lines if line and not line.startswith(b"data:")]
+        return b"\n".join(headers + [b"data: " + encoded]) + b"\n\n"
+    return encoded
+
+
 class Proxy:
     def __init__(self):
         # Do not send a login token through an inherited HTTP proxy.
@@ -696,11 +737,14 @@ class Proxy:
         access, refresh, scope = sealed_session()
         native = os.getenv('CENTURION_NATIVE') == '1'
         service = os.getenv('CENTURION_TOOL_SERVICE', 'tenant')
+        catalog = organization == "catalog"
+        if catalog and not (native and service == "product" and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub"):
+            raise ToolNotGranted("native UserHub session required")
         org_tools = native and organization == 'userhub' and service in ('eighti', 'product')
         if native:
-            if organization != 're8ch' and not org_tools:
+            if organization != 're8ch' and not org_tools and not catalog:
                 raise BoundaryError('only tenant transport available')
-            organization = "userhub" if org_tools else scope
+            organization = "catalog" if catalog else ("userhub" if org_tools else scope)
         elif organization not in CONTEXT_PATHS.values() or (scope == 're8ch' and organization != scope):
             raise BoundaryError('unreviewed tool organization')
         session_id = headers.get('Mcp-Session-Id')
@@ -714,7 +758,7 @@ class Proxy:
                 self.sessions[session_key] = now
         accepted = {'Authorization': 'Bearer ' + access, 'X-RE8CH-Tenant': organization,
                     'Accept': 'application/json, text/event-stream'}
-        if native and (service == 'tenant' or org_tools):
+        if native and (service == 'tenant' or org_tools or catalog):
             # UserHub resolves the active membership on each request, including after selection.
             del accepted['X-RE8CH-Tenant']
         for key in ('Mcp-Protocol-Version', 'Mcp-Session-Id', 'Last-Event-Id'):
@@ -724,7 +768,7 @@ class Proxy:
                     raise BoundaryError('invalid MCP transport header')
                 accepted[key] = value
         if method == 'POST':
-            message = validate_message(body)
+            message = catalog_message(body) if catalog else validate_message(body)
             if native:
                 for item in message if isinstance(message, list) else [message]:
                     if any(k.lower() in ('params', 'method') and k != k.lower() for k in item):
@@ -742,7 +786,7 @@ class Proxy:
                 if item['method'] == 'tools/call' and item['params'].get('name') not in (
                         'tenant_organization_context_list', 'tenant_organization_context_select'):
                     raise BoundaryError('expected an organization tool')
-        if native and not org_tools and service in ('eighti', 'product'):
+        if native and not catalog and not org_tools and service in ('eighti', 'product'):
             product = os.environ['CENTURION_TOOL_SERVICE'] == 'product'
             allowed = DIRECTORY_READS[service]
             if organization != 're8ch' or method != 'POST':
@@ -802,6 +846,8 @@ def handler(proxy):
 
         def forward(self):
             organization = CONTEXT_PATHS.get(self.path)
+            if self.path == "/mcp-catalog" and os.getenv("CENTURION_NATIVE") == "1":
+                organization = "catalog"
             if self.path == '/mcp-org' and os.getenv('CENTURION_NATIVE') == '1':
                 organization = 'userhub'
             if (not organization or (not getattr(self.server, 'private_relay', False) and (not self.client_address or self.client_address[0] != '127.0.0.1'))
@@ -832,6 +878,8 @@ def handler(proxy):
                     self.end_headers()
                     self.wfile.write(raw)
                     return
+                catalog_list = (organization == "catalog" and self.command == "POST"
+                                and catalog_message(body)["method"] == "tools/list")
                 response, secrets = proxy.request(self.command, body, self.headers, organization)
                 content_type = response.headers.get('Content-Type', 'application/json')
                 event_stream = content_type.split(';', 1)[0].strip().lower() == 'text/event-stream'
@@ -839,6 +887,8 @@ def handler(proxy):
                 if not event_stream:
                     try:
                         prepared = response.read(MAX_RESPONSE + 1)
+                        if catalog_list and 0 < len(prepared) <= MAX_RESPONSE:
+                            prepared = catalog_page(prepared)
                         if len(prepared) > MAX_RESPONSE:
                             raise ResponseBoundaryError('MCP response exceeds boundary')
                     finally:
@@ -891,7 +941,7 @@ def handler(proxy):
                     if len(event) > MAX_RESPONSE:
                         raise ResponseBoundaryError('MCP event exceeds boundary')
                     if line in (b'\n', b'\r\n'):
-                        raw = bytes(event)
+                        raw = catalog_page(bytes(event), True) if catalog_list else bytes(event)
                         for secret in secrets:
                             raw = raw.replace(secret, b'[credential withheld]')
                         self.wfile.write(raw)

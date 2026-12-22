@@ -199,6 +199,8 @@ class AppServer:
                     from mcp_proxy import DIRECTORY_READS
                     reads = DIRECTORY_READS[os.environ["CENTURION_TOOL_SERVICE"]]
                     servers = servers[:-1] + ',enabled_tools=' + json.dumps(reads) + '}'
+                    if os.getenv("CENTURION_TOOL_SERVICE") == "product":
+                        servers += ',catalog={url="http://127.0.0.1:8766/mcp-catalog",required=false}'
                     servers += (',userhub={url="http://127.0.0.1:8766/mcp-org",required=false,'
                                 'enabled_tools=["tenant_organization_context_list","userhub_device_key","tenant_organization_context_select","eighti_inbox_count","catalog_register_draft","catalog_lifecycle"]}')
                 command += ['-c', 'mcp_servers={' + servers + '}']
@@ -402,7 +404,7 @@ def run_event(envelope):
                             'If authentication fails, stop and report the missing grant or login error. Never read or print secrets.'
                             if scope else ' Tenant tools are disabled.')
             if scope and os.getenv('CENTURION_TOOL_SERVICE') == 'product':
-                tenant_scope += ' Use agent_directory_list for native 8i directory reads. Use userhub for organization selection and eighti_inbox_count. '
+                tenant_scope += ' Discover published oas_ tools on catalog for your active organization. Refresh tools/list on /mcp-catalog after changing organization. Use agent_directory_list for native 8i directory reads. Use userhub for organization selection and eighti_inbox_count. '
                 tenant_scope += (' If MCP discovery is unavailable, use Python urllib.request with JSON-RPC 2.0 via loopback '
                                  'http://127.0.0.1:8766/mcp-org for UserHub and /mcp-tenant for agent_directory_list. '
                                  'Do not include Authorization. Initialize MCP after switching organizations.')

@@ -109,6 +109,15 @@ class Upstream(BaseHTTPRequestHandler):
             self.wfile.write(b'data: {"result":"' + b'x' * 2048 + b'"}\n\n')
             return
         result = {'jsonrpc': '2.0', 'id': 1, 'result': {'tools': [{'name': 'tenant_self_service_capabilities'}]}}
+        if self.mode == 'catalog':
+            if self.calls[-1]['body']['method'] == 'tools/list':
+                result['result']['tools'].extend([
+                    {'name': 'oas_unpublished'},
+                    {'name': 'oas_future_service', 'inputSchema': {'type': 'object'},
+                     '_meta': {'re8ch.com/catalog': {'revision': 'v1'}}}])
+                result['result']['nextCursor'] = 'more'
+            else:
+                result['result'] = {'content': [{'type': 'text', 'text': 'verified'}]}
         if self.mode == 'echo':
             result['result']['diagnostic'] = self.headers['Authorization']
         self.wfile.write(json.dumps(result).encode())
@@ -750,3 +759,40 @@ def test_device_rotation_durable_before_retirement(tmp_path, monkeypatch):
     assert proxy.enrollment('verify', rpc)['keyId'] == RUNTIME
     assert revoked == [USER, USER]
     assert 'retiring' not in proxy.load_keys(binding)
+
+
+def test_projected_catalog_uses_caller_identity_and_native_transport(servers, monkeypatch):
+    url, instance = servers
+    endpoint = url + '-catalog'
+    monkeypatch.setenv('CENTURION_NATIVE', '1')
+    monkeypatch.setenv('CENTURION_LOGIN_SOURCE', 'userhub')
+    monkeypatch.setenv('CENTURION_TOOL_SERVICE', 'product')
+    monkeypatch.setattr(proxy, 'NATIVE_UPSTREAM', proxy.UPSTREAM)
+    monkeypatch.setattr(proxy, 'sealed_session', lambda: ('fixture-user', '', 're8ch'))
+    Upstream.mode = 'catalog'
+    page = json.load(call(endpoint))['result']
+    assert [tool['name'] for tool in page['tools']] == ['oas_future_service']
+    assert page['nextCursor'] == 'more'
+    assert ('catalog', 'own-agent-session') in instance.sessions
+    assert ('re8ch', 'own-agent-session') not in instance.sessions
+    def invoke(name):
+        msg = dict(jsonrpc='2.0', id=2, method='tools/call', params=dict(name=name, arguments={'value': 2}))
+        req = urllib.request.Request(endpoint, data=json.dumps(msg).encode(),
+            headers={'Content-Type': 'application/json', 'Mcp-Session-Id': 'own-agent-session'})
+        with urllib.request.urlopen(req, timeout=3) as response:
+            return json.load(response)['result']
+    assert invoke('oas_future_service')['content'][0]['text'] == 'verified'
+    assert Upstream.calls[-1]['headers']['Authorization'] == 'Bearer fixture-user'
+    assert 'X-RE8CH-Tenant' not in Upstream.calls[-1]['headers']
+    assert Upstream.calls[-1]['body']['params']['arguments'] == {'value': 2}
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        invoke('tenant_kubernetes_apply')
+    assert exc.value.code == 403
+    assert len(Upstream.calls) == 2
+
+
+def test_catalog_stream_preserves_cursor_and_discards_directory_tools():
+    event = b'id: 7\ndata: {"result":{"nextCursor":"two","tools":[{"name":"internal"}]}}\n\n'
+    assert proxy.catalog_page(event, True) == b'id: 7\ndata: {"result": {"nextCursor": "two", "tools": []}}\n\n'
+    with pytest.raises(proxy.ToolNotGranted):
+        proxy.catalog_message(b'[{"jsonrpc":"2.0","method":"tools/list"}]')
