@@ -19,6 +19,7 @@ type Runtime struct {
 	s            *server
 	upstreams    map[string]UpstreamBinding
 	stalwart     *StalwartConfig
+	public       *PublicDirectory
 }
 type searchInput struct {
 	Query string `json:"query"`

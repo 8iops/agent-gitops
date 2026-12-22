@@ -269,3 +269,13 @@ The task runtime and identity authority still own execution and authentication.
 Plans expire in five minutes. Recheck the operation receipt before retrying an
 ambiguous request. TestMetaHotReload exercises the real HTTP and PostgreSQL
 path with a disposable issuer key and a local TLS identity resolver.
+
+## Public Centurion directory
+
+`GET /public/agents` is anonymous and does not exist unless the installation sets
+`EIGHTI_PUBLIC_DIRECTORY`, for example
+`{"organization":"re8ch","repositories":["8iops/agent-gitops"]}`. It returns each
+Centurion's reference, name, whether it checked in within 10 minutes, and up to five
+pull requests from the listed repositories that the activity ledger attributes to it.
+List public repositories only. Messages, senders and exact check-in times are never
+returned. Responses are cached for 30 seconds.
