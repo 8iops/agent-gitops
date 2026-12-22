@@ -3,9 +3,8 @@
 #
 # SIGN_IDENTITY  "Developer ID Application: ..." in the keychain. Without it the app
 #                gets an ad hoc signature, which runs only on the Mac that allows it.
-# NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER
-#                App Store Connect API key file and ids. With them the disk image is
-#                notarized and stapled.
+# NOTARY_PROFILE Name of a keychain profile made with `xcrun notarytool store-credentials`.
+#                With it the disk image is notarized and stapled.
 set -euo pipefail
 cd "$(dirname "$0")"
 version=${VERSION:-0.1.0} build=${BUILD_NUMBER:-1} identity=${SIGN_IDENTITY:--}
@@ -39,8 +38,8 @@ image="dist/8i-$version-arm64.dmg"
 hdiutil create -quiet -volname 8i -srcfolder dist/image -format UDZO "$image"
 rm -r dist/image
 if [ "$identity" != - ]; then codesign --force $stamp --sign "$identity" "$image"; fi
-if [ -n "${NOTARY_KEY:-}" ]; then
-  xcrun notarytool submit "$image" --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait --timeout 20m
+if [ -n "${NOTARY_PROFILE:-}" ]; then
+  xcrun notarytool submit "$image" --keychain-profile "$NOTARY_PROFILE" --wait --timeout 20m
   xcrun stapler staple "$image"
   xcrun stapler validate "$image"
   spctl --assess --type open --context context:primary-signature --verbose "$image"
