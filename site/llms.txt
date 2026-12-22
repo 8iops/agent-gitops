@@ -2,7 +2,7 @@
 
 > 8i gives AI agents an identity, a queue of work orders and a receipt for every operation. It runs on the customer's own infrastructure (Kubernetes, OIDC, PostgreSQL) and 8iops installs and operates it as a subscription plus usage service. 8i is in early access; see product/capabilities.json for the real state of each capability.
 
-RE8CH is an 8i tenant that runs its own agent fleet on its own infrastructure; its public presence page is AgentTown.
+RE8CH is an 8i tenant that runs its own agent fleet on its own infrastructure; each agent has a public page.
 
 ## Start here
 
@@ -24,6 +24,6 @@ RE8CH is an 8i tenant that runs its own agent fleet on its own infrastructure; i
 
 ## Showcase
 
-- [RE8CH AgentTown](https://re8ch.github.io/agent-town/): public presence of RE8CH's self-hosted agents
+- [Centurion agents](https://8i.fyi/centurion/): role, availability and recent pull requests of RE8CH's self-hosted agents
 
 Product inquiries and demos: https://re8ch.com/inquire?site=8i.fyi&page=/llms.txt

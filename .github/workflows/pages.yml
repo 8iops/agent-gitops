@@ -2,10 +2,10 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["journal/**", "site/**", "runtime/8i/cmd/8i/hive/**", "operations/agent-town/**", "modules/8i/components/**", "operations/modules/selection.py", "runtime/8i/openapi.json", "customers/**", "operations/customers/render_status.py", "api/tenant/**", "api/agent/**", "api/ownership.json", "docs/DOMAIN-OWNERSHIP.md", ".github/workflows/pages.yml"]
+    paths: ["journal/**", "site/**", "runtime/8i/cmd/8i/hive/**", "operations/centurion/**", "modules/8i/components/**", "operations/modules/selection.py", "runtime/8i/openapi.json", "customers/**", "operations/customers/render_status.py", "api/tenant/**", "api/agent/**", "api/ownership.json", "docs/DOMAIN-OWNERSHIP.md", ".github/workflows/pages.yml"]
   workflow_dispatch:
   workflow_run:
-    workflows: [customer-report, AgentTown task, agent-runtime-reconcile]
+    workflows: [customer-report, agent-runtime-reconcile]
     types: [requested, in_progress, completed]
     branches: [main]
   schedule:
@@ -49,10 +49,8 @@ jobs:
         run: |
           python3 -m pip install -r customers/requirements.txt
           python3 operations/customers/render_status.py site/customer-status
-      - name: Publish sanitized AgentTown task metadata
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 operations/agent-town/render_tasks.py site/agent-town/tasks.json
+      - name: Render public Centurion pages
+        run: python3 operations/centurion/render_pages.py site
       - name: Render public development journal
         run: python3 journal/journal.py site --refresh
 
