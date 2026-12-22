@@ -15,7 +15,7 @@ def test_catalog_runtime_has_independent_identity_and_database_contract():
     deployment = by_identity[("Deployment", "re8ch-catalog-runtime")]
     assert deployment["spec"]["strategy"] == {"type": "Recreate"}
     runtime = next(c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == "runtime")
-    assert runtime["image"] == "ghcr.io/re8ch/service-backend-catalog-runtime@sha256:43ce6ba503a8697daa6d5260de14d4553d87c043deb1619e74c7241d76bc851a"
+    assert runtime["image"] == "ghcr.io/re8ch/service-backend-catalog-runtime@sha256:7e1fd585714e5210a49674912737d0e1bccacb2eae118426a2b946f314c80c8e"
     assert deployment["spec"]["template"]["spec"]["serviceAccountName"] == "re8ch-catalog-runtime"
     assert deployment["spec"]["template"]["spec"]["imagePullSecrets"] == [{"name": "harbor-registry-pull"}]
     pod_spec = deployment["spec"]["template"]["spec"]
