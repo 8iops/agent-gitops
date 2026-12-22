@@ -232,7 +232,7 @@ spec:
         - secretRef:
             name: tenant-claim-internal-auth
             optional: false
-        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:28f63457244779186a8741d5b71896a5f7ac61ba6582fffe2219c4f3c1979d76
+        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:7e1b2a360345c88846760382750dcad8050516722752457d202b36a8c7ec7e80
         imagePullPolicy: IfNotPresent
         livenessProbe:
           httpGet:
