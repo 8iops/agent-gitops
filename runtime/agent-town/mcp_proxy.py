@@ -20,6 +20,7 @@ UPSTREAM = 'https://tools.service.re8ch.com/tenant-native/mcp'
 # The native ToolHive session adapter drops tenant assertions. The published
 # plugin endpoint sends them directly to tenant-api for every request.
 NATIVE_UPSTREAM = 'https://tools.service.re8ch.com/tenant-plugin/mcp'
+CATALOG_UPSTREAM = 'https://db-rw.re8ch.com/catalog/v1/mcp'
 PRODUCT_UPSTREAM = 'https://eighti.service.re8ch.com/mcp'
 EIGHTI_UPSTREAM = 'https://tools.service.re8ch.com/8iops/mcp'
 ISSUER = 'https://db-rw.re8ch.com/auth/v1'
@@ -691,32 +692,6 @@ def catalog_message(body):
     return message
 
 
-def catalog_page(raw, stream=False):
-    # tenant-mcp reserves oas_ for active Catalog OpenAPI projections.
-    lines = raw.splitlines() if stream else []
-    if stream:
-        data = [line[5:].lstrip() for line in lines if line.startswith(b"data:")]
-        if not data:
-            return raw
-        raw = b"\n".join(data)
-    try:
-        message = json.loads(raw)
-        result = message.get("result")
-        if isinstance(result, dict) and "tools" in result:
-            if not isinstance(result["tools"], list):
-                raise ValueError()
-            result["tools"] = [tool for tool in result["tools"]
-                               if tool["name"].startswith("oas_")
-                               and tool.get("_meta", {}).get("re8ch.com/catalog")]
-        encoded = json.dumps(message, allow_nan=False).encode()
-    except (AttributeError, ValueError, TypeError, KeyError) as exc:
-        raise ResponseBoundaryError("invalid Catalog response") from exc
-    if stream:
-        headers = [line for line in lines if line and not line.startswith(b"data:")]
-        return b"\n".join(headers + [b"data: " + encoded]) + b"\n\n"
-    return encoded
-
-
 class Proxy:
     def __init__(self):
         # Do not send a login token through an inherited HTTP proxy.
@@ -726,12 +701,14 @@ class Proxy:
             from controlled_endpoint import FixedHTTPSHandler
             handlers.append(FixedHTTPSHandler('tools.service.re8ch.com', endpoint_file))
         self.transport = urllib.request.build_opener(*handlers)
+        self.catalog_transport = (urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+                                  if endpoint_file else self.transport)
         self.endpoint_file = endpoint_file
         self.sessions = {}
         self.lock = threading.Lock()
 
     def request(self, method, body, headers, organization):
-        if self.endpoint_file:
+        if self.endpoint_file and organization != "catalog":
             from controlled_endpoint import lease
             lease(self.endpoint_file, 'tools.service.re8ch.com')
         access, refresh, scope = sealed_session()
@@ -781,6 +758,8 @@ class Proxy:
                 body = json.dumps(message, allow_nan=False).encode()
             accepted['Content-Type'] = 'application/json'
         upstream = NATIVE_UPSTREAM if native else UPSTREAM
+        if catalog:
+            upstream = CATALOG_UPSTREAM
         if org_tools and method == 'POST':
             for item in message if isinstance(message, list) else [message]:
                 if item['method'] == 'tools/call' and item['params'].get('name') not in (
@@ -799,7 +778,8 @@ class Proxy:
             upstream = PRODUCT_UPSTREAM if product else EIGHTI_UPSTREAM
         request = urllib.request.Request(upstream, data=body if method == 'POST' else None, headers=accepted, method=method)
         try:
-            response = self.transport.open(request, timeout=180)
+            transport = self.catalog_transport if catalog else self.transport
+            response = transport.open(request, timeout=180)
         except urllib.error.HTTPError as error:
             if session_id and error.code in (404, 410):
                 with self.lock:
@@ -878,8 +858,6 @@ def handler(proxy):
                     self.end_headers()
                     self.wfile.write(raw)
                     return
-                catalog_list = (organization == "catalog" and self.command == "POST"
-                                and catalog_message(body)["method"] == "tools/list")
                 response, secrets = proxy.request(self.command, body, self.headers, organization)
                 content_type = response.headers.get('Content-Type', 'application/json')
                 event_stream = content_type.split(';', 1)[0].strip().lower() == 'text/event-stream'
@@ -887,8 +865,6 @@ def handler(proxy):
                 if not event_stream:
                     try:
                         prepared = response.read(MAX_RESPONSE + 1)
-                        if catalog_list and 0 < len(prepared) <= MAX_RESPONSE:
-                            prepared = catalog_page(prepared)
                         if len(prepared) > MAX_RESPONSE:
                             raise ResponseBoundaryError('MCP response exceeds boundary')
                     finally:
@@ -941,7 +917,7 @@ def handler(proxy):
                     if len(event) > MAX_RESPONSE:
                         raise ResponseBoundaryError('MCP event exceeds boundary')
                     if line in (b'\n', b'\r\n'):
-                        raw = catalog_page(bytes(event), True) if catalog_list else bytes(event)
+                        raw = bytes(event)
                         for secret in secrets:
                             raw = raw.replace(secret, b'[credential withheld]')
                         self.wfile.write(raw)
