@@ -115,3 +115,12 @@ def test_public_directory_only_links_the_public_product_repository():
  env=objects[1]['spec']['template']['spec']['containers'][0]['env']
  value,=[e['value'] for e in env if e['name']=='EIGHTI_PUBLIC_DIRECTORY']
  assert json.loads(value)=={'organization':'re8ch','repositories':['8iops/agent-gitops']}
+
+
+def test_local_nodes_use_only_the_public_identity_endpoints():
+ import json
+ m=module()
+ objects,_=m.render('ghcr.io/8iops/8i-runtime@sha256:'+'a'*64,'b'*40)
+ env=objects[1]['spec']['template']['spec']['containers'][0]['env']
+ value,=[e['value'] for e in env if e['name']=='EIGHTI_NODE_AUTHORITY']
+ assert json.loads(value)=={'endpoint':'https://api.re8ch.com/auth/v2/node','rpc':'https://db-rw.re8ch.com/identity/rest/v1/rpc'}
