@@ -1,5 +1,4 @@
 """Single-runtime delivery boundary for the managed Exposure controller fix."""
-import copy
 import hashlib
 import json
 from pathlib import Path
@@ -21,11 +20,15 @@ def test_exact_controller_limits_changes_to_approved_image_env_and_scoped_tls_li
     deployment, = docs(f"releases/{RID}/tenant-control-controller.yaml")
     assert (deployment["apiVersion"], deployment["kind"], deployment["metadata"]) == (
         "apps/v1", "Deployment", {"name": "tenant-control-controller", "namespace": "tenant-infrastructure"})
-    old, = docs("releases/agent-runtime-exact-tenant-api-manager/tenant-control-controller.yaml")
-    expected = copy.deepcopy(old)
+    expected = next(x for x in docs("clusters/re8ch/tenant-runtime-authority-resources.yaml")
+                    if x["kind"] == "Deployment" and x["metadata"]["name"] == "tenant-control-controller")
     container = expected["spec"]["template"]["spec"]["containers"][0]
     container["image"] = IMAGE
-    next(x for x in container["env"] if x["name"] == "SENTRY_RELEASE")["value"] = "tenant-control@" + SOURCE
+    sentry = [e for e in deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+              if e["name"].startswith("SENTRY_")]
+    assert {e["name"] for e in sentry} == {"SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_RELEASE"}
+    assert next(e for e in sentry if e["name"] == "SENTRY_RELEASE")["value"] == "tenant-control@" + SOURCE
+    container["env"][:0] = sentry
     container["env"] = [
         {"name": "KUBERNETES_SERVICE_HOST", "valueFrom": {"fieldRef": {"apiVersion": "v1", "fieldPath": "status.hostIP"}}},
         {"name": "KUBERNETES_SERVICE_PORT", "value": "6443"},
@@ -75,9 +78,8 @@ def test_generated_domain_excludes_only_controller_and_keeps_other_objects():
     assert len(added) == 2
     remaining = [x for x in remaining if (x['apiVersion'],x['kind'],x['metadata']['namespace'],x['metadata']['name']) not in added_ids]
     assert not any(x["kind"] == "Deployment" and x["metadata"]["name"] == "tenant-control-controller" for x in remaining)
-    # Reconstruct the prior policy projection after its exact-release transfer.
-    policy, = docs("releases/agent-runtime-exact-tenant-api-manager/tenant-api-network-policy.yaml")
-    policy["spec"]["ingress"].pop()  # Only the dedicated worker allowance is new.
+    policy = next(x for x in docs("clusters/re8ch/tenant-runtime-authority-resources.yaml")
+                  if x["kind"] == "NetworkPolicy" and x["metadata"]["name"] == "tenant-api")
     route, = docs("releases/agent-runtime-exact-agent-custody-route/resources.yaml")
     # Remove only the post-handoff independent enrollment selector.
     independent, legacy = route["spec"]["rules"]
@@ -117,11 +119,6 @@ def test_bootstrap_access_adds_only_named_state_and_existing_deployment():
 
 
 def test_old_exact_release_cannot_render_or_schedule_another_controller_writer():
-    old, = docs("releases/agent-runtime-exact-tenant-api-manager/kustomization.yaml")
-    assert old["resources"] == ["tenant-api.yaml", "tenant-platform-state.yaml", "tenant-native-mcp.yaml", "tenant-api-network-policy.yaml"]
-    for path in old["resources"]:
-        assert not any(x.get("kind") == "Deployment" and x["metadata"]["name"] == "tenant-control-controller"
-                       for x in docs("releases/agent-runtime-exact-tenant-api-manager/" + path))
     assert not (ROOT / "contracts/agent-runtime-exact-tenant-api.yaml").exists()
     scheduled, = docs("operations/releases/scheduled-reconcile.yaml")
     assert "agent-runtime-exact-tenant-api" not in scheduled["spec"]["releases"]

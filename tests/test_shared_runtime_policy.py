@@ -122,3 +122,17 @@ def test_removing_exact_reservation_does_not_restore_shared_deployment_to_domain
     item = {"apiVersion": "apps/v1", "kind": "Deployment",
             "metadata": {"name": "tenant-api", "namespace": "tenant-infrastructure"}}
     assert classify(item, set()) == "legacy-shared-runtime-frozen"
+
+
+@pytest.mark.parametrize("version,kind,name", [
+    ("apps/v1", "Deployment", "tenant-api"),
+    ("v1", "PersistentVolumeClaim", "tenant-platform-state"),
+    ("networking.k8s.io/v1", "NetworkPolicy", "tenant-api"),
+])
+def test_retired_objects_stay_out_of_domain_and_replay(version, kind, name):
+    from compile_domain import classify
+    obj = {"apiVersion": version, "kind": kind,
+           "metadata": {"namespace": "tenant-infrastructure", "name": name}}
+    assert classify(obj, set()) == "legacy-shared-runtime-frozen"
+    with pytest.raises(ValueError, match="legacy shared tenant-api delivery is frozen"):
+        require_payload_allowed([obj])

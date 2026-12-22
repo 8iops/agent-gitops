@@ -33,7 +33,6 @@
       "exact-doubao-auth",
       "exact-pg-re8ch-admin-ingress",
       "exact-pg-re8ch-mcp",
-      "exact-tenant-api-manager",
       "exact-tenant-control-controller",
       "exact-tenant-provider-reconciler",
       "tenant-crd-authority",

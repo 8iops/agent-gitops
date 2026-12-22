@@ -19,7 +19,6 @@
       ],
       "apiProjection": "api/agent",
       "currentContracts": [
-        "contracts/agent-runtime-exact-tenant-api-manager.yaml",
         "contracts/agent-runtime-exact-catalog-runtime-manager.yaml"
       ],
       "dependencies": [
@@ -75,9 +74,7 @@
         "platform/apps/tenant-mcp"
       ],
       "apiProjection": "api/tenant",
-      "currentContracts": [
-        "contracts/agent-runtime-exact-tenant-api-manager.yaml"
-      ],
+      "currentContracts": [],
       "dependencies": [
         "identity",
         "pg-billing",
