@@ -1,0 +1,125 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: workload-executor
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: workload-executor
+spec:
+  selector: {app: workload-executor}
+  ports:
+  - {name: http, port: 80, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: workload-executor
+spec:
+  podSelector:
+    matchLabels: {app: workload-executor}
+  policyTypes: [Ingress, Egress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: payments}
+      podSelector:
+        matchLabels: {app.kubernetes.io/name: re8ch-catalog}
+    ports:
+    - {protocol: TCP, port: 19448}
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: kube-system}
+      podSelector:
+        matchLabels: {app.kubernetes.io/name: advanced-fabric-doh}
+    ports:
+    - {protocol: UDP, port: 53}
+    - {protocol: TCP, port: 53}
+  - to:
+    - podSelector:
+        matchLabels: {app: tenant-control-controller}
+    ports:
+    - {protocol: TCP, port: 19447}
+  - to:
+    - podSelector:
+        matchLabels: {app: harbor-supply-chain}
+    ports:
+    - {protocol: TCP, port: 8080}
+  - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: supabase-identity}
+      podSelector:
+        matchLabels: {app.kubernetes.io/component: auth}
+    ports:
+    - {protocol: TCP, port: 9999}
+  - ports:
+    - {protocol: TCP, port: 6443}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workload-executor
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: workload-executor}
+  template:
+    metadata:
+      labels: {app: workload-executor, tenant-runtime: "true"}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: r640}
+      dnsPolicy: None
+      dnsConfig:
+        nameservers: [10.43.0.53]
+        searches: [tenant-infrastructure.svc.cluster.local, svc.cluster.local, cluster.local]
+        options:
+        - {name: ndots, value: "5"}
+      serviceAccountName: workload-executor
+      automountServiceAccountToken: true
+      imagePullSecrets: [{name: harbor-registry-pull}]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: executor
+        image: registry.re8ch.com/image/re8ch-workload-executor@sha256:08d50f86ad08dfb9736514de20a670e2a24b03fa464f7f0846891412913a2fcc
+        ports:
+        - {name: http, containerPort: 19448}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        env:
+        - name: TENANT_CLAIM_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef: {name: tenant-claim-internal-auth, key: TENANT_CLAIM_SERVICE_TOKEN}
+        - name: HARBOR_SUPPLY_CHAIN_TOKEN
+          valueFrom:
+            secretKeyRef: {name: tenant-registry-supply-chain, key: HARBOR_SUPPLY_CHAIN_TOKEN}
+        - {name: TENANT_CONTROL_URL, value: "http://tenant-control-controller.tenant-infrastructure.svc"}
+        - {name: HARBOR_SUPPLY_CHAIN_URL, value: "http://harbor-supply-chain.tenant-infrastructure.svc"}
+        - {name: SUPABASE_USER_URL, value: "http://supabase-identity-auth.supabase-identity.svc:9999/user"}
+        - name: KUBERNETES_SERVICE_HOST
+          valueFrom:
+            fieldRef: {apiVersion: v1, fieldPath: status.hostIP}
+        - {name: KUBERNETES_SERVICE_PORT, value: "6443"}
+        - {name: KUBERNETES_SERVICE_PORT_HTTPS, value: "6443"}
+        readinessProbe:
+          httpGet: {path: /readyz, port: http}
+          periodSeconds: 5
+        livenessProbe:
+          httpGet: {path: /livez, port: http}
+          periodSeconds: 15
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 500m, memory: 256Mi}
+        volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes:
+      - name: tmp
+        emptyDir: {sizeLimit: 64Mi}
