@@ -232,7 +232,7 @@ spec:
         - secretRef:
             name: tenant-claim-internal-auth
             optional: false
-        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:f2ef469983960a3b0f1c3ee0c20c588c468e458615f4e14baa75c26f84b63e46
+        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:1da4342deb504c51454b564f9dc64945010f41516f1d8c2162ff350331a13bb8
         imagePullPolicy: IfNotPresent
         livenessProbe:
           httpGet:
@@ -623,6 +623,13 @@ metadata:
   namespace: tenant-infrastructure
 spec:
   ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: workload-executor
+    ports:
+    - port: 8080
+      protocol: TCP
   - from:
     - podSelector:
         matchLabels:

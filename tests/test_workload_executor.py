@@ -32,3 +32,27 @@ def test_executor_is_private_and_isolated():
     for rule in role["rules"]:
         assert rule["resourceNames"] == (["ssa-state-" + RELEASE] if "configmaps" in rule["resources"] else ["workload-executor"])
         assert set(rule["verbs"]) <= {"get", "patch", "update"}
+
+
+def test_database_access_uses_provider_audience_and_private_pod_pair():
+    def resource(release, kind, name):
+        docs = yaml.safe_load_all(subprocess.check_output(
+            ["kubectl", "kustomize", "releases/" + release], cwd=ROOT))
+        [obj] = [item for item in docs if item["kind"] == kind and item["metadata"]["name"] == name]
+        assert obj["metadata"]["namespace"] == "tenant-infrastructure"
+        return obj["spec"]
+
+    pod = resource(RELEASE, "Deployment", "workload-executor")["template"]["spec"]
+    mount, = [m for m in pod["containers"][0]["volumeMounts"] if m["name"] == "provider-identity"]
+    assert mount["readOnly"] and mount["mountPath"] == "/var/run/secrets/biziops-postgresql-provider"
+    volume, = [v for v in pod["volumes"] if v["name"] == mount["name"]]
+    assert volume["projected"]["sources"] == [{"serviceAccountToken": {
+        "audience": "biziops-postgresql-provider", "expirationSeconds": 600, "path": "token"}}]
+    port = [{"protocol": "TCP", "port": 8080}]
+    for release, name, direction, key, peer in (
+        (RELEASE, "workload-executor", "egress", "to", "postgresql-provider"),
+        ("agent-runtime-domain-tenant-infrastructure", "postgresql-provider", "ingress", "from", "workload-executor"),
+    ):
+        policy = resource(release, "NetworkPolicy", name)
+        assert policy["podSelector"] == {"matchLabels": {"app": name}}
+        assert {key: [{"podSelector": {"matchLabels": {"app": peer}}}], "ports": port} in policy[direction]

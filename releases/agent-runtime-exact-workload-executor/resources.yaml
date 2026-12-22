@@ -31,6 +31,11 @@ spec:
     - {protocol: TCP, port: 19448}
   egress:
   - to:
+    - podSelector:
+        matchLabels: {app: postgresql-provider}
+    ports:
+    - {protocol: TCP, port: 8080}
+  - to:
     - namespaceSelector:
         matchLabels: {kubernetes.io/metadata.name: kube-system}
       podSelector:
@@ -86,9 +91,25 @@ spec:
         runAsGroup: 65532
         fsGroup: 65532
         seccompProfile: {type: RuntimeDefault}
+      volumes:
+      - name: tmp
+        emptyDir: {sizeLimit: 64Mi}
+      - name: provider-identity
+        projected:
+          defaultMode: 288
+          sources:
+          - serviceAccountToken:
+              audience: biziops-postgresql-provider
+              expirationSeconds: 600
+              path: token
       containers:
       - name: executor
-        image: registry.re8ch.com/image/re8ch-workload-executor@sha256:5e039217c0998595c41e6c7f29dfcc4ba6d138cfda407b004ec071d885d02900
+        volumeMounts:
+        - {name: tmp, mountPath: /tmp}
+        - name: provider-identity
+          mountPath: /var/run/secrets/biziops-postgresql-provider
+          readOnly: true
+        image: registry.re8ch.com/image/re8ch-workload-executor@sha256:0736522ca4c735c94f37a5ceea6efeffdffd688f1d84a97bf74950f24423a6f9
         ports:
         - {name: http, containerPort: 19448}
         securityContext:
@@ -119,7 +140,3 @@ spec:
         resources:
           requests: {cpu: 50m, memory: 64Mi}
           limits: {cpu: 500m, memory: 256Mi}
-        volumeMounts: [{name: tmp, mountPath: /tmp}]
-      volumes:
-      - name: tmp
-        emptyDir: {sizeLimit: 64Mi}
