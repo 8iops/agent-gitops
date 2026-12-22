@@ -592,7 +592,12 @@ impl Node {
         } else {
             outcome.state
         };
-        show(&task, state, &outcome.reply);
+        let shown = if outcome.detail.is_empty() {
+            &outcome.reply
+        } else {
+            &outcome.detail
+        };
+        show(&task, state, shown);
     }
 }
 

@@ -49,6 +49,8 @@ pub struct Outcome {
     pub reply: String,
     pub steps: Vec<Step>,
     pub session: Option<String>,
+    /// What the CLI printed when it failed. Shown on this computer and never uploaded.
+    pub detail: String,
 }
 
 /// An app started from the Finder gets a short PATH, so ask the login shell as well.
@@ -416,6 +418,7 @@ pub async fn run(
         reply,
         steps: reader.steps,
         session: reader.session,
+        detail: String::new(),
     };
     let spawned = Command::new(&agent.path)
         .args(arguments(agent.id, folder, session, &prompt))
@@ -440,10 +443,15 @@ pub async fn run(
         }
     });
     let mut stderr = child.stderr.take().expect("piped");
-    // Drain stderr so the CLI never blocks on it. It can hold local paths, so it is not kept.
-    tokio::spawn(async move {
-        let mut sink = [0u8; 4096];
-        while matches!(stderr.read(&mut sink).await, Ok(n) if n > 0) {}
+    // Drain stderr so the CLI never blocks on it, and keep the end for the person here.
+    let printed = tokio::spawn(async move {
+        let (mut chunk, mut tail) = ([0u8; 4096], vec![]);
+        while let Ok(n @ 1..) = stderr.read(&mut chunk).await {
+            tail.extend_from_slice(&chunk[..n]);
+            let extra = tail.len().saturating_sub(1500);
+            tail.drain(..extra);
+        }
+        String::from_utf8_lossy(&tail).trim().to_string()
     });
     let mut lines = BufReader::new(child.stdout.take().expect("piped")).lines();
     let deadline = tokio::time::sleep(LIMIT);
@@ -494,8 +502,17 @@ pub async fn run(
         }
         _ => {
             let why = reader.error.take().filter(|e| !e.is_empty());
-            let reply = why.unwrap_or_else(|| "本机的 CLI 没有正常结束，也没有给出原因。".into());
-            outcome("failed", reply, reader)
+            let detail = match timeout(Duration::from_secs(1), printed).await {
+                Ok(Ok(text)) if why.is_none() => text,
+                _ => String::new(),
+            };
+            let reply = why.unwrap_or_else(|| {
+                "本机的 CLI 没有正常结束，可能还没有登录。原因显示在那台电脑的 8i 里。".into()
+            });
+            Outcome {
+                detail,
+                ..outcome("failed", reply, reader)
+            }
         }
     }
 }

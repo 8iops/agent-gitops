@@ -70,6 +70,7 @@ echo '{"type":"system","subtype":"init","session_id":"s-1"}'
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"Bash","input":{"command":"secret"}}]}}'
 echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]}}'
 case "$prompt" in
+  broken*) echo "Not logged in at $HOME" >&2; exit 1;;
   slow*) sleep 300 & echo $! > "$HOME/child"; wait;;
   server*) sleep 300 & echo $! > "$HOME/child";;
 esac
@@ -217,6 +218,18 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
         .await;
     assert!(starts().contains("--resume s-1 :: server"));
     assert!(!alive(home));
+
+    // Why a CLI failed can name local paths, so only this computer shows it.
+    cloud
+        .lock()
+        .unwrap()
+        .tasks
+        .push(task("t6", "broken", "received"));
+    let failed = app
+        .until(json!({"event":"task","taskRef":"t6","state":"failed"}))
+        .await;
+    assert!(failed["reply"].as_str().unwrap().contains("Not logged in"));
+    assert!(!last("t6").to_string().contains("Not logged in"));
 
     // Cancelling in Hive stops the CLI and everything it started.
     cloud
