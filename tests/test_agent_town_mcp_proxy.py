@@ -677,3 +677,38 @@ def test_personal_catalog_lifecycle(monkeypatch):
     for invalid in (shared.replace(personal, "other"), shared.split("@")[0]+":latest"):
         with pytest.raises(proxy.BoundaryError):
             call("rollback", namespace="ns", expectedImage=invalid)
+
+
+def test_catalog_public_revision_and_endpoint_are_bound():
+    import hashlib
+    tenant = "personal-00000000-0000-4000-8000-000000000001"
+    ref = tenant + "/eclipse/eclipse-thread.v1"
+    name = "catalog-" + hashlib.sha256(ref.encode()).hexdigest()[:24]
+    label = tenant + "-" + name
+    endpoint = "https://" + label[:54].rstrip("-") + "-" + hashlib.sha256(label.encode()).hexdigest()[:8] + ".apps.re8ch.com"
+    image = "workload-images.service.re8ch.com/re8ch/workloads/" + ref + "@sha256:" + "2"*64
+    args = dict(slug="thread",scope="personal",action="expose",namespace="tenant-default",expectedImage=image)
+    result = dict(serviceRef=ref, namespace="tenant-default", ready=True, applied=True,
+                  endpoint=endpoint, name=name, revision=dict(image=image))
+    def call(url, body):
+        assert url=="https://db-rw.re8ch.com/catalog/v1/workloads/expose"
+        assert body==dict(namespace="tenant-default",expectedImage=image,serviceRef=ref)
+        return result
+    assert proxy.catalog_lifecycle(call,ref,args)["endpoint"]==endpoint
+    for change in (dict(name="foreign"),dict(endpoint="https://another.apps.re8ch.com"),
+                   dict(ready=False),dict(revision=dict(image="other")),dict(applied=False)):
+        with pytest.raises(proxy.BoundaryError):
+            proxy.catalog_lifecycle(lambda *_: dict(result,**change),ref,args)
+    with pytest.raises(proxy.BoundaryError):
+        proxy.catalog_lifecycle(call,ref,dict(args,runtime="managed"))
+
+
+def test_catalog_build_failure_redacts_arbitrary_detail():
+    ref="org/demo/app"
+    args=dict(action="build_status",operationId="op_"+"0"*32)
+    for detail in ("verify","unsafe"):
+        row=dict(serviceRef=ref,state="Failed",stage=detail,reason="RuntimeError",message="private")
+        reply=proxy.catalog_lifecycle(lambda *_: row,ref,args)
+        assert "private" not in json.dumps(reply) and "unsafe" not in json.dumps(reply)
+        assert reply["reason"]=="RuntimeError"
+        assert ("stage" in reply)==(detail=="verify")

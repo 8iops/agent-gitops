@@ -432,13 +432,14 @@ CATALOG_ACTIONS = {
     "update": {"namespace", "image", "port", "expectedImage"},
     "rollback": {"namespace", "expectedImage"},
     "status": {"namespace"},
+    "expose": {"namespace", "expectedImage"},
 }
 
 
 def catalog_lifecycle(call, ref, args):
     action = args.get("action")
     fields = CATALOG_ACTIONS.get(action)
-    if fields and "namespace" in fields and args.get("runtime") == "managed":
+    if action != "expose" and fields and "namespace" in fields and args.get("runtime") == "managed":
         fields = (fields - {"namespace"}) | {"runtime"}
         if action == "deploy":
             fields.add("ttlSeconds")
@@ -500,6 +501,25 @@ def catalog_lifecycle(call, ref, args):
     if isinstance(result.get("revision"), dict):
         reply["revision"] = {key: result["revision"][key] for key in ("image", "port")
                              if isinstance(result["revision"].get(key), (str, int))}
+    if action in ("build", "build_status") and result.get("state") == "Failed":
+        if result.get("stage") in ("supplier", "build", "push", "sign", "verify", "source"):
+            reply["stage"] = result["stage"]
+        if result.get("reason") in ("SourceAuthorizationRequired", "SourceRepositoryDenied",
+                "SourceRevisionNotFound", "BuildExecutionFailed", "BuildDigestMissing", "BuildNetworkUnavailable",
+                "BuildRegistryAuthorizationDenied", "BuildSandboxDenied", "BuildStepFailed", "BuildTimeout",
+                "ValueError", "HTTPError", "RuntimeError", "CalledProcessError", "PermissionError", "OSError"):
+            reply["reason"] = result["reason"]
+    if action == "expose":
+        name = "catalog-" + hashlib.sha256(ref.encode()).hexdigest()[:24]
+        label = ref.split("/", 1)[0] + "-" + name
+        if len(label) > 63:
+            label = label[:54].rstrip("-") + "-" + hashlib.sha256(label.encode()).hexdigest()[:8]
+        endpoint = "https://" + label + ".apps.re8ch.com"
+        if (result.get("name") != name or result.get("ready") is not True or result.get("applied") is not True
+                or reply.get("revision", {}).get("image") != body["expectedImage"]
+                or result.get("endpoint") != endpoint):
+            raise BoundaryError("exposure not confirmed for service revision")
+        reply.update(endpoint=endpoint, applied=True)
     if action == "status" and isinstance(result.get("endpoint"), str):
         endpoint = urllib.parse.urlsplit(result["endpoint"])
         if (endpoint.scheme == "https" and endpoint.hostname and endpoint.hostname.endswith(".apps.re8ch.com")
@@ -608,7 +628,7 @@ def userhub_message(transport, body):
                      "request", "resubmit", "verify", "revoke_pending", "revoke_active"]}}, required=["action"])),
             dict(name="catalog_lifecycle", description="Use your own slug in your active personal organization. runtime discovers tools and namespaces. registry prepares the image registry until ready. " +
                  "; ".join(action + " requires " + ", ".join(sorted(fields)) for action, fields in CATALOG_ACTIONS.items()) +
-                 ". For managed workloads replace namespace with runtime=managed and include ttlSeconds=3600 on deploy only. "
+                 ". expose publishes a ready native service only on explicit request. Verify the returned HTTPS URL independently. For managed workloads replace namespace with runtime=managed and include ttlSeconds=3600 on deploy only. "
                  "files is a map of relative paths to inline UTF-8 source. Pin image digests and check status after each change.",
                  inputSchema=dict(empty, properties={
                     "action": {"type": "string", "enum": list(CATALOG_ACTIONS)},
@@ -619,7 +639,7 @@ def userhub_message(transport, body):
                     "port": {"type": "integer", "minimum": 1024, "maximum": 65535},
                     **{k: {"type": "string"} for k in ("slug", "image", "expectedImage", "operationId", "namespace")}
                  }, required=["slug", "action"])),
-            dict(name="catalog_register_draft", description="Register a paused service in a verified project without changing the account organization. Does not publish or deploy.",
+            dict(name="catalog_register_draft", description="Register or confirm an identical paused service in a verified project without changing the account organization. Does not publish or deploy.",
                  inputSchema=dict(empty, properties={"scope": {"type": "string", "enum": ["active", "re8ch", "personal"]},
                                                      "slug": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,28}[a-z0-9]$"}}, required=["slug"])),
             dict(name="eighti_inbox_count", description="Read my re8ch inbox and return count only.", inputSchema=empty)]}
