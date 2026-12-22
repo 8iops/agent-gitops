@@ -101,7 +101,8 @@ func hiveAssets(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/" || name == "" {
 		name = "index.html"
 	}
-	types := map[string]string{"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8", "portraits.json": "application/json"}
+	types := map[string]string{"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8", "portraits.json": "application/json",
+		"comb.js": "text/javascript; charset=utf-8", "three.module.min.js": "text/javascript; charset=utf-8", "three.core.min.js": "text/javascript; charset=utf-8", "THREE-LICENSE": "text/plain; charset=utf-8"}
 	typ, ok := types[name]
 	if !ok {
 		http.NotFound(w, r)
@@ -114,6 +115,10 @@ func hiveAssets(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", typ)
 	w.Header().Set("Cache-Control", "no-store")
+	if strings.HasPrefix(name, "three.") {
+		// 720 KB of vendored library; nothing in it is specific to a session.
+		w.Header().Set("Cache-Control", "public, max-age=604800")
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' https://brand-assets.re8ch.com; style-src 'self' 'unsafe-inline' https://brand-assets.re8ch.com; img-src 'self' data: https://brand-assets.re8ch.com; font-src 'self' https://brand-assets.re8ch.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")

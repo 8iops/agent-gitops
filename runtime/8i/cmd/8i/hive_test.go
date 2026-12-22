@@ -37,3 +37,18 @@ func TestHiveSessionIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestHiveAssetsServeEveryScript(t *testing.T) {
+	for name, cache := range map[string]string{"app.js": "no-store", "comb.js": "no-store", "three.module.min.js": "public, max-age=604800", "three.core.min.js": "public, max-age=604800"} {
+		w := httptest.NewRecorder()
+		hiveAssets(w, httptest.NewRequest("GET", "/hive/"+name, nil))
+		if w.Code != 200 || w.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || w.Header().Get("Cache-Control") != cache {
+			t.Fatalf("%s: %d %v", name, w.Code, w.Header())
+		}
+	}
+	w := httptest.NewRecorder()
+	hiveAssets(w, httptest.NewRequest("GET", "/hive/workspaces.json", nil))
+	if w.Code != 404 {
+		t.Fatal("unlisted asset served")
+	}
+}

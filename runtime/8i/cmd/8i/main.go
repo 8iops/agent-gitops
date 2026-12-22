@@ -82,6 +82,12 @@ func main() {
 			log.Fatal("invalid installation authority")
 		}
 	}
+	if value := os.Getenv("EIGHTI_PUBLIC_DIRECTORY"); value != "" {
+		var public eighti.PublicDirectory
+		if json.Unmarshal([]byte(value), &public) != nil || r.ConfigurePublicDirectory(public) != nil {
+			log.Fatal("invalid public directory")
+		}
+	}
 	addr := os.Getenv("EIGHTI_LISTEN")
 	if addr == "" {
 		addr = ":8080"

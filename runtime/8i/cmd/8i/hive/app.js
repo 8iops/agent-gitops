@@ -9,292 +9,634 @@ const el = (tag, cls, value) => {
 const origin = 'https://eighti.service.re8ch.com';
 const preview = location.hostname === '8i.fyi' || location.hostname === 'www.8i.fyi';
 // Keep the session on its first-party origin, including in Safari.
-if(preview)location.replace(origin+'/hive/');
-const entry = origin + '/login/hive?fresh=1';
-let workspace=history.state?.hiveWorkspace || '';
-function updateWorkspace(){
-  const nav=$('navigator'), fallback=$('workspace');
-  const orgs=data?.organizations || [];
-  const ready=typeof nav.setWorkspaceDirectory==='function';
-  if(ready)nav.setWorkspaceDirectory(data?{selected:data.organizationRef,organizations:orgs}:null);
-  fallback.hidden=!orgs.length||(ready&&!matchMedia('(max-width:740px)').matches);
-  fallback.replaceChildren(...orgs.map(o=>new Option(o.label||o.ref,o.ref,false,o.ref===data.organizationRef)));
+if (preview) location.replace(origin + '/hive/');
+
+// An idle agent checks in about every 5 minutes and one turn may take 500 seconds.
+const FRESH = 600000;
+const messageStates = {working:'处理中',deferred:'等待重试',queued:'已排队',received:'已收取',completed:'已回复'};
+const roles = {Coordinator:'协调',Research:'研究',Planning:'规划',Implementation:'实现',Review:'评审',Testing:'测试',Security:'安全',Release:'发布',Operations:'运维',Reporting:'汇报'};
+let workspace = history.state?.hiveWorkspace || '';
+let portraits = {}, data = null, directory = null, catalog = null;
+let members = [], selected = new Set(), multi = false, view = 'agents', tab = 'talk';
+let busy = false, sending = false, epoch = 0;
+const drafts = new Map();
+const touch = matchMedia('(pointer: coarse)'), wide = matchMedia('(min-width: 1200px)');
+
+const stamp = v => v ? new Date(v).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '—';
+const fullTime = t => new Date(t).toLocaleString('zh-CN',{hour12:false});
+const age = v => Date.now() - Date.parse(v);
+function ago(v) {
+  const minutes = Math.floor(age(v) / 60000);
+  return minutes < 1 ? '刚刚' : minutes < 60 ? minutes + ' 分钟前' : stamp(v);
 }
-function chooseWorkspace(ref){
-  if(!data?.organizations?.some(o=>o.ref===ref)||ref===data.organizationRef||sending)return;
-  if($('body').value&&!confirm('切换本页组织会清空未发送的草稿，继续吗？')){updateWorkspace();return}
-  workspace=ref;
-  history.replaceState({...history.state,hiveWorkspace:ref},'');
+
+// Membership comes from the inbox routes the server granted and the organization
+// directory. The page keeps no list of its own.
+function buildMembers() {
+  const listed = new Map((directory?.agents || []).map(a => [a.agentRef, a]));
+  members = data.routes.filter(r => r.routeRef === 'direct:' + r.agentRef).map(r => {
+    const entry = listed.get(r.agentRef);
+    listed.delete(r.agentRef);
+    return {ref:r.agentRef, name:entry?.displayName || r.label, role:entry?.roleTitle || '', avatar:entry?.avatarUrl, route:r, entry};
+  });
+  for (const a of listed.values()) members.push({ref:a.agentRef, name:a.displayName || a.agentRef, role:a.roleTitle || '', avatar:a.avatarUrl, entry:a});
+  for (const ref of selected) if (!member(ref)) selected.delete(ref);
+}
+const member = ref => members.find(m => m.ref === ref || m.route?.routeRef === ref);
+const enabled = m => !!m?.route && Date.parse(m.route.expiresAt) > Date.now();
+const messagesFor = m => m.route ? data.messages.filter(x => x.routeRef === m.route.routeRef) : [];
+const picked = () => [...selected].map(member);
+
+// Check-in, task and permission stay separate: one dot must not stand for all three.
+// The directory heartbeat is used only for agents without an inbox route.
+function checkin(m) {
+  if (!m.route) return m.entry.heartbeatAt ? (age(m.entry.heartbeatAt) < FRESH ? '目录心跳 ' : '目录心跳停在 ') + ago(m.entry.heartbeatAt) : '没有心跳记录';
+  if (!m.route.seenAt) return '从未签到';
+  return ago(m.route.seenAt) + (age(m.route.seenAt) < FRESH ? '签到' : '，之后没有签到');
+}
+function task(m) {
+  if (!m.route) return '无法查看';
+  const messages = messagesFor(m);
+  const open = messages.filter(x => x.state !== 'completed');
+  const active = open.find(x => x.state === 'working') || open.at(-1);
+  if (!active) return messages.length ? '你的任务都已回复' : '你还没有派发任务';
+  return messageStates[active.state] + (open.length > 1 ? '，共 ' + open.length + ' 项未完成' : '');
+}
+function status(m) {
+  const seen = m.route ? m.route.seenAt : m.entry.heartbeatAt;
+  const fresh = seen && age(seen) < FRESH;
+  if (fresh && messagesFor(m).some(x => x.state === 'working')) return ['work', '处理中'];
+  if (fresh) return ['on', m.route ? '可用' : '在线'];
+  // The directory heartbeat can stop while the agent runs, so it never proves an outage.
+  if (!m.route) return ['', '状态未知'];
+  return seen ? ['late', '失联'] : ['', '未签到'];
+}
+
+function face(m) {
+  const source = portraits[m.name] || (m.avatar?.startsWith('data:image/') ? m.avatar : '');
+  const node = el(source ? 'img' : 'span', 'face', source ? undefined : [...m.name][0]);
+  if (source) { node.src = source; node.alt = ''; } else node.setAttribute('aria-hidden', 'true');
+  return node;
+}
+// Agents deliver through GitHub, so surface those links instead of leaving them in prose.
+function githubLinks(text) {
+  const links = new Map();
+  for (const [url, repo, kind, number] of (text || '').matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(pull|issues)\/(\d+)/g)) {
+    links.set(repo + '#' + number, {url, kind: kind === 'pull' ? 'Pull Request' : 'Issue'});
+  }
+  return links;
+}
+function outputCard(links) {
+  const box = el('div', 'results');
+  for (const [label, {url, kind}] of links) {
+    const a = el('a');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener';
+    a.append(el('b', '', label), el('small', '', kind), el('span', '', '↗'));
+    box.append(a);
+  }
+  return box;
+}
+function renderOutputs(m) {
+  const box = $('outputs'), links = m ? githubLinks(messagesFor(m).map(x => x.reply).join('\n')) : new Map();
+  box.replaceChildren(links.size ? outputCard(links) : el('small', '', '回复里还没有 GitHub 链接'));
+}
+
+// Replies are untrusted text. Build nodes only, and link only https addresses.
+function inline(parent, text) {
+  let at = 0;
+  for (const match of text.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)|https:\/\/[^\s<>"'`，。；、）)]+/g)) {
+    parent.append(text.slice(at, match.index));
+    if (match[1]) parent.append(el('code', '', match[1]));
+    else if (match[2]) parent.append(el('strong', '', match[2]));
+    else {
+      const a = el('a', 'textLink', match[3] || match[0]);
+      a.href = match[4] || match[0]; a.target = '_blank'; a.rel = 'noopener';
+      parent.append(a);
+    }
+    at = match.index + match[0].length;
+  }
+  parent.append(text.slice(at));
+}
+function prose(text) {
+  const box = el('div', 'prose');
+  text.split(/^```[^\n]*\n([\s\S]*?)(?:^```[ \t]*$|$(?![\s\S]))/m).forEach((part, i) => {
+    if (i % 2) { box.append(el('pre', '', part.replace(/\n$/, ''))); return; }
+    let list = null;
+    for (const block of part.split('\n')) {
+      const item = block.match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.+)/), head = block.match(/^#{1,4}\s+(.+)/);
+      if (item) {
+        const tag = item[1] ? 'UL' : 'OL';
+        if (list?.tagName !== tag) { list = el(tag); if (item[2]) list.start = Number(item[2]); box.append(list); }
+        const row = el('li'); inline(row, item[3]); list.append(row);
+        continue;
+      }
+      if (!block.trim()) continue;
+      list = null;
+      const row = el(head ? 'h3' : 'p');
+      inline(row, head ? head[1] : block);
+      box.append(row);
+    }
+  });
+  return box;
+}
+function explain(parent, heading, text) {
+  const blank = el('div', 'empty');
+  blank.append(el('strong', '', heading), el('div', '', text));
+  parent.append(blank);
+  return blank;
+}
+
+function updateWorkspace() {
+  const nav = $('navigator'), fallback = $('workspace'), orgs = data?.organizations || [];
+  const ready = typeof nav.setWorkspaceDirectory === 'function';
+  if (ready) nav.setWorkspaceDirectory(data ? {selected:data.organizationRef,organizations:orgs} : null);
+  fallback.hidden = !orgs.length || (ready && !matchMedia('(max-width:820px)').matches);
+  fallback.replaceChildren(...orgs.map(o => new Option(o.label || o.ref, o.ref, false, o.ref === data.organizationRef)));
+}
+function chooseWorkspace(ref) {
+  if (!data?.organizations?.some(o => o.ref === ref) || ref === data.organizationRef || sending) return;
+  keepDraft();
+  if ([...drafts.values()].some(Boolean) && !confirm('切换本页组织会清空未发送的草稿，继续吗？')) { updateWorkspace(); return; }
+  workspace = ref;
+  history.replaceState({...history.state,hiveWorkspace:ref}, '', location.pathname);
   clear();
   refresh();
 }
-$('navigator').addEventListener('re8ch-workspace-change',e=>chooseWorkspace(e.detail.ref));
-$('workspace').onchange=e=>chooseWorkspace(e.target.value);
+$('navigator').addEventListener('re8ch-workspace-change', e => chooseWorkspace(e.detail.ref));
+$('workspace').onchange = e => chooseWorkspace(e.target.value);
 customElements.whenDefined('re8ch-navigator').then(updateWorkspace);
-matchMedia('(max-width:740px)').addEventListener('change',updateWorkspace);
-const roster = 'Aurora Eclipse Magnetar Nebula Pulsar Quasar Redshift Solaris Supernova Zenith'.split(' ');
-const states = {working:'处理中',deferred:'等待重试',queued:'已排队',received:'已确认收取',completed:'已回复'};
-const labels = {map:'Centurion',directory:'实时目录',catalog:'工具目录'};
-let portraits = {}, selected = new Set(['Aurora']), view = 'map', tab = 'talk', multi = false;
-let data = null, directory = null, catalog = null, busy = false, sending = false, failed = [], epoch = 0;
-const stamp = v => v ? new Date(v).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '—';
-const route = n => data?.routes.find(r => r.agentRef === 'centurion-'+n.toLowerCase() && r.routeRef === 'direct:'+r.agentRef);
-const enabled = n => data?.organizationRef === 're8ch' && Date.parse(route(n)?.expiresAt)>Date.now();
-const nameFor = ref => roster.find(n=>route(n)?.routeRef===ref);
-function icon(n,url) {
-  const img = el('img');
-  img.alt = '';
-  img.src = portraits[n] || (url?.startsWith('data:image/') ? url : portraits.Aurora);
-  return img;
+matchMedia('(max-width:820px)').addEventListener('change', updateWorkspace);
+
+// A draft belongs to its recipients, so changing agent never redirects it.
+const draftKey = () => [...selected].sort().join();
+function keepDraft() { drafts.set(draftKey(), $('body').value); }
+function select(change) {
+  keepDraft();
+  change();
+  $('body').value = drafts.get(draftKey()) || '';
+  $('notice').textContent = '';
 }
-function state(n){
-  const r=route(n);
-  if(!r)return '';
-  if(data.messages.some(m=>m.routeRef===r.routeRef && m.state==='working' && Date.now()-Date.parse(m.updatedAt)<600000))return 'work';
-  return Date.now()-Date.parse(r.seenAt)<420000 ? 'on' : '';
-}
-function dot(n) {
-  const d=el('i','dot '+state(n));
-  d.title = route(n)?.seenAt ? '最近签到 '+stamp(route(n).seenAt) : '尚无签到记录';
-  return d;
-}
-function choose(name,add) {
-  if(sending)return;
-  if(multi || add){
-    multi=true;
-    if(selected.has(name))selected.delete(name);else selected.add(name);
-  }else selected=new Set([name]);
-  $('notice').textContent='';
+function choose(ref) {
+  if (sending) return;
+  select(() => {
+    if (!multi) selected = new Set([ref]);
+    else if (!selected.delete(ref)) selected.add(ref);
+  });
+  if (!multi) { pane('detail'); if (tab === 'history') openHistory(); }
   render();
 }
-function build(){
-  for(const n of roster){
-    for(const group of ['roster','comb']){
-      const b=el('button', group==='comb'?'cell':'person');
-      b.dataset.name=n;
-      const inside=group==='comb'?el('span','inside'):b;
-      inside.append(icon(n),el(group==='comb'?'b':'span','',n),dot(n));
-      if(inside!==b)b.append(inside);
-      b.onclick=e=>choose(n,e.shiftKey||e.metaKey||e.ctrlKey);
-      $(group).append(b);
-    }
-  }
+function pane(name) {
+  $('agents').dataset.pane = name;
+  if (matchMedia('(max-width:820px)').matches) scrollTo(0, 0);
 }
-function render(){
-  $('multi').setAttribute('aria-pressed',multi);
-  $('multi').textContent=multi?'结束多选':'多选';
-  $('all').textContent=selected.size>1?'清空选择':'全选';
-  $('all').disabled=sending;
-  $('multi').disabled=sending;
+
+function render() {
   updateWorkspace();
-  $('login').hidden=!!data || typeof $('navigator').setWorkspaceDirectory==='function';
-  $('devices').hidden=!data?.deviceReview;
-  if(!data?.deviceReview && $('deviceReview').open)$('deviceReview').close();
-  $('logout').hidden=!data;
-  $('org').textContent=data?.organizationRef || 'Centurion';
-  $('stat').textContent=data ? roster.filter(enabled).length+' / 10 可发消息':'';
-  for(const b of document.querySelectorAll('[data-name]')){
-    const n=b.dataset.name;
-    b.classList.toggle('active',selected.has(n));
-    b.setAttribute('aria-pressed',selected.has(n));
-    b.querySelector('.dot').replaceWith(dot(n));
-  }
-  const n=[...selected][0];
-  $('openHistory').disabled=selected.size!==1||!enabled(n);
-  const topic=$('topic');topic.replaceChildren();
-  if(selected.size===1) topic.append(icon(n),el('span','',n),el('small','',!data?'未登录':!enabled(n)?'未获授权':state(n)==='work'?'处理中':state(n)==='on'?'已签到':'未确认'));
-  else topic.append(el('span','',selected.size?'群发 · '+selected.size+' 位':'选择成员'));
-  $('recipients').textContent=selected.size>1?[...selected].join(' · '):route(n||'')?.seenAt?'最近签到 '+stamp(route(n).seenAt):'';
-  $('body').disabled=!data || sending || !selected.size || ![...selected].every(enabled);
-  $('send').disabled=$('body').disabled || !$('body').value.trim();
-  $('send').textContent=sending?'发送中…':selected.size>1?'群发 ↑':'发送 ↑';
-  $('hint').textContent=$('body').disabled&&!sending?'仅限已授权的收件人':'⌘ / Ctrl + Enter';
-  renderFeed();
-  if(view!=='map')renderList();
+  $('welcome').hidden = !!data;
+  $('agents').hidden = !data || view !== 'agents';
+  $('catalog').hidden = !data || view !== 'catalog';
+  $('comb').hidden = !data || view !== 'comb';
+  if (!data || view !== 'comb') closeComb();
+  document.querySelectorAll('[data-view]').forEach(b => { b.disabled = !data; b.setAttribute('aria-pressed', b.dataset.view === view); });
+  $('devices').hidden = !data?.deviceReview;
+  if (!data?.deviceReview && $('deviceReview').open) $('deviceReview').close();
+  $('logout').hidden = !data;
+  if (!data) return;
+  if (view === 'catalog') return renderCatalog();
+  if (view === 'comb') return renderComb();
+  renderRoster();
+  renderDetail();
 }
-function explain(parent,heading,text,login=false){
-  const blank=el('div','empty');
-  if(parent===$('feed') && selected.size===1)blank.append(icon([...selected][0]));
-  blank.append(el('strong','',heading),el('div','',text));
-  if(login){const a=el('a','gold','通过 Re8ch 登录 ↗');a.href=entry;blank.append(a)}
-  parent.append(blank);
-}
-function renderFeed(){
-  const f=$('feed'), bottom=f.scrollHeight-f.scrollTop-f.clientHeight<36, old=f.scrollTop;
-  const key=tab+[...selected].join();
-  f.replaceChildren();
-  if(!data) return explain(f,'连接你的工作空间','通过 Re8ch Identity Federation 登录，查看实时目录、发起对话和追踪回复。',true);
-  if(data.organizationRef!=='re8ch'){
-    explain(f,'切换至 re8ch','你当前在 '+data.organizationRef+'。Centurion 的对话需要 re8ch 成员身份。');
-    if(data.organizations?.some(o=>o.ref==='re8ch')){
-      const button=el('button','gold','仅本页切换到 re8ch');
-      button.onclick=()=>chooseWorkspace('re8ch');
-      f.firstChild.append(button);
+function renderRoster() {
+  const routed = members.filter(m => m.route), focus = document.activeElement?.dataset?.ref;
+  $('org').textContent = data.organizationRef;
+  $('stat').textContent = routed.length ? routed.filter(m => ['on','work'].includes(status(m)[0])).length + ' / ' + routed.length + ' 可用' : '';
+  $('multi').setAttribute('aria-pressed', multi);
+  $('multi').textContent = multi ? '结束多选' : '选择多位';
+  $('multi').disabled = $('all').disabled = $('none').disabled = sending;
+  $('bulk').hidden = !multi;
+  $('compose').disabled = !selected.size;
+  const list = $('roster'), scroll = list.scrollTop, query = $('filter').value.trim().toLowerCase();
+  list.replaceChildren();
+  if (!routed.length && !query) {
+    const blank = explain(list, '这个组织没有你可派发的 agent', '请切换组织，或向组织管理员申请收件箱授权。');
+    for (const o of (data.organizations || []).filter(o => o.ref !== data.organizationRef)) {
+      const b = el('button', 'gold', '切换到 ' + (o.label || o.ref));
+      b.onclick = () => chooseWorkspace(o.ref);
+      blank.append(b);
     }
+  }
+  for (const [heading, group] of [['', routed], ['目录中的其他会话，不能派发', multi ? [] : members.filter(m => !m.route)]]) {
+    const shown = group.filter(m => [m.name, m.role, roles[m.role], m.ref, status(m)[1]].join(' ').toLowerCase().includes(query));
+    if (heading && shown.length) list.append(el('h2', '', heading));
+    for (const m of shown) {
+      const b = el('button', 'agent'), title = el('b', '', m.name), [cls, label] = status(m);
+      b.dataset.ref = m.ref;
+      b.setAttribute('aria-pressed', selected.has(m.ref));
+      b.disabled = sending || (multi && !enabled(m));
+      if (m.role) title.append(el('small', '', roles[m.role] || m.role));
+      const last = messagesFor(m).at(-1);
+      b.append(face(m), title, el('span', 'state ' + cls, label),
+        el('span', 'last', last ? messageStates[last.state] + ' · ' + (last.reply || last.body) : checkin(m)));
+      b.onclick = () => choose(m.ref);
+      list.append(b);
+      if (m.ref === focus) b.focus({preventScroll:true});
+    }
+  }
+  if (query && !list.children.length) explain(list, '没有匹配的 agent', '换一个名称、角色或状态。');
+  list.scrollTop = scroll;
+}
+function renderDetail() {
+  const group = picked(), m = group.length === 1 && !multi ? group[0] : null;
+  const who = $('who'), signals = $('signals');
+  who.replaceChildren(); signals.replaceChildren();
+  $('summary').hidden = $('tabs').hidden = $('toggleSummary').hidden = !m;
+  if (m) {
+    const title = el('div');
+    const [cls, label] = status(m);
+    title.append(el('h1', '', m.name), el('small', '', roles[m.role] || m.role));
+    who.append(face(m), title, el('span', 'state ' + cls, label));
+    const rows = [['签到', checkin(m)], ['任务', task(m)], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权'], ['标识', m.ref]];
+    for (const [k, v] of rows) { const box = el('div'); box.append(el('dt', '', k), el('dd', '', v)); signals.append(box); }
+  } else if (multi) {
+    const title = el('div');
+    title.append(el('h1', '', '发给 ' + group.length + ' 位'), el('small', '', group.map(x => x.name).join('、') || '在列表中选择收件人'));
+    who.append(title);
+  }
+  const showHistory = !!m && tab === 'history';
+  renderOutputs(m);
+  $('feed').hidden = showHistory;
+  $('history').hidden = !showHistory;
+  document.querySelectorAll('[data-tab]').forEach(b => {
+    b.setAttribute('aria-pressed', b.dataset.tab === tab);
+    b.disabled = b.dataset.tab === 'history' && !enabled(m);
+  });
+  const allowed = group.length > 0 && group.every(enabled);
+  $('body').disabled = sending || !allowed;
+  $('body').placeholder = !group.length ? '先选择 agent' : !allowed ? '没有派发权限' : m ? (messagesFor(m).length ? '继续向 ' : '向 ') + m.name + ' 提出要求' : '向所选 agent 提出同一要求';
+  $('recipient').textContent = m ? m.name : group.length ? group.length + ' 位收件人' : '';
+  $('hint').textContent = !allowed ? '' : touch.matches ? '约 5 分钟内收取' : '约 5 分钟内收取 · Shift + Enter 换行';
+  $('send').disabled = $('body').disabled || !$('body').value.trim();
+  $('send').setAttribute('aria-label', sending ? '发送中' : group.length > 1 ? '群发' : '发送');
+  growBody();
+  if (!showHistory) renderFeed(m, group);
+}
+function renderFeed(m, group) {
+  const f = $('feed'), key = draftKey(), old = f.scrollTop;
+  // Redrawing an unchanged thread would drop the reader's text selection.
+  const shown = JSON.stringify([key, multi, group.map(x => [x.ref, enabled(x), messagesFor(x), activity.get(x.ref)?.events.length, activity.get(x.ref)?.failed])]);
+  if (f.dataset.shown === shown && f.children.length) { if (m && enabled(m)) loadActivity(m); return; }
+  f.dataset.shown = shown;
+  const bottom = f.scrollHeight - f.scrollTop - f.clientHeight < 36;
+  f.replaceChildren();
+  if (!group.length) explain(f, '选择一个 agent', '查看它的签到、任务和回复。');
+  else if (m && !m.route) {
+    const blank = explain(f, '这个会话不接收任务', '它只在组织目录中登记了状态。');
+    const url = m.entry.publicWorkUrl;
+    if (url?.startsWith('https://github.com/') && age(m.entry.heartbeatAt) < FRESH) {
+      const a = el('a', 'publicWork', '查看公开工作 ↗');
+      a.href = url; a.target = '_blank'; a.rel = 'noopener';
+      blank.append(a);
+    }
+  } else {
+    const messages = group.flatMap(x => messagesFor(x).map(message => [x, message])).sort((a, b) => Date.parse(a[1].createdAt) - Date.parse(b[1].createdAt));
+    for (const [x, message] of messages) f.append(turn(x, message, !m));
+    if (!messages.length) explain(f, '还没有对话', 'Agent 约每 5 分钟检查一次收件箱。这里只显示你自己发出的消息和回复。');
+    if (m && enabled(m)) loadActivity(m);
+  }
+  f.scrollTop = bottom || f.dataset.key !== key ? f.scrollHeight : old;
+  f.dataset.key = key;
+}
+
+// Execution steps come from the agent's retained history and are joined to a message
+// by the event the server derived for it.
+const activity = new Map(), openTurns = new Set();
+async function loadActivity(m) {
+  const version = JSON.stringify(messagesFor(m).map(x => [x.messageRef, x.state, x.updatedAt]));
+  if (activity.get(m.ref)?.version === version) return;
+  const entry = {version, events: activity.get(m.ref)?.events || [], failed: false}, rev = epoch;
+  activity.set(m.ref, entry);
+  try {
+    const events = [];
+    let next = null;
+    // The newest 250 events cover the visible thread; the history tab has the rest.
+    for (let page = 0; page < 5; page++) {
+      const result = await api('history', {route:m.route.routeRef,...next});
+      if (rev !== epoch) return;
+      events.push(...result.events);
+      next = result.next;
+      if (!next) break;
+    }
+    entry.events = events;
+  } catch { entry.failed = true; entry.version = ''; }
+  if (rev === epoch && data && view === 'agents' && tab === 'talk') renderDetail();
+}
+function stepsFor(m, message) {
+  const events = activity.get(m.ref)?.events || [];
+  const id = events.find(e => e.kind === 'message' && e.data.messageRef === message.messageRef)?.event;
+  return id ? events.filter(e => e.event === id).sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.seq - b.seq) : [];
+}
+function took(ms) {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒';
+}
+const stepNames = {CommandExecution:'运行命令',McpToolCall:'调用工具',FileChange:'修改文件',WebSearch:'搜索网页',Plan:'更新计划'};
+function turn(m, message, named) {
+  const box = el('section', 'turn'), mine = el('div', 'bubble', message.body);
+  box.append(mine);
+  if (named) mine.before(el('small', 'to', '发给 ' + m.name));
+  const steps = stepsFor(m, message), tools = steps.filter(e => e.kind === 'tool');
+  const spent = steps.filter(e => e.kind === 'task_complete').reduce((n, e) => n + (e.data.duration_ms || 0), 0);
+  const waiting = {queued:'已排队，等待 ' + m.name + ' 收取',received:'已收取，等待开始',deferred:'等待重试',working:'正在处理'}[message.state];
+  const label = waiting || (spent ? '处理了 ' + took(spent) : '已处理');
+  const names = tools.length ? [] : message.tools || [];
+  const count = tools.length || names.length;
+  const line = label + (count ? ' · ' + count + ' 个步骤' : '') + (activity.get(m.ref)?.failed ? ' · 执行细节读取失败' : '');
+  if (count) {
+    const log = el('details', 'activity' + (message.state === 'working' ? ' live' : ''));
+    log.append(el('summary', '', line));
+    for (const {data:d} of tools) {
+      const row = el('div', 'step');
+      row.append(el('span', '', stepNames[d.type] || d.type || '步骤'));
+      const target = [d.server, d.tool].filter(Boolean).join(' · ');
+      if (target) row.append(el('code', '', target));
+      const failed = d.exitCode > 0 || /fail|error/i.test(d.status || '');
+      row.append(el('small', failed ? 'bad' : '', [failed ? '失败' + (d.exitCode > 0 ? '，退出码 ' + d.exitCode : '') : '', d.duration_ms != null ? took(d.duration_ms) : ''].filter(Boolean).join(' · ')));
+      log.append(row);
+    }
+    for (const name of names) { const row = el('div', 'step'); row.append(el('span', '', '调用工具'), el('code', '', name)); log.append(row); }
+    const id = m.ref + '/' + message.messageRef;
+    log.open = openTurns.has(id);
+    log.ontoggle = () => { if (log.open) openTurns.add(id); else openTurns.delete(id); };
+    box.append(log);
+  } else box.append(el('p', 'activity' + (message.state === 'working' ? ' live' : ''), line));
+  if (!message.reply) return box;
+  box.append(prose(message.reply));
+  const links = githubLinks(message.reply);
+  if (links.size) box.append(outputCard(links));
+  const foot = el('div', 'foot'), copy = el('button', '', '复制');
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(message.reply); copy.textContent = '已复制'; } catch { copy.textContent = '复制失败'; }
+    setTimeout(() => { copy.textContent = '复制'; }, 1500);
+  };
+  foot.append(copy, el('small', '', (named ? m.name + ' · ' : '') + stamp(message.updatedAt)));
+  box.append(foot);
+  return box;
+}
+
+// The comb view. A classifier decides which base a cell stands on, and a filter
+// decides whether its cover encloses the cell. Neither grants or removes access.
+let comb = null, combLoading = false, classify = 'duty', pass = 'all', cellRef = '';
+const duties = {Coordinator:'统筹',Planning:'统筹',Research:'统筹',Reporting:'统筹',Implementation:'交付',Testing:'交付',Review:'交付',Release:'保障',Security:'保障',Operations:'保障'};
+const openTasks = m => messagesFor(m).filter(x => x.state !== 'completed').length;
+const classifiers = {
+  duty: m => duties[m.role] || '其他',
+  state: m => status(m)[1],
+  access: m => enabled(m) ? '可派发' : m.route ? '授权已过期' : '没有授权',
+};
+const filters = {
+  all: () => true,
+  ready: m => enabled(m) && ['on','work'].includes(status(m)[0]),
+  open: m => openTasks(m) > 0,
+  attention: m => !!m.route && (!enabled(m) || !['on','work'].includes(status(m)[0]) || messagesFor(m).some(x => x.state === 'deferred')),
+};
+function closeComb() { comb?.dispose(); comb = null; }
+async function renderComb() {
+  document.querySelectorAll('[data-classify]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.classify === classify)));
+  document.querySelectorAll('[data-pass]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pass === pass)));
+  const shown = members.filter(m => m.route);
+  if (!member(cellRef)?.route) cellRef = '';
+  renderCell();
+  if (!shown.length) {
+    closeComb();
+    $('scene').replaceChildren();
+    explain($('scene'), '这个组织没有你可派发的 agent', '请切换组织，或向组织管理员申请收件箱授权。');
     return;
   }
-  if(!selected.size)return explain(f,'选择收件人','点击左侧成员或蜂格。');
-  if(![...selected].every(enabled))return explain(f,'当前组织没有完整发送权限','请检查 Re8ch 当前组织和收件箱授权。仅已授权成员可接收消息。');
-  const msgs=data.messages.filter(m=>selected.has(nameFor(m.routeRef)));
-  if(tab==='activity'){
-    const events=[];
-    for(const name of selected){
-      const r=route(name);
-      if(r?.seenAt)events.push([r.seenAt,name,'收件箱签到']);
-    }
-    for(const m of msgs){
-      const name=nameFor(m.routeRef);
-      events.push([m.createdAt,name,'消息已进入收件箱']);
-      if(m.updatedAt||m.ackedAt)events.push([m.updatedAt||m.ackedAt,name,[states[m.state],...(m.tools||[])].join(' · ')]);
-    }
-    for(const [time,name,title] of events.sort((a,b)=>Date.parse(a[0])-Date.parse(b[0]))){
-      const row=el('div','bubble'); row.append(el('small','',stamp(time)+' · '+name),document.createTextNode(title));f.append(row);
-    }
-    if(!events.length)explain(f,'等待首次签到','有消息或签到后会在这里显示。');
-  }else{
-    for(const m of msgs){
-      const name=nameFor(m.routeRef);
-      const b=el('div','bubble mine');
-      b.append(el('small','',stamp(m.createdAt)+' → '+name+' · '+(states[m.state]||m.state)),document.createTextNode(m.body));f.append(b);
-      if(m.reply){
-        const a=el('div','bubble');
-        a.append(el('small','',name+' · '+stamp(m.updatedAt)),document.createTextNode(m.reply));f.append(a);
-      }
-    }
-    if(!msgs.length)explain(f,'开始对话','点击「任务历史」查看已有的执行记录。每位成员约每 5 分钟检查一次收件箱。你发出的消息与回复只在自己的对话中显示。');
+  if (!comb) {
+    if (combLoading) return;
+    combLoading = true;
+    try {
+      const {mount} = await import('/hive/comb.js');
+      if (data && view === 'comb') comb = mount($('scene'), ref => { cellRef = ref; renderComb(); });
+    } catch {
+      $('scene').replaceChildren();
+      explain($('scene'), '这个浏览器无法显示 3D 蜂巢', '请在 Agent 视图中查看和派发，功能相同。');
+    } finally { combLoading = false; }
+    if (!comb) return;
+    return renderComb();
   }
-  f.scrollTop=bottom||f.dataset.key!==key ? f.scrollHeight : old;f.dataset.key=key;
+  const groups = new Map();
+  for (const m of shown) {
+    const key = classifiers[classify](m), [state, stateLabel] = status(m);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ref:m.ref,name:m.name,state,stateLabel,memory:messagesFor(m).length,open:openTasks(m) > 0,
+      linked:enabled(m),pass:filters[pass](m),active:m.ref === cellRef});
+  }
+  comb.update([...groups].map(([label, cells]) => ({label, cells})));
 }
-function renderList(){
-  const list=$('records');list.replaceChildren();
-  if(!data)return explain(list,'登录后查看'+labels[view],'目录按当前组织的访问权限加载。',true);
-  const items=view==='catalog'?catalog?.items:directory?.agents;
-  if(!items)return explain(list,'目录暂不可用','请刷新，或检查组织权限。');
-  const q=$('filter').value.toLowerCase();
-  const rows=items.map(a=>{
-    const name=roster.find(n=>[n.toLowerCase(),'centurion-'+n.toLowerCase()].includes((a.displayName||a.agentRef||'').toLowerCase()));
-    return view==='catalog'?[a.toolName,a.serverRef+' · '+a.ownerOrganization,null,null]:
-      [a.displayName||a.agentRef,[a.state,a.activityCategory,stamp(a.heartbeatAt)].filter(Boolean).join(' · '),name,a.avatarUrl];
-  });
-  if(view==='directory'){
-    for(const n of roster)if(route(n)&&!rows.some(row=>row[2]===n))rows.push([n,'Centurion · 最近签到 '+stamp(route(n).seenAt),n]);
-    for(const row of rows){if(row[2]&&state(row[2]))row[1]='收件箱已签到 · '+stamp(route(row[2]).seenAt)}
-    if(directory.directoryPartial)list.append(el('p','','部分目录源暂时不可用'));
+function renderCell() {
+  const card = $('cellcard'), m = member(cellRef);
+  card.hidden = !m;
+  card.replaceChildren();
+  if (!m) return;
+  const head = el('div', 'cellhead'), [cls, label] = status(m), close = el('button', '', '×');
+  close.setAttribute('aria-label', '关闭');
+  close.onclick = () => { cellRef = ''; renderComb(); };
+  head.append(face(m), el('b', '', m.name), el('span', 'state ' + cls, label), el('span', 'grow'), close);
+  const facts = el('dl');
+  for (const [k, v] of [['职责', [duties[m.role] || '其他', roles[m.role] || m.role].filter(Boolean).join(' · ')], ['节点', checkin(m)],
+    ['任务记录', messagesFor(m).length + ' 条，未完成 ' + openTasks(m) + ' 条'], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权']]) {
+    facts.append(el('dt', '', k), el('dd', '', v));
   }
-  for(const [title,subtitle,n,url] of rows){
-    if(!(title+' '+subtitle).toLowerCase().includes(q))continue;
-    const row=el(n?'button':'div','row'), info=el('div');
-    if(n||url)row.append(icon(n||title,url));
-    info.append(el('b','',title),el('small','',subtitle));row.append(info);
-    if(n){row.onclick=()=>choose(n,false);row.append(dot(n))}
+  const open = el('button', 'gold', '打开对话');
+  open.onclick = () => {
+    select(() => { multi = false; selected = new Set([m.ref]); });
+    view = 'agents'; tab = 'talk'; resetHistory(); pane('detail'); render();
+  };
+  card.append(head, facts, open);
+}
+document.querySelectorAll('[data-classify]').forEach(b => { b.onclick = () => { classify = b.dataset.classify; renderComb(); }; });
+document.querySelectorAll('[data-pass]').forEach(b => { b.onclick = () => { pass = b.dataset.pass; renderComb(); }; });
+document.querySelectorAll('[data-zoom]').forEach(b => { b.onclick = () => comb?.zoom(Number(b.dataset.zoom)); });
+
+function renderCatalog() {
+  const list = $('tools'), query = $('toolFilter').value.trim().toLowerCase();
+  list.replaceChildren();
+  if (!catalog) return;
+  const items = catalog.items.filter(x => (x.toolName + ' ' + x.serverRef + ' ' + x.ownerOrganization).toLowerCase().includes(query));
+  $('catalogStatus').textContent = items.length + ' / ' + catalog.items.length + ' 个工具';
+  for (const x of items) {
+    const row = el('div', 'tool');
+    row.append(el('b', '', x.toolName), el('small', '', x.serverRef + ' · ' + x.ownerOrganization));
     list.append(row);
   }
-  if(!list.children.length)explain(list,'没有匹配项','尝试其他名称或检查当前组织。');
 }
-function clear(){
-  $('archive').close();resetHistory();
-  epoch++;data=directory=catalog=null;failed=[];$('body').value='';$('notice').textContent='';$('confirm').close();
-  $('records').replaceChildren();$('preview').textContent='';$('sync').textContent='公开预览 · 登录后查看实时状态';render();
+
+function clear() {
+  resetHistory();
+  epoch++;
+  data = directory = catalog = null;
+  members = []; selected = new Set(); multi = false; tab = 'talk'; drafts.clear();
+  activity.clear(); openTurns.clear(); delete $('feed').dataset.shown; closeComb(); cellRef = '';
+  $('body').value = $('filter').value = $('notice').textContent = $('preview').textContent = '';
+  for (const id of ['roster','feed','who','signals','outputs','tools','cellcard']) $(id).replaceChildren();
+  $('confirm').close();
+  pane('list');
+  render();
 }
-async function api(action,body){
-  const res=await fetch('/hive/api/'+action,{method:body?'POST':'GET',headers:{'X-8i-Hive':'1',...(workspace?{'X-8i-Workspace':workspace}:{}),'Content-Type':'application/json'},
-    body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(20000)});
-  if(res.status===401){
-    if(action==='context' && workspace){
-      workspace='';history.replaceState({...history.state,hiveWorkspace:''},'');clear();
+async function api(action, body) {
+  const res = await fetch('/hive/api/' + action, {method:body ? 'POST' : 'GET',
+    headers:{'X-8i-Hive':'1',...(workspace ? {'X-8i-Workspace':workspace} : {}),'Content-Type':'application/json'},
+    body:body ? JSON.stringify(body) : undefined, cache:'no-store', signal:AbortSignal.timeout(20000)});
+  if (res.status === 401) {
+    if (action === 'context' && workspace) {
+      workspace = ''; history.replaceState({...history.state,hiveWorkspace:''}, ''); clear();
       return api('context');
     }
-    if(data)clear();throw Error('请登录')
+    if (data) clear();
+    throw Error('请登录');
   }
-  if(!res.ok)throw Error('HTTP '+res.status);
-  return res.status===204?null:(await res.json()).result;
+  if (!res.ok) throw Error('HTTP ' + res.status);
+  return res.status === 204 ? null : (await res.json()).result;
 }
-async function refresh(){
-  if(preview||busy||document.hidden)return;
-  busy=true;
-  const rev=epoch;
-  try{
-    const ctx=await api('context');
-    if(rev!==epoch)return;
-    if(data && data.organizationRef!==ctx.organizationRef){clear();return}
-    data=ctx;workspace=ctx.organizationRef;
-    $('sync').textContent='最近 100 条对话 · '+new Date().toLocaleTimeString('zh-CN')+' 更新';
-    if(view!=='map'){
-      const mode=view;
-      const result=await api(mode);
-      if(rev!==epoch)return;
-      if(result.organizationRef && result.organizationRef!==data.organizationRef){clear();return}
-      if(mode==='catalog')catalog=result;else directory=result;
+async function refresh() {
+  if (preview || busy || document.hidden) return;
+  busy = true;
+  const rev = epoch;
+  try {
+    const context = await api('context');
+    if (rev !== epoch) return;
+    if (data && data.organizationRef !== context.organizationRef) { clear(); return; }
+    workspace = context.organizationRef;
+    // The directory only adds names and roles; its outage must not hide the inbox.
+    let partial = false;
+    const [agents, tools] = await Promise.allSettled([api('directory'), view === 'catalog' ? api('catalog') : null]);
+    if (rev !== epoch) return;
+    if (agents.status === 'fulfilled' && agents.value.organizationRef === context.organizationRef) {
+      directory = agents.value; partial = !!directory.directoryPartial;
+    } else partial = true;
+    if (tools.value) catalog = tools.value;
+    if (view === 'catalog' && tools.status === 'rejected') $('catalogStatus').textContent = '读取失败 · ' + tools.reason.message;
+    const first = !data;
+    data = context;
+    buildMembers();
+    $('welcomeStatus').textContent = '';
+    $('sync').textContent = new Date().toLocaleTimeString('zh-CN') + ' 更新' + (partial ? '，组织目录暂时不完整' : '');
+    if (first) restoreTask();
+    if (first && !selected.size && !matchMedia('(max-width:820px)').matches) {
+      const m = members.find(x => x.route);
+      if (m) selected = new Set([m.ref]);
     }
     render();
-    if(!$('archive').open)restoreTask();
-    else if(!enabled(archiveAgent))$('archive').close();
-  }catch(e){if(e.message!=='请登录')$('sync').textContent='刷新失败 · '+e.message}
-  finally{busy=false;if(rev!==epoch&&!data&&workspace)refresh()}
+  } catch (e) {
+    if (e.message !== '请登录') $(data ? 'sync' : 'welcomeStatus').textContent = '刷新失败 · ' + e.message;
+  } finally {
+    busy = false;
+    if (rev !== epoch && !data && workspace) refresh();
+  }
 }
-function switchView(v){
-  view=v;
-  document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===v));
-  $('title').textContent=labels[v];$('kicker').textContent={map:'01 / SWARM',directory:'01 / LIVE DIRECTORY',catalog:'01 / CATALOG'}[v];
-  $('field').hidden=v!=='map';$('explore').hidden=v==='map';$('filter').value='';render();refresh();
+
+async function dispatch(list) {
+  if (sending || !data) return;
+  sending = true;
+  const rev = epoch, key = draftKey();
+  $('notice').textContent = '投递中'; render();
+  const sent = await Promise.allSettled(list.map(item => api('send', item)));
+  sending = false;
+  if (epoch !== rev) { render(); return; }
+  const failed = list.filter((_, i) => sent[i].status === 'rejected');
+  $('notice').textContent = '已投递 ' + (list.length - failed.length) + ' / ' + list.length;
+  if (failed.length) {
+    $('notice').append(document.createTextNode('，失败：' + failed.map(x => member(x.routeRef)?.name).join('、')));
+    // The same request keys make a retry safe after an unknown outcome.
+    const retry = el('button', '', '重试失败项');
+    retry.onclick = () => dispatch(failed);
+    $('notice').append(retry);
+  } else { drafts.delete(key); $('body').value = ''; }
+  render(); refresh();
 }
-async function dispatch(list){
-  if(sending||!data)return;
-  sending=true;
-  const rev=epoch;
-  $('notice').textContent='投递中…';render();
-  const results=await Promise.allSettled(list.map(item=>api('send',item)));
-  sending=false;
-  if(epoch!==rev){render();return}
-  failed=list.filter((_,i)=>results[i].status==='rejected');
-  $('notice').textContent='已投递 '+(list.length-failed.length)+' / '+list.length;
-  if(failed.length){
-    $('notice').append(document.createTextNode(' · 失败 '+failed.map(x=>nameFor(x.routeRef)).join('、')));
-    const retry=el('button','','重试失败项');retry.onclick=()=>dispatch(failed);$('notice').append(retry);
-  }else $('body').value='';
-  render();refresh();
-}
-function send(){
-  const text=$('body').value.trim();
-  if(!text||$('body').disabled||sending)return;
-  if(new TextEncoder().encode(text).length>8192){$('notice').textContent='消息超过 8192 字节';return}
-  const list=[...selected].map(n=>({routeRef:route(n).routeRef,requestKey:crypto.randomUUID(),body:text}));
-  if(list.length===1)return dispatch(list);
-  $('confirmtext').textContent='分别发送给 '+list.length+' 位成员：'+[...selected].join('、');
-  $('preview').textContent=text;
-  $('accept').onclick=()=>{$('confirm').close();dispatch(list)};
+function send() {
+  const text = $('body').value.trim();
+  if (!text || $('body').disabled || sending) return;
+  if (new TextEncoder().encode(text).length > 8192) { $('notice').textContent = '消息超过 8192 字节'; return; }
+  const group = picked(), list = group.map(m => ({routeRef:m.route.routeRef,requestKey:crypto.randomUUID(),body:text}));
+  if (list.length === 1) return dispatch(list);
+  $('confirmtext').textContent = '分别发送给 ' + list.length + ' 位：' + group.map(m => m.name).join('、');
+  $('preview').textContent = text;
+  $('accept').onclick = () => { $('confirm').close(); dispatch(list); };
   $('confirm').showModal();
 }
-$('cancel').onclick=()=>$('confirm').close();
-$('send').onclick=send;
-$('body').oninput=()=>{$('send').disabled=!$('body').value.trim()};
-$('body').onkeydown=e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey))send()};
-$('logout').onclick=async()=>{try{await api('logout',{});workspace='';history.replaceState({...history.state,hiveWorkspace:''},'');clear()}catch(e){$('notice').textContent='退出失败，请重试'}};
-$('all').onclick=()=>{multi=true;selected=selected.size>1?new Set():new Set(roster.filter(n=>!data||enabled(n)));render()};
-$('multi').onclick=()=>{multi=!multi;if(!multi)selected=new Set([[...selected][0]||'Aurora']);render()};
-$('filter').oninput=renderList;
-$('refresh').onclick=()=>preview?location.reload():refresh();
-document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));renderFeed()});
-fetch('/hive/portraits.json').then(r=>r.json()).then(p=>{
-  portraits=p;build();render();refresh();
-  if(!preview){setInterval(()=>{if(data)refresh()},20000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})}
+$('cancel').onclick = () => $('confirm').close();
+$('send').onclick = send;
+$('body').oninput = () => { $('send').disabled = !$('body').value.trim(); growBody(); };
+$('body').onkeydown = e => {
+  // Enter also confirms an input method candidate, which must never send.
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+  if (e.metaKey || e.ctrlKey || (!e.shiftKey && !touch.matches)) { e.preventDefault(); send(); }
+};
+$('logout').onclick = async () => {
+  try {
+    await api('logout', {});
+    workspace = ''; history.replaceState({...history.state,hiveWorkspace:''}, '', location.pathname); clear();
+  } catch { $('sync').textContent = '退出失败，请重试'; }
+};
+$('all').onclick = () => { select(() => { selected = new Set(members.filter(enabled).map(m => m.ref)); }); render(); };
+$('none').onclick = () => { select(() => { selected = new Set(); }); render(); };
+$('compose').onclick = () => { pane('detail'); $('body').focus(); };
+$('multi').onclick = () => {
+  select(() => { multi = !multi; selected = new Set(multi ? [...selected].filter(r => enabled(member(r))) : [...selected].slice(0, 1)); });
+  tab = 'talk'; resetHistory(); render();
+};
+$('back').onclick = () => { pane('list'); };
+$('toggleSummary').onclick = () => { summaryOpen = !summaryShown(); renderSummary(); };
+$('filter').oninput = renderRoster;
+$('toolFilter').oninput = renderCatalog;
+$('refresh').onclick = refresh;
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => {
+  view = b.dataset.view;
+  if (view === 'catalog' && !catalog) $('catalogStatus').textContent = '正在读取';
+  render(); refresh();
 });
-
-let historyEpoch=0, archiveEvents=[], activeTask='', archiveAgent='';
-const eventLabels={message:'你的消息',request:'任务请求',task_started:'开始执行',commentary:'进度更新',final_answer:'最终回复',tool:'工具',usage:'模型用量',task_complete:'执行结束',turn_aborted:'执行中断',checkpoint:'任务状态'};
-const taskTitle=t=>({'centurion-inbox':'收件箱对话','centurion-onboarding':'身份与工具接入'}[t]||t);
-const fullTime=t=>new Date(t).toLocaleString('zh-CN',{hour12:false});
-function resetHistory(){
-  renderedTask='';historyEpoch++;archiveEvents=[];activeTask='';
-  $('taskIndex').replaceChildren();$('timeline').replaceChildren();
-  $('historyQuery').value='';$('historyCount').textContent='';$('exportHistory').disabled=true;
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+  tab = b.dataset.tab;
+  if (tab === 'history') openHistory(); else resetHistory();
+  render();
+});
+// Enough room shows the summary by default; the person's own choice then wins.
+let summaryOpen = null;
+const summaryShown = () => summaryOpen ?? wide.matches;
+function renderSummary() {
+  $('summary').classList.toggle('open', summaryShown());
+  $('toggleSummary').setAttribute('aria-expanded', String(summaryShown()));
 }
-let renderedTask='', searchTimer;
-const searchText=new WeakMap();
-function searchable(e){
-  if(!searchText.has(e))searchText.set(e,JSON.stringify(e).toLowerCase());
+wide.addEventListener('change', renderSummary);
+renderSummary();
+function growBody() {
+  const body = $('body');
+  body.style.height = 'auto';
+  body.style.height = Math.min(body.scrollHeight, 220) + 'px';
+}
+const chrome = new ResizeObserver(() => {
+  const top = document.querySelector('header').getBoundingClientRect().bottom + scrollY;
+  document.documentElement.style.setProperty('--chrome', Math.round(top) + 'px');
+});
+chrome.observe($('navigator'));
+chrome.observe(document.querySelector('header'));
+
+let historyEpoch = 0, archiveEvents = [], activeTask = '', archiveAgent = '', renderedTask = '', searchTimer;
+const eventLabels={message:'你的消息',request:'任务请求',task_started:'开始执行',commentary:'进度更新',final_answer:'最终回复',tool:'工具',usage:'模型用量',task_complete:'执行结束',turn_aborted:'执行中断',checkpoint:'任务状态'};
+const taskTitle = t => ({'centurion-inbox':'收件箱对话','centurion-onboarding':'身份与工具接入'}[t] || t);
+const searchText = new WeakMap();
+function searchable(e) {
+  if (!searchText.has(e)) searchText.set(e, JSON.stringify(e).toLowerCase());
   return searchText.get(e);
+}
+function resetHistory() {
+  renderedTask = ''; historyEpoch++; archiveEvents = []; activeTask = '';
+  $('taskIndex').replaceChildren(); $('timeline').replaceChildren();
+  $('historyQuery').value = ''; $('historyCount').textContent = ''; $('exportHistory').disabled = true;
+  if (data && location.hash.startsWith('#thread/')) history.replaceState(history.state, '', location.pathname + location.search);
 }
 function historyIndex(){
   const tasks=new Map(), query=$('historyQuery').value.trim().toLowerCase();
@@ -322,7 +664,7 @@ function historyIndex(){
     const rows=[...items].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.seq-b.seq||a.part-b.part);
     const thread=items.find(x=>x.thread);
     const usage=items.filter(x=>x.kind==='usage').reduce((n,x)=>n+(x.data.total_tokens||0),0);
-    panel.append(el('div','mono eyebrow',fullTime(rows[0].at)),el('h2','',title+' · '+status),
+    panel.append(el('div','metrics',fullTime(rows[0].at)),el('h2','',title+' · '+status),
       el('p','metrics',[thread?.model,items.filter(x=>x.kind==='tool').length+' 次工具调用',usage.toLocaleString()+' tokens'].filter(Boolean).join('   /   ')));
     const meta=el('details','meta');
     meta.append(el('summary','','任务标识与校验信息'),el('pre','',JSON.stringify({event:id,thread:thread?.thread,checkpoint:cp},null,2)));panel.append(meta);
@@ -350,13 +692,12 @@ function historyIndex(){
   }
 }
 async function loadHistory(target='',scroll=0){
-  const ref=route(archiveAgent)?.routeRef;
+  const ref=member(archiveAgent)?.route?.routeRef;
   if(!ref)return;
   resetHistory();
   activeTask=target;
   const version=historyEpoch;
-  $('archiveTitle').textContent=archiveAgent+' / 工作台';
-  $('historyCount').textContent='正在读取历史…';
+  $('historyCount').textContent='正在读取';
   let next=null;
   try{
     do{
@@ -365,7 +706,7 @@ async function loadHistory(target='',scroll=0){
       archiveEvents.push(...page.events);
       next=page.next;
       if(next&&!target&&!renderedTask&&archiveEvents.length)historyIndex();
-      $('historyCount').textContent='已读取 '+archiveEvents.length+' 条记录…';
+      $('historyCount').textContent='已读取 '+archiveEvents.length+' 条记录';
     }while(next);
     if(target&&!archiveEvents.some(e=>e.event===target)){
       $('historyCount').textContent='当前工作空间中找不到该任务';
@@ -380,40 +721,32 @@ async function loadHistory(target='',scroll=0){
     $('exportHistory').disabled=!archiveEvents.length;
   }catch(e){if(version===historyEpoch)$('historyCount').textContent='加载未完成，请刷新重试 · '+e.message}
 }
-const editor=document.querySelector('.composer'), notice=$('notice');
-function openDesk(agent,target=''){
-  if(!roster.includes(agent)||!enabled(agent)||sending)return;
-  archiveAgent=agent;
-  multi=false;selected=new Set([agent]);render();
-  $('agentPicker').replaceChildren(...roster.filter(enabled).map(n=>new Option(n,n,false,n===agent)));
-  $('writeTask').append(notice,editor);
-  $('body').placeholder='向 '+agent+' 发送新任务（独立会话）';
-  if(!$('archive').open)$('archive').showModal();
+function openHistory(target = '') {
+  const m = picked()[0];
+  if (!enabled(m)) { tab = 'talk'; resetHistory(); return; }
+  archiveAgent = m.ref;
   loadHistory(target);
 }
-function restoreTask(){
-  const [,agent,id]=location.hash.match(/^#thread\/([A-Za-z]+)\/([^/]+)$/)||[];
-  if(agent&&!$('body').value){
-    try{openDesk(agent,decodeURIComponent(id))}catch{}
-  }
+function restoreTask() {
+  const [, agent, id] = location.hash.match(/^#thread\/([A-Za-z0-9-]+)(?:\/([^/]+))?$/) || [];
+  if (!agent) return;
+  // Links made before the workbench used the display name.
+  const m = members.find(x => x.ref === agent || x.name === agent);
+  if (!enabled(m)) return;
+  // The public pages link to an agent without naming a task.
+  if (!id) { selected = new Set([m.ref]); pane('detail'); return; }
+  let target;
+  try { target = decodeURIComponent(id); } catch { return; }
+  selected = new Set([m.ref]); tab = 'history';
+  pane('detail'); openHistory(target);
 }
-$('agentPicker').onchange=e=>{
-  if(sending||$('body').value){e.target.value=archiveAgent;notice.textContent='请先完成当前消息';return}
-  notice.textContent='';openDesk(e.target.value);
-};
-$('openHistory').onclick=()=>openDesk([...selected][0]);
-$('reloadHistory').onclick=()=>loadHistory(activeTask,$('timeline').scrollTop);
-$('closeHistory').onclick=()=>$('archive').close();
-$('archive').onclose=()=>{
-  document.querySelector('.panel').append(notice,editor);
-  $('body').placeholder='输入消息…';
-  if(location.hash.startsWith('#thread/'))history.replaceState(history.state,'',location.pathname+location.search);
-  clearTimeout(searchTimer);resetHistory();
-};
-$('historyQuery').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(historyIndex,150)};
-$('exportHistory').onclick=()=>{
-  const file=new Blob([JSON.stringify({organization:data.organizationRef,agent:archiveAgent,exportedAt:new Date().toISOString(),events:archiveEvents},null,2)],{type:'application/json'});
-  const a=el('a');a.href=URL.createObjectURL(file);a.download=archiveAgent+'-history.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+$('reloadHistory').onclick = () => loadHistory(activeTask, $('timeline').scrollTop);
+$('historyQuery').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(historyIndex, 150); };
+$('exportHistory').onclick = () => {
+  const file = new Blob([JSON.stringify({organization:data.organizationRef,agent:archiveAgent,exportedAt:new Date().toISOString(),events:archiveEvents}, null, 2)], {type:'application/json'});
+  const a = el('a');
+  a.href = URL.createObjectURL(file); a.download = archiveAgent + '-history.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 };
 
 let reviewVersion=0;
@@ -435,7 +768,7 @@ async function loadDevices(){
     if(version!==reviewVersion||!reviewDialog.open)return;
     note.textContent=entries.length?'待核对 · '+entries.length:'暂无有效申请。申请提交后 15 分钟内可以批准。';
     for(const {route:ref,ref:digest,device:d} of entries){
-      const card=el('article'), title=nameFor(ref)||ref;
+      const card=el('article'), title=member(ref)?.name||ref;
       const button=el('button','gold','批准此设备');
       const status=el('p');
       status.setAttribute('role','status');
@@ -466,3 +799,10 @@ async function loadDevices(){
     }
   }catch(e){if(version===reviewVersion)note.textContent='读取失败 · '+e.message}
 }
+
+fetch('/hive/portraits.json').then(r => r.json()).then(p => { portraits = p; }).catch(() => {}).finally(() => {
+  render(); refresh();
+  if (preview) return;
+  setInterval(() => { if (data) refresh(); }, 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+});
