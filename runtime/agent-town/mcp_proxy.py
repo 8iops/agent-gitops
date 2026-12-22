@@ -331,6 +331,11 @@ def save_keys(binding, keys):
         f.flush()
         os.fsync(f.fileno())
     os.replace(f.name, DEVICE_ROOT / 'keys.bin')
+    directory = os.open(DEVICE_ROOT, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def prove_device(record, user, uid):
@@ -351,6 +356,16 @@ def enrollment(action, submit):
         now = dt.datetime.now(dt.timezone.utc)
         params = dict(p_tenant='re8ch', p_subject=user, p_runtime=uid, p_key=None,
                       p_public=None, p_until=None)
+        def retire_previous():
+            old = keys['retiring']
+            result = submit(dict(params, p_action='revoke', p_key=old))
+            if result != dict(state='revoked', keyId=old):
+                raise BoundaryError('previous key still active')
+            del keys['retiring']
+
+        if 'retiring' in keys and action in ('request', 'verify', 'revoke_active'):
+            retire_previous()
+            save_keys(binding, keys)
         if action in ('request', 'resubmit'):
             pending = {k: v for k, v in keys.get('pending', {}).items() if k != 'seed'}
             if pending and dt.datetime.fromisoformat(pending['approveBefore']) > now:
@@ -388,10 +403,14 @@ def enrollment(action, submit):
             if slot == 'pending':
                 if 'active' in keys:
                     old = keys['active']['keyId']
-                    result = submit(dict(params, p_action='revoke', p_key=old))
-                    if result != dict(state='revoked', keyId=old):
-                        raise BoundaryError('previous key still active')
+                    if key == old:
+                        raise BoundaryError('duplicate device key')
+                    keys['retiring'] = old
                 keys['active'] = dict(keys.pop('pending'), state='verified')
+                if 'retiring' in keys:
+                    # A restart must find a usable replacement and the old ID to retire.
+                    save_keys(binding, keys)
+                    retire_previous()
         elif action in ('revoke_pending', 'revoke_active'):
             slot = action.split('_')[1]
             if slot not in keys:

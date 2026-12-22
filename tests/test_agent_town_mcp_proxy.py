@@ -712,3 +712,41 @@ def test_catalog_build_failure_redacts_arbitrary_detail():
         assert "private" not in json.dumps(reply) and "unsafe" not in json.dumps(reply)
         assert reply["reason"]=="RuntimeError"
         assert ("stage" in reply)==(detail=="verify")
+
+
+def test_device_rotation_durable_before_retirement(tmp_path, monkeypatch):
+    monkeypatch.setattr(proxy, 'DEVICE_ROOT', tmp_path)
+    monkeypatch.setenv('RE8CH_AGENT_USER_ID', USER)
+    monkeypatch.setenv('RE8CH_AGENT_RUNTIME_UID', RUNTIME)
+    monkeypatch.setenv('USERHUB_PASSWORD', 'fixture')
+    monkeypatch.setattr(proxy, 'device_login', lambda *args, seed: None)
+    binding = f'centurion:v1:{USER}:{RUNTIME}'.encode()
+    ids = iter([USER, RUNTIME])
+    revoked = []
+
+    def rpc(params):
+        if params['p_action'] == 'request':
+            return dict(state='pending', keyId=next(ids), validUntil=params['p_until'])
+        assert params['p_action'] == 'revoke'
+        stored = proxy.load_keys(binding)
+        assert stored['active']['keyId'] == RUNTIME and stored['retiring'] == USER
+        revoked.append(params['p_key'])
+        if len(revoked) == 1:
+            raise TimeoutError()
+        return dict(state='revoked', keyId=USER)
+
+    proxy.enrollment('request', rpc)
+    proxy.enrollment('verify', rpc)
+    proxy.enrollment('request', rpc)
+    with monkeypatch.context() as patch:
+        def fail_write(*args):
+            raise OSError('disk full')
+        patch.setattr(proxy, 'save_keys', fail_write)
+        with pytest.raises(OSError):
+            proxy.enrollment('verify', rpc)
+    assert not revoked and proxy.load_keys(binding)['active']['keyId'] == USER
+    with pytest.raises(TimeoutError):
+        proxy.enrollment('verify', rpc)
+    assert proxy.enrollment('verify', rpc)['keyId'] == RUNTIME
+    assert revoked == [USER, USER]
+    assert 'retiring' not in proxy.load_keys(binding)
