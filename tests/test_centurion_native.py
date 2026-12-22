@@ -226,7 +226,7 @@ def test_direct_litellm_requires_no_userhub_session(tmp_path, monkeypatch):
             native.check_binding(tmp_path, "centurion-auto")
 
 
-@pytest.mark.parametrize("ref", ["centurion-onboarding","centurion-inbox","centurion-catalog-smoke","centurion-service-lifecycle"])
+@pytest.mark.parametrize("ref", ["centurion-onboarding","centurion-inbox","centurion-catalog-smoke","centurion-service-lifecycle","centurion-public-lifecycle"])
 def test_onboarding_turn_without_source_or_userhub(monkeypatch, tmp_path, ref):
     from unittest.mock import Mock
     bridge = native.bridge
@@ -255,6 +255,12 @@ def test_onboarding_turn_without_source_or_userhub(monkeypatch, tmp_path, ref):
     elif ref == "centurion-service-lifecycle":
         assert "catalog_lifecycle action=runtime" in prompt and "slug=thread scope=personal" in prompt
         assert "rollback" in prompt and "HANDOFF" not in prompt
+        assert "Do not request public exposure" in prompt
+    elif ref == "centurion-public-lifecycle":
+        for expected in ("slug=thread scope=personal", "action=expose", "anonymous HTTPS GET",
+                         "v1, then v2, then v1", "Always restore", "expectedImage=v2"):
+            assert expected in prompt
+        assert "HANDOFF" not in prompt and "Do not request public exposure" not in prompt
     elif ref == "centurion-catalog-smoke":
         assert "catalog_register_draft slug=smoke" in prompt and "HANDOFF" not in prompt
     else:
