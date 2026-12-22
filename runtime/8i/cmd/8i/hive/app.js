@@ -13,10 +13,11 @@ if (preview) location.replace(origin + '/hive/');
 
 // An idle agent checks in about every 5 minutes and one turn may take 500 seconds.
 const FRESH = 600000;
-const messageStates = {working:'处理中',deferred:'等待重试',queued:'已排队',received:'已收取',completed:'已回复'};
+const messageStates = {working:'处理中',deferred:'等待重试',queued:'已排队',received:'已收取',completed:'已回复',failed:'未完成',declined:'本机已拒绝',interrupted:'已中断',cancelled:'已取消',expired:'已过期'};
+const settled = x => !['working','deferred','queued','received'].includes(x.state);
 const roles = {Coordinator:'协调',Research:'研究',Planning:'规划',Implementation:'实现',Review:'评审',Testing:'测试',Security:'安全',Release:'发布',Operations:'运维',Reporting:'汇报'};
 let workspace = history.state?.hiveWorkspace || '';
-let portraits = {}, data = null, directory = null, catalog = null;
+let portraits = {}, nodes = null, data = null, directory = null, catalog = null;
 let members = [], selected = new Set(), multi = false, view = 'agents', tab = 'talk';
 let busy = false, sending = false, epoch = 0;
 const drafts = new Map();
@@ -40,16 +41,25 @@ function buildMembers() {
     return {ref:r.agentRef, name:entry?.displayName || r.label, role:entry?.roleTitle || '', avatar:entry?.avatarUrl, route:r, entry};
   });
   for (const a of listed.values()) members.push({ref:a.agentRef, name:a.displayName || a.agentRef, role:a.roleTitle || '', avatar:a.avatarUrl, entry:a});
+  // Agents on the caller's own computers. The server lists them to nobody else.
+  for (const n of nodes?.nodes || []) for (const a of n.agents.length ? n.agents : [{id:''}]) {
+    const ref = 'local:' + n.nodeRef + ':' + a.id;
+    members.push({ref, name:(localAgents[a.id] || '没有找到 CLI') + ' · ' + n.name, role:'', local:n, cli:a,
+      route:{routeRef:ref, seenAt:n.seenAt, expiresAt:a.id ? '9999-12-31T00:00:00Z' : 0}});
+  }
   for (const ref of selected) if (!member(ref)) selected.delete(ref);
 }
+const localAgents = {codex:'Codex',claude:'Claude Code',agy:'Antigravity'};
 const member = ref => members.find(m => m.ref === ref || m.route?.routeRef === ref);
 const enabled = m => !!m?.route && Date.parse(m.route.expiresAt) > Date.now();
-const messagesFor = m => m.route ? data.messages.filter(x => x.routeRef === m.route.routeRef) : [];
+const localTasks = m => nodes.tasks.filter(t => t.nodeRef === m.local.nodeRef && t.agent === m.cli.id).map(t => ({...t, messageRef:t.taskRef}));
+const messagesFor = m => m.local ? localTasks(m) : m.route ? data.messages.filter(x => x.routeRef === m.route.routeRef) : [];
 const picked = () => [...selected].map(member);
 
 // Check-in, task and permission stay separate: one dot must not stand for all three.
 // The directory heartbeat is used only for agents without an inbox route.
 function checkin(m) {
+  if (m.local) return m.local.online ? '在线' : m.local.seenAt ? '离线，上次连接 ' + ago(m.local.seenAt) : '还没有连接';
   if (!m.route) return m.entry.heartbeatAt ? (age(m.entry.heartbeatAt) < FRESH ? '目录心跳 ' : '目录心跳停在 ') + ago(m.entry.heartbeatAt) : '没有心跳记录';
   if (!m.route.seenAt) return '从未签到';
   return ago(m.route.seenAt) + (age(m.route.seenAt) < FRESH ? '签到' : '，之后没有签到');
@@ -57,12 +67,14 @@ function checkin(m) {
 function task(m) {
   if (!m.route) return '无法查看';
   const messages = messagesFor(m);
-  const open = messages.filter(x => x.state !== 'completed');
+  const open = messages.filter(x => !settled(x));
   const active = open.find(x => x.state === 'working') || open.at(-1);
-  if (!active) return messages.length ? '你的任务都已回复' : '你还没有派发任务';
+  if (!active) return messages.length ? (m.local ? '任务都已结束' : '你的任务都已回复') : '你还没有派发任务';
   return messageStates[active.state] + (open.length > 1 ? '，共 ' + open.length + ' 项未完成' : '');
 }
 function status(m) {
+  // A closed laptop is normal, so an offline computer turns grey and is not a fault.
+  if (m.local) return !m.local.online ? ['', '离线'] : messagesFor(m).some(x => x.state === 'working') ? ['work', '处理中'] : ['on', '在线'];
   const seen = m.route ? m.route.seenAt : m.entry.heartbeatAt;
   const fresh = seen && age(seen) < FRESH;
   if (fresh && messagesFor(m).some(x => x.state === 'working')) return ['work', '处理中'];
@@ -234,6 +246,7 @@ function renderRoster() {
       b.dataset.ref = m.ref;
       b.setAttribute('aria-pressed', selected.has(m.ref));
       b.disabled = sending || (multi && !enabled(m));
+      if (m.local) title.append(el('small', '', '本地'));
       if (m.role) title.append(el('small', '', roles[m.role] || m.role));
       const last = messagesFor(m).at(-1);
       b.append(face(m), title, el('span', 'state ' + cls, label),
@@ -254,28 +267,32 @@ function renderDetail() {
   if (m) {
     const title = el('div');
     const [cls, label] = status(m);
-    title.append(el('h1', '', m.name), el('small', '', roles[m.role] || m.role));
+    title.append(el('h1', '', m.name), el('small', '', m.local ? '本地' : roles[m.role] || m.role));
     who.append(face(m), title, el('span', 'state ' + cls, label));
-    const rows = [['签到', checkin(m)], ['任务', task(m)], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权'], ['标识', m.ref]];
+    const rows = m.local ? [['连接', checkin(m)], ['任务', task(m)], ['电脑', m.local.name], ['CLI 版本', m.cli.version || '未知'], ['派发权限', '只有你能看到和派发']] :
+      [['签到', checkin(m)], ['任务', task(m)], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权'], ['标识', m.ref]];
     for (const [k, v] of rows) { const box = el('div'); box.append(el('dt', '', k), el('dd', '', v)); signals.append(box); }
+    if (m.local) { const b = el('button', 'quiet', '移除这台电脑'); b.onclick = () => removeNode(m.local); signals.append(b); }
   } else if (multi) {
     const title = el('div');
     title.append(el('h1', '', '发给 ' + group.length + ' 位'), el('small', '', group.map(x => x.name).join('、') || '在列表中选择收件人'));
     who.append(title);
   }
+  if (m?.local) tab = 'talk';
   const showHistory = !!m && tab === 'history';
   renderOutputs(m);
   $('feed').hidden = showHistory;
   $('history').hidden = !showHistory;
   document.querySelectorAll('[data-tab]').forEach(b => {
     b.setAttribute('aria-pressed', b.dataset.tab === tab);
-    b.disabled = b.dataset.tab === 'history' && !enabled(m);
+    b.disabled = b.dataset.tab === 'history' && (!enabled(m) || !!m.local);
   });
   const allowed = group.length > 0 && group.every(enabled);
   $('body').disabled = sending || !allowed;
   $('body').placeholder = !group.length ? '先选择 agent' : !allowed ? '没有派发权限' : m ? (messagesFor(m).length ? '继续向 ' : '向 ') + m.name + ' 提出要求' : '向所选 agent 提出同一要求';
   $('recipient').textContent = m ? m.name : group.length ? group.length + ' 位收件人' : '';
-  $('hint').textContent = !allowed ? '' : touch.matches ? '约 5 分钟内收取' : '约 5 分钟内收取 · Shift + Enter 换行';
+  const pickup = !m?.local ? '约 5 分钟内收取' : m.local.online ? '默认要在那台电脑上批准后才运行' : '电脑离线，24 小时内上线才会收取';
+  $('hint').textContent = !allowed ? '' : touch.matches ? pickup : pickup + ' · Shift + Enter 换行';
   $('send').disabled = $('body').disabled || !$('body').value.trim();
   $('send').setAttribute('aria-label', sending ? '发送中' : group.length > 1 ? '群发' : '发送');
   growBody();
@@ -290,6 +307,7 @@ function renderFeed(m, group) {
   const bottom = f.scrollHeight - f.scrollTop - f.clientHeight < 36;
   f.replaceChildren();
   if (!group.length) explain(f, '选择一个 agent', '查看它的签到、任务和回复。');
+  else if (m?.local && !m.cli.id) explain(f, '这台电脑上没有找到 CLI', '安装并登录 Codex、Claude Code 或 agy，8i 会在 10 分钟内发现它。');
   else if (m && !m.route) {
     const blank = explain(f, '这个会话不接收任务', '它只在组织目录中登记了状态。');
     const url = m.entry.publicWorkUrl;
@@ -301,7 +319,8 @@ function renderFeed(m, group) {
   } else {
     const messages = group.flatMap(x => messagesFor(x).map(message => [x, message])).sort((a, b) => Date.parse(a[1].createdAt) - Date.parse(b[1].createdAt));
     for (const [x, message] of messages) f.append(turn(x, message, !m));
-    if (!messages.length) explain(f, '还没有对话', 'Agent 约每 5 分钟检查一次收件箱。这里只显示你自己发出的消息和回复。');
+    if (!messages.length && m?.local) explain(f, '还没有对话', '任务在 ' + m.local.name + ' 上你选定的文件夹里运行，使用那里已登录的 ' + localAgents[m.cli.id] + '。');
+    else if (!messages.length) explain(f, '还没有对话', 'Agent 约每 5 分钟检查一次收件箱。这里只显示你自己发出的消息和回复。');
     if (m && enabled(m)) loadActivity(m);
   }
   f.scrollTop = bottom || f.dataset.key !== key ? f.scrollHeight : old;
@@ -312,6 +331,7 @@ function renderFeed(m, group) {
 // by the event the server derived for it.
 const activity = new Map(), openTurns = new Set();
 async function loadActivity(m) {
+  if (m.local) return;
   const version = JSON.stringify(messagesFor(m).map(x => [x.messageRef, x.state, x.updatedAt]));
   if (activity.get(m.ref)?.version === version) return;
   const entry = {version, events: activity.get(m.ref)?.events || [], failed: false}, rev = epoch;
@@ -332,6 +352,7 @@ async function loadActivity(m) {
   if (rev === epoch && data && view === 'agents' && tab === 'talk') renderDetail();
 }
 function stepsFor(m, message) {
+  if (m.local) return message.steps.map(x => ({kind:'tool', data:{type:x.type, tool:x.tool, duration_ms:x.ms, status:x.failed ? 'failed' : ''}}));
   const events = activity.get(m.ref)?.events || [];
   const id = events.find(e => e.kind === 'message' && e.data.messageRef === message.messageRef)?.event;
   return id ? events.filter(e => e.event === id).sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.seq - b.seq) : [];
@@ -347,7 +368,8 @@ function turn(m, message, named) {
   if (named) mine.before(el('small', 'to', '发给 ' + m.name));
   const steps = stepsFor(m, message), tools = steps.filter(e => e.kind === 'tool');
   const spent = steps.filter(e => e.kind === 'task_complete').reduce((n, e) => n + (e.data.duration_ms || 0), 0);
-  const waiting = {queued:'已排队，等待 ' + m.name + ' 收取',received:'已收取，等待开始',deferred:'等待重试',working:'正在处理'}[message.state];
+  const waiting = {queued:'已排队，等待 ' + m.name + ' 收取',received:m.local ? '等你在 ' + m.local.name + ' 上批准，或等待前一项结束' : '已收取，等待开始',deferred:'等待重试',working:'正在处理',
+    failed:'未完成',declined:'已在 ' + (m.local?.name || '') + ' 上拒绝，没有运行',interrupted:'已中断，不会自动重跑',cancelled:'已取消',expired:'超过 24 小时没有收取，已过期'}[message.state];
   const label = waiting || (spent ? '处理了 ' + took(spent) : '已处理');
   const names = tools.length ? [] : message.tools || [];
   const count = tools.length || names.length;
@@ -370,6 +392,16 @@ function turn(m, message, named) {
     log.ontoggle = () => { if (log.open) openTurns.add(id); else openTurns.delete(id); };
     box.append(log);
   } else box.append(el('p', 'activity' + (message.state === 'working' ? ' live' : ''), line));
+  if (m.local && !settled(message)) {
+    const stop = el('button', 'quiet', '取消任务');
+    stop.onclick = async () => {
+      stop.disabled = true;
+      // The computer may have finished first, so read the state again either way.
+      try { await api('node-cancel', {taskRef:message.messageRef}); } catch {}
+      refreshNodes();
+    };
+    box.append(stop);
+  }
   if (!message.reply) return box;
   box.append(prose(message.reply));
   const links = githubLinks(message.reply);
@@ -388,17 +420,18 @@ function turn(m, message, named) {
 // decides whether its cover encloses the cell. Neither grants or removes access.
 let comb = null, combLoading = false, classify = 'duty', pass = 'all', cellRef = '';
 const duties = {Coordinator:'统筹',Planning:'统筹',Research:'统筹',Reporting:'统筹',Implementation:'交付',Testing:'交付',Review:'交付',Release:'保障',Security:'保障',Operations:'保障'};
-const openTasks = m => messagesFor(m).filter(x => x.state !== 'completed').length;
+const openTasks = m => messagesFor(m).filter(x => !settled(x)).length;
 const classifiers = {
-  duty: m => duties[m.role] || '其他',
+  duty: m => m.local ? '本地' : duties[m.role] || '其他',
   state: m => status(m)[1],
+  place: m => m.local ? '本地' : '托管',
   access: m => enabled(m) ? '可派发' : m.route ? '授权已过期' : '没有授权',
 };
 const filters = {
   all: () => true,
   ready: m => enabled(m) && ['on','work'].includes(status(m)[0]),
   open: m => openTasks(m) > 0,
-  attention: m => !!m.route && (!enabled(m) || !['on','work'].includes(status(m)[0]) || messagesFor(m).some(x => x.state === 'deferred')),
+  attention: m => !m.local && !!m.route && (!enabled(m) || !['on','work'].includes(status(m)[0]) || messagesFor(m).some(x => x.state === 'deferred')),
 };
 function closeComb() { comb?.dispose(); comb = null; }
 async function renderComb() {
@@ -430,8 +463,8 @@ async function renderComb() {
   for (const m of shown) {
     const key = classifiers[classify](m), [state, stateLabel] = status(m);
     if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({ref:m.ref,name:m.name,state,stateLabel,memory:messagesFor(m).length,open:openTasks(m) > 0,
-      linked:enabled(m),pass:filters[pass](m),active:m.ref === cellRef});
+    groups.get(key).push({ref:m.ref,name:m.name.replace(' · ', '\n'),state,stateLabel,memory:messagesFor(m).length,open:openTasks(m) > 0,
+      linked:enabled(m),local:!!m.local,pass:filters[pass](m),active:m.ref === cellRef});
   }
   comb.update([...groups].map(([label, cells]) => ({label, cells})));
 }
@@ -445,8 +478,9 @@ function renderCell() {
   close.onclick = () => { cellRef = ''; renderComb(); };
   head.append(face(m), el('b', '', m.name), el('span', 'state ' + cls, label), el('span', 'grow'), close);
   const facts = el('dl');
-  for (const [k, v] of [['职责', [duties[m.role] || '其他', roles[m.role] || m.role].filter(Boolean).join(' · ')], ['节点', checkin(m)],
-    ['任务记录', messagesFor(m).length + ' 条，未完成 ' + openTasks(m) + ' 条'], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权']]) {
+  const rows = m.local ? [['电脑', m.local.name], ['连接', checkin(m)], ['任务记录', messagesFor(m).length + ' 条，未结束 ' + openTasks(m) + ' 条'], ['派发权限', '只有你']] : [['职责', [duties[m.role] || '其他', roles[m.role] || m.role].filter(Boolean).join(' · ')], ['节点', checkin(m)],
+    ['任务记录', messagesFor(m).length + ' 条，未完成 ' + openTasks(m) + ' 条'], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权']];
+  for (const [k, v] of rows) {
     facts.append(el('dt', '', k), el('dd', '', v));
   }
   const open = el('button', 'gold', '打开对话');
@@ -476,7 +510,8 @@ function renderCatalog() {
 function clear() {
   resetHistory();
   epoch++;
-  data = directory = catalog = null;
+  data = directory = catalog = nodes = null;
+  $('pairing').close();
   members = []; selected = new Set(); multi = false; tab = 'talk'; drafts.clear();
   activity.clear(); openTurns.clear(); delete $('feed').dataset.shown; closeComb(); cellRef = '';
   $('body').value = $('filter').value = $('notice').textContent = $('preview').textContent = '';
@@ -511,12 +546,15 @@ async function refresh() {
     workspace = context.organizationRef;
     // The directory only adds names and roles; its outage must not hide the inbox.
     let partial = false;
-    const [agents, tools] = await Promise.allSettled([api('directory'), view === 'catalog' ? api('catalog') : null]);
+    const [agents, tools, own] = await Promise.allSettled([api('directory'), view === 'catalog' ? api('catalog') : null, api('nodes')]);
     if (rev !== epoch) return;
     if (agents.status === 'fulfilled' && agents.value.organizationRef === context.organizationRef) {
       directory = agents.value; partial = !!directory.directoryPartial;
     } else partial = true;
     if (tools.value) catalog = tools.value;
+    // An installation without local nodes answers 404, and the page then hides them.
+    if (own.status === 'fulfilled') nodes = own.value; else if (own.reason.message === 'HTTP 404') nodes = null;
+    $('addNode').hidden = !nodes;
     if (view === 'catalog' && tools.status === 'rejected') $('catalogStatus').textContent = '读取失败 · ' + tools.reason.message;
     const first = !data;
     data = context;
@@ -537,12 +575,32 @@ async function refresh() {
   }
 }
 
+function deliver(item) {
+  const m = member(item.routeRef);
+  return m?.local ? api('node-send', {nodeRef:m.local.nodeRef,agent:m.cli.id,requestKey:item.requestKey,body:item.body}) : api('send', item);
+}
+async function refreshNodes() {
+  const rev = epoch;
+  try {
+    const own = await api('nodes');
+    if (rev !== epoch || !data) return;
+    nodes = own; buildMembers(); render();
+  } catch {}
+}
+async function removeNode(node) {
+  if (!confirm('移除 ' + node.name + '？它会立刻失去访问权限，未结束的任务会取消。')) return;
+  try {
+    const result = await api('node-remove', {nodeRef:node.nodeRef});
+    $('notice').textContent = result.identityConfirmed ? '' : '这台电脑已不能再收取任务，但 Identity 没有确认撤销。它下次连接时会自行注销。';
+  } catch (e) { $('notice').textContent = '移除失败 · ' + e.message; }
+  refreshNodes();
+}
 async function dispatch(list) {
   if (sending || !data) return;
   sending = true;
   const rev = epoch, key = draftKey();
   $('notice').textContent = '投递中'; render();
-  const sent = await Promise.allSettled(list.map(item => api('send', item)));
+  const sent = await Promise.allSettled(list.map(deliver));
   sending = false;
   if (epoch !== rev) { render(); return; }
   const failed = list.filter((_, i) => sent[i].status === 'rejected');
@@ -749,6 +807,36 @@ $('exportHistory').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 };
 
+const pairErrors = {'HTTP 400':'代码是 8 个字母，请核对。','HTTP 404':'代码不对，或已超过 10 分钟。请在电脑上重新获取。','HTTP 409':'最多连接 10 台电脑，请先移除一台。','HTTP 403':'你在当前组织里不能连接电脑，请切换组织再试。'};
+let pairStep = 0;
+function resetPair() {
+  pairStep = 0;
+  $('pairNotice').textContent = ''; $('pairFound').hidden = true;
+  $('pairCode').disabled = $('pairGo').disabled = false; $('pairGo').textContent = '查找';
+}
+$('addNode').onclick = () => { $('pairCode').value = ''; resetPair(); $('pairing').showModal(); };
+$('pairCode').oninput = resetPair;
+$('pairCancel').onclick = () => $('pairing').close();
+$('pairForm').onsubmit = async e => {
+  e.preventDefault();
+  const code = $('pairCode').value, approve = pairStep === 1, rev = epoch;
+  $('pairGo').disabled = $('pairCode').disabled = true;
+  try {
+    const node = await api('node-pair', {code, approve});
+    if (rev !== epoch) return;
+    if (approve) { $('pairing').close(); await refreshNodes(); return; }
+    $('pairName').textContent = node.name + ' · ' + ({macos:'Mac',linux:'Linux'}[node.platform] || node.platform);
+    $('pairFound').hidden = false;
+    pairStep = 1; $('pairGo').textContent = '这是我的电脑，连接';
+    $('pairGo').disabled = $('pairCode').disabled = false;
+    $('pairGo').focus();
+  } catch (error) {
+    if (rev !== epoch) return;
+    resetPair();
+    $('pairNotice').textContent = pairErrors[error.message] || '没有连上，请稍后重试 · ' + error.message;
+  }
+};
+
 let reviewVersion=0;
 const reviewDialog=$('deviceReview');
 reviewDialog.onclose=()=>{
@@ -804,5 +892,7 @@ fetch('/hive/portraits.json').then(r => r.json()).then(p => { portraits = p; }).
   render(); refresh();
   if (preview) return;
   setInterval(() => { if (data) refresh(); }, 20000);
+  // A local task can finish in seconds, so follow it closely while one is open.
+  setInterval(() => { if (data && !document.hidden && nodes?.tasks.some(t => !settled(t))) refreshNodes(); }, 3000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 });

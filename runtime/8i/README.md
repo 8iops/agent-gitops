@@ -279,3 +279,29 @@ Centurion's reference, name, whether it checked in within 10 minutes, and up to 
 pull requests from the listed repositories that the activity ledger attributes to it.
 List public repositories only. Messages, senders and exact check-in times are never
 returned. Responses are cached for 30 seconds.
+
+## Local nodes
+
+A local node is a personal computer that runs an agent CLI for its owner. The
+node program is `eighti node run` in `cli/8i`, and `apps/mac` wraps it as the
+8i Mac app.
+
+Apply migration 010, then set `EIGHTI_NODE_AUTHORITY`:
+
+```json
+{"endpoint":"https://api.re8ch.com/auth/v2/node","rpc":"https://db-rw.re8ch.com/identity/rest/v1/rpc"}
+```
+
+Without it, no node route exists and Hive hides the feature.
+
+- Identity pairs the computer and issues its token. The token lasts one hour,
+  names one node, one owner and one organization, and opens only `/v1/node/*`.
+- Only the owner can list, dispatch to, cancel on or remove a node, and only
+  from a signed-in Hive page. An organization administrator cannot.
+- The computer opens outbound HTTPS only. `/v1/node/sync` is the heartbeat and
+  waits up to 20 seconds for work, so any replica can answer it. The ingress
+  must allow a 30 second response.
+- A queued task expires after 24 hours. A task that had started is never sent
+  to run again. The computer reports it as interrupted.
+- Reports hold the reply, and the type, tool name, result and duration of each
+  step. They hold no command line, path or output.

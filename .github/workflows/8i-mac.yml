@@ -1,0 +1,131 @@
+name: 8i-mac
+'on':
+  pull_request:
+    paths:
+    - .github/workflows/8i-mac.yml
+    - apps/mac/**
+    - cli/8i/**
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, for example 0.1.0
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: 8i-mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - run: rustup toolchain install 1.91.1 --profile minimal
+    - run: swift test
+      working-directory: apps/mac
+    - run: ./apps/mac/build.sh
+      env:
+        BUILD_NUMBER: ${{ github.run_number }}
+    - name: Pair the built app with a fake service and hand it a task
+      env:
+        EIGHTI_NODE_IDENTITY: http://127.0.0.1:18181/id
+        EIGHTI_NODE_RUNTIME: http://127.0.0.1:18181/run
+      run: |
+        mkdir -p "$HOME/.local/bin" shots
+        printf '#!/bin/sh\necho "2.1.300 (Claude Code)"\n' > "$HOME/.local/bin/claude"
+        chmod +x "$HOME/.local/bin/claude"
+        python3 apps/mac/smoke.py & service=$!
+        sleep 1
+        ./apps/mac/dist/8i.app/Contents/MacOS/8i -folder "$RUNNER_TEMP/8i" -name "Test Mac" -configured NO > app.log 2>&1 & app=$!
+        sleep 6; screencapture -x shots/setup.png || true
+        kill $app; wait $app || true
+        ./apps/mac/dist/8i.app/Contents/MacOS/8i -folder "$RUNNER_TEMP/8i" -name "Test Mac" -configured YES >> app.log 2>&1 & app=$!
+        sleep 10; screencapture -x shots/pairing.png || true
+        result=0; wait $service || result=$?
+        screencapture -x shots/waiting.png || true
+        kill $app; sleep 3
+        cat app.log
+        if pgrep -f 'eighti node run'; then echo "the node program outlived the app"; exit 1; fi
+        exit $result
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: always()
+      with:
+        name: 8i-mac-${{ github.sha }}
+        path: |
+          apps/mac/dist/*.dmg
+          shots/*.png
+        retention-days: 14
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: |
+        python3 -c 'import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))' > "$RUNNER_TEMP/workflow-failure.json"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 45
+    # The signing secrets belong to this environment, so a pull request cannot read them.
+    environment: mac-release
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - run: rustup toolchain install 1.91.1 --profile minimal
+    - run: swift test
+      working-directory: apps/mac
+    - name: Build, sign, notarize and publish
+      env:
+        VERSION: ${{ inputs.version }}
+        BUILD_NUMBER: ${{ github.run_number }}
+        DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+        DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
+        NOTARY_KEY_TEXT: ${{ secrets.NOTARY_KEY }}
+        NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+        NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        for name in DEVELOPER_ID_P12 DEVELOPER_ID_PASSWORD NOTARY_KEY_TEXT NOTARY_KEY_ID NOTARY_ISSUER; do
+          [ -n "${!name}" ] || { echo "missing secret for $name"; exit 1; }
+        done
+        keychain="$RUNNER_TEMP/release.keychain-db" pass=$(uuidgen)
+        trap 'security delete-keychain "$keychain" || true; rm -f "$RUNNER_TEMP"/release.p12 "$RUNNER_TEMP"/notary.p8' EXIT
+        (umask 077; base64 --decode <<< "$DEVELOPER_ID_P12" > "$RUNNER_TEMP/release.p12"; printf '%s\n' "$NOTARY_KEY_TEXT" > "$RUNNER_TEMP/notary.p8")
+        security create-keychain -p "$pass" "$keychain"
+        security set-keychain-settings -lut 3600 "$keychain"
+        security unlock-keychain -p "$pass" "$keychain"
+        security import "$RUNNER_TEMP/release.p12" -k "$keychain" -P "$DEVELOPER_ID_PASSWORD" -T /usr/bin/codesign
+        security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain" > /dev/null
+        security list-keychains -d user -s "$keychain" login.keychain-db
+        SIGN_IDENTITY=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+        [ -n "$SIGN_IDENTITY" ] || { echo "the certificate is not a Developer ID Application certificate"; exit 1; }
+        export SIGN_IDENTITY NOTARY_KEY="$RUNNER_TEMP/notary.p8"
+        unset DEVELOPER_ID_P12 DEVELOPER_ID_PASSWORD NOTARY_KEY_TEXT
+        ./apps/mac/build.sh
+        gh release create "8i-mac-v$VERSION" apps/mac/dist/*.dmg apps/mac/dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+          --target "$GITHUB_SHA" --prerelease --title "8i for Mac $VERSION" --notes "Preview. Apple silicon, macOS 13 or later."
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: |
+        python3 -c 'import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))' > "$RUNNER_TEMP/workflow-failure.json"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error

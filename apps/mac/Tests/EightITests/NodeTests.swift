@@ -1,0 +1,42 @@
+import XCTest
+@testable import EightI
+
+@MainActor
+final class NodeTests: XCTestCase {
+    private func node() -> Node {
+        let suite = "node-tests-\(UUID().uuidString)"
+        return Node(defaults: UserDefaults(suiteName: suite)!)
+    }
+    private func feed(_ node: Node, _ line: String) throws {
+        node.handle(try JSONDecoder().decode(NodeEvent.self, from: Data(line.utf8)))
+    }
+
+    func testEventsMoveOneTaskThroughItsStates() throws {
+        let node = node()
+        var asked = 0
+        node.onWaiting = { _ in asked += 1 }
+        XCTAssertFalse(node.auto, "a new Mac must ask before each task")
+        try feed(node, #"{"event":"pairing","userCode":"BCDF-GHJK","verificationUri":"https://example.com/hive/","expiresAt":"x"}"#)
+        XCTAssertEqual(node.phase, .pairing(code: "BCDF-GHJK"))
+        try feed(node, #"{"event":"agents","agents":[{"id":"codex","version":"1","path":"/x/codex"}]}"#)
+        try feed(node, #"{"event":"status","state":"online"}"#)
+        XCTAssertEqual(node.phase, .online)
+        try feed(node, #"{"event":"task","taskRef":"t","agent":"codex","body":"do it","state":"waiting","reply":""}"#)
+        XCTAssertEqual(node.waiting.map(\.body), ["do it"])
+        try feed(node, #"{"event":"task","taskRef":"t","agent":"codex","body":"do it","state":"working","reply":""}"#)
+        try feed(node, #"{"event":"progress","taskRef":"t","steps":3,"reply":"half"}"#)
+        XCTAssertEqual(node.active.first?.steps, 3)
+        try feed(node, #"{"event":"task","taskRef":"t","agent":"codex","body":"do it","state":"completed","reply":"done"}"#)
+        XCTAssertEqual(node.recent.map(\.reply), ["done"])
+        XCTAssertEqual(asked, 1)
+        try feed(node, #"{"event":"status","state":"removed"}"#)
+        XCTAssertEqual(node.phase, .setup)
+        XCTAssertTrue(node.tasks.isEmpty)
+    }
+
+    func testAnUnsafeHiveAddressIsIgnored() throws {
+        let node = node(), before = node.hive
+        try feed(node, #"{"event":"pairing","userCode":"X","verificationUri":"file:///etc"}"#)
+        XCTAssertEqual(node.hive, before)
+    }
+}
