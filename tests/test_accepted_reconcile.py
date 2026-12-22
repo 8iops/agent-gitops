@@ -66,7 +66,6 @@ def test_scheduled_matrix_is_small_explicit_control_plane_scope(monkeypatch):
     assert [entry['release-id'] for entry in scheduled] == [
         'agent-runtime-exact-api-conformance-runner-bootstrap',
         'agent-runtime-exact-catalog-runtime-manager',
-        'agent-runtime-exact-tenant-api-manager',
         'agent-runtime-exact-tenant-provider-reconciler',
         'agent-runtime-tenant-crd-authority',
         'agent-runtime-toolhive-operator',
@@ -74,17 +73,14 @@ def test_scheduled_matrix_is_small_explicit_control_plane_scope(monkeypatch):
     assert all('-domain-' not in entry['release-id'] for entry in scheduled)
 
 
-def test_exact_tenant_api_adopts_legacy_manager_without_scheduling_domain_writer():
-    exact = yaml.safe_load((ROOT / 'contracts/agent-runtime-exact-tenant-api-manager.yaml').read_text())
-    legacy = yaml.safe_load((ROOT / 'contracts/agent-runtime-domain-tenant-infrastructure.yaml').read_text())
-    assert exact['spec']['authorization']['fieldManager'] == legacy['spec']['authorization']['fieldManager']
-    scheduled = yaml.safe_load((ROOT / 'operations/releases/scheduled-reconcile.yaml').read_text())
-    releases = scheduled['spec']['releases']
-    assert 'agent-runtime-exact-tenant-api-manager' in releases
+def test_retired_release_is_absent_and_domain_writer_stays_unscheduled():
+    from shared_runtime_policy import FROZEN_RELEASE
+    releases = yaml.safe_load((ROOT / 'operations/releases/scheduled-reconcile.yaml').read_text())['spec']['releases']
+    assert FROZEN_RELEASE not in releases
     assert 'agent-runtime-domain-tenant-infrastructure' not in releases
-    package = yaml.safe_load((ROOT / 'releases/agent-runtime-exact-tenant-api-manager/kustomization.yaml').read_text())
-    assert package['resources'] == ['tenant-api.yaml', 'tenant-platform-state.yaml', 'tenant-native-mcp.yaml', 'tenant-api-network-policy.yaml']
-    assert exact['spec']['authorization']['objectNames'] == ['tenant-api', 'tenant-platform-state', 'tenant-native-mcp']
+    assert not (ROOT / 'contracts' / (FROZEN_RELEASE + '.yaml')).exists()
+    assert not (ROOT / 'releases' / FROZEN_RELEASE).exists()
+    assert not (ROOT / 'operations/releases/tenant-api-exact-release-access.yaml').exists()
 
 
 def test_blocked_reset_is_wired_only_to_execute_job():
