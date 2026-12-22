@@ -83,7 +83,10 @@ export function mount(box, onPick) {
     const color = COLORS[c.state], group = new T.Group(), dim = c.pass ? 1 : 0.3;
     const hex = new T.CylinderGeometry(SHELL, SHELL, 1.5, 6);
     const shell = new T.Mesh(hex, new T.MeshStandardMaterial({color: 0xdfe6f5, transparent: true, opacity: 0.1 * dim, roughness: 0.2, depthWrite: false}));
-    const edges = new T.LineSegments(new T.EdgesGeometry(hex), new T.LineBasicMaterial({color, transparent: true, opacity: 0.85 * dim}));
+    // A dashed shell is a personal computer: its owner, not the platform, isolates it.
+    const line = {color, transparent: true, opacity: 0.85 * dim};
+    const edges = new T.LineSegments(new T.EdgesGeometry(hex), c.local ? new T.LineDashedMaterial({...line, dashSize: 0.13, gapSize: 0.1}) : new T.LineBasicMaterial(line));
+    if (c.local) edges.computeLineDistances();
     const core = new T.Mesh(new T.IcosahedronGeometry(0.34, 3),
       new T.MeshStandardMaterial({color, emissive: color, emissiveIntensity: 0.35, roughness: 0.35, transparent: true, opacity: dim}));
     core.position.y = 0.4;
@@ -195,7 +198,7 @@ export function mount(box, onPick) {
       }
       node.title = c.stateLabel;
       node.dataset.cell = c.ref;
-      node.setAttribute('aria-label', c.name + '，' + c.stateLabel);
+      node.setAttribute('aria-label', c.name.replace('\n', ' · ') + (c.local ? '，本地，' : '，') + c.stateLabel);
       node.setAttribute('aria-pressed', String(c.active));
       node.classList.toggle('faded', !c.pass);
       node.onclick = () => onPick(c.ref);

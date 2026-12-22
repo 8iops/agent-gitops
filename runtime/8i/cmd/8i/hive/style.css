@@ -27,11 +27,11 @@ header button,.docs{white-space:nowrap;font-size:13px;color:#d3d2d6}
 .stage{position:relative;flex:1;display:flex;flex-direction:column;min-width:0;container-type:inline-size}
 #panel{display:flex;flex-direction:column;width:clamp(430px,46vw,860px);min-height:0;border-left:1px solid var(--line)}
 #stat,#sync,#picked{color:var(--dim);font-size:13px;white-space:nowrap}
-#multi,#bulk button:not(.gold),.historybar button{border-color:#3a393d;font-size:13px;white-space:nowrap}
+#multi,#addNode,#bulk button:not(.gold),.historybar button{border-color:#3a393d;font-size:13px;white-space:nowrap}
 #bulk{display:flex;align-items:center;gap:8px;padding:10px 20px;background:var(--base)}#picked{margin-right:auto;color:var(--ink)}
 #signin{align-self:center;width:min(420px,calc(100% - 32px));background:var(--base);border:1px solid #3a3a3a;border-radius:14px;padding:18px 20px;text-align:center}
 #signin h2{font-size:18px;font-weight:600;margin:0}#signin p{color:var(--dim);margin:8px 0 0}#signin p:nth-of-type(2){margin:18px 0 8px}#signin p:empty{display:none}
-.face{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#39383d;font-weight:600}
+.face{display:grid;flex:none;place-items:center;width:28px;height:28px;border-radius:50%;background:#39383d;font-weight:600}
 img.face{display:block}
 .state{font-size:12.5px;white-space:nowrap}
 .state:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;border:1.5px solid #8f8e95}
@@ -42,7 +42,7 @@ img.face{display:block}
 .threadhead{display:flex;align-items:center;gap:10px;min-height:52px;padding:0 16px;border-bottom:1px solid var(--line)}
 #back{font-size:20px;line-height:1;padding:5px 9px}
 #who{display:flex;align-items:center;gap:10px;min-width:0}
-#who div{display:flex;align-items:baseline;gap:8px;min-width:0}#who h1{font-size:15px;letter-spacing:0;white-space:nowrap}
+#who div{display:flex;align-items:baseline;gap:8px;min-width:0}#who h1{font-size:15px;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #who small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tabs{display:flex;gap:2px}
 .tabs button,#toggleSummary{font-size:13px;padding:5px 10px;color:var(--dim);white-space:nowrap}
@@ -105,7 +105,7 @@ textarea{display:block;width:100%;background:none;border:0;resize:none;outline:0
 #scene canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:pan-y}#scene canvas.aim{cursor:pointer}#scene canvas:active{cursor:grabbing}
 .cells{position:absolute;inset:0;pointer-events:none}
 .tag{position:absolute;left:0;top:0;white-space:nowrap;font-size:12.5px;line-height:1.3;text-shadow:0 1px 3px #000}
-.tag.cell{pointer-events:auto;display:flex;align-items:center;gap:6px;padding:3px 10px 3px 4px;min-height:0;border-radius:12px;color:#fff;background:#181818a6;font-weight:550}
+.tag.cell{white-space:pre;pointer-events:auto;display:flex;align-items:center;gap:6px;padding:3px 10px 3px 4px;min-height:0;border-radius:12px;color:#fff;background:#181818a6;font-weight:550}
 .tag.cell img{width:20px;height:20px;border-radius:50%}
 .tag.cell[aria-pressed=true]{z-index:2000!important;background:#f2f2f2;color:#181818;text-shadow:none}
 .tag.faded{opacity:.5}.tag.group{color:#c9ccd6}.tag.hub{color:var(--dim)}
@@ -144,7 +144,10 @@ pre{white-space:pre-wrap;overflow:auto;font-size:12px;background:#0d0d0f;border-
 dialog{background:#1a1a1d;color:var(--ink);border:1px solid #39393d;border-radius:14px;width:min(92vw,480px);padding:22px}
 dialog::backdrop{background:#000a}dialog h2{font-size:18px;margin:0}
 dialog>div{display:flex;align-items:center;justify-content:flex-end;gap:10px}dialog>pre{max-height:30vh}
-#cancel,#closeCatalog,#closeDevices,#reloadDevices{border-color:#3a393d}
+#cancel,#pairCancel,#closeCatalog,#closeDevices,#reloadDevices{border-color:#3a393d}
+#pairing p{color:#babac2;font-size:13px}#pairing b{color:var(--ink)}#pairing form>div{display:flex;justify-content:flex-end;gap:10px;margin-top:14px}
+#pairCode{width:100%;font:20px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:3px;text-align:center;text-transform:uppercase}
+.quiet{color:var(--dim);border-color:#3a393d;font-size:12.5px;padding:5px 10px}
 #deviceReview{width:min(92vw,640px);max-height:84vh;overflow:auto}
 #deviceReview article{padding:16px 0;border-top:1px solid #414146}
 #deviceReview code{display:block;overflow-wrap:anywhere;margin:3px 0 12px;font-size:13px}

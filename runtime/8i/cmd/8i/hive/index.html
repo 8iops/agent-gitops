@@ -24,10 +24,11 @@
   <div class="combbar">
    <h1 id="org">Centurion</h1><span id="stat"></span>
    <div id="controls" hidden>
-    <div class="choice" role="group" aria-label="分类器"><span>分类器</span><button data-classify="duty">职责</button><button data-classify="state">状态</button><button data-classify="access">派发权限</button></div>
+    <div class="choice" role="group" aria-label="分类器"><span>分类器</span><button data-classify="duty">职责</button><button data-classify="state">状态</button><button data-classify="access">派发权限</button><button data-classify="place">托管/本地</button></div>
     <div class="choice" role="group" aria-label="过滤器"><span>过滤器</span><button data-pass="all">全部</button><button data-pass="ready">可派发</button><button data-pass="open">有未完成任务</button><button data-pass="attention">需要注意</button></div>
    </div>
    <span class="grow"></span>
+   <button id="addNode" hidden>+ 连接电脑</button>
    <button id="multi" aria-pressed="false" hidden>选择多位</button>
   </div>
   <div id="bulk" hidden><span id="picked" role="status"></span><button id="all">全选可派发</button><button id="none">清空</button><button id="compose" class="gold">写消息</button></div>
@@ -39,7 +40,7 @@
    <p id="signinStatus" role="status"></p>
   </section>
   <div class="stagefoot">
-   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>六角外壳是隔离边界，内核是节点，下方薄片是你在该 agent 中的任务记录（最多画 5 片）。底座按分类器包络，罩子只包住通过过滤器的 agent。连线只从你的收件箱通向可派发的 agent，agent 之间互不相连。</p></details>
+   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>六角外壳是隔离边界。实线外壳是托管 agent，各有独立的 pod；虚线外壳是你自己电脑上的 agent，同一台电脑上的几个共用这台电脑，离线时变灰。内核是节点，下方薄片是你在该 agent 中的任务记录（最多画 5 片）。底座按分类器包络，罩子只包住通过过滤器的 agent。连线只从你的收件箱通向可派发的 agent，agent 之间互不相连。</p></details>
    <span class="grow"></span><span id="sync" role="status"></span><button id="refresh" aria-label="刷新">↻</button>
    <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
   </div>
@@ -80,6 +81,14 @@
  <p id="deviceNotice" role="status"></p><section id="deviceList"></section>
  <button id="reloadDevices">刷新申请</button>
 </dialog>
+<dialog id="pairing" aria-labelledby="pairTitle"><form id="pairForm">
+ <h2 id="pairTitle">连接电脑</h2>
+ <p>打开电脑上的 8i，输入它显示的代码。只输入你自己电脑上的代码：连接后，你在这里派发的任务会发到那台电脑。</p>
+ <input id="pairCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX" aria-label="配对代码" required>
+ <p id="pairFound" hidden>找到 <b id="pairName"></b></p>
+ <p id="pairNotice" role="status"></p>
+ <div><button type="button" id="pairCancel">取消</button><button class="gold" id="pairGo">查找</button></div>
+</form></dialog>
 <dialog id="confirm" aria-labelledby="confirmTitle"><h2 id="confirmTitle">确认批量发送</h2><p id="confirmtext"></p><pre id="preview"></pre><div><button id="cancel">取消</button><button class="gold" id="accept">确认发送</button></div></dialog>
 <re8ch-footer active-product="8iops" locale="zh-CN" brand-logo="https://brand-assets.re8ch.com/SVG/logo.svg"></re8ch-footer>
 </body></html>

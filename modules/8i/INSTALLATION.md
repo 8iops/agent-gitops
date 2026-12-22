@@ -147,6 +147,7 @@ default privileges as well as direct grants.
 | 007_delegated_reads.sql | SELECT on `active_read_grants`. INSERT only on `delegated_read_usage`. | Replace the deny-all view with an approved live projection before enabling delegated reads. RE8CH requires an identity-gitops Billing supplier Job for the projection. Keep billing grants separate. |
 | 008_hive.sql | SELECT, INSERT and UPDATE on `hive_presence` and `hive_turns`. | Requires inbox routes and scoped sender grants. |
 | 009_history.sql | SELECT and INSERT on `hive_events`. | Retains authorized task timelines. Agent routes and sender grants must remain valid. |
+| 010_nodes.sql | SELECT, INSERT and UPDATE on `nodes` and `node_tasks`. | Needed only with `EIGHTI_NODE_AUTHORITY`. Identity must first release the node device tokens. |
 
 Direct Agent routes use kind `agent` and an empty `thread_ref`. A `thread`
 route requires a verified thread binding. Expire old routes before replacing

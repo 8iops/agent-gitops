@@ -1,0 +1,819 @@
+//! Local node: runs the Codex, Claude Code or agy CLI already installed on this computer
+//! for tasks that its owner sends from Hive.
+//!
+//! The process opens outbound HTTPS only. Identity pairs the node and issues its token;
+//! the 8i runtime holds the queue. Events go to stdout and commands come from stdin, one
+//! JSON object per line, so the Mac app and a terminal drive the same process.
+use crate::node_agents::{self, Agent, Outcome, Progress};
+use anyhow::{bail, ensure, Context, Result};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use reqwest::{Client, StatusCode};
+use ring::{
+    rand::SystemRandom,
+    signature::{Ed25519KeyPair, KeyPair},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::{
+    sync::{mpsc, watch, Mutex},
+    time::sleep,
+};
+
+const IDENTITY: &str = "https://api.re8ch.com/auth/v2/node";
+const RUNTIME: &str = "https://eighti.service.re8ch.com/v1/node";
+const REPLY_LIMIT: usize = 32768;
+
+fn emit(value: Value) {
+    let mut out = std::io::stdout().lock();
+    // A closed pipe means that the app is gone; the stdin reader ends the process.
+    let _ = writeln!(out, "{value}");
+    let _ = out.flush();
+}
+fn status(state: &str) {
+    emit(json!({"event":"status","state":state}));
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct State {
+    key: String,
+    node_id: String,
+    name: String,
+    paired: bool,
+    /// Last conversation for each agent and folder, so a follow-up keeps its context.
+    sessions: BTreeMap<String, String>,
+}
+
+/// The state file holds the private key, so only this user may read it.
+pub struct Store {
+    dir: PathBuf,
+    _lock: std::fs::File,
+}
+impl Store {
+    pub fn open(dir: PathBuf) -> Result<Self> {
+        use std::os::{
+            fd::AsRawFd,
+            unix::fs::{DirBuilderExt, OpenOptionsExt},
+        };
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)
+            .context("create node folder")?;
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(dir.join("node.lock"))?;
+        ensure!(
+            unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0,
+            "another 8i node is already running for this user"
+        );
+        Ok(Self { dir, _lock: lock })
+    }
+    pub fn load(&self) -> Result<State> {
+        let path = self.dir.join("node.json");
+        if !path.exists() {
+            return Ok(State::default());
+        }
+        serde_json::from_str(&crate::client::read_bearer(&path)?).context("read node state")
+    }
+    fn save(&self, state: &State) -> Result<()> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let part = self.dir.join("node.json.part");
+        let _ = std::fs::remove_file(&part);
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&part)?;
+        file.write_all(&serde_json::to_vec(state)?)?;
+        file.sync_all()?;
+        std::fs::rename(part, self.dir.join("node.json"))?;
+        Ok(())
+    }
+    fn forget(&self) -> Result<()> {
+        match std::fs::remove_file(self.dir.join("node.json")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Why a call did not succeed. Only `Gone` ends the enrolment.
+#[derive(Debug, PartialEq)]
+pub enum Refusal {
+    /// Network or server trouble: keep everything and try again.
+    Unavailable,
+    /// The owner has not approved the code yet.
+    Pending,
+    /// The owner's membership is paused.
+    Suspended,
+    /// Removed, expired or never known: pair again.
+    Gone,
+    /// The server refused this request for good.
+    Rejected,
+}
+
+struct Token {
+    value: String,
+    until: Instant,
+}
+pub struct Api {
+    client: Client,
+    identity: String,
+    runtime: String,
+    node_id: String,
+    key: Ed25519KeyPair,
+    token: Mutex<Option<Token>>,
+}
+
+fn endpoint(name: &str, default: &str) -> Result<String> {
+    let value = std::env::var(name).unwrap_or_else(|_| default.into());
+    let url = reqwest::Url::parse(&value)?;
+    ensure!(
+        url.scheme() == "https" || url.host_str() == Some("127.0.0.1"),
+        "HTTPS endpoint required"
+    );
+    Ok(value.trim_end_matches('/').into())
+}
+fn http() -> Result<Client> {
+    Ok(Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(40))
+        .user_agent(concat!("eighti-node/", env!("CARGO_PKG_VERSION")))
+        .build()?)
+}
+async fn post(
+    client: &Client,
+    url: String,
+    bearer: Option<&str>,
+    body: &Value,
+) -> Result<(StatusCode, Value), Refusal> {
+    let mut request = client.post(url).json(body);
+    if let Some(token) = bearer {
+        request = request.bearer_auth(token);
+    }
+    let reply = request.send().await.map_err(|_| Refusal::Unavailable)?;
+    let code = reply.status();
+    if code.is_server_error() || code == StatusCode::TOO_MANY_REQUESTS {
+        return Err(Refusal::Unavailable);
+    }
+    // An edge or captive portal can answer with a page. That says nothing about the node.
+    let value = reply.json().await.map_err(|_| Refusal::Unavailable)?;
+    Ok((code, value))
+}
+
+impl Api {
+    pub fn new(state: &State) -> Result<Self> {
+        let key = URL_SAFE_NO_PAD
+            .decode(&state.key)
+            .ok()
+            .and_then(|k| Ed25519KeyPair::from_pkcs8(&k).ok())
+            .context("node key unreadable")?;
+        Ok(Self {
+            client: http()?,
+            identity: endpoint("EIGHTI_NODE_IDENTITY", IDENTITY)?,
+            runtime: endpoint("EIGHTI_NODE_RUNTIME", RUNTIME)?,
+            node_id: state.node_id.clone(),
+            key,
+            token: Mutex::new(None),
+        })
+    }
+    /// Prove the key again when the last token is close to its end.
+    async fn token(&self) -> Result<String, Refusal> {
+        let mut held = self.token.lock().await;
+        if let Some(t) = held.as_ref().filter(|t| t.until > Instant::now()) {
+            return Ok(t.value.clone());
+        }
+        let url = |path: &str| format!("{}/{path}", self.identity);
+        let (_, reply) = post(
+            &self.client,
+            url("challenge"),
+            None,
+            &json!({"nodeId":self.node_id}),
+        )
+        .await?;
+        let challenge = match reply["state"].as_str() {
+            Some("approved") => reply["challenge"].as_str().unwrap_or_default(),
+            Some("pending") => return Err(Refusal::Pending),
+            Some("suspended") => return Err(Refusal::Suspended),
+            Some("gone") => return Err(Refusal::Gone),
+            _ => return Err(Refusal::Unavailable),
+        };
+        // Never sign text that another protocol could accept as a proof.
+        if !challenge.starts_with(&format!("userhub:node:v1:{}:", self.node_id)) {
+            return Err(Refusal::Rejected);
+        }
+        let signature = URL_SAFE_NO_PAD.encode(self.key.sign(challenge.as_bytes()));
+        let (code, reply) = post(
+            &self.client,
+            url("token"),
+            None,
+            &json!({"nodeId":self.node_id,"challenge":challenge,"signature":signature}),
+        )
+        .await?;
+        // A second process or a slow network can use up the challenge first.
+        let value = match reply["accessToken"].as_str() {
+            Some(v) if code.is_success() => v.to_string(),
+            _ => return Err(Refusal::Unavailable),
+        };
+        *held = Some(Token {
+            value: value.clone(),
+            until: Instant::now() + Duration::from_secs(50 * 60),
+        });
+        Ok(value)
+    }
+    async fn runtime(&self, action: &str, body: &Value) -> Result<Value, Refusal> {
+        for _ in 0..2 {
+            let token = self.token().await?;
+            let url = format!("{}/{action}", self.runtime);
+            let (code, mut reply) = post(&self.client, url, Some(&token), body).await?;
+            match code.as_u16() {
+                200 => return Ok(reply["result"].take()),
+                // The token ended early. The next challenge says why.
+                401 => {
+                    let mut held = self.token.lock().await;
+                    if held.as_ref().is_some_and(|t| t.value == token) {
+                        *held = None;
+                    }
+                }
+                410 => return Err(Refusal::Gone),
+                // The route appears only after the runtime release that enables nodes.
+                404 => return Err(Refusal::Unavailable),
+                _ => return Err(Refusal::Rejected),
+            }
+        }
+        Err(Refusal::Unavailable)
+    }
+    /// Tell both services. Neither answer matters once the key is deleted here.
+    async fn leave(&self) {
+        let _ = self.runtime("leave", &json!({})).await;
+        if let Ok(token) = self.token().await {
+            let url = format!("{}/leave", self.identity);
+            let _ = post(&self.client, url, Some(&token), &json!({})).await;
+        }
+    }
+    /// Deliver a report until the server takes or refuses it.
+    async fn report(&self, body: Value) -> Result<(), Refusal> {
+        let mut pause = 2;
+        loop {
+            match self.runtime("report", &body).await {
+                Ok(_) => return Ok(()),
+                Err(Refusal::Unavailable | Refusal::Suspended | Refusal::Pending) => {
+                    sleep(Duration::from_secs(pause)).await;
+                    pause = (pause * 2).min(60);
+                }
+                Err(refused) => return Err(refused),
+            }
+        }
+    }
+}
+
+/// Ask Identity for a code and wait until the owner approves it.
+async fn pair(store: &Store, name: &str) -> Result<State> {
+    let identity = endpoint("EIGHTI_NODE_IDENTITY", IDENTITY)?;
+    let document = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+        .map_err(|_| anyhow::anyhow!("cannot create a node key"))?;
+    let key = Ed25519KeyPair::from_pkcs8(document.as_ref())
+        .map_err(|_| anyhow::anyhow!("cannot read the new node key"))?;
+    let platform = if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    };
+    let (code, reply) = post(
+        &http()?,
+        format!("{identity}/pair"),
+        None,
+        &json!({"publicKey":URL_SAFE_NO_PAD.encode(key.public_key()),"name":name,"platform":platform}),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("pairing service unavailable"))?;
+    let node_id = reply["nodeId"].as_str().unwrap_or_default();
+    ensure!(
+        code.is_success() && !node_id.is_empty(),
+        "pairing request refused"
+    );
+    let mut state = State {
+        key: URL_SAFE_NO_PAD.encode(document.as_ref()),
+        node_id: node_id.into(),
+        name: name.into(),
+        ..State::default()
+    };
+    emit(
+        json!({"event":"pairing","userCode":reply["userCode"],"verificationUri":reply["verificationUri"],"expiresAt":reply["expiresAt"]}),
+    );
+    let api = Api::new(&state)?;
+    let every = Duration::from_secs(reply["interval"].as_u64().unwrap_or(3).clamp(1, 30));
+    loop {
+        match api.token().await {
+            Ok(_) => break,
+            Err(Refusal::Pending | Refusal::Unavailable | Refusal::Suspended) => sleep(every).await,
+            Err(_) => {
+                emit(json!({"event":"pairingExpired"}));
+                bail!("the pairing code expired");
+            }
+        }
+    }
+    state.paired = true;
+    store.save(&state)?;
+    emit(json!({"event":"paired","name":state.name}));
+    Ok(state)
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Task {
+    task_ref: String,
+    agent: String,
+    body: String,
+    state: String,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "do",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Command {
+    Approve { task_ref: String },
+    Decline { task_ref: String },
+    Stop { task_ref: String },
+    Auto { value: bool },
+    Fresh { agent: String },
+}
+enum Event {
+    Command(Command),
+    InputClosed,
+    Synced(Result<Value, Refusal>),
+    Progress(String, Progress),
+    /// The report for this task is settled, so the slot is free.
+    Closed(String, Result<(), Refusal>, Option<Outcome>),
+}
+
+fn show(task: &Task, state: &str, reply: &str) {
+    emit(
+        json!({"event":"task","taskRef":task.task_ref,"agent":task.agent,"body":task.body,"state":state,"reply":reply}),
+    );
+}
+fn clip(text: &str) -> String {
+    let text = text.replace('\0', "");
+    let mut end = text.len().min(REPLY_LIMIT);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].into()
+}
+
+pub struct Options {
+    pub folder: PathBuf,
+    pub auto: bool,
+    /// End when stdin closes, so the node never outlives the app that started it.
+    pub attached: bool,
+}
+
+struct Running {
+    task: Task,
+    stop: watch::Sender<bool>,
+}
+struct Node {
+    api: Arc<Api>,
+    store: Store,
+    state: State,
+    options: Options,
+    agents: Vec<Agent>,
+    events: mpsc::UnboundedSender<Event>,
+    waiting: BTreeMap<String, Task>,
+    approved: VecDeque<Task>,
+    running: Option<Running>,
+    /// Tasks whose final report is still on its way.
+    closing: BTreeMap<String, Task>,
+}
+
+impl Node {
+    fn held(&self) -> Vec<&str> {
+        self.waiting
+            .keys()
+            .chain(self.approved.iter().map(|t| &t.task_ref))
+            .chain(self.running.iter().map(|r| &r.task.task_ref))
+            .chain(self.closing.keys())
+            .map(String::as_str)
+            .collect()
+    }
+    fn sync(&self, wait: bool, pause: Duration) {
+        let agents: Vec<_> = self
+            .agents
+            .iter()
+            .map(|a| json!({"id":a.id,"version":a.version}))
+            .collect();
+        let body = json!({"agents":agents,"active":self.held(),"wait":wait});
+        let (api, events) = (self.api.clone(), self.events.clone());
+        tokio::spawn(async move {
+            sleep(pause).await;
+            let _ = events.send(Event::Synced(api.runtime("sync", &body).await));
+        });
+    }
+    /// Close a task that never ran, or whose run was lost.
+    fn close(&mut self, task: Task, state: &'static str) {
+        show(&task, state, "");
+        let (api, events) = (self.api.clone(), self.events.clone());
+        let id = task.task_ref.clone();
+        self.closing.insert(id.clone(), task);
+        tokio::spawn(async move {
+            let done = api.report(json!({"taskRef":id,"state":state})).await;
+            let _ = events.send(Event::Closed(id, done, None));
+        });
+    }
+    fn receive(&mut self, task: Task) {
+        if self.held().contains(&task.task_ref.as_str()) {
+            return;
+        }
+        if task.state == "working" {
+            // It had started before this process did. Running it again could repeat its
+            // effects, so report it and let the owner decide.
+            return self.close(task, "interrupted");
+        }
+        if self.options.auto {
+            show(&task, "approved", "");
+            self.approved.push_back(task);
+        } else {
+            show(&task, "waiting", "");
+            self.waiting.insert(task.task_ref.clone(), task);
+        }
+    }
+    fn drop_cancelled(&mut self, id: &str) {
+        if let Some(run) = self.running.as_ref().filter(|r| r.task.task_ref == id) {
+            let _ = run.stop.send(true);
+            return;
+        }
+        let queued = self.approved.iter().position(|t| t.task_ref == id);
+        let task = self
+            .waiting
+            .remove(id)
+            .or_else(|| queued.and_then(|i| self.approved.remove(i)));
+        if let Some(task) = task {
+            show(&task, "cancelled", "");
+        }
+    }
+    fn session_key(&self, agent: &str) -> String {
+        format!("{agent}|{}", self.options.folder.display())
+    }
+    fn start_next(&mut self) {
+        if self.running.is_some() {
+            return;
+        }
+        let Some(task) = self.approved.pop_front() else {
+            return;
+        };
+        let Some(agent) = self.agents.iter().find(|a| a.id == task.agent).cloned() else {
+            return self.close(task, "failed");
+        };
+        let (stop, stopped) = watch::channel(false);
+        let session = self
+            .state
+            .sessions
+            .get(&self.session_key(&task.agent))
+            .cloned();
+        let (api, events, folder) = (
+            self.api.clone(),
+            self.events.clone(),
+            self.options.folder.clone(),
+        );
+        show(&task, "working", "");
+        self.running = Some(Running {
+            task: task.clone(),
+            stop,
+        });
+        tokio::spawn(async move {
+            let id = task.task_ref.clone();
+            // The server records the start first. If it refuses, nothing runs.
+            let begun = api.report(json!({"taskRef":id,"state":"working"})).await;
+            if begun.is_err() || *stopped.borrow() {
+                let _ = events.send(Event::Closed(id, begun, None));
+                return;
+            }
+            let (progress, mut updates) = mpsc::unbounded_channel::<Progress>();
+            let relay = {
+                let (api, events, id) = (api.clone(), events.clone(), id.clone());
+                tokio::spawn(async move {
+                    while let Some(mut p) = updates.recv().await {
+                        while let Ok(newer) = updates.try_recv() {
+                            p = newer;
+                        }
+                        let body = json!({"taskRef":id,"state":"working","reply":clip(&p.reply),"steps":p.steps});
+                        let _ = events.send(Event::Progress(id.clone(), p));
+                        // The final report carries everything, so a lost update is harmless.
+                        let _ = api.runtime("report", &body).await;
+                        sleep(Duration::from_secs(2)).await;
+                    }
+                })
+            };
+            let outcome = node_agents::run(
+                &agent,
+                &folder,
+                session.as_deref(),
+                &task.body,
+                progress,
+                stopped,
+            )
+            .await;
+            relay.abort();
+            let done = api
+                .report(json!({"taskRef":id,"state":outcome.state,"reply":clip(&outcome.reply),"steps":outcome.steps}))
+                .await;
+            let _ = events.send(Event::Closed(id, done, Some(outcome)));
+        });
+    }
+    fn command(&mut self, command: Command) -> Result<()> {
+        match command {
+            Command::Approve { task_ref } => {
+                if let Some(task) = self.waiting.remove(&task_ref) {
+                    show(&task, "approved", "");
+                    self.approved.push_back(task);
+                }
+            }
+            Command::Decline { task_ref } => {
+                if let Some(task) = self.waiting.remove(&task_ref) {
+                    self.close(task, "declined");
+                }
+            }
+            Command::Stop { task_ref } => {
+                if let Some(run) = &self.running {
+                    if run.task.task_ref == task_ref {
+                        let _ = run.stop.send(true);
+                    }
+                }
+            }
+            Command::Auto { value } => self.options.auto = value,
+            Command::Fresh { agent } => {
+                let key = self.session_key(&agent);
+                self.state.sessions.remove(&key);
+                self.store.save(&self.state)?;
+            }
+        }
+        Ok(())
+    }
+    fn closed(&mut self, id: String, done: Result<(), Refusal>, outcome: Option<Outcome>) {
+        self.closing.remove(&id);
+        if self.running.as_ref().is_none_or(|r| r.task.task_ref != id) {
+            return;
+        }
+        let task = self.running.take().expect("checked above").task;
+        let Some(outcome) = outcome else {
+            return show(&task, "cancelled", "");
+        };
+        let key = self.session_key(&task.agent);
+        match &outcome.session {
+            Some(session) => {
+                self.state.sessions.insert(key, session.clone());
+            }
+            // The CLI could not even open the old conversation. Start a new one next time.
+            None if outcome.state == "failed" => {
+                self.state.sessions.remove(&key);
+            }
+            None => {}
+        }
+        let _ = self.store.save(&self.state);
+        // A refused report means that the owner cancelled the task in Hive.
+        let state = if done.is_err() {
+            "cancelled"
+        } else {
+            outcome.state
+        };
+        let shown = if outcome.detail.is_empty() {
+            &outcome.reply
+        } else {
+            &outcome.detail
+        };
+        show(&task, state, shown);
+    }
+}
+
+fn check_folder(folder: &Path) -> Result<PathBuf> {
+    let folder = folder.canonicalize().context("work folder unavailable")?;
+    let home = std::env::var_os("HOME").and_then(|h| PathBuf::from(h).canonicalize().ok());
+    ensure!(
+        folder.is_dir() && folder.parent().is_some() && Some(&folder) != home.as_ref(),
+        "choose a folder for tasks that is not the disk or your whole home folder"
+    );
+    Ok(folder)
+}
+
+async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
+    options.folder = check_folder(&options.folder)?;
+    let agents = node_agents::discover().await;
+    emit(
+        json!({"event":"agents","agents":agents.iter().map(|a|json!({"id":a.id,"version":a.version,"path":a.path})).collect::<Vec<_>>()}),
+    );
+    let (events, mut inbox) = mpsc::unbounded_channel();
+    let input = events.clone();
+    // A plain thread: Tokio would wait at exit for a read that may never return.
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            match serde_json::from_str(&line) {
+                Ok(command) => {
+                    let _ = input.send(Event::Command(command));
+                }
+                Err(_) => emit(json!({"event":"error","message":"unknown command"})),
+            }
+        }
+        let _ = input.send(Event::InputClosed);
+    });
+    let mut node = Node {
+        api: Arc::new(Api::new(&state)?),
+        store,
+        state,
+        options,
+        agents,
+        events,
+        waiting: BTreeMap::new(),
+        approved: VecDeque::new(),
+        running: None,
+        closing: BTreeMap::new(),
+    };
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut shown = "connecting";
+    status(shown);
+    node.sync(false, Duration::ZERO);
+    let mut pause = 2;
+    let mut checked = Instant::now();
+    loop {
+        let event = tokio::select! {
+            event = inbox.recv() => event.context("event channel closed")?,
+            _ = terminate.recv() => break,
+            _ = tokio::signal::ctrl_c() => break,
+        };
+        match event {
+            Event::InputClosed if node.options.attached => break,
+            Event::InputClosed => {}
+            Event::Command(command) => node.command(command)?,
+            Event::Progress(id, progress) => {
+                emit(
+                    json!({"event":"progress","taskRef":id,"steps":progress.steps.len(),"reply":progress.reply}),
+                );
+            }
+            Event::Closed(id, done, outcome) => node.closed(id, done, outcome),
+            Event::Synced(Ok(work)) => {
+                pause = 2;
+                if shown != "online" {
+                    shown = "online";
+                    status(shown);
+                }
+                for id in work["cancel"].as_array().into_iter().flatten() {
+                    node.drop_cancelled(id.as_str().unwrap_or_default());
+                }
+                let tasks: Vec<Task> =
+                    serde_json::from_value(work["tasks"].clone()).unwrap_or_default();
+                for task in tasks {
+                    node.receive(task);
+                }
+                // CLIs come, go and update while the app stays open.
+                if checked.elapsed() > Duration::from_secs(600) && node.running.is_none() {
+                    checked = Instant::now();
+                    node.agents = node_agents::discover().await;
+                }
+                node.sync(true, Duration::ZERO);
+            }
+            Event::Synced(Err(Refusal::Gone)) => {
+                if let Some(run) = &node.running {
+                    let _ = run.stop.send(true);
+                    let _ = tokio::time::timeout(Duration::from_secs(8), async {
+                        while !matches!(inbox.recv().await, None | Some(Event::Closed(..))) {}
+                    })
+                    .await;
+                }
+                node.api.leave().await;
+                node.store.forget()?;
+                status("removed");
+                return Ok(());
+            }
+            Event::Synced(Err(refused)) => {
+                let now = if refused == Refusal::Suspended {
+                    "suspended"
+                } else {
+                    "offline"
+                };
+                if shown != now {
+                    shown = now;
+                    status(shown);
+                }
+                node.sync(false, Duration::from_secs(pause));
+                pause = (pause * 2).min(60);
+            }
+        }
+        node.start_next();
+    }
+    // Stop the CLI before leaving and try to say so. If that report is lost, the next
+    // start reports the task as interrupted.
+    if let Some(run) = &node.running {
+        let _ = run.stop.send(true);
+        let _ = tokio::time::timeout(Duration::from_secs(8), async {
+            while !matches!(
+                inbox.recv().await,
+                None | Some(Event::Closed(_, _, Some(_)))
+            ) {}
+        })
+        .await;
+    }
+    status("stopped");
+    Ok(())
+}
+
+fn home_dir() -> Result<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
+    Ok(if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/8i")
+    } else {
+        home.join(".local/share/8i")
+    })
+}
+
+/// `eighti node run|leave|status`. `run` pairs first when the computer has no enrolment.
+pub async fn cli(args: Vec<String>) -> Result<()> {
+    const USAGE: &str = "usage: eighti node run --folder DIR [--name NAME] [--auto] [--attached] | eighti node leave | eighti node status";
+    let mut args = args.into_iter();
+    let action = args.next().context(USAGE)?;
+    let (mut folder, mut name, mut home) = (None, None, None);
+    let (mut auto, mut attached) = (false, false);
+    while let Some(flag) = args.next() {
+        let mut value = || args.next().context("option value absent");
+        match flag.as_str() {
+            "--folder" => folder = Some(PathBuf::from(value()?)),
+            "--name" => name = Some(value()?),
+            "--state" => home = Some(PathBuf::from(value()?)),
+            "--auto" => auto = true,
+            "--attached" => attached = true,
+            _ => bail!(USAGE),
+        }
+    }
+    let store = Store::open(home.map_or_else(home_dir, Ok)?)?;
+    let mut state = store.load()?;
+    match action.as_str() {
+        "status" => {
+            emit(json!({"event":"enrolment","paired":state.paired,"name":state.name}));
+            Ok(())
+        }
+        "leave" => {
+            if state.paired {
+                Api::new(&state)?.leave().await;
+            }
+            store.forget()?;
+            status("removed");
+            Ok(())
+        }
+        "run" => {
+            let folder = check_folder(&folder.context(USAGE)?)?;
+            if !state.paired {
+                let name = name.unwrap_or_else(|| "My computer".into());
+                let waiting = pair(&store, &name);
+                state = if attached {
+                    tokio::select! {
+                        paired = waiting => paired?,
+                        _ = closed_input() => return Ok(()),
+                    }
+                } else {
+                    waiting.await?
+                };
+            }
+            run(
+                store,
+                state,
+                Options {
+                    folder,
+                    auto,
+                    attached,
+                },
+            )
+            .await
+        }
+        _ => bail!(USAGE),
+    }
+}
+
+/// Resolve when the parent closes our stdin, without consuming any command.
+async fn closed_input() {
+    loop {
+        let mut fd = libc::pollfd {
+            fd: 0,
+            events: 0,
+            revents: 0,
+        };
+        let ready = unsafe { libc::poll(&mut fd, 1, 0) };
+        if ready > 0 && fd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+            return;
+        }
+        sleep(Duration::from_millis(500)).await;
+    }
+}

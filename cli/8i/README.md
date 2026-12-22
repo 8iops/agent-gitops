@@ -131,3 +131,23 @@ to the input to recheck the existing mailbox without creating another one.
 After an uncertain create, use the recovered UUID. The CLI never removes a
 mailbox on failure. A verified address grants no mailbox password or delegated
 session. Test login and delivery separately.
+
+## Local node
+
+`eighti node run --folder DIR` connects this computer to Hive. It finds the
+Codex, Claude Code and agy CLIs that are already installed, shows a pairing code
+when the computer is new, and then takes tasks from its owner only. Each task
+waits for approval unless `--auto` is set. The CLI keeps its own sign-in, sandbox
+and permission rules, and no flag that skips them is passed.
+
+Events go to stdout and commands come from stdin, one JSON object per line:
+
+```
+{"do":"approve","taskRef":"..."}   {"do":"decline","taskRef":"..."}
+{"do":"stop","taskRef":"..."}      {"do":"auto","value":true}
+{"do":"fresh","agent":"codex"}
+```
+
+`eighti node leave` removes the computer. The private key and conversation ids
+are in a 0600 file under `~/Library/Application Support/8i` on a Mac, or
+`~/.local/share/8i` on Linux.

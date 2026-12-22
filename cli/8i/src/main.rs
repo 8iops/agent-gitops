@@ -15,6 +15,10 @@ fn read(path: &str) -> Result<Value> {
 async fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let action=args.next().context("usage: eighti plan|install|reconcile|status|revoke --kubeconfig PATH --context NAME --identity FILE --package FILE --runtime-lock FILE [--action install|reconcile|revoke] [--expect-plan SHA --approve]")?;
+    #[cfg(unix)]
+    if action == "node" {
+        return eighti::node::cli(args.collect()).await;
+    }
     let mut flags = BTreeMap::new();
     while let Some(key) = args.next() {
         ensure!(key.starts_with("--"), "named options required");

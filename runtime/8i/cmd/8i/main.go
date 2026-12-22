@@ -88,6 +88,12 @@ func main() {
 			log.Fatal("invalid public directory")
 		}
 	}
+	if raw := os.Getenv("EIGHTI_NODE_AUTHORITY"); raw != "" {
+		var authority eighti.NodeAuthority
+		if json.Unmarshal([]byte(raw), &authority) != nil || r.EnableNodes(authority) != nil {
+			log.Fatal("invalid node authority")
+		}
+	}
 	addr := os.Getenv("EIGHTI_LISTEN")
 	if addr == "" {
 		addr = ":8080"
