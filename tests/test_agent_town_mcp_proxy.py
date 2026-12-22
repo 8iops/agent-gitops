@@ -670,3 +670,10 @@ def test_personal_catalog_lifecycle(monkeypatch):
     call("rollback", runtime="managed", expectedImage=image)
     with pytest.raises(proxy.BoundaryError):
         call("deploy", runtime="managed", ttlSeconds=3601, image=image, port=8080)
+
+    shared = "workload-images.service.re8ch.com/re8ch/workloads/" + ref + "@sha256:" + "2"*64
+    call("update", namespace="ns", image=shared, expectedImage=image, port=8080)
+    call("rollback", namespace="ns", expectedImage=shared)
+    for invalid in (shared.replace(personal, "other"), shared.split("@")[0]+":latest"):
+        with pytest.raises(proxy.BoundaryError):
+            call("rollback", namespace="ns", expectedImage=invalid)

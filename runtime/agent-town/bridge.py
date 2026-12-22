@@ -440,7 +440,7 @@ def run_event(envelope):
                 "draft registration and poll runtime until Ready. Never guess a namespace. "
                 "Never create a repo, use cluster credentials, "
                 "change permissions, send messages, expose secrets or publish externally. "
-                "Write a tiny HTTP service from scratch listening on 8080 as a nonroot user. "
+                "Resume from confirmed Thread results and existing workspace files. Reuse any registered draft, build operation and confirmed revision. Check current status before continuing an interrupted step. Write a tiny HTTP service from scratch listening on 8080 as a nonroot user. "
                 "Write your source files in your workspace. Use catalog_register_draft once, then "
                 "catalog_lifecycle action=registry repeatedly until ready, then build with inline Dockerfile "
                 "and source files; read build_status by operationId until a pinned imageRef exists. "
@@ -468,7 +468,8 @@ def run_event(envelope):
         remaining = inference_deadline() - time.time()
         if remaining <= 0: raise ProviderBudgetExhausted('inference cutoff reached')
         server.request('turn/start', {'threadId': checkpoint['thread_id'], 'input': [{'type': 'text', 'text': prompt}], 'sandboxPolicy': {'type': 'externalSandbox', 'networkAccess': 'restricted'}})
-        completed = server.receive(lambda event: event.get('method') == 'turn/completed', timeout=min(480, remaining))
+        turn_limit = 1800 if onboarding and value.get("task_ref") == "centurion-service-lifecycle" else 480
+        completed = server.receive(lambda event: event.get('method') == 'turn/completed', timeout=min(turn_limit, remaining))
         turn = completed['params']['turn']
         if turn.get('error') and usage_window_error(turn['error']):
             raise SubscriptionWindowExhausted(json.dumps(turn['error'])[:2000])
