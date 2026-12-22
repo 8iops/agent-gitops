@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASE_ID = "agent-runtime-exact-tenant-provider-reconciler"
 IMAGE = (
     "registry.re8ch.com/image/re8ch-ai-operations@sha256:"
-    "2da70ef79625dd469d6cb845e18c3674481c7b64e8bef3587b04ec8973c19fb7"
+    "fa792bd951d4bfd532acc2524cab5aa5c3bd8c65b8770384af9a3610c09da3f0"
 )
 
 
