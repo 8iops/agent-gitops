@@ -4,7 +4,8 @@ cd "$(dirname "$0")"
 timeout 5s docker version --format '{{.Server.Version}}' >/dev/null
 name="eighti-customer-test-$RANDOM-$RANDOM"
 cleanup(){ original=$?; if ! timeout 20s docker rm -f "$name" >/dev/null 2>&1; then echo 'customer DB fixture cleanup failed' >&2; exit 1; fi; exit "$original"; }
-timeout 45s docker run -d --name "$name" -e POSTGRES_HOST_AUTH_METHOD=trust public.ecr.aws/docker/library/postgres@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5 >/dev/null
+image=$(python3 ../../ci_image.py public.ecr.aws/docker/library/postgres@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5)
+timeout 45s docker run --pull=never -d --name "$name" -e POSTGRES_HOST_AUTH_METHOD=trust "$image" >/dev/null
 trap cleanup EXIT
 for i in {1..100}; do timeout 3s docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep .1; done
 timeout 10s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U postgres >/dev/null <<'SQL'

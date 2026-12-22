@@ -5,6 +5,7 @@ import subprocess
 import time
 import uuid
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGES = {'16':'public.ecr.aws/docker/library/postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a',
@@ -20,8 +21,9 @@ def sql(statement, *, ok=True):
         assert result.returncode != 0, 'expected authorization failure'
     return result.stdout.strip()
 
+IMAGE = subprocess.check_output([sys.executable, ROOT / 'operations/ci_image.py', IMAGE], text=True).strip()
 try:
-    subprocess.run(['docker','run','-d','--name',name,'-e','POSTGRES_HOST_AUTH_METHOD=trust',IMAGE],check=True,capture_output=True, timeout=45)
+    subprocess.run(['docker','run','--pull=never','-d','--name',name,'-e','POSTGRES_HOST_AUTH_METHOD=trust',IMAGE],check=True,capture_output=True, timeout=45)
     for _ in range(100):
         if subprocess.run(['docker','exec',name,'pg_isready','-h','127.0.0.1','-U','postgres'],capture_output=True, timeout=45).returncode == 0:
             break
