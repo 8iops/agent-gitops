@@ -369,6 +369,16 @@ spec:
   - from:
     - namespaceSelector:
         matchLabels:
+          kubernetes.io/metadata.name: payments
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: re8ch-catalog
+    ports:
+    - protocol: TCP
+      port: 19448
+  - from:
+    - namespaceSelector:
+        matchLabels:
           kubernetes.io/metadata.name: toolhive-system
     ports:
     - protocol: TCP
