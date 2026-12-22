@@ -109,7 +109,7 @@ spec:
         - name: provider-identity
           mountPath: /var/run/secrets/biziops-postgresql-provider
           readOnly: true
-        image: registry.re8ch.com/image/re8ch-workload-executor@sha256:5e039217c0998595c41e6c7f29dfcc4ba6d138cfda407b004ec071d885d02900
+        image: registry.re8ch.com/image/re8ch-workload-executor@sha256:0736522ca4c735c94f37a5ceea6efeffdffd688f1d84a97bf74950f24423a6f9
         ports:
         - {name: http, containerPort: 19448}
         securityContext:
