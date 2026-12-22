@@ -228,7 +228,7 @@ spec:
         - secretRef:
             name: tenant-grafana-credentials
             optional: true
-        image: ghcr.io/re8ch/service-backend-catalog-runtime@sha256:43ce6ba503a8697daa6d5260de14d4553d87c043deb1619e74c7241d76bc851a
+        image: ghcr.io/re8ch/service-backend-catalog-runtime@sha256:7e1fd585714e5210a49674912737d0e1bccacb2eae118426a2b946f314c80c8e
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
