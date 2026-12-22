@@ -88,7 +88,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: executor
-        image: registry.re8ch.com/image/re8ch-workload-executor@sha256:08d50f86ad08dfb9736514de20a670e2a24b03fa464f7f0846891412913a2fcc
+        image: registry.re8ch.com/image/re8ch-workload-executor@sha256:3c88467acde86e834e07ed56066c36317caa8b3ca889352288d7a422e1b30610
         ports:
         - {name: http, containerPort: 19448}
         securityContext:
