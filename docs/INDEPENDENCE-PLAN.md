@@ -57,7 +57,7 @@ next. Contracts in the daily reconcile scope move last, together with
 | 1 | gitops-system (1), doubao-auth (1), pg-re8ch-admin-ingress (1), auth (1) | One object each, not scheduled |
 | 2 | cosyvoice (2), cube-egress-maintenance (2), cube-network-activation (2), credential-broker (3), llm-gateway (3) | Small, not scheduled |
 | 3 | mcp-registry (7), pg-re8ch-mcp (7), api-conformance-system (9), ai-operations (13), tenant-infrastructure (15), cube-trial (25), toolhive-system (31), git-workspaces (59) | Larger domains |
-| 4 | tenant-control-controller, tenant-provider-reconciler, tenant-crd-authority, api-conformance-runner-bootstrap, tenant-api-manager, toolhive-operator | Daily reconcile scope; move with the scope file |
+| 4 | tenant-control-controller, tenant-provider-reconciler, tenant-crd-authority, api-conformance-runner-bootstrap, toolhive-operator | Daily reconcile scope; move with the scope file |
 
 `codex-archive` is held back: it stores agent conversations and may belong to
 the town rather than RE8CH.

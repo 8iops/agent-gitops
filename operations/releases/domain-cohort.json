@@ -95,7 +95,7 @@
     },
     {
       "identity": "apps/Deployment/tenant-infrastructure/tenant-api",
-      "reason": "existing-release-contract"
+      "reason": "legacy-shared-runtime-frozen"
     },
     {
       "identity": "apps/Deployment/tenant-infrastructure/tenant-control-controller",
@@ -123,7 +123,7 @@
     },
     {
       "identity": "core/PersistentVolumeClaim/tenant-infrastructure/tenant-platform-state",
-      "reason": "existing-release-contract"
+      "reason": "legacy-shared-runtime-frozen"
     },
     {
       "identity": "core/Secret/api-conformance-system/api-conformance-github-app",
@@ -183,7 +183,7 @@
     },
     {
       "identity": "networking.k8s.io/NetworkPolicy/tenant-infrastructure/tenant-api",
-      "reason": "existing-release-contract"
+      "reason": "legacy-shared-runtime-frozen"
     },
     {
       "identity": "policy/PodDisruptionBudget/tenant-infrastructure/re8ch-catalog-runtime",

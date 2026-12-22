@@ -6,9 +6,8 @@ ROOT = Path(__file__).parents[1]
 
 def test_status_calls_do_not_run_release_acceptance_probes():
     source = [d for d in yaml.safe_load_all((ROOT / 'clusters/re8ch/tenant-runtime-authority-resources.yaml').read_text()) if d]
-    exact = yaml.safe_load((ROOT / 'releases/agent-runtime-exact-tenant-api-manager/tenant-api.yaml').read_text())
     catalog = [d for d in yaml.safe_load_all((ROOT / 'releases/agent-runtime-exact-catalog-runtime-manager/resources.yaml').read_text()) if d]
-    deployments = [d for d in source + [exact] + catalog if d.get('kind') == 'Deployment']
+    deployments = [d for d in source + catalog if d.get('kind') == 'Deployment']
     enabled = []
     for deployment in deployments:
         runtime = next((c for c in deployment['spec']['template']['spec']['containers'] if c['name'] == 'runtime'), None)
@@ -23,14 +22,14 @@ def test_status_calls_do_not_run_release_acceptance_probes():
 
 def test_runtime_release_preserves_existing_authentication_routes():
     paths = [
-        ROOT / 'releases/agent-runtime-exact-tenant-api-manager/tenant-api.yaml',
+        ROOT / 'clusters/re8ch/tenant-runtime-authority-resources.yaml',
         ROOT / 'releases/agent-runtime-exact-catalog-runtime-manager/resources.yaml',
     ]
     for path in paths:
-        deployment = next(d for d in yaml.safe_load_all(path.read_text()) if d and d.get('kind') == 'Deployment')
+        deployment = next(d for d in yaml.safe_load_all(path.read_text()) if d and d.get('kind') == 'Deployment' and (path.name == 'resources.yaml' or d['metadata']['name'] == 'tenant-api'))
         runtime = next(c for c in deployment['spec']['template']['spec']['containers'] if c['name'] == 'runtime')
         env = {e['name']: e.get('value') for e in runtime['env']}
-        if path.name == 'tenant-api.yaml':
+        if deployment['metadata']['name'] == 'tenant-api':
             bindings = {e['name']: e for e in runtime['env']}
             for name, key in [('DOUBAO_APP_SECRET', 'app-secret'), ('DOUBAO_TOKEN_ENCRYPTION_KEY', 'token-encryption-key')]:
                 assert bindings[name]['valueFrom']['secretKeyRef'] == {'name':'tenant-doubao-auth', 'key':key, 'optional':False}

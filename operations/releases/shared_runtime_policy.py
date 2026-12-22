@@ -48,10 +48,14 @@ def contains_shared_image(value) -> bool:
 
 def is_shared_workload(item: dict) -> bool:
     metadata = item.get("metadata", {})
-    if (item.get("apiVersion", "").split("/", 1)[0] == "apps"
-            and item.get("kind") == "Deployment"
-            and metadata.get("namespace") == "tenant-infrastructure"
-            and metadata.get("name") == "tenant-api"):
+    # These objects remain live after retirement. No new writer may adopt them.
+    if metadata.get("namespace") == "tenant-infrastructure" and (
+        item.get("apiVersion", "").split("/", 1)[0], item.get("kind"), metadata.get("name")
+    ) in {
+        ("apps", "Deployment", "tenant-api"),
+        ("v1", "PersistentVolumeClaim", "tenant-platform-state"),
+        ("networking.k8s.io", "NetworkPolicy", "tenant-api"),
+    }:
         return True
     return (item.get("kind") in WORKLOAD_KINDS
             and (contains_shared_image(item.get("spec", {}))

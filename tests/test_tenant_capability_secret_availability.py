@@ -1,23 +1,23 @@
-"""Availability boundary for optional Admin GitHub capability credentials."""
+"""Availability boundary for Catalog GitHub capability credentials."""
 from pathlib import Path
 import subprocess
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / 'releases/agent-runtime-exact-tenant-api-manager'
+SOURCE = ROOT / 'releases/agent-runtime-exact-catalog-runtime-manager'
 
 
 def runtime():
     documents = yaml.safe_load_all(subprocess.check_output(
         ['kubectl', 'kustomize', str(SOURCE)], text=True))
     deployment = next(item for item in documents
-                      if item['kind'] == 'Deployment' and item['metadata']['name'] == 'tenant-api')
+                      if item['kind'] == 'Deployment' and item['metadata']['name'] == 're8ch-catalog-runtime')
     return next(container for container in deployment['spec']['template']['spec']['containers']
                 if container['name'] == 'runtime')
 
 
-def test_live_adopted_capability_secrets_are_required():
+def test_catalog_role_specific_capability_secrets_are_optional():
     env = {item['name']: item for item in runtime()['env']}
     roles = {'DELIVERY': 'delivery', 'SECURITY': 'security',
              'COLLABORATION': 'collaboration', 'DEVELOPER_AI': 'developer-ai',
@@ -25,7 +25,7 @@ def test_live_adopted_capability_secrets_are_required():
     for variable, role in roles.items():
         for suffix, key in [('APP_ID', 'app-id'), ('PRIVATE_KEY', 'private-key')]:
             ref = env[f'GITHUB_{variable}_{suffix}']['valueFrom']['secretKeyRef']
-            assert ref == {'name': f'github-enterprise-{role}-app', 'key': key}
+            assert ref == {'name': f'github-enterprise-{role}-app', 'key': key, 'optional': True}
 
 
 def test_primary_governance_and_claim_credentials_remain_required():
