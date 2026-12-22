@@ -38,6 +38,8 @@ CUSTOMER = {
     },
     # Published without sign-in: agent roles, availability and links to these repositories only.
     'publicDirectory': {'organization': 're8ch', 'repositories': ['8iops/agent-gitops']},
+    # Identity issues and checks the token of a person's own computer. Needs migration 010.
+    'nodeAuthority': {'endpoint': 'https://api.re8ch.com/auth/v2/node', 'rpc': 'https://db-rw.re8ch.com/identity/rest/v1/rpc'},
 }
 
 def directory_authority(pins):
@@ -76,6 +78,7 @@ def render(image, revision, directory=None):
     authority = CUSTOMER['installationAuthority']
     env.append({'name':'EIGHTI_INSTALLATION_AUTHORITY','value':json.dumps(authority, separators=(',',':'))})
     env.append({'name':'EIGHTI_PUBLIC_DIRECTORY','value':json.dumps(CUSTOMER['publicDirectory'], separators=(',',':'))})
+    env.append({'name':'EIGHTI_NODE_AUTHORITY','value':json.dumps(CUSTOMER['nodeAuthority'], separators=(',',':'))})
     if directory is not None:
         env.append({'name':'EIGHTI_DIRECTORY_AUTHORITY','value':json.dumps(directory_authority(directory), sort_keys=True, separators=(',',':'))})
         if CUSTOMER.get('pluginMCP') is True:
