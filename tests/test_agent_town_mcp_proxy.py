@@ -111,10 +111,9 @@ class Upstream(BaseHTTPRequestHandler):
         result = {'jsonrpc': '2.0', 'id': 1, 'result': {'tools': [{'name': 'tenant_self_service_capabilities'}]}}
         if self.mode == 'catalog':
             if self.calls[-1]['body']['method'] == 'tools/list':
-                result['result']['tools'].extend([
-                    {'name': 'oas_unpublished'},
+                result['result']['tools'] = [
                     {'name': 'oas_future_service', 'inputSchema': {'type': 'object'},
-                     '_meta': {'re8ch.com/catalog': {'revision': 'v1'}}}])
+                     '_meta': {'re8ch.com/catalog': {'revision': 'v1'}}}]
                 result['result']['nextCursor'] = 'more'
             else:
                 result['result'] = {'content': [{'type': 'text', 'text': 'verified'}]}
@@ -761,13 +760,15 @@ def test_device_rotation_durable_before_retirement(tmp_path, monkeypatch):
     assert 'retiring' not in proxy.load_keys(binding)
 
 
-def test_projected_catalog_uses_caller_identity_and_native_transport(servers, monkeypatch):
+def test_catalog_uses_caller_identity_and_direct_biziops_transport(servers, monkeypatch):
     url, instance = servers
     endpoint = url + '-catalog'
     monkeypatch.setenv('CENTURION_NATIVE', '1')
     monkeypatch.setenv('CENTURION_LOGIN_SOURCE', 'userhub')
     monkeypatch.setenv('CENTURION_TOOL_SERVICE', 'product')
-    monkeypatch.setattr(proxy, 'NATIVE_UPSTREAM', proxy.UPSTREAM)
+    assert proxy.CATALOG_UPSTREAM == 'https://db-rw.re8ch.com/catalog/v1/mcp'
+    monkeypatch.setattr(proxy, 'NATIVE_UPSTREAM', 'https://legacy.invalid/tenant-plugin/mcp')
+    monkeypatch.setattr(proxy, 'CATALOG_UPSTREAM', proxy.UPSTREAM.replace('/tenant-native/mcp','/catalog/v1/mcp'))
     monkeypatch.setattr(proxy, 'sealed_session', lambda: ('fixture-user', '', 're8ch'))
     Upstream.mode = 'catalog'
     page = json.load(call(endpoint))['result']
@@ -788,11 +789,9 @@ def test_projected_catalog_uses_caller_identity_and_native_transport(servers, mo
     with pytest.raises(urllib.error.HTTPError) as exc:
         invoke('tenant_kubernetes_apply')
     assert exc.value.code == 403
-    assert len(Upstream.calls) == 2
+    assert [request['path'] for request in Upstream.calls] == ['/catalog/v1/mcp'] * 2
 
 
-def test_catalog_stream_preserves_cursor_and_discards_directory_tools():
-    event = b'id: 7\ndata: {"result":{"nextCursor":"two","tools":[{"name":"internal"}]}}\n\n'
-    assert proxy.catalog_page(event, True) == b'id: 7\ndata: {"result": {"nextCursor": "two", "tools": []}}\n\n'
+def test_catalog_rejects_batch():
     with pytest.raises(proxy.ToolNotGranted):
         proxy.catalog_message(b'[{"jsonrpc":"2.0","method":"tools/list"}]')
