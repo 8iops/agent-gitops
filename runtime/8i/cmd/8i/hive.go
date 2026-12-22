@@ -2,8 +2,11 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/base64"
+	"encoding/hex"
+	"fmt"
 	"github.com/8iops/agent-gitops/runtime/8i"
 	"net/http"
 	"strings"
@@ -13,6 +16,18 @@ import (
 
 //go:embed hive/*
 var hiveFiles embed.FS
+
+// hiveBuild names the page this binary serves, so an open tab can tell that it is old.
+var hiveBuild = func() string {
+	h := sha256.New()
+	files, _ := hiveFiles.ReadDir("hive")
+	for _, f := range files {
+		b, _ := hiveFiles.ReadFile("hive/" + f.Name())
+		fmt.Fprintf(h, "%s %d\n", f.Name(), len(b))
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}()
 
 const hiveCookie = "__Host-eighti-hive"
 
@@ -50,6 +65,7 @@ func (s *hiveSessions) start(w http.ResponseWriter, r *http.Request, token strin
 
 func (s *hiveSessions) api(w http.ResponseWriter, r *http.Request, next http.Handler, origin string) {
 	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-8i-Hive-Build", hiveBuild)
 	if "https://"+r.Host != origin || r.Header.Get("X-8i-Hive") != "1" || (r.Method == "POST" && r.Header.Get("Origin") != origin) {
 		http.Error(w, "forbidden", 403)
 		return

@@ -11,36 +11,46 @@
 <re8ch-navigator id="navigator" product="8iops" brand="8i" locale="zh-CN" home-href="https://8i.fyi/" account-href="https://eighti.service.re8ch.com/login/hive" theme="dark"></re8ch-navigator>
 <header>
  <a class="brand" href="/hive/"><svg width="28" height="29" viewBox="0 0 34 36" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M17 2 30 9.5v15L17 32 4 24.5v-15Z M4 10l13 7 13-7M17 17v15M10 6.5l13 7.5v14M10.5 28V14L23.5 6.5"/></svg>8i <b>Hive</b></a>
- <nav aria-label="视图"><button data-view="agents" aria-pressed="true">Agent</button><button data-view="comb" aria-pressed="false">蜂巢</button><button data-view="catalog" aria-pressed="false">工具目录</button></nav>
  <span class="grow"></span>
  <select id="workspace" hidden aria-label="当前页面组织"></select>
+ <button id="openCatalog" hidden>工具目录</button>
  <a class="docs" href="https://eighti.service.re8ch.com/docs/" target="_blank" rel="noopener">API 文档 ↗</a>
  <button id="devices" hidden>设备审批</button>
  <button id="logout" hidden>退出登录</button>
 </header>
 
-<main id="welcome">
- <h1>登录后查看你的 agent</h1>
- <p>Hive 按你在当前组织的权限显示可派发的 agent、任务进度和回复。</p>
- <p><a id="login" class="gold" href="https://eighti.service.re8ch.com/login/hive">通过 Re8ch 登录</a> <a class="plain" href="https://8i.fyi/zh-CN/centurion/">先看公开主页 ↗</a></p>
- <p id="welcomeStatus" role="status"></p>
-</main>
-
-<main id="agents" hidden data-pane="list">
- <section class="list" aria-label="Agent 列表">
-  <div class="listhead"><h1 id="org"></h1><span id="stat"></span><span class="grow"></span><button id="refresh" aria-label="刷新">↻</button><button id="multi" aria-pressed="false">选择多位</button></div>
-  <input type="search" id="filter" placeholder="搜索名称、角色或状态" aria-label="搜索 agent">
-  <div id="bulk" hidden><button id="all">全选可派发</button><button id="none">清空</button><span class="grow"></span><button id="compose" class="gold">写消息</button></div>
-  <div id="roster"></div>
-  <button id="addNode" hidden>+ 连接电脑</button>
-  <p id="sync" role="status"></p>
+<main id="hive">
+ <section class="stage" aria-label="蜂巢">
+  <div class="combbar">
+   <h1 id="org">Centurion</h1><span id="stat"></span>
+   <div id="controls" hidden>
+    <div class="choice" role="group" aria-label="分类器"><span>分类器</span><button data-classify="duty">职责</button><button data-classify="state">状态</button><button data-classify="access">派发权限</button><button data-classify="place">托管/本地</button></div>
+    <div class="choice" role="group" aria-label="过滤器"><span>过滤器</span><button data-pass="all">全部</button><button data-pass="ready">可派发</button><button data-pass="open">有未完成任务</button><button data-pass="attention">需要注意</button></div>
+   </div>
+   <span class="grow"></span>
+   <button id="addNode" hidden>+ 连接电脑</button>
+   <button id="multi" aria-pressed="false" hidden>选择多位</button>
+  </div>
+  <div id="bulk" hidden><span id="picked" role="status"></span><button id="all">全选可派发</button><button id="none">清空</button><button id="compose" class="gold">写消息</button></div>
+  <div id="scene"></div>
+  <section id="signin">
+   <h2>登录后向 agent 派发任务</h2>
+   <p>现在显示的是公开状态。登录后可以查看任务进度和回复。</p>
+   <p><a id="login" class="gold" href="https://eighti.service.re8ch.com/login/hive">通过 Re8ch 登录</a> <a class="plain" href="https://8i.fyi/zh-CN/centurion/">公开主页 ↗</a></p>
+   <p id="signinStatus" role="status"></p>
+  </section>
+  <div class="stagefoot">
+   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>六角外壳是隔离边界。实线外壳是托管 agent，各有独立的 pod；虚线外壳是你自己电脑上的 agent，同一台电脑上的几个共用这台电脑，离线时变灰。内核是节点，下方薄片是你在该 agent 中的任务记录（最多画 5 片）。底座按分类器包络，罩子只包住通过过滤器的 agent。连线只从你的收件箱通向可派发的 agent，agent 之间互不相连。</p></details>
+   <span class="grow"></span><span id="sync" role="status"></span><button id="refresh" aria-label="刷新">↻</button>
+   <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
+  </div>
  </section>
- <section class="detail" aria-label="所选 agent">
+ <section id="panel" hidden aria-label="所选 agent">
   <div class="threadhead">
-   <button id="back" aria-label="全部 agent">←</button>
    <div id="who"></div><span class="grow"></span>
    <div class="tabs" id="tabs"><button data-tab="talk" aria-pressed="true">对话</button><button data-tab="history" aria-pressed="false">任务记录</button></div>
    <button id="toggleSummary" aria-expanded="true" aria-controls="summary">概要</button>
+   <button id="back" aria-label="关闭对话">×</button>
   </div>
   <div class="threadbody">
   <div class="thread">
@@ -60,24 +70,11 @@
  </section>
 </main>
 
-<main id="comb" hidden>
- <div class="combbar">
-  <div class="choice" role="group" aria-label="分类器"><span>分类器</span><button data-classify="duty">职责</button><button data-classify="state">状态</button><button data-classify="access">派发权限</button><button data-classify="place">托管/本地</button></div>
-  <div class="choice" role="group" aria-label="过滤器"><span>过滤器</span><button data-pass="all">全部</button><button data-pass="ready">可派发</button><button data-pass="open">有未完成任务</button><button data-pass="attention">需要注意</button></div>
-  <span class="grow"></span>
-  <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
- </div>
- <div id="scene"></div>
- <p class="key">六角外壳是隔离边界。实线外壳是托管 agent，各有独立的 pod；虚线外壳是你自己电脑上的 agent，同一台电脑上的几个共用这台电脑，离线时变灰。内核是节点，下方薄片是你在该 agent 中的任务记录（最多画 5 片）。底座按分类器包络，罩子只包住通过过滤器的 agent。连线只从你的收件箱通向可派发的 agent，agent 之间互不相连。</p>
- <section id="cellcard" hidden aria-live="polite"></section>
-</main>
-
-<main id="catalog" hidden>
- <h1>工具目录</h1>
+<dialog id="catalog" aria-labelledby="catalogTitle">
+ <div><h2 id="catalogTitle">工具目录</h2><span class="grow"></span><button id="closeCatalog">关闭</button></div>
  <input type="search" id="toolFilter" placeholder="搜索工具或服务" aria-label="搜索工具">
  <p id="catalogStatus" role="status"></p><div id="tools"></div>
-</main>
-
+</dialog>
 <dialog id="deviceReview" aria-labelledby="deviceTitle">
  <div><h2 id="deviceTitle">设备审批</h2><span class="grow"></span><button id="closeDevices">关闭</button></div>
  <p>核对 Centurion 身份和公钥。只有独立的 re8ch 组织所有者可以批准。</p>

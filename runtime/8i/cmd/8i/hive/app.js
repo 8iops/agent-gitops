@@ -18,10 +18,10 @@ const settled = x => !['working','deferred','queued','received'].includes(x.stat
 const roles = {Coordinator:'协调',Research:'研究',Planning:'规划',Implementation:'实现',Review:'评审',Testing:'测试',Security:'安全',Release:'发布',Operations:'运维',Reporting:'汇报'};
 let workspace = history.state?.hiveWorkspace || '';
 let portraits = {}, nodes = null, data = null, directory = null, catalog = null;
-let members = [], selected = new Set(), multi = false, view = 'agents', tab = 'talk';
+let members = [], visitors = [], selected = new Set(), multi = false, panelOpen = false, tab = 'talk';
 let busy = false, sending = false, epoch = 0;
 const drafts = new Map();
-const touch = matchMedia('(pointer: coarse)'), wide = matchMedia('(min-width: 1200px)');
+const touch = matchMedia('(pointer: coarse)'), wide = matchMedia('(min-width: 1700px)');
 
 const stamp = v => v ? new Date(v).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '—';
 const fullTime = t => new Date(t).toLocaleString('zh-CN',{hour12:false});
@@ -190,74 +190,56 @@ function select(change) {
 }
 function choose(ref) {
   if (sending) return;
+  // A visitor has no inbox, so the only next step is to sign in.
+  if (!data) { $('login').focus(); return; }
+  if (multi && !enabled(member(ref))) return;
   select(() => {
     if (!multi) selected = new Set([ref]);
     else if (!selected.delete(ref)) selected.add(ref);
   });
-  if (!multi) { pane('detail'); if (tab === 'history') openHistory(); }
+  if (!multi) { panelOpen = true; if (tab === 'history') openHistory(); }
   render();
 }
-function pane(name) {
-  $('agents').dataset.pane = name;
-  if (matchMedia('(max-width:820px)').matches) scrollTo(0, 0);
+function closePanel() {
+  if (sending) return;
+  panelOpen = false;
+  if (!multi) select(() => { selected = new Set(); });
+  tab = 'talk'; resetHistory(); render();
 }
 
 function render() {
   updateWorkspace();
-  $('welcome').hidden = !!data;
-  $('agents').hidden = !data || view !== 'agents';
-  $('catalog').hidden = !data || view !== 'catalog';
-  $('comb').hidden = !data || view !== 'comb';
-  if (!data || view !== 'comb') closeComb();
-  document.querySelectorAll('[data-view]').forEach(b => { b.disabled = !data; b.setAttribute('aria-pressed', b.dataset.view === view); });
+  $('signin').hidden = !!data;
+  $('panel').hidden = !data || !panelOpen;
+  for (const id of ['openCatalog','logout','controls','multi']) $(id).hidden = !data;
+  $('addNode').hidden = !nodes;
   $('devices').hidden = !data?.deviceReview;
   if (!data?.deviceReview && $('deviceReview').open) $('deviceReview').close();
-  $('logout').hidden = !data;
+  renderStage();
+  renderScene();
   if (!data) return;
-  if (view === 'catalog') return renderCatalog();
-  if (view === 'comb') return renderComb();
-  renderRoster();
-  renderDetail();
+  if (panelOpen) renderDetail();
+  address();
 }
-function renderRoster() {
-  const routed = members.filter(m => m.route), focus = document.activeElement?.dataset?.ref;
-  $('org').textContent = data.organizationRef;
-  $('stat').textContent = routed.length ? routed.filter(m => ['on','work'].includes(status(m)[0])).length + ' / ' + routed.length + ' 可用' : '';
+// The address names the open agent, so a reload or a shared link returns to it.
+function address() {
+  if (panelOpen && tab === 'history') return;
+  const m = panelOpen && !multi ? picked()[0] : null, hash = enabled(m) ? '#thread/' + m.ref : '';
+  if (hash ? location.hash !== hash : location.hash.startsWith('#thread/')) {
+    history.replaceState(history.state, '', location.pathname + location.search + hash);
+  }
+}
+function renderStage() {
+  const list = data ? members.filter(m => m.route) : visitors;
+  const up = data ? list.filter(m => ['on','work'].includes(status(m)[0])) : list.filter(m => m.available);
+  $('org').textContent = data ? data.organizationRef : 'Centurion';
+  $('stat').textContent = list.length ? up.length + ' / ' + list.length + ' 可用' : '';
   $('multi').setAttribute('aria-pressed', multi);
   $('multi').textContent = multi ? '结束多选' : '选择多位';
   $('multi').disabled = $('all').disabled = $('none').disabled = sending;
-  $('bulk').hidden = !multi;
+  $('bulk').hidden = !data || !multi;
+  $('picked').textContent = selected.size ? '已选 ' + selected.size + ' 位' : '点击蜂格选择收件人';
   $('compose').disabled = !selected.size;
-  const list = $('roster'), scroll = list.scrollTop, query = $('filter').value.trim().toLowerCase();
-  list.replaceChildren();
-  if (!routed.length && !query) {
-    const blank = explain(list, '这个组织没有你可派发的 agent', '请切换组织，或向组织管理员申请收件箱授权。');
-    for (const o of (data.organizations || []).filter(o => o.ref !== data.organizationRef)) {
-      const b = el('button', 'gold', '切换到 ' + (o.label || o.ref));
-      b.onclick = () => chooseWorkspace(o.ref);
-      blank.append(b);
-    }
-  }
-  for (const [heading, group] of [['', routed], ['目录中的其他会话，不能派发', multi ? [] : members.filter(m => !m.route)]]) {
-    const shown = group.filter(m => [m.name, m.role, roles[m.role], m.ref, status(m)[1]].join(' ').toLowerCase().includes(query));
-    if (heading && shown.length) list.append(el('h2', '', heading));
-    for (const m of shown) {
-      const b = el('button', 'agent'), title = el('b', '', m.name), [cls, label] = status(m);
-      b.dataset.ref = m.ref;
-      b.setAttribute('aria-pressed', selected.has(m.ref));
-      b.disabled = sending || (multi && !enabled(m));
-      if (m.local) title.append(el('small', '', '本地'));
-      if (m.role) title.append(el('small', '', roles[m.role] || m.role));
-      const last = messagesFor(m).at(-1);
-      b.append(face(m), title, el('span', 'state ' + cls, label),
-        el('span', 'last', last ? messageStates[last.state] + ' · ' + (last.reply || last.body) : checkin(m)));
-      b.onclick = () => choose(m.ref);
-      list.append(b);
-      if (m.ref === focus) b.focus({preventScroll:true});
-    }
-  }
-  if (query && !list.children.length) explain(list, '没有匹配的 agent', '换一个名称、角色或状态。');
-  list.scrollTop = scroll;
 }
 function renderDetail() {
   const group = picked(), m = group.length === 1 && !multi ? group[0] : null;
@@ -275,7 +257,7 @@ function renderDetail() {
     if (m.local) { const b = el('button', 'quiet', '移除这台电脑'); b.onclick = () => removeNode(m.local); signals.append(b); }
   } else if (multi) {
     const title = el('div');
-    title.append(el('h1', '', '发给 ' + group.length + ' 位'), el('small', '', group.map(x => x.name).join('、') || '在列表中选择收件人'));
+    title.append(el('h1', '', '发给 ' + group.length + ' 位'), el('small', '', group.map(x => x.name).join('、') || '在蜂巢中选择收件人'));
     who.append(title);
   }
   if (m?.local) tab = 'talk';
@@ -306,7 +288,7 @@ function renderFeed(m, group) {
   f.dataset.shown = shown;
   const bottom = f.scrollHeight - f.scrollTop - f.clientHeight < 36;
   f.replaceChildren();
-  if (!group.length) explain(f, '选择一个 agent', '查看它的签到、任务和回复。');
+  if (!group.length) explain(f, '选择收件人', '在蜂巢中点击要派发的 agent。');
   else if (m?.local && !m.cli.id) explain(f, '这台电脑上没有找到 CLI', '安装并登录 Codex、Claude Code 或 agy，8i 会在 10 分钟内发现它。');
   else if (m && !m.route) {
     const blank = explain(f, '这个会话不接收任务', '它只在组织目录中登记了状态。');
@@ -349,7 +331,7 @@ async function loadActivity(m) {
     }
     entry.events = events;
   } catch { entry.failed = true; entry.version = ''; }
-  if (rev === epoch && data && view === 'agents' && tab === 'talk') renderDetail();
+  if (rev === epoch && data && panelOpen && tab === 'talk') renderDetail();
 }
 function stepsFor(m, message) {
   if (m.local) return message.steps.map(x => ({kind:'tool', data:{type:x.type, tool:x.tool, duration_ms:x.ms, status:x.failed ? 'failed' : ''}}));
@@ -416,9 +398,9 @@ function turn(m, message, named) {
   return box;
 }
 
-// The comb view. A classifier decides which base a cell stands on, and a filter
-// decides whether its cover encloses the cell. Neither grants or removes access.
-let comb = null, combLoading = false, classify = 'duty', pass = 'all', cellRef = '';
+// The scene is the whole page. A classifier decides which base a cell stands on, and a
+// filter decides whether its cover encloses the cell. Neither grants or removes access.
+let comb = null, combLoading = false, flat = false, classify = 'duty', pass = 'all';
 const duties = {Coordinator:'统筹',Planning:'统筹',Research:'统筹',Reporting:'统筹',Implementation:'交付',Testing:'交付',Review:'交付',Release:'保障',Security:'保障',Operations:'保障'};
 const openTasks = m => messagesFor(m).filter(x => !settled(x)).length;
 const classifiers = {
@@ -434,66 +416,78 @@ const filters = {
   attention: m => !m.local && !!m.route && (!enabled(m) || !['on','work'].includes(status(m)[0]) || messagesFor(m).some(x => x.state === 'deferred')),
 };
 function closeComb() { comb?.dispose(); comb = null; }
-async function renderComb() {
-  document.querySelectorAll('[data-classify]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.classify === classify)));
-  document.querySelectorAll('[data-pass]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pass === pass)));
-  const shown = members.filter(m => m.route);
-  if (!member(cellRef)?.route) cellRef = '';
-  renderCell();
-  if (!shown.length) {
-    closeComb();
-    $('scene').replaceChildren();
-    explain($('scene'), '这个组织没有你可派发的 agent', '请切换组织，或向组织管理员申请收件箱授权。');
-    return;
-  }
-  if (!comb) {
-    if (combLoading) return;
-    combLoading = true;
-    try {
-      const {mount} = await import('/hive/comb.js');
-      if (data && view === 'comb') comb = mount($('scene'), ref => { cellRef = ref; renderComb(); });
-    } catch {
-      $('scene').replaceChildren();
-      explain($('scene'), '这个浏览器无法显示 3D 蜂巢', '请在 Agent 视图中查看和派发，功能相同。');
-    } finally { combLoading = false; }
-    if (!comb) return;
-    return renderComb();
-  }
+function sceneGroups() {
+  if (!data) return visitors.length ? [{label:'Centurion', cells:visitors.map(v => ({ref:v.ref,name:v.name,face:portraits[v.name],
+    state:v.available ? 'on' : '',stateLabel:v.available ? '可用' : '状态未知',memory:0,open:false,linked:false,pass:true,active:false}))}] : [];
   const groups = new Map();
-  for (const m of shown) {
+  for (const m of members.filter(x => x.route)) {
     const key = classifiers[classify](m), [state, stateLabel] = status(m);
     if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({ref:m.ref,name:m.name.replace(' · ', '\n'),state,stateLabel,memory:messagesFor(m).length,open:openTasks(m) > 0,
-      linked:enabled(m),local:!!m.local,pass:filters[pass](m),active:m.ref === cellRef});
+    groups.get(key).push({ref:m.ref,name:m.name.replace(' · ', '\n'),face:portraits[m.name],state,stateLabel,memory:messagesFor(m).length,open:openTasks(m) > 0,
+      linked:enabled(m),local:!!m.local,pass:filters[pass](m),active:selected.has(m.ref)});
   }
-  comb.update([...groups].map(([label, cells]) => ({label, cells})));
+  return [...groups].map(([label, cells]) => ({label, cells}));
 }
-function renderCell() {
-  const card = $('cellcard'), m = member(cellRef);
-  card.hidden = !m;
-  card.replaceChildren();
-  if (!m) return;
-  const head = el('div', 'cellhead'), [cls, label] = status(m), close = el('button', '', '×');
-  close.setAttribute('aria-label', '关闭');
-  close.onclick = () => { cellRef = ''; renderComb(); };
-  head.append(face(m), el('b', '', m.name), el('span', 'state ' + cls, label), el('span', 'grow'), close);
-  const facts = el('dl');
-  const rows = m.local ? [['电脑', m.local.name], ['连接', checkin(m)], ['任务记录', messagesFor(m).length + ' 条，未结束 ' + openTasks(m) + ' 条'], ['派发权限', '只有你']] : [['职责', [duties[m.role] || '其他', roles[m.role] || m.role].filter(Boolean).join(' · ')], ['节点', checkin(m)],
-    ['任务记录', messagesFor(m).length + ' 条，未完成 ' + openTasks(m) + ' 条'], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权']];
-  for (const [k, v] of rows) {
-    facts.append(el('dt', '', k), el('dd', '', v));
+async function renderScene() {
+  document.querySelectorAll('[data-classify]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.classify === classify)));
+  document.querySelectorAll('[data-pass]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pass === pass)));
+  const groups = sceneGroups(), box = $('scene');
+  if (!groups.length) {
+    closeComb();
+    delete box.dataset.flat;
+    box.replaceChildren();
+    if (!data) return;
+    const blank = explain(box, '这个组织没有你可派发的 agent', '请切换组织，或向组织管理员申请收件箱授权。');
+    for (const o of (data.organizations || []).filter(o => o.ref !== data.organizationRef)) {
+      const b = el('button', 'gold', '切换到 ' + (o.label || o.ref));
+      b.onclick = () => chooseWorkspace(o.ref);
+      blank.append(b);
+    }
+    return;
   }
-  const open = el('button', 'gold', '打开对话');
-  open.onclick = () => {
-    select(() => { multi = false; selected = new Set([m.ref]); });
-    view = 'agents'; tab = 'talk'; resetHistory(); pane('detail'); render();
-  };
-  card.append(head, facts, open);
+  if (flat) return renderFlat(groups);
+  if (comb) return comb.update(groups, !!data);
+  if (combLoading) return;
+  combLoading = true;
+  try { comb = (await import('/hive/comb.js')).mount(box, choose); } catch { flat = true; }
+  combLoading = false;
+  renderScene();
 }
-document.querySelectorAll('[data-classify]').forEach(b => { b.onclick = () => { classify = b.dataset.classify; renderComb(); }; });
-document.querySelectorAll('[data-pass]').forEach(b => { b.onclick = () => { pass = b.dataset.pass; renderComb(); }; });
+// Without WebGL the same cells stay reachable as plain buttons.
+function renderFlat(groups) {
+  const box = $('scene'), shown = JSON.stringify(groups), focus = document.activeElement?.dataset?.cell;
+  if (box.dataset.flat === shown) return;
+  box.dataset.flat = shown;
+  const list = el('div', 'flat');
+  list.append(el('p', '', '这个浏览器无法显示 3D 蜂巢，下面是同一组 agent。'));
+  for (const g of groups) {
+    list.append(el('h2', '', g.label + ' ' + g.cells.length));
+    for (const c of g.cells) {
+      const b = el('button', '', c.name);
+      b.dataset.cell = c.ref;
+      b.setAttribute('aria-pressed', String(c.active));
+      b.classList.toggle('faded', !c.pass);
+      b.append(el('span', 'state ' + c.state, c.stateLabel));
+      b.onclick = () => choose(c.ref);
+      list.append(b);
+    }
+  }
+  box.replaceChildren(list);
+  if (focus) box.querySelector(`[data-cell="${CSS.escape(focus)}"]`)?.focus({preventScroll:true});
+}
+document.querySelectorAll('[data-classify]').forEach(b => { b.onclick = () => { classify = b.dataset.classify; renderScene(); }; });
+document.querySelectorAll('[data-pass]').forEach(b => { b.onclick = () => { pass = b.dataset.pass; renderScene(); }; });
 document.querySelectorAll('[data-zoom]').forEach(b => { b.onclick = () => comb?.zoom(Number(b.dataset.zoom)); });
 
+async function loadCatalog() {
+  const rev = epoch;
+  if (!catalog) $('catalogStatus').textContent = '正在读取';
+  renderCatalog();
+  try {
+    const result = await api('catalog');
+    if (rev === epoch) { catalog = result; renderCatalog(); }
+  } catch (e) { if (rev === epoch) $('catalogStatus').textContent = '读取失败 · ' + e.message; }
+}
 function renderCatalog() {
   const list = $('tools'), query = $('toolFilter').value.trim().toLowerCase();
   list.replaceChildren();
@@ -511,20 +505,44 @@ function clear() {
   resetHistory();
   epoch++;
   data = directory = catalog = nodes = null;
-  $('pairing').close();
-  members = []; selected = new Set(); multi = false; tab = 'talk'; drafts.clear();
-  activity.clear(); openTurns.clear(); delete $('feed').dataset.shown; closeComb(); cellRef = '';
-  $('body').value = $('filter').value = $('notice').textContent = $('preview').textContent = '';
-  for (const id of ['roster','feed','who','signals','outputs','tools','cellcard']) $(id).replaceChildren();
-  $('confirm').close();
-  pane('list');
+  members = []; selected = new Set(); multi = false; panelOpen = false; tab = 'talk'; drafts.clear();
+  activity.clear(); openTurns.clear(); delete $('feed').dataset.shown;
+  $('body').value = $('notice').textContent = $('preview').textContent = $('sync').textContent = '';
+  for (const id of ['feed','who','signals','outputs','tools']) $(id).replaceChildren();
+  $('confirm').close(); $('catalog').close(); $('pairing').close();
   render();
+}
+
+// A release ends every session. Unsent text waits in this tab until the person is back
+// in the same organization.
+function stashDrafts() {
+  keepDraft();
+  const kept = [...drafts].filter(([, text]) => text.trim());
+  if (data && kept.length) sessionStorage.setItem('hiveDrafts', JSON.stringify({org:data.organizationRef, kept}));
+}
+function restoreDrafts() {
+  const saved = JSON.parse(sessionStorage.getItem('hiveDrafts') || 'null');
+  if (saved?.org !== data.organizationRef) return;
+  sessionStorage.removeItem('hiveDrafts');
+  for (const [key, text] of saved.kept) drafts.set(key, text);
+}
+// This page polls data but would never replace itself, so an open tab could stay on an
+// old release for days. Each answer names the release that served it.
+let build = '', stale = false;
+function adoptRelease() {
+  const typing = document.activeElement === $('body') && $('body').value;
+  if (!stale || sending || typing || document.querySelector('dialog[open]')) return;
+  if (data) stashDrafts();
+  location.reload();
 }
 async function api(action, body) {
   const res = await fetch('/hive/api/' + action, {method:body ? 'POST' : 'GET',
     headers:{'X-8i-Hive':'1',...(workspace ? {'X-8i-Workspace':workspace} : {}),'Content-Type':'application/json'},
     body:body ? JSON.stringify(body) : undefined, cache:'no-store', signal:AbortSignal.timeout(20000)});
+  const served = res.headers.get('X-8i-Hive-Build');
+  if (served) { stale = !!build && served !== build; build ||= served; }
   if (res.status === 401) {
+    if (data) stashDrafts();
     if (action === 'context' && workspace) {
       workspace = ''; history.replaceState({...history.state,hiveWorkspace:''}, ''); clear();
       return api('context');
@@ -546,33 +564,37 @@ async function refresh() {
     workspace = context.organizationRef;
     // The directory only adds names and roles; its outage must not hide the inbox.
     let partial = false;
-    const [agents, tools, own] = await Promise.allSettled([api('directory'), view === 'catalog' ? api('catalog') : null, api('nodes')]);
+    const [agents, own] = await Promise.allSettled([api('directory'), api('nodes')]);
     if (rev !== epoch) return;
     if (agents.status === 'fulfilled' && agents.value.organizationRef === context.organizationRef) {
       directory = agents.value; partial = !!directory.directoryPartial;
     } else partial = true;
-    if (tools.value) catalog = tools.value;
     // An installation without local nodes answers 404, and the page then hides them.
     if (own.status === 'fulfilled') nodes = own.value; else if (own.reason.message === 'HTTP 404') nodes = null;
-    $('addNode').hidden = !nodes;
-    if (view === 'catalog' && tools.status === 'rejected') $('catalogStatus').textContent = '读取失败 · ' + tools.reason.message;
     const first = !data;
     data = context;
     buildMembers();
-    $('welcomeStatus').textContent = '';
+    $('signinStatus').textContent = '';
     $('sync').textContent = new Date().toLocaleTimeString('zh-CN') + ' 更新' + (partial ? '，组织目录暂时不完整' : '');
-    if (first) restoreTask();
-    if (first && !selected.size && !matchMedia('(max-width:820px)').matches) {
-      const m = members.find(x => x.route);
-      if (m) selected = new Set([m.ref]);
-    }
+    if (first) { restoreDrafts(); restoreTask(); $('body').value = drafts.get(draftKey()) || ''; }
     render();
   } catch (e) {
-    if (e.message !== '请登录') $(data ? 'sync' : 'welcomeStatus').textContent = '刷新失败 · ' + e.message;
+    if (e.message !== '请登录') $(data ? 'sync' : 'signinStatus').textContent = '刷新失败 · ' + e.message;
+    if (!data) await loadVisitors();
   } finally {
     busy = false;
+    adoptRelease();
     if (rev !== epoch && !data && workspace) refresh();
   }
+}
+
+// Before sign-in the scene shows only what the installation publishes to everyone.
+async function loadVisitors() {
+  try {
+    const res = await fetch('/public/agents', {signal:AbortSignal.timeout(20000)});
+    visitors = res.ok ? (await res.json()).agents.map(a => ({ref:a.agentRef,name:a.displayName,available:a.available})) : [];
+  } catch { visitors = []; }
+  if (!data) render();
 }
 
 function deliver(item) {
@@ -591,7 +613,8 @@ async function removeNode(node) {
   if (!confirm('移除 ' + node.name + '？它会立刻失去访问权限，未结束的任务会取消。')) return;
   try {
     const result = await api('node-remove', {nodeRef:node.nodeRef});
-    $('notice').textContent = result.identityConfirmed ? '' : '这台电脑已不能再收取任务，但 Identity 没有确认撤销。它下次连接时会自行注销。';
+    if (result.identityConfirmed) closePanel();
+    else $('notice').textContent = '这台电脑已不能再收取任务，但 Identity 没有确认撤销。它下次连接时会自行注销。';
   } catch (e) { $('notice').textContent = '移除失败 · ' + e.message; }
   refreshNodes();
 }
@@ -636,26 +659,29 @@ $('body').onkeydown = e => {
 $('logout').onclick = async () => {
   try {
     await api('logout', {});
-    workspace = ''; history.replaceState({...history.state,hiveWorkspace:''}, '', location.pathname); clear();
+    sessionStorage.removeItem('hiveDrafts');
+    workspace = ''; history.replaceState({...history.state,hiveWorkspace:''}, '', location.pathname); clear(); loadVisitors();
   } catch { $('sync').textContent = '退出失败，请重试'; }
 };
 $('all').onclick = () => { select(() => { selected = new Set(members.filter(enabled).map(m => m.ref)); }); render(); };
 $('none').onclick = () => { select(() => { selected = new Set(); }); render(); };
-$('compose').onclick = () => { pane('detail'); $('body').focus(); };
+$('compose').onclick = () => { panelOpen = true; render(); $('body').focus(); };
 $('multi').onclick = () => {
-  select(() => { multi = !multi; selected = new Set(multi ? [...selected].filter(r => enabled(member(r))) : [...selected].slice(0, 1)); });
-  tab = 'talk'; resetHistory(); render();
+  select(() => { multi = !multi; selected = new Set(multi ? [...selected].filter(r => enabled(member(r))) : []); });
+  panelOpen = false; tab = 'talk'; resetHistory(); render();
 };
-$('back').onclick = () => { pane('list'); };
+$('back').onclick = closePanel;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !e.isComposing && panelOpen && !document.querySelector('dialog[open]')) closePanel();
+});
 $('toggleSummary').onclick = () => { summaryOpen = !summaryShown(); renderSummary(); };
-$('filter').oninput = renderRoster;
 $('toolFilter').oninput = renderCatalog;
 $('refresh').onclick = refresh;
-document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => {
-  view = b.dataset.view;
-  if (view === 'catalog' && !catalog) $('catalogStatus').textContent = '正在读取';
-  render(); refresh();
-});
+$('openCatalog').onclick = () => {
+  $('catalog').showModal();
+  loadCatalog();
+};
+$('closeCatalog').onclick = () => $('catalog').close();
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
   tab = b.dataset.tab;
   if (tab === 'history') openHistory(); else resetHistory();
@@ -781,22 +807,22 @@ async function loadHistory(target='',scroll=0){
 }
 function openHistory(target = '') {
   const m = picked()[0];
-  if (!enabled(m)) { tab = 'talk'; resetHistory(); return; }
+  if (!enabled(m) || m.local) { tab = 'talk'; resetHistory(); return; }
   archiveAgent = m.ref;
   loadHistory(target);
 }
 function restoreTask() {
-  const [, agent, id] = location.hash.match(/^#thread\/([A-Za-z0-9-]+)(?:\/([^/]+))?$/) || [];
+  const [, agent, id] = location.hash.match(/^#thread\/([A-Za-z0-9:_-]+)(?:\/([^/]+))?$/) || [];
   if (!agent) return;
   // Links made before the workbench used the display name.
   const m = members.find(x => x.ref === agent || x.name === agent);
   if (!enabled(m)) return;
   // The public pages link to an agent without naming a task.
-  if (!id) { selected = new Set([m.ref]); pane('detail'); return; }
+  if (!id || m.local) { selected = new Set([m.ref]); panelOpen = true; return; }
   let target;
   try { target = decodeURIComponent(id); } catch { return; }
   selected = new Set([m.ref]); tab = 'history';
-  pane('detail'); openHistory(target);
+  panelOpen = true; openHistory(target);
 }
 $('reloadHistory').onclick = () => loadHistory(activeTask, $('timeline').scrollTop);
 $('historyQuery').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(historyIndex, 150); };
@@ -891,7 +917,7 @@ async function loadDevices(){
 fetch('/hive/portraits.json').then(r => r.json()).then(p => { portraits = p; }).catch(() => {}).finally(() => {
   render(); refresh();
   if (preview) return;
-  setInterval(() => { if (data) refresh(); }, 20000);
+  setInterval(refresh, 20000);
   // A local task can finish in seconds, so follow it closely while one is open.
   setInterval(() => { if (data && !document.hidden && nodes?.tasks.some(t => !settled(t))) refreshNodes(); }, 3000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
