@@ -6,22 +6,39 @@ program holds the key, the queue and the rules. See "Local nodes" in
 `runtime/8i/README.md`.
 
 `./build.sh` makes `dist/8i.app` and a disk image for Apple silicon, macOS 13 or
-later. `swift test` checks how events change what is shown.
+later. It needs Xcode 15 or later and Rust 1.91 or later.
+
+`./check.sh` runs the Swift tests, builds the app, pairs it with a fake service on
+127.0.0.1 and checks that a task waits for approval. It uses a temporary home
+folder, so it does not touch a real pairing. Quit 8i first. Run it before you open
+a pull request that changes `apps/mac` or `cli/8i/src/node*`, and put the result in
+the pull request. GitHub Actions does not build the app.
 
 ## Release
 
-The `8i-mac` workflow builds and tests each pull request with an ad hoc
-signature. macOS blocks such a build when it was downloaded.
+Build on a Mac that has a Developer ID Application certificate in its keychain
+(Xcode > Settings > Accounts > Manage Certificates). Store the notary credentials
+once. The command asks for them and keeps them in the keychain:
 
-A signed release is a manual run on `main`. It needs an environment named
-`mac-release` with these secrets:
+```sh
+xcrun notarytool store-credentials 8i-notary
+```
 
-| Secret | Content |
-| --- | --- |
-| `DEVELOPER_ID_P12` | Developer ID Application certificate with its key, as base64 |
-| `DEVELOPER_ID_PASSWORD` | Password of that file |
-| `NOTARY_KEY` | App Store Connect API key, the text of the `.p8` file |
-| `NOTARY_KEY_ID` | Key ID |
-| `NOTARY_ISSUER` | Issuer ID |
+Then, on a clean checkout of `main`:
+
+```sh
+./check.sh
+VERSION=0.1.0 BUILD_NUMBER=1 NOTARY_PROFILE=8i-notary \
+  SIGN_IDENTITY="Developer ID Application: NAME (TEAMID)" ./build.sh
+gh release create 8i-mac-v0.1.0 dist/*.dmg dist/SHA256SUMS --prerelease \
+  --target "$(git rev-parse HEAD)" --title "8i for Mac 0.1.0" \
+  --notes "Preview. Apple silicon, macOS 13 or later."
+```
+
+Without `SIGN_IDENTITY` the app gets an ad hoc signature. It runs on the Mac that
+built it, and macOS blocks it on others.
+
+Xcode Cloud is a later option. It needs an Xcode project with a shared scheme and
+an App Store Connect app record, and this app is a Swift package without either.
 
 The app does not update itself yet. A new version is a new download.
