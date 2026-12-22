@@ -218,13 +218,6 @@ spec:
           value: /etc/re8ch/modules/modules.json
         - name: DYNAMIC_SKILL_DB
           value: /var/lib/tenant-platform/dynamic-skills.db
-        - name: DYNAMIC_SKILL_ADMIN_TOKEN
-          valueFrom:
-            secretKeyRef:
-              key: token
-              name: admin-vmcp-backend-auth
-        - name: ADMIN_LISTEN_PORT
-          value: '19450'
         envFrom:
         - secretRef:
             name: tenant-claim-internal-auth
@@ -248,8 +241,6 @@ spec:
         ports:
         - containerPort: 19448
           name: http
-        - containerPort: 19450
-          name: skill-admin
         readinessProbe:
           failureThreshold: 3
           httpGet:
@@ -350,9 +341,6 @@ spec:
   - name: http
     port: 19448
     targetPort: http
-  - name: skill-admin
-    port: 19450
-    targetPort: skill-admin
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -373,6 +361,9 @@ spec:
       podSelector:
         matchLabels:
           app.kubernetes.io/name: re8ch-catalog
+    - podSelector:
+        matchLabels:
+          app: harbor-supply-chain
     ports:
     - protocol: TCP
       port: 19448
@@ -397,16 +388,6 @@ spec:
     ports:
     - protocol: TCP
       port: 19448
-  - from:
-    - podSelector:
-        matchLabels:
-          app: postgresql-provider
-    - podSelector:
-        matchLabels:
-          app: admin-api
-    ports:
-    - protocol: TCP
-      port: 19450
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
