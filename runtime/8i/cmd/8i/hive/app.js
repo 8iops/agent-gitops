@@ -728,11 +728,13 @@ function openHistory(target = '') {
   loadHistory(target);
 }
 function restoreTask() {
-  const [, agent, id] = location.hash.match(/^#thread\/([A-Za-z0-9-]+)\/([^/]+)$/) || [];
+  const [, agent, id] = location.hash.match(/^#thread\/([A-Za-z0-9-]+)(?:\/([^/]+))?$/) || [];
   if (!agent) return;
   // Links made before the workbench used the display name.
   const m = members.find(x => x.ref === agent || x.name === agent);
   if (!enabled(m)) return;
+  // The public pages link to an agent without naming a task.
+  if (!id) { selected = new Set([m.ref]); pane('detail'); return; }
   let target;
   try { target = decodeURIComponent(id); } catch { return; }
   selected = new Set([m.ref]); tab = 'history';
