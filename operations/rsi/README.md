@@ -13,6 +13,8 @@ says so; these tools produce that signal from GitHub history.
 | `eval_candidates.py` | Merged single-Issue PRs that changed both tests and code, as private eval tasks; dev/holdout split keyed by `RSI_HOLDOUT_SALT` |
 | `verify_task.py` | Proves a candidate is fail-to-pass: its tests fail on the merge parent and pass on the merge commit |
 | `interface_hint.py` | Lists the new files and names the hidden tests import, to append to the task; never test bodies or expected values |
+| `work_order.py` | Renders the interface section of a work order with exact call signatures; never function bodies or tests |
+| `centurion_eval.py` | `render` writes an eval task as an 8i inbox message (names, signatures or signatures plus acceptance statements); `grade` runs hidden tests on an exported diff in a clean worktree |
 
 Hidden tests from merged PRs here are tightly bound to file paths and function
 names. In the first dev-set baseline (29 tasks), 16 of 27 failures were the
@@ -20,6 +22,19 @@ agent choosing different names than the tests expected; with interface hints
 the full-pass count went from 2 to 5 and the mean share of hidden tests passing
 from 0.36 to 0.50. Score with that share, not only full passes. Delete graded
 workspaces before the next run: they contain the hidden tests.
+
+Signatures alone do not close that gap. On December 23, ten tasks from the
+Centurion era were run three ways by one-shot Sonnet agents: 0 of 10 passed with
+names, 0 with signatures and 2 with signatures plus acceptance statements (one
+of those two was contaminated). All 30 attempts declared READY. The remaining
+failures were return shapes, field names and thresholds the Issue never states.
+Never put two tasks in one agent when one checkout is a descendant of the
+other's: the later tree contains the earlier answer.
+
+Centurion turns reach the 8i activity ledger as `task_end` events. Count work as
+verified only when `outcome` is `ok` and `errorClass` is empty; `result-undeclared`
+means the turn finished without saying whether the work is done. Even a declared
+READY is a claim, not acceptance.
 
 `.github/workflows/rsi-ledger.yml` runs the collectors daily with read-only
 permissions and keeps the ledger as a 90-day artifact, with timestamps cut to

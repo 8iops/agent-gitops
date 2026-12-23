@@ -471,7 +471,14 @@ def test_idle_inbox_and_receipt_order(monkeypatch, outcome):
                 data = json.loads(request.data)
                 assert request.get_header("Authorization") == "Bearer private-bearer"
                 assert data["sessionRef"] == "direct:centurion-eclipse"
-                assert [e["workRef"] for e in data["events"]] == ["github:pr:8iops/agent-gitops#7"]
+                event = data["events"][0]
+                assert len(data["events"]) == 1
+                if outcome == "delivered":
+                    assert (event["workRef"], event["outcome"], event["errorClass"]) == (
+                        "github:pr:8iops/agent-gitops#7", "ok", "result-undeclared")
+                else:
+                    assert (event["workRef"], event["outcome"], event["errorClass"]) == (
+                        None, "error", "turn-incomplete")
                 result = {"result": {"accepted": 1}}
             elif calls[-1] == "event":
                 assert request.get_header("Authorization") is None
@@ -486,7 +493,19 @@ def test_idle_inbox_and_receipt_order(monkeypatch, outcome):
                 result = {"operationId": "op", "result": {"messages": messages}}
             return io.BytesIO(json.dumps(result).encode())
     assert proxy.poll_inbox(Client()) == outcome
-    assert calls == {"idle": ["list", "idle"], "deferred": ["list", "working", "event", "deferred"], "delivered": ["list", "working", "event", "completed", "ack", "record"]}[outcome]
+    assert calls == {"idle": ["list", "idle"], "deferred": ["list", "working", "event", "deferred", "record"], "delivered": ["list", "working", "event", "completed", "ack", "record"]}[outcome]
+
+
+@pytest.mark.parametrize("receipt, expected", [
+    (dict(status="completed", task_result="READY"), ("ok", None)),
+    (dict(status="completed", task_result="NO_ACTION"), ("ok", None)),
+    (dict(status="completed", task_result="BLOCKED"), ("error", "agent-blocked")),
+    (dict(status="completed", task_result="UNKNOWN"), ("ok", "result-undeclared")),
+    (dict(status="completed"), ("ok", "result-undeclared")),
+    (dict(status="failed", task_result="READY"), ("error", "turn-incomplete")),
+])
+def test_activity_outcome_never_invents_success(receipt, expected):
+    assert proxy.turn_outcome(receipt) == expected
 
 
 def test_userhub_discovery_before_login(monkeypatch):
