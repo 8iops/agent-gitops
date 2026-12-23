@@ -992,9 +992,36 @@ def poll_inbox(transport):
     if result.get("event_id") != event["event_id"] or result.get("status") != "completed":
         report("deferred", ref)
         return "deferred"
-    report("completed", ref, result.get("publicReply") or "未返回可公开的回复。", result.get("tools"))
+    reply = result.get("publicReply") or "未返回可公开的回复。"
+    report("completed", ref, reply, result.get("tools"))
     inbox("ack", messageRef=ref)
+    record_activity(transport, token, route, ref, reply)
     return "delivered"
+
+
+PULL_URL = re.compile(r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100})/pull/([1-9][0-9]{0,9})\b")
+
+
+def record_activity(transport, token, route, ref, reply):
+    """Append the finished turn to the 8i activity ledger; never blocks delivery.
+
+    Work refs come only from pull request links in the already-public reply.
+    The ledger resolves the Agent from this session's subject, and public
+    pages still filter to their configured repositories.
+    """
+    pulls = sorted({f"github:pr:{m[1]}#{m[2]}" for m in PULL_URL.finditer(reply)})[:20]
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    events = [dict(eventId="aae_" + hashlib.sha256(f"{route}/{ref}/{work}".encode()).hexdigest()[:32],
+                   harness="centurion", kind="task_end", activityCategory="none", outcome="ok",
+                   workRef=work, occurredAt=now) for work in (pulls or [None])]
+    req = urllib.request.Request("https://eighti.service.re8ch.com/v1/activity/record",
+        data=json.dumps(dict(sessionRef=route, events=events)).encode(),
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    try:
+        with transport.open(req, timeout=20) as response:
+            response.read(4096)
+    except Exception as exc:
+        print("activity record deferred", type(exc).__name__, flush=True)
 
 
 def sync_history(transport, known):
