@@ -36,6 +36,18 @@ func WithHiveWorkspace(ctx context.Context, requested string) context.Context {
 	return context.WithValue(ctx, pageKey{}, &pageScope{requested: requested})
 }
 
+type connectorKey struct{}
+
+// A connector request can name a workspace the same way. It is not a Hive page, so it
+// never opens the local node and device approval routes.
+func withConnectorWorkspace(ctx context.Context, requested string) (context.Context, *pageScope) {
+	scope := &pageScope{requested: requested}
+	return context.WithValue(ctx, connectorKey{}, scope), scope
+}
+
+// errAuthority is an outage. The caller's sign-in may still be good.
+var errAuthority = errors.New("organization authority unavailable")
+
 type OIDC struct {
 	verifier    *oidc.IDTokenVerifier
 	resolver    string
@@ -76,9 +88,12 @@ func (a *OIDC) Authenticate(ctx context.Context, token string) (Principal, error
 	req.Header.Set("Content-Type", "application/json")
 	res, e := a.client.Do(req)
 	if e != nil {
-		return Principal{}, errors.New("organization authority unavailable")
+		return Principal{}, errAuthority
 	}
 	defer res.Body.Close()
+	if res.StatusCode >= 500 {
+		return Principal{}, errAuthority
+	}
 	if res.StatusCode != 200 {
 		return Principal{}, errors.New("organization denied")
 	}
@@ -94,6 +109,9 @@ func (a *OIDC) Authenticate(ctx context.Context, token string) (Principal, error
 			return p, errors.New("invalid organization context")
 		}
 		page, _ := ctx.Value(pageKey{}).(*pageScope)
+		if page == nil {
+			page, _ = ctx.Value(connectorKey{}).(*pageScope)
+		}
 		selected := ""
 		if page != nil {
 			selected = page.requested

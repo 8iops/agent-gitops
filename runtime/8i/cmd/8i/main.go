@@ -94,6 +94,11 @@ func main() {
 			log.Fatal("invalid node authority")
 		}
 	}
+	if origin := os.Getenv("EIGHTI_PUBLIC_ORIGIN"); origin != "" {
+		if e = r.EnablePlugin(origin, os.Getenv("EIGHTI_OIDC_ISSUER")); e != nil {
+			log.Fatal(e)
+		}
+	}
 	addr := os.Getenv("EIGHTI_LISTEN")
 	if addr == "" {
 		addr = ":8080"

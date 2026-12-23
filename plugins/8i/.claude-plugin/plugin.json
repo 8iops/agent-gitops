@@ -1,0 +1,10 @@
+{
+  "name": "8i",
+  "displayName": "8i",
+  "version": "0.1.0",
+  "description": "Hand tasks to your 8i Centurion agents from Claude, follow their work, and read replies, pull requests and history.",
+  "author": { "name": "8iops", "url": "https://github.com/8iops" },
+  "homepage": "https://8i.fyi",
+  "repository": "https://github.com/8iops/agent-gitops",
+  "keywords": ["8i", "agents", "centurion", "hive", "mcp"]
+}
