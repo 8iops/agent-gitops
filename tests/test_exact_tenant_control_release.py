@@ -26,7 +26,7 @@ def test_exact_controller_limits_changes_to_approved_image_env_and_scoped_tls_li
     container["image"] = IMAGE
     sentry = [e for e in deployment["spec"]["template"]["spec"]["containers"][0]["env"]
               if e["name"].startswith("SENTRY_")]
-    assert {e["name"] for e in sentry} == {"SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_RELEASE"}
+    assert {e["name"] for e in sentry} == {"SENTRY_ENVIRONMENT", "SENTRY_RELEASE"}
     assert next(e for e in sentry if e["name"] == "SENTRY_RELEASE")["value"] == "tenant-control@" + SOURCE
     container["env"][:0] = sentry
     container["env"] = [
