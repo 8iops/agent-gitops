@@ -67,6 +67,22 @@ final class NodeTests: XCTestCase {
         XCTAssertEqual(node.waiting.count, 1)
     }
 
+    func testARuleIsRelaxedOnlyAfterAYesInTheDialog() {
+        let node = node()
+        var answer = false, asked = 0
+        let page = Page(node: node) { _, _, _ in asked += 1; return answer }
+        page.act("ask", on: false)
+        XCTAssertFalse(node.auto)
+        page.act("ask")
+        XCTAssertEqual(asked, 1)
+        answer = true
+        page.act("ask", on: false)
+        XCTAssertTrue(node.auto)
+        page.act("ask", on: true)
+        XCTAssertFalse(node.auto)
+        XCTAssertEqual(asked, 2, "asking again needs no dialog")
+    }
+
     func testThePageFilesExist() {
         let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let hive = mac.appendingPathComponent("../../runtime/8i/cmd/8i").standardizedFileURL

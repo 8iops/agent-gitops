@@ -25,13 +25,11 @@ struct PageView: NSViewRepresentable {
     func updateNSView(_: WKWebView, context _: Context) {}
 }
 
-/// Makes the title bar continue the dark page below it, also after the window reopens.
+/// Keeps the window controls dark like the page, also after the window reopens.
 final class PageWebView: WKWebView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         window?.appearance = NSAppearance(named: .darkAqua)
-        window?.titlebarAppearsTransparent = true
-        window?.titleVisibility = .hidden
         window?.backgroundColor = Page.background
     }
 }
@@ -76,7 +74,12 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
 
     static let background = NSColor(srgbRed: 24 / 255, green: 24 / 255, blue: 24 / 255, alpha: 1)
 
-    init(node: Node) { self.node = node }
+    private let confirm: (_ title: String, _ text: String, _ action: String) -> Bool
+
+    init(node: Node, confirm: ((String, String, String) -> Bool)? = nil) {
+        self.node = node
+        self.confirm = confirm ?? Page.dialog
+    }
 
     struct State: Encodable {
         struct Agent: Encodable { let id, version, path: String; let signedIn: Bool? }
@@ -157,18 +160,18 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         // A system dialog asks before a rule is relaxed, so the page alone cannot do it.
         case "ask":
             if on == true { node.auto = false }
-            if on == false, confirmed(
+            if on == false, confirm(
                 "以后直接运行从 Hive 派来的任务？",
                 "能登录你的 Hive 账号的人，就能让这台 Mac 上的 CLI 干活。已经在等的任务，和 Claude 插件派来的任务，仍要你批准。", "直接运行"
             ) { node.auto = true }
         case "leave":
             if case .pairing = node.phase { node.leave(); return }
-            if confirmed("断开这台 Mac？", "它会从 Hive 中移除，未结束的任务会取消。文件不受影响。", "断开") { node.leave() }
+            if confirm("断开这台 Mac？", "它会从 Hive 中移除，未结束的任务会取消。文件不受影响。", "断开") { node.leave() }
         default: break
         }
     }
 
-    private func confirmed(_ title: String, _ text: String, _ action: String) -> Bool {
+    private static func dialog(_ title: String, _ text: String, _ action: String) -> Bool {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
