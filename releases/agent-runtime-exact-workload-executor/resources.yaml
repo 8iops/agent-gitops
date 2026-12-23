@@ -83,6 +83,10 @@ spec:
       labels: {app: workload-executor, app.kubernetes.io/name: workload-executor, tenant-runtime: "true"}
     spec:
       nodeSelector: {kubernetes.io/hostname: r640}
+      # Bind the reader's certificate name to its private Service without changing cluster DNS.
+      hostAliases:
+      - ip: "10.43.208.119"
+        hostnames: [workload-inputs-reader.re8ch.com]
       dnsPolicy: None
       dnsConfig:
         nameservers: [10.43.0.53]
@@ -136,7 +140,7 @@ spec:
           capabilities: {drop: [ALL]}
         env:
         - {name: WORKLOAD_INPUT_DECISION_URL, value: "https://auth.re8ch.com/auth/v1/workload-input-decision"}
-        - {name: WORKLOAD_INPUT_STORAGE_URL, value: "https://workload-inputs-reader.service.re8ch.com/v1/workload-inputs/read"}
+        - {name: WORKLOAD_INPUT_STORAGE_URL, value: "https://workload-inputs-reader.re8ch.com/v1/workload-inputs/read"}
         - name: TENANT_CLAIM_SERVICE_TOKEN
           valueFrom:
             secretKeyRef: {name: tenant-claim-internal-auth, key: TENANT_CLAIM_SERVICE_TOKEN}
