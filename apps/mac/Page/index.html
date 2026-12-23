@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><title>8i</title>
+<link rel="stylesheet" href="/hive/style.css"><link rel="stylesheet" href="/app.css">
+<script defer src="/hive/reply.js"></script><script defer src="/app.js"></script>
+</head>
+<body>
+<header>
+ <span class="brand"><svg width="28" height="29" viewBox="0 0 34 36" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M17 2 30 9.5v15L17 32 4 24.5v-15Z M4 10l13 7 13-7M17 17v15M10 6.5l13 7.5v14M10.5 28V14L23.5 6.5"/></svg>8i <b>Mac</b></span>
+ <span class="grow"></span>
+ <button data-do="hive">打开 Hive ↗</button>
+ <button id="openSettings" hidden>设置</button>
+</header>
+
+<main id="hive">
+ <section class="stage" id="join" hidden aria-label="连接这台 Mac">
+  <form class="card" id="setup">
+   <h2>把这台 Mac 接入蜂巢</h2>
+   <p>8i 会调用这台 Mac 上已经安装并登录的 Codex、Claude Code 或 Antigravity，运行你在 Hive 里派给它们的任务。只有你能派发，每个任务都要先在这里批准。</p>
+   <p class="warning" id="expired" hidden>上一个代码已过期，请重新获取。</p>
+   <label>名称<input id="name" maxlength="60" autocomplete="off" spellcheck="false" required></label>
+   <label>任务文件夹<button type="button" class="quiet" data-do="folder"></button></label>
+   <p>任务从这个文件夹开始。各 CLI 自己的沙箱和权限设置仍然有效。8i 只上传回复和步骤类型，不上传命令、路径或输出。</p>
+   <button class="gold">获取配对代码</button>
+  </form>
+  <div class="card" id="pairing" hidden>
+   <h2>在 Hive 中输入这个代码</h2>
+   <output id="code"></output>
+   <p>登录 Hive，选择“连接电脑”。代码 10 分钟内有效。</p>
+   <div><button class="quiet" data-do="leave">取消</button><button class="quiet" id="copyCode">复制代码</button><button class="gold" data-do="hive">打开 Hive</button></div>
+  </div>
+ </section>
+
+ <section class="stage" id="work" hidden aria-label="这台 Mac 的 agent">
+  <div class="combbar">
+   <h1 id="mac"></h1><span class="state" id="phase" role="status"></span>
+   <button class="quiet" id="resume" data-do="start" hidden></button>
+  </div>
+  <p class="warning" id="reason" hidden></p>
+  <button id="ask" hidden></button>
+  <div id="scene"></div>
+  <div class="stagefoot">
+   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">有任务</span><span class="state late">未登录</span><span class="state">离线</span></p><p>每个虚线格子是这台 Mac 上的一个 agent。下方薄片是它的任务（最多画 5 片）。连线通向你在 Hive 的收件箱，任务都从那里来。</p></details>
+   <span class="grow"></span>
+   <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
+  </div>
+ </section>
+
+ <section id="panel" hidden aria-label="所选 agent">
+  <div class="threadhead">
+   <div id="who"></div><span class="grow"></span>
+   <button class="gold" id="signIn" title="在“终端”中打开这个 CLI 自己的登录">登录</button>
+   <button class="quiet" id="fresh" title="下一个任务不再接着上一次的对话">开始新对话</button>
+   <button id="back" aria-label="关闭对话">×</button>
+  </div>
+  <div class="threadbody"><div class="thread">
+   <div id="feed"></div>
+   <div class="dispatch"><small id="hint"></small><button class="quiet" data-do="hive">去 Hive 派任务 ↗</button></div>
+  </div></div>
+ </section>
+</main>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+ <div><h2 id="settingsTitle">设置</h2><span class="grow"></span><button class="quiet" id="closeSettings">关闭</button></div>
+ <label>任务文件夹<button class="quiet" data-do="folder"></button></label>
+ <label>每个任务都先问我<input type="checkbox" id="askEach"></label>
+ <label>登录 Mac 时启动<input type="checkbox" id="login"></label>
+ <label>收取任务<button class="quiet" id="pause"></button></label>
+ <label>把这台 Mac 从 Hive 中移除<button class="quiet bad" data-do="leave">断开这台 Mac</button></label>
+</dialog>
+</body></html>

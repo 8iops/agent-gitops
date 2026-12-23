@@ -10,10 +10,10 @@ struct EightIApp: App {
 
     var body: some Scene {
         Window("8i", id: "main") {
-            ContentView(node: node)
+            PageView().frame(minWidth: 560, minHeight: 520).ignoresSafeArea(edges: .bottom)
         }
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 520, height: 620)
+        .defaultSize(width: 1080, height: 720)
 
         MenuBarExtra {
             MenuContent(node: node)
@@ -80,7 +80,7 @@ struct MenuContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Text(node.phase.title)
+        Text(node.phase.shown.title)
         if !node.waiting.isEmpty { Text("\(node.waiting.count) 个任务等你批准") }
         if let task = node.active.first { Text("正在运行：\(String(task.body.prefix(30)))") }
         Divider()
