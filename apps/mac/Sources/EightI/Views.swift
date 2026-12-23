@@ -168,17 +168,31 @@ struct WorkView: View {
                 }
                 Section("最近") {
                     if node.recent.isEmpty { Text("还没有任务。在 Hive 中选择这台 Mac 上的 agent，给它派一个。").foregroundStyle(.secondary) }
-                    ForEach(node.recent) { TaskRow(task: $0) }
+                    ForEach(node.recent) { task in
+                        HStack {
+                            TaskRow(task: task)
+                            if let open = Desktop.opener(for: task, agents: node.agents) {
+                                Button("在桌面版中打开", action: open)
+                            }
+                        }
+                    }
+                    if node.recent.contains(where: { Desktop.opener(for: $0, agents: node.agents) != nil }) {
+                        Text("在桌面版里接着聊，会按桌面版自己的权限运行，不再经过 8i 批准。").font(.callout).foregroundStyle(.secondary)
+                    }
                 }
                 Section("这台 Mac 上的 CLI") {
                     if node.agents.isEmpty && node.phase != .starting {
-                        Text("没有找到 Codex、Claude Code 或 agy。请先安装并登录其中一个。").foregroundStyle(.secondary)
+                        Text("没有找到 Codex、Claude Code 或 agy。请先安装并登录 ChatGPT 或 Claude 桌面版，或者其中一个 CLI。").foregroundStyle(.secondary)
                     }
                     ForEach(node.agents) { agent in
                         HStack {
                             Text(agent.name)
                             Text(agent.version).foregroundStyle(.secondary).lineLimit(1)
                             Spacer()
+                            if agent.signedIn == false {
+                                Text("未登录").foregroundStyle(.orange)
+                                Button("登录") { Desktop.signIn(agent) }.help("在“终端”中打开这个 CLI 自己的登录")
+                            }
                             Button("开始新对话") { node.startFresh(agent) }
                                 .help("下一个任务不再接着上一次的对话")
                         }

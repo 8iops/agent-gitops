@@ -5,6 +5,8 @@ struct LocalAgent: Decodable, Identifiable {
     let id: String
     let version: String
     let path: String
+    /// Nil when the CLI cannot tell. Sign-in is the CLI's own, so 8i only opens it.
+    var signedIn: Bool?
     var name: String { ["codex": "Codex", "claude": "Claude Code", "agy": "Antigravity"][id] ?? id }
 }
 
@@ -15,6 +17,8 @@ struct NodeTask: Identifiable {
     var state: String
     var reply = ""
     var steps = 0
+    var session: String?
+    var folder = ""
     var updated = Date()
 }
 
@@ -30,6 +34,7 @@ struct NodeEvent: Decodable {
     var body: String?
     var reply: String?
     var steps: Int?
+    var session: String?
     var message: String?
 }
 
@@ -128,6 +133,11 @@ final class Node: ObservableObject {
     func decline(_ task: NodeTask) { send(["do": "decline", "taskRef": task.id]) }
     func stop(_ task: NodeTask) { send(["do": "stop", "taskRef": task.id]) }
     func startFresh(_ agent: LocalAgent) { send(["do": "fresh", "agent": agent.id]) }
+
+    /// Ask again only while something is missing: each look starts every CLI.
+    func look() {
+        if agents.isEmpty || agents.contains(where: { $0.signedIn == false }) { send(["do": "look"]) }
+    }
 
     /// Close the pipe and wait, so that a running CLI stops before the app is gone.
     func endProcess() {
@@ -234,12 +244,13 @@ final class Node: ObservableObject {
         case "task", "progress":
             guard let id = event.taskRef else { return }
             let index = tasks.firstIndex { $0.id == id } ?? {
-                tasks.append(NodeTask(id: id, agent: event.agent ?? "", body: event.body ?? "", state: ""))
+                tasks.append(NodeTask(id: id, agent: event.agent ?? "", body: event.body ?? "", state: "", folder: folder))
                 return tasks.count - 1
             }()
             tasks[index].updated = Date()
             if let reply = event.reply, !reply.isEmpty { tasks[index].reply = reply }
             if let steps = event.steps { tasks[index].steps = steps }
+            if let session = event.session { tasks[index].session = session }
             if let state = event.state {
                 tasks[index].state = state
                 if state == "waiting" { onWaiting?(tasks[index]) }

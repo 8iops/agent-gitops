@@ -26,12 +26,21 @@ final class NodeTests: XCTestCase {
         try feed(node, #"{"event":"task","taskRef":"t","agent":"codex","body":"do it","state":"working","reply":""}"#)
         try feed(node, #"{"event":"progress","taskRef":"t","steps":3,"reply":"half"}"#)
         XCTAssertEqual(node.active.first?.steps, 3)
-        try feed(node, #"{"event":"task","taskRef":"t","agent":"codex","body":"do it","state":"completed","reply":"done"}"#)
+        try feed(node, #"{"event":"task","taskRef":"t","agent":"codex","body":"do it","state":"completed","reply":"done","session":"s-1"}"#)
+        XCTAssertEqual(node.recent.first?.session, "s-1")
         XCTAssertEqual(node.recent.map(\.reply), ["done"])
         XCTAssertEqual(asked, 1)
         try feed(node, #"{"event":"status","state":"removed"}"#)
         XCTAssertEqual(node.phase, .setup)
         XCTAssertTrue(node.tasks.isEmpty)
+    }
+
+    func testACommandForTerminalKeepsQuotesAndRefusesOddIdentifiers() {
+        XCTAssertEqual(Desktop.script(["/a b/claude", "it's"], folder: "/tmp/x"),
+                       "#!/bin/sh\nrm -f \"$0\"\ncd '/tmp/x' && exec '/a b/claude' 'it'\\''s'\n")
+        XCTAssertTrue(Desktop.isIdentifier("019b-Ab"))
+        XCTAssertFalse(Desktop.isIdentifier("a/b"))
+        XCTAssertFalse(Desktop.isIdentifier("a b"))
     }
 
     func testAnUnsafeHiveAddressIsIgnored() throws {

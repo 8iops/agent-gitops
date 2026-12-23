@@ -5,6 +5,11 @@ the menu bar, so the Mac stays connected after the window closes. The node
 program holds the key, the queue and the rules. See "Local nodes" in
 `runtime/8i/README.md`.
 
+8i prefers a standalone CLI. Without one it uses the program inside the ChatGPT or
+Claude desktop app. Claude's desktop sign-in does not cover that program, so it
+needs its own sign-in, which the app offers. Antigravity needs `agy`.
+A finished Codex or Claude task can be opened in the vendor's desktop app.
+
 `./build.sh` makes `dist/8i.app` and a disk image for Apple silicon, macOS 13 or
 later. It needs Xcode 15 or later and Rust 1.91 or later.
 

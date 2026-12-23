@@ -113,3 +113,28 @@ fn no_flag_skips_permissions() {
         }
     }
 }
+
+#[test]
+fn a_mac_with_only_the_claude_app_uses_its_newest_program() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let versions = home
+        .path()
+        .join("Library/Application Support/Claude/claude-code");
+    assert_eq!(bundled("claude", home.path()), None);
+    let mut newest = PathBuf::new();
+    for version in ["2.1.99", "2.1.355", "unfinished"] {
+        let program = versions
+            .join(version)
+            .join("ade3/claude.app/Contents/MacOS/claude");
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::write(&program, "").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if version == "2.1.355" {
+            newest = program;
+        }
+    }
+    // A folder that is still being filled has no program yet.
+    std::fs::create_dir_all(versions.join("2.1.400/bbbb")).unwrap();
+    assert_eq!(bundled("claude", home.path()), Some(newest));
+}

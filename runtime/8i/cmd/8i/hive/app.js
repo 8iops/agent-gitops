@@ -44,7 +44,7 @@ function buildMembers() {
   // Agents on the caller's own computers. The server lists them to nobody else.
   for (const n of nodes?.nodes || []) for (const a of n.agents.length ? n.agents : [{id:''}]) {
     const ref = 'local:' + n.nodeRef + ':' + a.id;
-    members.push({ref, name:(localAgents[a.id] || '没有找到 CLI') + ' · ' + n.name, role:'', local:n, cli:a,
+    members.push({ref, name:(localAgents[a.id] || (n.seenAt ? '没有找到 CLI' : '正在连接')) + ' · ' + n.name, role:'', local:n, cli:a,
       route:{routeRef:ref, seenAt:n.seenAt, expiresAt:a.id ? '9999-12-31T00:00:00Z' : 0}});
   }
   for (const ref of selected) if (!member(ref)) selected.delete(ref);
@@ -289,7 +289,8 @@ function renderFeed(m, group) {
   const bottom = f.scrollHeight - f.scrollTop - f.clientHeight < 36;
   f.replaceChildren();
   if (!group.length) explain(f, '选择收件人', '在蜂巢中点击要派发的 agent。');
-  else if (m?.local && !m.cli.id) explain(f, '这台电脑上没有找到 CLI', '安装并登录 Codex、Claude Code 或 agy，8i 会在 10 分钟内发现它。');
+  else if (m?.local && !m.cli.id) m.local.seenAt ? explain(f, '这台电脑上没有找到 CLI', '安装并登录 Codex、Claude Code 或 agy，8i 会在 10 分钟内发现它。') :
+    explain(f, '正在连接这台电脑', '它第一次连上后，这里会列出它的 agent。');
   else if (m && !m.route) {
     const blank = explain(f, '这个会话不接收任务', '它只在组织目录中登记了状态。');
     const url = m.entry.publicWorkUrl;
@@ -918,7 +919,7 @@ fetch('/hive/portraits.json').then(r => r.json()).then(p => { portraits = p; }).
   render(); refresh();
   if (preview) return;
   setInterval(refresh, 20000);
-  // A local task can finish in seconds, so follow it closely while one is open.
-  setInterval(() => { if (data && !document.hidden && nodes?.tasks.some(t => !settled(t))) refreshNodes(); }, 3000);
+  // A local task can finish in seconds, and a new computer connects in seconds, so follow both closely.
+  setInterval(() => { if (data && !document.hidden && (nodes?.tasks.some(t => !settled(t)) || nodes?.nodes.some(n => !n.seenAt))) refreshNodes(); }, 3000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 });

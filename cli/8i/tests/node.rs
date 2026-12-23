@@ -64,6 +64,7 @@ async fn cloud() -> (Shared, String) {
 // The fake CLI answers like Claude Code and records each start.
 const CLI: &str = r#"#!/bin/sh
 [ "$1" = --version ] && { echo "9.9.9 (Claude Code)"; exit 0; }
+[ "$1 $2" = "auth status" ] && { echo '{"loggedIn":'"$([ -e "$HOME/signed" ] && echo true || echo false)"'}'; exit 0; }
 prompt=$(cat)
 echo "$* :: $prompt" >> "$HOME/starts"
 echo '{"type":"system","subtype":"init","session_id":"s-1"}'
@@ -134,6 +135,17 @@ impl App {
 fn task(id: &str, body: &str, state: &str) -> Value {
     json!({"taskRef":id,"agent":"claude","body":body,"state":state,"createdAt":"2030-01-01T00:00:00Z"})
 }
+/// Wait until the fake CLI has written down the process it started.
+async fn started(home: &Path) {
+    for _ in 0..200 {
+        let pid = std::fs::read_to_string(home.join("child")).unwrap_or_default();
+        if pid.ends_with('\n') {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the fake CLI started nothing");
+}
 fn alive(home: &Path) -> bool {
     let pid: i32 = std::fs::read_to_string(home.join("child"))
         .unwrap()
@@ -143,6 +155,17 @@ fn alive(home: &Path) -> bool {
     // A killed orphan can stay as a zombie until init collects it.
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
     unsafe { libc::kill(pid, 0) == 0 && !stat.contains(") Z ") }
+}
+
+/// The kernel ends a killed process a moment after the signal is sent.
+async fn stopped(home: &Path) {
+    for _ in 0..40 {
+        if !alive(home) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("a process of the CLI outlived its task");
 }
 
 #[tokio::test]
@@ -184,8 +207,18 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|a| a["id"] == "claude" && a["version"] == "9.9.9 (Claude Code)"));
-    app.until(json!({"event":"status","state":"online"})).await;
+        .any(|a| a["id"] == "claude"
+            && a["version"] == "9.9.9 (Claude Code)"
+            && a["signedIn"] == false));
+    // After a sign-in the app asks again instead of waiting for the next check.
+    std::fs::write(home.join("signed"), "").unwrap();
+    app.say(json!({"do":"look"})).await;
+    let agents = app.until(json!({"event":"agents"})).await;
+    assert!(agents["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a["id"] == "claude" && a["signedIn"] == true));
 
     // Nothing runs before the person approves it here.
     cloud.lock().unwrap().tasks.extend([
@@ -202,10 +235,11 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
         .until(json!({"event":"task","taskRef":"t1","state":"completed"}))
         .await;
     assert_eq!(done["reply"], "done: hello");
+    assert_eq!(done["session"], "s-1");
     assert_eq!(last("t2")["state"], "declined");
     let sent = last("t1");
     assert_eq!(sent["steps"][0]["type"], "CommandExecution");
-    assert!(!sent.to_string().contains("secret"));
+    assert!(!sent.to_string().contains("secret") && !sent.to_string().contains("s-1"));
 
     // A follow-up continues the same conversation, and a server the CLI left behind stops.
     app.say(json!({"do":"auto","value":true})).await;
@@ -217,7 +251,7 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
     app.until(json!({"event":"task","taskRef":"t3","state":"completed"}))
         .await;
     assert!(starts().contains("--resume s-1 :: server"));
-    assert!(!alive(home));
+    stopped(home).await;
 
     // Why a CLI failed can name local paths, so only this computer shows it.
     cloud
@@ -232,32 +266,36 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
     assert!(!last("t6").to_string().contains("Not logged in"));
 
     // Cancelling in Hive stops the CLI and everything it started.
+    std::fs::remove_file(home.join("child")).unwrap();
     cloud
         .lock()
         .unwrap()
         .tasks
         .push(task("t4", "slow", "received"));
     app.until(json!({"event":"progress","taskRef":"t4"})).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    started(home).await;
     assert!(alive(home));
     cloud.lock().unwrap().cancel.push("t4".into());
     app.until(json!({"event":"task","taskRef":"t4","state":"interrupted"}))
         .await;
-    assert!(!alive(home));
+    stopped(home).await;
 
     // Closing the app stops a running task, and a restart never runs it again.
+    std::fs::remove_file(home.join("child")).unwrap();
     cloud
         .lock()
         .unwrap()
         .tasks
         .push(task("t5", "slow", "received"));
     app.until(json!({"event":"progress","taskRef":"t5"})).await;
+    started(home).await;
+    assert!(alive(home));
     drop(app.input);
     tokio::time::timeout(Duration::from_secs(15), app.child.wait())
         .await
         .expect("node outlived its app")
         .unwrap();
-    assert!(!alive(home));
+    stopped(home).await;
     let before = starts();
     cloud.lock().unwrap().reports.clear();
     cloud
