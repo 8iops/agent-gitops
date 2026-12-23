@@ -6,13 +6,12 @@ const tell = message => webkit.messageHandlers.app.postMessage(message);
 addEventListener('error', e => tell({do: 'failed', text: String(e.message)}));
 addEventListener('unhandledrejection', e => tell({do: 'failed', text: String(e.reason)}));
 
-const names = {codex: 'Codex', claude: 'Claude Code', agy: 'Antigravity'};
 const results = {completed: '已处理', failed: '未完成', declined: '你已拒绝，没有运行', interrupted: '已中断，不会自动重跑', cancelled: '已在 Hive 中取消'};
 let app = null, chosen = '', asked = new Set(), comb = null, loading = false, flat = false;
 
 const tasksOf = id => app.tasks.filter(t => t.agent === id);
 const open = t => !(t.state in results);
-const agentName = id => names[id] || id;
+const agentName = id => localAgents[id] || id;
 function status(a) {
   if (app.phase !== 'online') return ['', app.title];
   const tasks = tasksOf(a.id);
@@ -74,6 +73,7 @@ function renderStage(waiting) {
 function renderSettings() {
   $('askEach').checked = app.ask;
   $('login').checked = app.login;
+  document.querySelectorAll('[data-theme-choice]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeChoice === app.theme)));
   $('pause').textContent = app.phase === 'paused' ? '继续' : '暂停';
   $('pause').dataset.do = app.phase === 'paused' ? 'start' : 'pause';
 }
@@ -90,7 +90,7 @@ async function renderScene() {
   }
   const cells = app.agents.map(a => {
     const tasks = tasksOf(a.id), [state, stateLabel] = status(a);
-    return {ref: a.id, name: agentName(a.id), state, stateLabel, memory: tasks.length, open: tasks.some(open),
+    return {ref: a.id, name: agentName(a.id), face: agentMarks[a.id], state, stateLabel, memory: tasks.length, open: tasks.some(open),
       linked: app.phase === 'online', local: true, pass: true, active: a.id === chosen};
   });
   if (flat) {
@@ -116,7 +116,8 @@ async function renderScene() {
 
 function renderThread() {
   const a = app.agents.find(x => x.id === chosen) || {id: chosen}, [cls, label] = status(a);
-  const title = el('div'), face = el('span', 'face', agentName(a.id)[0]);
+  const title = el('div'), face = el(agentMarks[a.id] ? 'img' : 'span', 'face', agentMarks[a.id] ? '' : agentName(a.id)[0]);
+  if (agentMarks[a.id]) { face.src = agentMarks[a.id]; face.alt = ''; }
   face.setAttribute('aria-hidden', 'true');
   title.append(el('h1', '', agentName(a.id)), el('small', '', a.version || ''));
   title.title = a.path || '';
@@ -185,6 +186,7 @@ document.addEventListener('click', e => {
   if (b) tell({do: b.dataset.do});
 });
 document.querySelectorAll('[data-zoom]').forEach(b => { b.onclick = () => comb?.zoom(Number(b.dataset.zoom)); });
+document.querySelectorAll('[data-theme-choice]').forEach(b => { b.onclick = () => tell({do: 'theme', text: b.dataset.themeChoice}); });
 $('setup').onsubmit = e => { e.preventDefault(); tell({do: 'start', text: $('name').value}); };
 $('copyCode').onclick = () => {
   tell({do: 'copy', text: app.code});

@@ -25,11 +25,23 @@ struct PageView: NSViewRepresentable {
     func updateNSView(_: WKWebView, context _: Context) {}
 }
 
-/// Keeps the window controls dark like the page, also after the window reopens.
+/// The look that the person chose. The page follows it through `prefers-color-scheme`,
+/// and so do the window controls and the system dialogs.
+enum Theme: String {
+    case auto, light, dark
+    var appearance: NSAppearance? {
+        switch self {
+        case .auto: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+/// Gives the window the color of the page, also after the window reopens.
 final class PageWebView: WKWebView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        window?.appearance = NSAppearance(named: .darkAqua)
         window?.backgroundColor = Page.background
     }
 }
@@ -44,7 +56,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
     private static let policy = "default-src 'none'; script-src eighti://app; style-src eighti://app; img-src data:; base-uri 'none'; form-action 'none'"
     nonisolated static let files = [
         "/index.html": "text/html", "/app.css": "text/css", "/app.js": "text/javascript",
-        "/hive/style.css": "text/css", "/hive/reply.js": "text/javascript", "/hive/comb.js": "text/javascript",
+        "/hive/theme.js": "text/javascript", "/hive/style.css": "text/css", "/hive/marks.js": "text/javascript", "/hive/reply.js": "text/javascript", "/hive/comb.js": "text/javascript",
         "/hive/three.module.min.js": "text/javascript", "/hive/three.core.min.js": "text/javascript",
     ]
 
@@ -72,7 +84,12 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         return view
     }()
 
-    static let background = NSColor(srgbRed: 24 / 255, green: 24 / 255, blue: 24 / 255, alpha: 1)
+    static let background = NSColor(name: nil) { look in
+        look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? shade(0x18, 0x18, 0x18) : shade(0xFF, 0xFF, 0xFF)
+    }
+    nonisolated private static func shade(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> NSColor {
+        NSColor(srgbRed: red / 255, green: green / 255, blue: blue / 255, alpha: 1)
+    }
 
     private let confirm: @MainActor (_ title: String, _ text: String, _ action: String) -> Bool
 
@@ -89,7 +106,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
             let updated: Double
             let openable: Bool
         }
-        let phase, title, tone, reason, code, name, folder, folderLabel: String
+        let phase, title, tone, reason, code, name, folder, folderLabel, theme: String
         let ask, login: Bool
         let agents: [Agent]
         let tasks: [Task]
@@ -103,6 +120,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         return State(
             phase: phase.id, title: phase.title, tone: phase.tone, reason: reason, code: code, name: node.name,
             folder: node.folder, folderLabel: NSString(string: node.folder).abbreviatingWithTildeInPath,
+            theme: node.theme.rawValue,
             ask: !node.auto, login: login.enabled,
             agents: node.agents.map { .init(id: $0.id, version: $0.version, path: $0.path, signedIn: $0.signedIn) },
             tasks: node.tasks.map {
@@ -156,6 +174,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         case "copy":
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
+        case "theme": if let theme = Theme(rawValue: text) { node.theme = theme }
         case "login": if let on { login.set(on) }
         // A system dialog asks before a rule is relaxed, so the page alone cannot do it.
         case "ask":

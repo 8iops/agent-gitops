@@ -38,12 +38,12 @@ function buildMembers() {
   // Agents on the caller's own computers. The server lists them to nobody else.
   for (const n of nodes?.nodes || []) for (const a of n.agents.length ? n.agents : [{id:''}]) {
     const ref = 'local:' + n.nodeRef + ':' + a.id;
-    members.push({ref, name:(localAgents[a.id] || (n.seenAt ? '没有找到 CLI' : '正在连接')) + ' · ' + n.name, role:'', local:n, cli:a,
+    const short = localAgents[a.id] || (n.seenAt ? '没有找到 CLI' : '正在连接');
+    members.push({ref, short, name:short + ' · ' + n.name, role:'', local:n, cli:a,
       route:{routeRef:ref, seenAt:n.seenAt, expiresAt:a.id ? '9999-12-31T00:00:00Z' : 0}});
   }
   for (const ref of selected) if (!member(ref)) selected.delete(ref);
 }
-const localAgents = {codex:'Codex',claude:'Claude Code',agy:'Antigravity'};
 const member = ref => members.find(m => m.ref === ref || m.route?.routeRef === ref);
 const enabled = m => !!m?.route && Date.parse(m.route.expiresAt) > Date.now();
 const localTasks = m => nodes.tasks.filter(t => t.nodeRef === m.local.nodeRef && t.agent === m.cli.id).map(t => ({...t, messageRef:t.taskRef}));
@@ -78,8 +78,9 @@ function status(m) {
   return seen ? ['late', '失联'] : ['', '未签到'];
 }
 
+const portrait = m => m.local ? agentMarks[m.cli.id] : portraits[m.name];
 function face(m) {
-  const source = portraits[m.name] || (m.avatar?.startsWith('data:image/') ? m.avatar : '');
+  const source = portrait(m) || (m.avatar?.startsWith('data:image/') ? m.avatar : '');
   const node = el(source ? 'img' : 'span', 'face', source ? undefined : [...m.name][0]);
   if (source) { node.src = source; node.alt = ''; } else node.setAttribute('aria-hidden', 'true');
   return node;
@@ -332,20 +333,18 @@ function turn(m, message, named) {
   return box;
 }
 
-// The scene is the whole page. A classifier decides which base a cell stands on, and a
-// filter decides whether its cover encloses the cell. Neither grants or removes access.
-let comb = null, combLoading = false, flat = false, classify = 'duty', pass = 'all';
+// The scene is the whole page. The grouping decides which base a cell stands on, and the
+// filter whether its cover encloses the cell. Neither grants or removes access. State is the
+// ring of each icon and permission is in the summary, so neither is a grouping of its own.
+let comb = null, combLoading = false, flat = false, classify = 'place', pass = 'all';
 const duties = {Coordinator:'统筹',Planning:'统筹',Research:'统筹',Reporting:'统筹',Implementation:'交付',Testing:'交付',Review:'交付',Release:'保障',Security:'保障',Operations:'保障'};
 const openTasks = m => messagesFor(m).filter(x => !settled(x)).length;
 const classifiers = {
-  duty: m => m.local ? '本地' : duties[m.role] || '其他',
-  state: m => status(m)[1],
-  place: m => m.local ? '本地' : '托管',
-  access: m => enabled(m) ? '可派发' : m.route ? '授权已过期' : '没有授权',
+  duty: m => duties[m.role] || '其他',
+  place: () => '托管',
 };
 const filters = {
   all: () => true,
-  ready: m => enabled(m) && ['on','work'].includes(status(m)[0]),
   open: m => openTasks(m) > 0,
   attention: m => !m.local && !!m.route && (!enabled(m) || !['on','work'].includes(status(m)[0]) || messagesFor(m).some(x => x.state === 'deferred')),
 };
@@ -427,18 +426,22 @@ function sceneGroups() {
     state:v.available ? 'on' : '',stateLabel:v.available ? '可用' : '状态未知',memory:0,open:false,linked:false,pass:true,active:false}))}] : [];
   const groups = new Map();
   for (const m of members.filter(x => x.route)) {
-    const key = classifiers[classify](m), [state, stateLabel] = status(m);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({ref:m.ref,name:m.name.replace(' · ', '\n'),face:portraits[m.name],state,stateLabel,memory:messagesFor(m).length,open:openTasks(m) > 0,
+    // Agents of one computer share it, so each computer is a group under its own name.
+    const label = m.local ? m.local.name : classifiers[classify](m), key = m.local ? m.local.nodeRef : label, [state, stateLabel] = status(m);
+    if (!groups.has(key)) groups.set(key, {label, cells:[]});
+    groups.get(key).cells.push({ref:m.ref,name:m.short || m.name,title:m.name,face:portrait(m),state,stateLabel,memory:messagesFor(m).length,open:openTasks(m) > 0,
       linked:enabled(m),local:!!m.local,pass:filters[pass](m),active:selected.has(m.ref),
       ...(showsLoop() ? {steps:stepsTouched(m)} : {}),
       ...(panelOpen && !multi && selected.has(m.ref) && environment(m)?.parts ? {parts:environment(m).parts.map(({name, value, kept}) => ({name, value, kept}))} : {})});
   }
-  return [...groups].map(([label, cells]) => ({label, cells}));
+  return [...groups.values()];
 }
 async function renderScene() {
   document.querySelectorAll('[data-classify]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.classify === classify)));
-  document.querySelectorAll('[data-pass]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pass === pass)));
+  for (const b of document.querySelectorAll('[data-pass]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.pass === pass));
+    b.lastElementChild.textContent = members.filter(m => m.route && filters[b.dataset.pass](m)).length;
+  }
   const groups = sceneGroups(), box = $('scene');
   $('loopKey').hidden = $('partKey').hidden = !showsLoop();
   if (!groups.length) {
