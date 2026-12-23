@@ -316,3 +316,111 @@ def test_product_app_discovers_catalog_without_proxy_credentials(monkeypatch):
     native.bridge.AppServer()
     assert any('catalog={url="http://127.0.0.1:8766/mcp-catalog",required=false}' in a
                for a in launch.call_args.args[0])
+
+
+@pytest.fixture
+def work(monkeypatch, tmp_path):
+    """A bridge whose agent edits a real local checkout; only the network fetch is replaced."""
+    import subprocess
+    from unittest.mock import Mock
+    bridge = native.bridge
+    source = tmp_path / "source"
+    source.mkdir()
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(source), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                              check=True, capture_output=True, text=True).stdout.strip()
+    git("init", "-q")
+    (source / "a.txt").write_text("old\n")
+    git("add", ".")
+    git("commit", "-qm", "base")
+    for key, value in dict(CENTURION_NATIVE="1", AGENT_TOWN_AGENT_REF=A, CODEX_HOME=str(tmp_path / "home"),
+                           AGENT_TOWN_MODEL="centurion-auto",
+                           AGENT_TOWN_COLLEAGUE_EXPIRES_AT="2099-01-01T00:00:00Z").items():
+        monkeypatch.setenv(key, value)
+    real = bridge.fixed_git
+    monkeypatch.setattr(bridge, "fixed_git", lambda workspace, args: real(
+        workspace, [str(source) if a.startswith("https://github.com/") else a for a in args]))
+    server = Mock(public_reply="", messages=[], tool_names=[], token_usage=None)
+    server.process.poll.return_value = None
+    state = dict(edit=lambda workspace: None, reply="done\nRESULT: READY", cwd=None)
+
+    def request(method, params):
+        if method == "thread/start":
+            state["cwd"] = Path(params["cwd"])
+        if method == "turn/start":
+            state["prompt"] = params["input"][0]["text"]
+        return {"thread": {"id": "thread-1"}}
+
+    def receive(*_, **__):
+        state["edit"](state["cwd"])
+        server.public_reply = state["reply"]
+        return {"params": {"turn": {"status": "completed"}}}
+    server.request.side_effect = request
+    server.receive.side_effect = receive
+    monkeypatch.setattr(bridge, "AppServer", lambda: server)
+    monkeypatch.setattr(bridge, "SERVER", None)
+    state.update(server=server, event=dict(
+        event_id="inbox:msg_1", task_ref="centurion-work", task_context="Change a.txt.", source_repository="8iops/agent-gitops",
+        source_revision=git("rev-parse", "HEAD"), source_url="https://github.com/8iops/agent-gitops/issues/7"))
+    return state
+
+
+def test_work_order_returns_the_diff_and_deletes_the_checkout(work):
+    def edit(workspace):
+        (workspace / "a.txt").write_text("new \n")  # Trailing space: style never loses the work.
+        (workspace / "b.txt").write_text("added\n")
+    work["edit"] = edit
+    result = native.bridge.run_event(work["event"])
+    assert (result["status"], result["task_result"], result["has_changes"]) == ("completed", "READY", True)
+    assert "+new " in result["publicReply"] and "+added" in result["publicReply"]
+    assert "Change a.txt." in work["prompt"] and "ASSUMPTIONS" in work["prompt"] and "REST_SECONDS" not in work["prompt"]
+    assert not work["cwd"].exists()
+    assert native.bridge.run_event(work["event"]) == result and work["server"].receive.call_count == 1
+
+
+def test_work_order_collects_committed_changes(work):
+    import subprocess
+    def edit(workspace):
+        (workspace / "a.txt").write_text("new\n")
+        subprocess.run(["git", "-C", str(workspace), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "commit", "-qam", "x"], check=True)
+    work["edit"] = edit
+    assert "+new" in native.bridge.run_event(work["event"])["publicReply"]
+
+
+def test_work_order_private_file_is_blocked_not_retried(work):
+    work["edit"] = lambda workspace: (workspace / "x.pem").write_text("private-material")
+    result = native.bridge.run_event(work["event"])
+    assert (result["status"], result["task_result"], result["has_changes"]) == ("completed", "BLOCKED", False)
+    assert "补丁被拒绝" in result["publicReply"] and "private-material" not in result["publicReply"]
+
+
+def test_interrupted_work_order_stops_after_three_attempts(work):
+    def edit(workspace):
+        raise RuntimeError("turn timed out")
+    work["edit"] = edit
+    for _ in range(3):
+        with pytest.raises(RuntimeError):
+            native.bridge.run_event(work["event"])
+    result = native.bridge.run_event(work["event"])
+    assert (result["status"], result["task_result"]) == ("completed", "BLOCKED")
+    assert work["server"].receive.call_count == 3 and not work["cwd"].exists()
+
+
+def test_work_reply_stays_within_the_service_bound():
+    bridge = native.bridge
+    assert len(bridge.work_reply("好" * 20000, "+x\n" * 9000, "").encode()) <= 32000
+    assert "sk-" not in bridge.work_reply("ok", "+sk-" + "a" * 20, "")
+
+
+def test_work_lane_is_bounded_to_product_source(monkeypatch):
+    event = dict(event_id="e", task_ref="centurion-work", source_repository="8iops/agent-gitops",
+                 source_revision="1"*40, source_url="https://github.com/8iops/agent-gitops/issues/7")
+    monkeypatch.setenv("CENTURION_NATIVE", "1")
+    assert native.bridge.validate(event)
+    with pytest.raises(ValueError):
+        native.bridge.validate(dict(event, source_repository="8iops/other", source_url="https://github.com/8iops/other/issues/7"))
+    monkeypatch.delenv("CENTURION_NATIVE")
+    with pytest.raises(ValueError):
+        native.bridge.validate(event)

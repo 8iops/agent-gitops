@@ -1,6 +1,7 @@
 """Identity-scoped loopback MCP transport. Credential custody remains private."""
 import base64
 import hashlib
+import hmac
 import datetime as dt
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -845,6 +846,10 @@ def handler(proxy):
                 if self.command != 'POST' and length:
                     raise BoundaryError('unexpected transport body')
                 body = self.rfile.read(length) if length else b''
+                if WORKING.is_set() and calls_tool(body):
+                    # A work order grants a source checkout, never this account's tools.
+                    self.reject(403)
+                    return
                 if (organization == "userhub" and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub"
                         and os.getenv("CENTURION_TOOL_SERVICE") == "product"):
                     if self.command != "POST":
@@ -939,6 +944,48 @@ def handler(proxy):
     return Handler
 
 
+# Set while a work-order turn may be running. Tool calls and GitHub write
+# credentials are refused for as long as it is.
+WORKING = threading.Event()
+WORK_ORDER = re.compile(r"""WORK ORDER v1
+repository: (?P<repository>[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100})
+revision: (?P<revision>[a-f0-9]{40})
+issue: (?P<issue>https://github\.com/(?P=repository)/(?:issues|pull)/[1-9][0-9]*)
+
+(?P<task>\S[\s\S]*)""")
+WORK_HELP = ("工单未执行：格式无效。前四行必须依次是 WORK ORDER v1、repository: OWNER/REPO、"
+             "revision: 40 位提交、issue: 同一仓库的 Issue 或 PR 链接，空一行后写任务。")
+
+
+def calls_tool(body):
+    if not body:
+        return False
+    try:
+        value = json.loads(body)
+    except ValueError:
+        return True
+    return any(not isinstance(m, dict) or m.get("method") == "tools/call"
+               for m in (value if isinstance(value, list) else [value]))
+
+
+def work_order(message):
+    """Return None for chat, a match for a valid order, or False for a malformed one.
+
+    The service records the sender from the authenticated principal. Only the
+    one owner whose digest the reviewed release pins can open the work lane;
+    from anyone else the same text stays an ordinary, unauthorized message.
+    """
+    owner = os.getenv("CENTURION_WORK_SENDER_SHA256", "")
+    sender = message.get("sender")
+    if (not re.fullmatch(r"[a-f0-9]{64}", owner) or not isinstance(sender, str)
+            or not hmac.compare_digest(hashlib.sha256(sender.encode()).hexdigest(), owner)):
+        return None
+    body = message["body"].replace("\r\n", "\n")
+    if not body.startswith("WORK ORDER"):
+        return None
+    return WORK_ORDER.fullmatch(body) or False
+
+
 def poll_inbox(transport):
     agent = os.environ["AGENT_TOWN_AGENT_REF"]
     route = "direct:" + agent
@@ -980,6 +1027,15 @@ def poll_inbox(transport):
                  source_repository="8iops/agent-gitops", source_revision=os.environ["CENTURION_SOURCE_REVISION"],
                  source_url="https://github.com/8iops/agent-gitops/issues/1301",
                  task_title="8i inbox", task_context=json.dumps(context, ensure_ascii=False, sort_keys=True))
+    order = work_order(message)
+    if order is False:
+        report("completed", ref, WORK_HELP)
+        inbox("ack", messageRef=ref)
+        return "rejected"
+    if order:
+        event.update(task_ref="centurion-work", source_repository=order["repository"],
+                     source_revision=order["revision"], source_url=order["issue"],
+                     task_title="8i work order", task_context=order["task"])
     try:
         report("working", ref)
     except urllib.error.HTTPError as exc:
@@ -987,8 +1043,19 @@ def poll_inbox(transport):
             raise
     req = urllib.request.Request("http://127.0.0.1:8765/event", data=json.dumps(event).encode(),
                                  headers={"Content-Type": "application/json"})
-    with transport.open(req, timeout=500) as response:
-        result = json.loads(response.read(65536))
+    if order:
+        WORKING.set()
+    try:
+        # A work turn also fetches source and collects a patch around its 480 s limit.
+        with transport.open(req, timeout=900 if order else 500) as response:
+            result = json.loads(response.read(1 << 18))
+    except urllib.error.HTTPError as exc:
+        # The bridge answered, so its turn is over, unless it was busy with another.
+        if exc.code != 409:
+            WORKING.clear()
+        raise
+    # After a timeout the turn may still run: stay restricted until an answer arrives.
+    WORKING.clear()
     if result.get("event_id") != event["event_id"] or result.get("status") != "completed":
         report("deferred", ref)
         record_activity(transport, token, route, ref, result, "")
@@ -996,7 +1063,7 @@ def poll_inbox(transport):
     reply = result.get("publicReply") or "未返回可公开的回复。"
     report("completed", ref, reply, result.get("tools"))
     inbox("ack", messageRef=ref)
-    record_activity(transport, token, route, ref, result, reply)
+    record_activity(transport, token, route, ref, result, reply, work="workorder:" + ref if order else None)
     return "delivered"
 
 
@@ -1016,7 +1083,7 @@ def turn_outcome(result):
             "BLOCKED": ("error", "agent-blocked")}.get(result.get("task_result"), ("ok", "result-undeclared"))
 
 
-def record_activity(transport, token, route, ref, result, reply):
+def record_activity(transport, token, route, ref, result, reply, work=None):
     """Append the turn to the 8i activity ledger; never blocks delivery.
 
     Work refs come only from pull request links in the already-public reply.
@@ -1030,7 +1097,7 @@ def record_activity(transport, token, route, ref, result, reply):
     attempt = "/incomplete" if error == "turn-incomplete" else ""
     events = [dict(eventId="aae_" + hashlib.sha256(f"{route}/{ref}/{work}{attempt}".encode()).hexdigest()[:32],
                    harness="centurion", kind="task_end", activityCategory="none", outcome=outcome, errorClass=error,
-                   workRef=work, occurredAt=now) for work in (pulls or [None])]
+                   workRef=work, occurredAt=now) for work in ([work] if work else pulls or [None])]
     req = urllib.request.Request("https://eighti.service.re8ch.com/v1/activity/record",
         data=json.dumps(dict(sessionRef=route, events=events)).encode(),
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
@@ -1101,7 +1168,7 @@ def main():
     if (os.getenv("CENTURION_NATIVE") == "1" and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub"
             and os.getenv("CENTURION_TOOL_SERVICE") == "product" and os.getenv("CENTURION_SOURCE_REVISION")):
         from product.github_apps.centurion import start
-        start()
+        start(lambda: not WORKING.is_set())
         threading.Thread(target=inbox_loop, daemon=True).start()
     if os.getenv('RE8CH_RELAY_UNIX') == '1':
         from private_relay import serve_root

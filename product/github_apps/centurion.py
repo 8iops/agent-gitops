@@ -55,7 +55,7 @@ def resolve(auth, orgs, target, write=False):
     return result
 
 
-def start():
+def start(writable=lambda: True):
     pem = os.environ.pop("GITHUB_APP_SIGNING_PEM", "")
     ids = os.getenv("GITHUB_APP_ORG_IDS", "")
     if not pem or not re.fullmatch(r"[1-9]\d*(,[1-9]\d*)*", ids):
@@ -75,9 +75,11 @@ def start():
                 size = int(self.headers["Content-Length"])
                 require(0 < size < 512)
                 request = json.loads(self.rfile.read(size))
+                write = request.get("write") is True
+                require(not write or writable())
                 app = CATALOG["apps"]["8i-agent"]["id"]
                 auth = github_api(assertion(pem, app))
-                value = resolve(auth, orgs, request["repository"], request.get("write") is True)
+                value = resolve(auth, orgs, request["repository"], write)
             except (ValueError, PermissionError):
                 self.send_error(403)
                 return
