@@ -11,7 +11,10 @@ struct EightIApp: App {
     var body: some Scene {
         Window("8i", id: "main") {
             PageView().frame(minWidth: 560, minHeight: 520).ignoresSafeArea(edges: .bottom)
+                // The title bar has no color of its own, so this one shows there.
+                .background(Color(nsColor: Page.background).ignoresSafeArea())
         }
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1080, height: 720)
 
