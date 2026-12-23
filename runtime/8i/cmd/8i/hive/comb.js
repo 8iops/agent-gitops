@@ -2,11 +2,15 @@
 //
 // One cell is one agent: the hexagonal shell is its isolation boundary, the core is
 // the running node, and the plates are task records. Cells never touch or link to each
-// other. The only edges run from the caller's inbox to cells the caller may dispatch to.
+// other. Edges run from the caller's inbox to cells the caller may dispatch to and, when
+// the page passes a loop, along the delivery steps around the comb and from a step to the
+// cells whose tasks touched it. An edge shows a path that work takes, never access.
 import * as T from './three.module.min.js';
 
 const COLORS = {on: 0x6cdcb0, work: 0xffbf40, late: 0xff9a76, '': 0x8f8e95};
 const TINTS = [0x7aa2ff, 0xc79bff, 0x5fd0d8, 0xf0a36b, 0x9fce6a, 0xe58fb4];
+// How a delivery step starts the next one: by an event, by hand, or not at all yet.
+const PATHS = {auto: [0x6cdcb0, 0.8], hand: [0xb8bccb, 0.5], none: [0xff9a76, 0.75]};
 const SHELL = 1, STEP = SHELL * Math.sqrt(3) + 0.1;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -72,7 +76,7 @@ export function mount(box, onPick) {
 
   const start = () => layout() === 'row' ? 0.8 : 0.95;
   let yaw = -0.18, pitch = 0, zoom = 1, bounds = [], shape = '', latest = [], drag = null, frame = 0, alive = true;
-  let tags = [], pulses = [], shells = [], signature = '', inbox = true;
+  let tags = [], pulses = [], shells = [], signature = '', inbox = true, ring = null;
 
   function dispose() {
     world.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
@@ -108,11 +112,11 @@ export function mount(box, onPick) {
   }
 
   const layout = () => box.clientWidth > box.clientHeight * 1.3 ? 'row' : 'stagger';
-  function update(groups, linked = true) {
-    latest = groups; inbox = linked;
+  function update(groups, linked = true, loop = null) {
+    latest = groups; inbox = linked; ring = loop;
     if (shape !== layout()) pitch = start();
     shape = layout();
-    const next = shape + inbox + JSON.stringify(groups);
+    const next = shape + inbox + JSON.stringify([groups, loop]);
     if (next === signature) return;
     signature = next;
     const focused = document.activeElement?.dataset?.cell;
@@ -154,6 +158,8 @@ export function mount(box, onPick) {
       tag('我的收件箱', 'hub', top.clone().add(new T.Vector3(0, 0.55, 0)));
     }
 
+    const stops = loop ? circuit(loop, clusters, centres) : null;
+
     clusters.forEach((g, i) => {
       const [cx, cz] = centres[i];
       const at = g.spots.map(([x, z]) => [cx + x, cz + z]);
@@ -170,6 +176,11 @@ export function mount(box, onPick) {
         const [x, z] = at[n], made = cell(c, x, z);
         world.add(made.group);
         tag(c.name, 'cell', new T.Vector3(x, made.group.position.y - 0.35, z), c);
+        for (const step of stops && c.steps || []) {
+          const from = stops.get(step), to = new T.Vector3(x, made.group.position.y + 0.4, z);
+          const middle = from.clone().lerp(to, 0.5).setY(Math.max(from.y, to.y) + 1.6);
+          path(new T.QuadraticBezierCurve3(from, middle, to), 0x7aa2ff, c.pass ? 1 : 0.2);
+        }
         if (!c.linked) return;
         const end = new T.Vector3(x, made.group.position.y + 0.75, z);
         const curve = new T.QuadraticBezierCurve3(top, new T.Vector3(x * 0.8, top.y, z * 0.8), end);
@@ -184,6 +195,52 @@ export function mount(box, onPick) {
     });
     if (focused) labels.querySelector(`[data-cell="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
     draw();
+  }
+
+  function path(curve, color, opacity, dash) {
+    const line = {color, transparent: true, opacity};
+    const drawn = new T.Line(new T.BufferGeometry().setFromPoints(curve.getPoints(60)),
+      dash ? new T.LineDashedMaterial({...line, dashSize: dash[0], gapSize: dash[1]}) : new T.LineBasicMaterial(line));
+    if (dash) drawn.computeLineDistances();
+    world.add(drawn);
+  }
+
+  // The delivery loop runs around the clusters. A step's turn is its place on the circle
+  // and its lift the height, so the learning steps pass above the release steps.
+  function circuit(loop, clusters, centres) {
+    const reach = axis => Math.max(...clusters.map((g, i) => Math.abs(centres[i][axis]) + g.size));
+    // A rounded rectangle holds the clusters closer than an ellipse. It grows until every
+    // cluster is inside, so no step hides behind a cell.
+    const bend = v => Math.sign(v) * Math.abs(v) ** 0.7, wide = reach(0), deep = reach(1);
+    const grow = 0.12 + Math.max(...clusters.flatMap((g, i) => Array.from({length: 16}, (_, k) =>
+      (Math.abs((centres[i][0] + g.size * Math.cos(k * Math.PI / 8)) / wide) ** (2 / 0.7) +
+       Math.abs((centres[i][1] + g.size * Math.sin(k * Math.PI / 8)) / deep) ** (2 / 0.7)) ** 0.35)));
+    const spot = (turn, lift) => {
+      const angle = turn * Math.PI * 2 - Math.PI * 0.75;
+      return new T.Vector3(grow * wide * bend(Math.cos(angle)), lift - 0.6, grow * deep * bend(Math.sin(angle)));
+    };
+    const steps = new Map(loop.steps.map(s => [s.ref, s])), stops = new Map();
+    for (const s of loop.steps) {
+      const at = spot(s.turn, s.lift);
+      const mark = new T.Mesh(new T.CylinderGeometry(0.3, 0.3, 0.22, 6),
+        new T.MeshStandardMaterial({color: 0xf3f1ed, emissive: 0x555555, roughness: 0.4}));
+      mark.position.copy(at);
+      world.add(mark);
+      stops.set(s.ref, at);
+      for (const [x, y] of [[-1, 0], [1, 0], [0, 0.6], [0, -1.1]]) bounds.push(at.clone().add(new T.Vector3(x, y, 0)));
+      tag(s.name, 'step', at.clone().add(new T.Vector3(0, -0.75, 0)));
+    }
+    loop.links.forEach(([from, to, kind], n) => {
+      const a = steps.get(from), b = steps.get(to), end = b.turn < a.turn ? b.turn + 1 : b.turn;
+      const curve = new T.CatmullRomCurve3(Array.from({length: 25}, (_, i) =>
+        spot(a.turn + (end - a.turn) * i / 24, a.lift + (b.lift - a.lift) * i / 24)));
+      path(curve, ...PATHS[kind], {hand: [0.32, 0.22], none: [0.12, 0.2]}[kind]);
+      if (kind !== 'auto') return;
+      const bead = new T.Mesh(new T.SphereGeometry(0.11, 12, 12), new T.MeshBasicMaterial({color: PATHS.auto[0]}));
+      world.add(bead);
+      pulses.push({bead, curve, offset: n * 0.29});
+    });
+    return stops;
   }
 
   function tag(text, kind, at, c) {
@@ -254,7 +311,7 @@ export function mount(box, onPick) {
       node.style.transform = `translate(-50%,-50%) translate(${((point.x + 1) * w / 2).toFixed(1)}px,${((1 - point.y) * h / 2).toFixed(1)}px)`;
       node.style.zIndex = String(1000 - Math.round(point.z * 900));
     }
-    // With no task in flight the comb is still, so it costs nothing while open.
+    // With no task in flight and no loop the comb is still, so it costs nothing while open.
     if (pulses.length && !calm.matches && !document.hidden) draw();
   }
   function draw() { if (!frame && alive) frame = requestAnimationFrame(paint); }
@@ -280,7 +337,7 @@ export function mount(box, onPick) {
     draw();
   };
   canvas.onlostpointercapture = () => { drag = null; };
-  const watch = new ResizeObserver(() => { if (latest.length && layout() !== shape) update(latest, inbox); else draw(); });
+  const watch = new ResizeObserver(() => { if (latest.length && layout() !== shape) update(latest, inbox, ring); else draw(); });
   watch.observe(box);
   const wake = () => draw();
   document.addEventListener('visibilitychange', wake);
