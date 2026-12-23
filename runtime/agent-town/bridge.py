@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.request
 
 REPOSITORIES = {'re8ch/service-backend', 'strata-silica/storage-gitops', 'siren-observer/observability-gitops'}
 # Public product source an owner's work order may check out, without credentials.
@@ -99,6 +100,35 @@ def selected_model():
     if model not in {'gpt-5.6-sol','gpt-6.1-sol','gpt-6.2-sol','gpt-6.2-astra'}:
         raise ValueError('selected organization model required')
     return model
+
+def served_models():
+    """The local relay's count of answers per deployment, or None when it cannot say."""
+    if os.getenv('CENTURION_NATIVE') != '1' or os.getenv('CENTURION_MODEL_SOURCE') != 'litellm':
+        return None
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open('http://127.0.0.1:8767/served', timeout=2) as response:
+            return json.loads(response.read(8192))
+    except (OSError, ValueError):
+        return None
+
+
+def record_provenance(checkpoint, before):
+    """Add what answered this turn. A turn that resumes keeps the earlier counts."""
+    if re.fullmatch(r'sha256:[a-f0-9]{64}', os.getenv('CENTURION_IMAGE_DIGEST', '')):
+        checkpoint['image_digest'] = os.environ['CENTURION_IMAGE_DIGEST']
+    if os.getenv('CENTURION_MODEL_SOURCE') != 'litellm':
+        return
+    after = served_models()
+    counts = checkpoint.setdefault('served_models', {})
+    if not before or not after or before['boot'] != after['boot']:
+        # The relay restarted or did not answer, so some calls are unaccounted for.
+        counts['unknown'] = counts.get('unknown', 0) + 1
+        return
+    for name, total in after['models'].items():
+        if total > before['models'].get(name, 0):
+            counts[name] = counts.get(name, 0) + total - before['models'].get(name, 0)
+
 
 def native_onboarding(value):
     return (os.getenv("CENTURION_NATIVE") == "1"
@@ -582,10 +612,14 @@ def run_event(envelope):
         inference_window(home)
         remaining = inference_deadline() - time.time()
         if remaining <= 0: raise ProviderBudgetExhausted('inference cutoff reached')
+        served = served_models()
         server.request('turn/start', {'threadId': checkpoint['thread_id'], 'input': [{'type': 'text', 'text': prompt}], 'sandboxPolicy': {'type': 'externalSandbox', 'networkAccess': 'restricted'}})
         turn_limit = 1800 if onboarding and value.get("task_ref") in (
             "centurion-service-lifecycle", "centurion-public-lifecycle", "centurion-catalog-project") else 480
-        completed = server.receive(lambda event: event.get('method') == 'turn/completed', timeout=min(turn_limit, remaining))
+        try:
+            completed = server.receive(lambda event: event.get('method') == 'turn/completed', timeout=min(turn_limit, remaining))
+        finally:
+            record_provenance(checkpoint, served)
         turn = completed['params']['turn']
         if turn.get('error') and usage_window_error(turn['error']):
             raise SubscriptionWindowExhausted(json.dumps(turn['error'])[:2000])

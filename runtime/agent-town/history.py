@@ -116,6 +116,12 @@ def events(home):
                     except (ValueError,KeyError,TypeError,AttributeError):
                         gaps += 1
         data = {k:label(v.get(k)) for k in ('status','task_result','turn_status','source_revision','report_sha256','patch_sha256','publication','fixed_checks')}
+        # Older records stay as they were published: a new empty field would publish them again.
+        if label(v.get('image_digest')):
+            data['image_digest'] = v['image_digest']
+        served = v.get('served_models')
+        if isinstance(served, dict) and served:
+            data['served_models'] = ','.join(f'{label(name) or "unknown"}:{int(count)}' for name, count in sorted(served.items()))
         data.update(hasChanges=bool(v.get('has_changes')),missingRollout=thread not in threads,unreadable=gaps)
         yield dict(common, at=datetime.fromtimestamp(stat.st_mtime,timezone.utc).isoformat(),
                    seq=0,part=0,turn='',kind='checkpoint',data=data)

@@ -46,7 +46,7 @@ func (r *Runtime) appendHistory(ctx context.Context, req *http.Request, p Princi
 		}
 		for k, v := range entry.Data {
 			switch k {
-			case "text", "id", "type", "status", "server", "tool", "exitCode", "duration_ms", "time_to_first_token_ms", "input_tokens", "cached_input_tokens", "output_tokens", "total_tokens", "task_result", "turn_status", "source_revision", "report_sha256", "patch_sha256", "publication", "fixed_checks", "hasChanges", "missingRollout", "unreadable":
+			case "text", "id", "type", "status", "server", "tool", "exitCode", "duration_ms", "time_to_first_token_ms", "input_tokens", "cached_input_tokens", "output_tokens", "total_tokens", "task_result", "turn_status", "source_revision", "report_sha256", "patch_sha256", "publication", "fixed_checks", "image_digest", "served_models", "hasChanges", "missingRollout", "unreadable":
 			default:
 				return nil, fail(400, "invalid_field")
 			}
@@ -77,6 +77,36 @@ func (r *Runtime) appendHistory(ctx context.Context, req *http.Request, p Princi
 	}
 	if !granted {
 		return nil, fail(403, "route_denied")
+	}
+	return map[string]bool{"accepted": true}, nil
+}
+
+// gradeWork attaches the result of an independent check to a finished work order. Only
+// the person who sent the order can grade it, and appendHistory refuses this kind, so an
+// agent can never grade itself. Grades are append-only and the newest one counts.
+func (r *Runtime) gradeWork(ctx context.Context, req *http.Request, p Principal) (any, error) {
+	var in struct {
+		Message string `json:"messageRef"`
+		Passed  int    `json:"passed"`
+		Total   int    `json:"total"`
+	}
+	if decode(req, &in) != nil || !inboxText(in.Message, 128) || in.Total < 1 || in.Total > 10000 || in.Passed < 0 || in.Passed > in.Total {
+		return nil, fail(400, "invalid_grade")
+	}
+	res, err := r.s.db.ExecContext(ctx, `WITH work AS (
+ SELECT m.tenant,m.route_ref,clock_timestamp() AS at,'inbox-'||encode(sha256(convert_to(m.route_ref||'/'||m.message_ref,'UTF8')),'hex') AS event
+ FROM eighti.inbox_messages m JOIN eighti.hive_turns t USING(message_ref)
+ WHERE m.tenant=$1 AND m.sender=$2 AND m.message_ref=$3 AND t.state='completed' AND m.body LIKE 'WORK ORDER v1%'
+ ), graded AS (
+ SELECT tenant,route_ref,at,jsonb_build_object('event',event,'task','centurion-work','thread','','turn','','model','','kind','grade',
+ 'at',to_char(at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'seq',0,'part',0,'data',jsonb_build_object('passed',$4::int,'total',$5::int)) AS entry FROM work
+ ) INSERT INTO eighti.hive_events(tenant,route_ref,event_key,occurred_at,entry)
+ SELECT tenant,route_ref,encode(sha256(convert_to(entry::text,'UTF8')),'hex'),at,entry FROM graded`, p.Organization, p.Subject, in.Message, in.Passed, in.Total)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return nil, fail(404, "work_unavailable")
 	}
 	return map[string]bool{"accepted": true}, nil
 }

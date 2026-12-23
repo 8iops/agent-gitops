@@ -152,6 +152,7 @@ func (r *Runtime) routes(mux *http.ServeMux, auth Authenticator) {
 	r.inboxRoutes(mux, auth)
 	mux.Handle("GET /v1/hive/context", r.endpoint(auth, r.hiveContext))
 	mux.Handle("POST /v1/hive/report", r.endpoint(auth, r.hiveReport))
+	mux.Handle("POST /v1/hive/grade", r.endpoint(auth, r.gradeWork))
 	r.activityRoutes(mux, auth)
 	r.publicAgentRoutes(mux)
 	r.nodeRoutes(mux, auth)

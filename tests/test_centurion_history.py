@@ -55,3 +55,17 @@ def test_native_tool_duration_without_raw_failure():
     row = dict(type="event_msg", payload=dict(type="item_completed", item=item))
     assert project(row, "centurion-onboarding") == ("tool", dict(
         type="McpToolCall", tool="dynamic_skill_search", status="failed", duration_ms=1551))
+
+
+def test_checkpoint_names_the_deployments_and_image_only_when_recorded(tmp_path):
+    records = tmp_path / 'event-checkpoints'
+    records.mkdir()
+    path = records / (hashlib.sha256(b'task').hexdigest() + '.json')
+    value = dict(event_id='task', task_ref='centurion-work', status='completed')
+    path.write_text(json.dumps(value))
+    assert not {'image_digest', 'served_models'} & set(list(events(tmp_path))[-1]['data'])
+    value.update(image_digest='sha256:' + 'a' * 64, served_models={'openai/b': 2, 'openai/a': 1, 'x y': 3})
+    path.write_text(json.dumps(value))
+    data = list(events(tmp_path))[-1]['data']
+    assert data['image_digest'] == value['image_digest']
+    assert data['served_models'] == 'openai/a:1,openai/b:2,unknown:3'

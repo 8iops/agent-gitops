@@ -22,6 +22,7 @@ Claude on the web, desktop or phone: add a custom connector with the URL `https:
 | Centurions and availability | `list_centurions`, `list_agents` |
 | Send a message or task | `send_task` |
 | Conversation, state, reply and links | `get_task`, `list_tasks` |
+| Independent grade of a finished work order | `grade_task` |
 | History | `read_history` |
 | Recorded work and pull requests | `list_activity` |
 | Tool catalog | `list_catalog`, `call_catalog_tool` |

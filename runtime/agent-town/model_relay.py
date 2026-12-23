@@ -12,12 +12,14 @@ import math
 from email.utils import parsedate_to_datetime
 import urllib.error
 import urllib.request
+import uuid
 
 from controlled_endpoint import FixedHTTPSHandler, MODEL_HOST, lease
 
 UPSTREAM = 'https://litellm.service.re8ch.com/v1/responses'
 MAX_BODY = 8 * 1024 * 1024
 MAX_EVENT = 16 * 1024 * 1024
+MODEL_NAME = re.compile(r'[A-Za-z0-9_.:/-]{1,64}')
 UUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
 
 
@@ -100,6 +102,26 @@ def retry_seconds(header, fallback):
     return fallback
 
 
+class Served:
+    """Counts answers by the deployment the gateway names, for this process only."""
+    def __init__(self):
+        self.lock, self.boot, self.models = threading.Lock(), uuid.uuid4().hex, {}
+
+    def add(self, name):
+        # Without the header the deployment is unknown. Never guess it from the route.
+        name = name if isinstance(name, str) and MODEL_NAME.fullmatch(name) else 'unknown'
+        with self.lock:
+            if name in self.models or len(self.models) < 16:
+                self.models[name] = self.models.get(name, 0) + 1
+
+    def snapshot(self):
+        with self.lock:
+            return dict(boot=self.boot, models=dict(self.models))
+
+
+SERVED = Served()
+
+
 class Relay:
     def __init__(self):
         self.endpoint_file = os.environ['RE8CH_MODEL_ENDPOINT_FILE']
@@ -154,6 +176,7 @@ class Relay:
             response.close(); raise ValueError('unsupported model response')
         with self.lock:
             self.backoff = 1
+        SERVED.add(response.headers.get('x-litellm-model-name'))
         return response, key, min(admission, getattr(response, 'controlled_expires_at', admission)), authorization
 
 
@@ -170,6 +193,13 @@ def handler(relay):
             self.send_response(status); self.send_header('Content-Type', 'application/json')
             if status == 429:
                 self.send_header('Retry-After', str(retry_seconds(retry_after, 1)))
+            self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path != '/served':
+                self.error(404); return
+            body = json.dumps(SERVED.snapshot()).encode()
+            self.send_response(200); self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
 
         def do_POST(self):

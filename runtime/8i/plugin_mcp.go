@@ -114,6 +114,8 @@ var pluginHints = map[string]string{
 	"upstream_binding_denied":   "8i cannot call this tool directly",
 	"publication_unavailable":   "read list_catalog again and use its current references",
 	"activity_not_installed":    "this installation does not record activity yet",
+	"work_unavailable":          "this account sent no finished work order with that reference",
+	"invalid_grade":             "passed must be from 0 to total, and total from 1 to 10000",
 	"node_denied":               "this account has no such computer in that workspace",
 	"agent_unavailable":         "that computer does not have this CLI",
 	"task_closed":               "the task already ended",
@@ -174,6 +176,12 @@ type getTaskInput struct {
 	inWorkspace
 	TaskRef     string `json:"taskRef" jsonschema:"Reference returned by send_task or list_tasks"`
 	WaitSeconds int    `json:"waitSeconds,omitempty" jsonschema:"Wait up to this many seconds for the task to complete, from 0 to 20"`
+}
+type gradeTaskInput struct {
+	inWorkspace
+	TaskRef string `json:"taskRef" jsonschema:"A finished work order that this account sent"`
+	Passed  int    `json:"passed" jsonschema:"Checks that passed"`
+	Total   int    `json:"total" jsonschema:"All checks that ran"`
 }
 type listTasksInput struct {
 	inWorkspace
@@ -469,6 +477,12 @@ func (c *pluginCaller) server() *mcp.Server {
 				case <-time.After(pluginPoll):
 				}
 			}
+		})
+	pluginTool(s, "grade_task", "Grade a work order", "Attach the result of an independent check, such as tests the Centurion never saw, to a finished work order this account sent. Send counts only. A later grade replaces an earlier one in Hive.", draft,
+		func(ctx context.Context, in gradeTaskInput) (any, error) {
+			var out map[string]any
+			_, err := c.call(ctx, in.Workspace, "POST", "/v1/hive/grade", map[string]any{"messageRef": in.TaskRef, "passed": in.Passed, "total": in.Total}, &out)
+			return out, err
 		})
 	pluginTool(s, "list_tasks", "List tasks", "List the tasks this account sent, newest first, with their state and links. Long text is shortened; get_task returns it whole.", read,
 		func(ctx context.Context, in listTasksInput) (any, error) {
