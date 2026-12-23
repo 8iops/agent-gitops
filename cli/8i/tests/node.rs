@@ -157,6 +157,17 @@ fn alive(home: &Path) -> bool {
     unsafe { libc::kill(pid, 0) == 0 && !stat.contains(") Z ") }
 }
 
+/// The kernel ends a killed process a moment after the signal is sent.
+async fn stopped(home: &Path) {
+    for _ in 0..40 {
+        if !alive(home) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("a process of the CLI outlived its task");
+}
+
 #[tokio::test]
 async fn a_task_runs_only_after_approval_and_at_most_once() {
     let dir = tempfile::tempdir().unwrap();
@@ -240,7 +251,7 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
     app.until(json!({"event":"task","taskRef":"t3","state":"completed"}))
         .await;
     assert!(starts().contains("--resume s-1 :: server"));
-    assert!(!alive(home));
+    stopped(home).await;
 
     // Why a CLI failed can name local paths, so only this computer shows it.
     cloud
@@ -267,7 +278,7 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
     cloud.lock().unwrap().cancel.push("t4".into());
     app.until(json!({"event":"task","taskRef":"t4","state":"interrupted"}))
         .await;
-    assert!(!alive(home));
+    stopped(home).await;
 
     // Closing the app stops a running task, and a restart never runs it again.
     std::fs::remove_file(home.join("child")).unwrap();
@@ -284,7 +295,7 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
         .await
         .expect("node outlived its app")
         .unwrap();
-    assert!(!alive(home));
+    stopped(home).await;
     let before = starts();
     cloud.lock().unwrap().reports.clear();
     cloud
