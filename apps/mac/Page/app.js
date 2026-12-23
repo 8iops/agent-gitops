@@ -7,10 +7,23 @@ addEventListener('error', e => tell({do: 'failed', text: String(e.message)}));
 addEventListener('unhandledrejection', e => tell({do: 'failed', text: String(e.reason)}));
 
 const results = {completed: '已处理', failed: '未完成', declined: '你已拒绝，没有运行', interrupted: '已中断，不会自动重跑', cancelled: '已在 Hive 中取消'};
+let portraits = {};
 let app = null, chosen = '', asked = new Set(), comb = null, loading = false, flat = false;
 
 const tasksOf = id => app.tasks.filter(t => t.agent === id);
 const open = t => !(t.state in results);
+// Hosted agents and the person's other computers, as Hive shows them. They run elsewhere,
+// so this window shows their state and opens Hive for the rest.
+const FRESH = 600000;
+const remote = () => [
+  ...app.around.agents.map(a => {
+    const fresh = a.seenAt && Date.now() - a.seenAt < FRESH;
+    const [state, stateLabel] = !a.seenAt ? ['', '未签到'] : !fresh ? ['late', '失联'] : a.working ? ['work', '处理中'] : ['on', '可用'];
+    return {ref: a.agentRef, name: a.name, face: portraits[a.name], group: '云端', where: '托管在云端', state, stateLabel, memory: a.tasks, open: a.open, seenAt: a.seenAt};
+  }),
+  ...app.around.nodes.flatMap(n => n.agents.map(id => ({ref: 'local:' + n.nodeRef + ':' + id, name: agentName(id), face: agentMarks[id], group: n.name, key: n.nodeRef,
+    where: n.name, state: n.online ? 'on' : '', stateLabel: n.online ? '在线' : '离线', memory: 0, open: 0, local: true}))),
+];
 const agentName = id => localAgents[id] || id;
 function status(a) {
   if (app.phase !== 'online') return ['', app.title];
@@ -29,7 +42,7 @@ function show(state) {
   const waiting = app.tasks.filter(t => t.state === 'waiting'), fresh = waiting.find(t => !asked.has(t.id));
   asked = new Set(waiting.map(t => t.id));
   if (fresh && !chosen) chosen = fresh.agent;
-  if (joining || !app.agents.some(a => a.id === chosen) && !tasksOf(chosen).length) chosen = '';
+  if (joining || !app.agents.some(a => a.id === chosen) && !tasksOf(chosen).length && !remote().some(r => r.ref === chosen)) chosen = '';
 
   $('join').hidden = !joining;
   $('work').hidden = joining;
@@ -81,7 +94,7 @@ function renderSettings() {
 function choose(id) { chosen = id; show(app); }
 async function renderScene() {
   const box = $('scene');
-  if (!app.agents.length) {
+  if (!app.agents.length && !remote().length) {
     comb?.dispose(); comb = null;
     box.replaceChildren();
     if (app.phase === 'starting') explain(box, '正在连接', '8i 正在查找这台 Mac 上的 agent。');
@@ -93,9 +106,17 @@ async function renderScene() {
     return {ref: a.id, name: agentName(a.id), face: agentMarks[a.id], state, stateLabel, memory: tasks.length, open: tasks.some(open),
       linked: app.phase === 'online', local: true, pass: true, active: a.id === chosen};
   });
+  // Without an agent of its own this Mac still has a place, so its owner sees what is missing.
+  const groups = new Map(cells.length ? [['', {label: app.name, cells}]] : []);
+  for (const r of remote()) {
+    const key = r.key || r.group;
+    if (!groups.has(key)) groups.set(key, {label: r.group, cells: []});
+    groups.get(key).cells.push({ref: r.ref, name: r.name, face: r.face, state: r.state, stateLabel: r.stateLabel, memory: r.memory, open: r.open > 0,
+      linked: r.state !== '', local: !!r.local, pass: true, active: r.ref === chosen});
+  }
   if (flat) {
     const list = el('div', 'flat');
-    for (const c of cells) {
+    for (const c of [...groups.values()].flatMap(g => g.cells)) {
       const b = el('button', '', c.name);
       b.setAttribute('aria-pressed', String(c.active));
       b.append(el('span', 'state ' + c.state, c.stateLabel));
@@ -105,7 +126,7 @@ async function renderScene() {
     box.replaceChildren(list);
     return;
   }
-  if (comb) { comb.update([{label: app.name, cells}]); return; }
+  if (comb) { comb.update([...groups.values()]); return; }
   if (loading) return;
   loading = true;
   // Without WebGL the same agents stay reachable as plain buttons.
@@ -114,7 +135,30 @@ async function renderScene() {
   if (!$('work').hidden) renderScene();
 }
 
+// An agent that runs elsewhere: its state here, its conversation in Hive.
+function renderRemote(r) {
+  const title = el('div'), face = el(r.face ? 'img' : 'span', 'face', r.face ? '' : r.name[0]), f = $('feed');
+  if (r.face) { face.src = r.face; face.alt = ''; }
+  title.append(el('h1', '', r.name), el('small', '', r.where));
+  title.title = '';
+  $('who').replaceChildren(face, title, el('span', 'state ' + r.state, r.stateLabel));
+  $('hint').textContent = '';
+  const seen = r.seenAt ? '上次签到 ' + new Date(r.seenAt).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+  const shown = JSON.stringify([r, seen]);
+  if (f.dataset.shown === shown) return;
+  f.dataset.shown = shown;
+  f.dataset.agent = r.ref;
+  f.replaceChildren();
+  explain(f, r.local ? '在另一台电脑上' : r.memory ? r.memory + ' 个任务，' + r.open + ' 个未完成' : '你还没有派发任务',
+    [seen, '对话和派发在 Hive 中进行，这台 Mac 只显示状态。'].filter(Boolean).join('。'));
+  const b = el('button', 'gold', '在 Hive 中打开 ↗');
+  b.onclick = () => tell({do: 'hive', id: r.ref});
+  f.firstElementChild.append(b);
+}
 function renderThread() {
+  const away = remote().find(r => r.ref === chosen);
+  $('fresh').hidden = $('dispatch').hidden = !!away;
+  if (away) { $('signIn').hidden = true; renderRemote(away); return; }
   const a = app.agents.find(x => x.id === chosen) || {id: chosen}, [cls, label] = status(a);
   const title = el('div'), face = el(agentMarks[a.id] ? 'img' : 'span', 'face', agentMarks[a.id] ? '' : agentName(a.id)[0]);
   if (agentMarks[a.id]) { face.src = agentMarks[a.id]; face.alt = ''; }
@@ -199,4 +243,5 @@ $('closeSettings').onclick = () => $('settings').close();
 // The app decides and sends its state back, so a refused change returns to what it was.
 $('askEach').onchange = e => { const on = e.target.checked; e.target.checked = app.ask; tell({do: 'ask', on}); };
 $('login').onchange = e => { const on = e.target.checked; e.target.checked = app.login; tell({do: 'login', on}); };
+fetch('/hive/portraits.json').then(r => r.json()).then(p => { portraits = p; if (app) show(app); }).catch(() => {});
 tell({do: 'ready'});

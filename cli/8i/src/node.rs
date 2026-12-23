@@ -374,6 +374,8 @@ enum Event {
     Command(Command),
     InputClosed,
     Synced(Result<Value, Refusal>),
+    /// The owner's hosted agents and other computers, for display only.
+    Around(Value),
     Progress(String, Progress),
     /// The report for this task is settled, so the slot is free.
     Closed(String, Result<(), Refusal>, Option<Outcome>),
@@ -450,6 +452,16 @@ impl Node {
         tokio::spawn(async move {
             sleep(pause).await;
             let _ = events.send(Event::Synced(api.runtime("sync", &body).await));
+        });
+    }
+    /// Ask what is around this computer in Hive. An older service has no such route, and
+    /// the next look simply tries again.
+    fn look_around(&self) {
+        let (api, events) = (self.api.clone(), self.events.clone());
+        tokio::spawn(async move {
+            if let Ok(hive) = api.runtime("hive", &json!({})).await {
+                let _ = events.send(Event::Around(hive));
+            }
         });
     }
     /// Close a task that never ran, or whose run was lost.
@@ -676,6 +688,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
     node.sync(false, Duration::ZERO);
     let mut pause = 2;
     let mut checked = Instant::now();
+    let (mut looked, mut around) = (None::<Instant>, Value::Null);
     loop {
         let event = tokio::select! {
             event = inbox.recv() => event.context("event channel closed")?,
@@ -694,6 +707,12 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
                 emit(
                     json!({"event":"progress","taskRef":id,"steps":progress.steps.len(),"reply":progress.reply}),
                 );
+            }
+            Event::Around(hive) => {
+                if hive.is_object() && hive != around {
+                    emit(json!({"event":"hive","hive":hive}));
+                    around = hive;
+                }
             }
             Event::Closed(id, done, outcome) => node.closed(id, done, outcome),
             Event::Synced(Ok(work)) => {
@@ -715,6 +734,10 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
                     checked = Instant::now();
                     node.agents = node_agents::discover().await;
                     show_agents(&node.agents);
+                }
+                if looked.is_none_or(|t| t.elapsed() > Duration::from_secs(30)) {
+                    looked = Some(Instant::now());
+                    node.look_around();
                 }
                 node.sync(true, Duration::ZERO);
             }

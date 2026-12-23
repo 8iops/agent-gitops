@@ -67,6 +67,17 @@ final class NodeTests: XCTestCase {
         XCTAssertEqual(node.waiting.count, 1)
     }
 
+    func testHostedAgentsAreShownAndOnlyListedOnesOpenInHive() throws {
+        let node = node(), page = Page(node: node)
+        try feed(node, #"{"event":"hive","hive":{"organizationRef":"o","agents":[{"agentRef":"minerva","name":"Minerva","seenAt":1700000000000,"tasks":2,"open":1,"working":true},{"agentRef":"clio","name":"Clio","seenAt":null,"tasks":0,"open":0,"working":false}],"nodes":[{"nodeRef":"n2","name":"Air","agents":["codex"],"online":false}]}}"#)
+        XCTAssertEqual(page.state().around.agents.map(\.name), ["Minerva", "Clio"])
+        XCTAssertEqual(page.address(of: "minerva").fragment, "thread/minerva")
+        XCTAssertEqual(page.address(of: "local:n2:codex").fragment, "thread/local:n2:codex")
+        XCTAssertEqual(page.address(of: "elsewhere"), node.hive)
+        try feed(node, #"{"event":"status","state":"removed"}"#)
+        XCTAssertTrue(node.around.agents.isEmpty)
+    }
+
     func testTheThemeFollowsTheSystemUntilThePersonChooses() {
         let node = node(), page = Page(node: node)
         XCTAssertEqual(page.state().theme, "auto")

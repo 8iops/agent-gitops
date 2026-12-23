@@ -148,6 +148,7 @@ func (r *Runtime) nodeRoutes(mux *http.ServeMux, auth Authenticator) {
 	}
 	mux.HandleFunc("POST /v1/node/sync", nodeEndpoint(r.syncNode))
 	mux.HandleFunc("POST /v1/node/report", nodeEndpoint(r.reportNode))
+	mux.HandleFunc("POST /v1/node/hive", nodeEndpoint(r.nodeHive))
 	mux.HandleFunc("POST /v1/node/leave", nodeEndpoint(r.leaveNode))
 	for path, handler := range map[string]func(context.Context, *http.Request, Principal) (any, error){
 		"POST /internal/hive/node-pair": r.pairNode, "POST /internal/hive/node-remove": r.removeNode,
@@ -269,23 +270,58 @@ func (r *Runtime) saveNode(ctx context.Context, id nodeIdentity) error {
 }
 
 func (r *Runtime) nodeRef(ctx context.Context, req *http.Request) (string, error) {
+	id, err := r.nodeCaller(ctx, req)
+	return id.Node, err
+}
+
+func (r *Runtime) nodeCaller(ctx context.Context, req *http.Request) (nodeIdentity, error) {
 	bearer := req.Header.Get("Authorization")
 	if !nodeBearer.MatchString(bearer) {
-		return "", fail(401, "node_credential_required")
+		return nodeIdentity{}, fail(401, "node_credential_required")
 	}
 	id, err := r.nodes.verify(ctx, bearer)
 	if err != nil {
-		return "", err
+		return id, err
 	}
 	if err = r.saveNode(ctx, id); err != nil {
-		return "", err
+		return id, err
 	}
 	var live bool
 	err = r.s.db.QueryRowContext(ctx, `SELECT revoked_at IS NULL FROM eighti.nodes WHERE node_ref=$1 AND tenant=$2 AND owner=$3`, id.Node, id.Tenant, id.Owner).Scan(&live)
 	if err == sql.ErrNoRows || err == nil && !live {
-		return "", fail(410, "node_removed")
+		return id, fail(410, "node_removed")
 	}
-	return id.Node, err
+	return id, err
+}
+
+// nodeHive shows a computer what its owner sees around it in Hive: the hosted agents the
+// owner may message and the owner's other computers. An agent CLI on that computer could
+// read the node key, so this returns names, times and counts and never a message, a reply
+// or anything to dispatch with.
+func (r *Runtime) nodeHive(ctx context.Context, req *http.Request) (any, error) {
+	id, err := r.nodeCaller(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	var raw []byte
+	err = r.s.db.QueryRowContext(ctx, `WITH routes AS (
+ SELECT r.route_ref,r.agent_ref,r.label,h.seen_at
+ FROM eighti.inbox_routes r JOIN eighti.inbox_grants g USING(tenant,route_ref)
+ LEFT JOIN eighti.hive_presence h USING(tenant,route_ref)
+ WHERE r.tenant=$1 AND g.sender=$2 AND r.expires_at>now() AND g.expires_at>now() AND r.route_kind='agent' AND r.route_ref='direct:'||r.agent_ref
+ ), work AS (
+ SELECT m.route_ref,count(*) AS tasks,count(*) FILTER (WHERE coalesce(t.state,'')<>'completed') AS open,
+ coalesce(bool_or(t.state='working'),false) AS working
+ FROM routes JOIN eighti.inbox_messages m USING(route_ref) LEFT JOIN eighti.hive_turns t USING(message_ref)
+ WHERE m.tenant=$1 AND m.sender=$2 GROUP BY m.route_ref)
+ SELECT jsonb_build_object('organizationRef',$1::text,
+ 'agents',coalesce((SELECT jsonb_agg(jsonb_build_object('agentRef',agent_ref,'name',label,'seenAt',extract(epoch FROM seen_at)::bigint*1000,
+  'tasks',coalesce(tasks,0),'open',coalesce(open,0),'working',coalesce(working,false)) ORDER BY agent_ref) FROM routes LEFT JOIN work USING(route_ref)),'[]'),
+ 'nodes',coalesce((SELECT jsonb_agg(jsonb_build_object('nodeRef',node_ref,'name',name,'agents',(SELECT coalesce(jsonb_agg(a->>'id'),'[]') FROM jsonb_array_elements(agents) a),
+  'online',coalesce(seen_at>now()-make_interval(secs=>$4),false)) ORDER BY created_at,node_ref)
+  FROM eighti.nodes WHERE tenant=$1 AND owner=$2 AND revoked_at IS NULL AND node_ref<>$3),'[]'))`,
+		id.Tenant, id.Owner, id.Node, nodeOnline.Seconds()).Scan(&raw)
+	return json.RawMessage(raw), err
 }
 
 type nodeAgent struct {
