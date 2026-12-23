@@ -24,6 +24,8 @@ pub struct Agent {
     pub id: &'static str,
     pub version: String,
     pub path: PathBuf,
+    /// What the CLI says about its own sign-in. None when it has no such command.
+    pub signed_in: Option<bool>,
     search: String,
 }
 
@@ -74,7 +76,13 @@ async fn search_path() -> String {
         &std::env::var_os("PATH").unwrap_or_default(),
     ));
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        for sub in [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin"] {
+        for sub in [
+            ".local/bin",
+            ".npm-global/bin",
+            ".bun/bin",
+            ".volta/bin",
+            ".gemini/bin",
+        ] {
             dirs.push(home.join(sub));
         }
     }
@@ -91,13 +99,70 @@ fn executable(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
+/// The program inside a desktop app, for a Mac that has the app and no separate CLI.
+fn bundled(id: &str, home: &Path) -> Option<PathBuf> {
+    match id {
+        "codex" => [PathBuf::from("/Applications"), home.join("Applications")]
+            .map(|d| d.join("ChatGPT.app/Contents/Resources/codex-cli/bin/codex"))
+            .into_iter()
+            .find(|p| executable(p)),
+        // Claude keeps each version as claude-code/VERSION/HASH and removes old ones.
+        "claude" => {
+            let folders = |d: &Path| {
+                std::fs::read_dir(d)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|e| e.path())
+                    .collect::<Vec<_>>()
+            };
+            folders(&home.join("Library/Application Support/Claude/claude-code"))
+                .into_iter()
+                .filter_map(|d| {
+                    let name = d.file_name()?.to_str()?;
+                    let version: Option<Vec<u64>> =
+                        name.split('.').map(|n| n.parse().ok()).collect();
+                    let program = folders(&d)
+                        .into_iter()
+                        .map(|h| h.join("claude.app/Contents/MacOS/claude"))
+                        .find(|p| executable(p))?;
+                    Some((version?, program))
+                })
+                .max()
+                .map(|(_, program)| program)
+        }
+        _ => None,
+    }
+}
+/// Only a hint for the person. A task still runs when the answer is no or unknown.
+async fn signed_in(id: &str, path: &Path, search: &str) -> Option<bool> {
+    let args = match id {
+        "codex" => ["login", "status"],
+        "claude" => ["auth", "status"],
+        _ => return None,
+    };
+    let asked = Command::new(path)
+        .args(args)
+        .env("PATH", search)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let out = timeout(Duration::from_secs(15), asked).await.ok()?.ok()?;
+    if id == "codex" {
+        return Some(out.status.success());
+    }
+    serde_json::from_slice::<Value>(&out.stdout).ok()?["loggedIn"].as_bool()
+}
 pub async fn discover() -> Vec<Agent> {
     let search = search_path().await;
+    let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut found = vec![];
     for id in ["codex", "claude", "agy"] {
         let Some(path) = std::env::split_paths(&search)
             .map(|d| d.join(id))
             .find(|p| executable(p))
+            .or_else(|| bundled(id, home.as_deref()?))
         else {
             continue;
         };
@@ -123,6 +188,7 @@ pub async fn discover() -> Vec<Agent> {
         found.push(Agent {
             id,
             version,
+            signed_in: signed_in(id, &path, &search).await,
             path,
             search: search.clone(),
         });

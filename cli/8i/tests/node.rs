@@ -64,6 +64,7 @@ async fn cloud() -> (Shared, String) {
 // The fake CLI answers like Claude Code and records each start.
 const CLI: &str = r#"#!/bin/sh
 [ "$1" = --version ] && { echo "9.9.9 (Claude Code)"; exit 0; }
+[ "$1 $2" = "auth status" ] && { echo '{"loggedIn":'"$([ -e "$HOME/signed" ] && echo true || echo false)"'}'; exit 0; }
 prompt=$(cat)
 echo "$* :: $prompt" >> "$HOME/starts"
 echo '{"type":"system","subtype":"init","session_id":"s-1"}'
@@ -184,8 +185,18 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|a| a["id"] == "claude" && a["version"] == "9.9.9 (Claude Code)"));
-    app.until(json!({"event":"status","state":"online"})).await;
+        .any(|a| a["id"] == "claude"
+            && a["version"] == "9.9.9 (Claude Code)"
+            && a["signedIn"] == false));
+    // After a sign-in the app asks again instead of waiting for the next check.
+    std::fs::write(home.join("signed"), "").unwrap();
+    app.say(json!({"do":"look"})).await;
+    let agents = app.until(json!({"event":"agents"})).await;
+    assert!(agents["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a["id"] == "claude" && a["signedIn"] == true));
 
     // Nothing runs before the person approves it here.
     cloud.lock().unwrap().tasks.extend([
@@ -202,10 +213,11 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
         .until(json!({"event":"task","taskRef":"t1","state":"completed"}))
         .await;
     assert_eq!(done["reply"], "done: hello");
+    assert_eq!(done["session"], "s-1");
     assert_eq!(last("t2")["state"], "declined");
     let sent = last("t1");
     assert_eq!(sent["steps"][0]["type"], "CommandExecution");
-    assert!(!sent.to_string().contains("secret"));
+    assert!(!sent.to_string().contains("secret") && !sent.to_string().contains("s-1"));
 
     // A follow-up continues the same conversation, and a server the CLI left behind stops.
     app.say(json!({"do":"auto","value":true})).await;

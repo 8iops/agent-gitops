@@ -51,6 +51,9 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         Node.shared.resume()
     }
 
+    // The person may come back from signing in to a CLI.
+    func applicationDidBecomeActive(_: Notification) { Node.shared.look() }
+
     // The node keeps working from the menu bar after the window closes.
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { false }
 

@@ -348,11 +348,23 @@ struct Task {
     deny_unknown_fields
 )]
 enum Command {
-    Approve { task_ref: String },
-    Decline { task_ref: String },
-    Stop { task_ref: String },
-    Auto { value: bool },
-    Fresh { agent: String },
+    Approve {
+        task_ref: String,
+    },
+    Decline {
+        task_ref: String,
+    },
+    Stop {
+        task_ref: String,
+    },
+    Auto {
+        value: bool,
+    },
+    Fresh {
+        agent: String,
+    },
+    /// Look for CLIs again, for example after a sign-in.
+    Look,
 }
 enum Event {
     Command(Command),
@@ -364,9 +376,20 @@ enum Event {
 }
 
 fn show(task: &Task, state: &str, reply: &str) {
+    show_session(task, state, reply, None);
+}
+/// The conversation id stays on this computer. The app uses it to open the desktop app.
+fn show_session(task: &Task, state: &str, reply: &str, session: Option<&str>) {
     emit(
-        json!({"event":"task","taskRef":task.task_ref,"agent":task.agent,"body":task.body,"state":state,"reply":reply}),
+        json!({"event":"task","taskRef":task.task_ref,"agent":task.agent,"body":task.body,"state":state,"reply":reply,"session":session}),
     );
+}
+fn show_agents(agents: &[Agent]) {
+    let agents: Vec<_> = agents
+        .iter()
+        .map(|a| json!({"id":a.id,"version":a.version,"path":a.path,"signedIn":a.signed_in}))
+        .collect();
+    emit(json!({"event":"agents","agents":agents}));
 }
 fn clip(text: &str) -> String {
     let text = text.replace('\0', "");
@@ -562,6 +585,8 @@ impl Node {
                 self.state.sessions.remove(&key);
                 self.store.save(&self.state)?;
             }
+            // Handled in the event loop, which can wait for the CLIs.
+            Command::Look => {}
         }
         Ok(())
     }
@@ -597,7 +622,7 @@ impl Node {
         } else {
             &outcome.detail
         };
-        show(&task, state, shown);
+        show_session(&task, state, shown, outcome.session.as_deref());
     }
 }
 
@@ -614,9 +639,7 @@ fn check_folder(folder: &Path) -> Result<PathBuf> {
 async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
     options.folder = check_folder(&options.folder)?;
     let agents = node_agents::discover().await;
-    emit(
-        json!({"event":"agents","agents":agents.iter().map(|a|json!({"id":a.id,"version":a.version,"path":a.path})).collect::<Vec<_>>()}),
-    );
+    show_agents(&agents);
     let (events, mut inbox) = mpsc::unbounded_channel();
     let input = events.clone();
     // A plain thread: Tokio would wait at exit for a read that may never return.
@@ -658,6 +681,10 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
         match event {
             Event::InputClosed if node.options.attached => break,
             Event::InputClosed => {}
+            Event::Command(Command::Look) if node.running.is_none() => {
+                node.agents = node_agents::discover().await;
+                show_agents(&node.agents);
+            }
             Event::Command(command) => node.command(command)?,
             Event::Progress(id, progress) => {
                 emit(
@@ -683,6 +710,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
                 if checked.elapsed() > Duration::from_secs(600) && node.running.is_none() {
                     checked = Instant::now();
                     node.agents = node_agents::discover().await;
+                    show_agents(&node.agents);
                 }
                 node.sync(true, Duration::ZERO);
             }
