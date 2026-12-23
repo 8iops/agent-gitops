@@ -347,6 +347,25 @@ const filters = {
   open: m => openTasks(m) > 0,
   attention: m => !m.local && !!m.route && (!enabled(m) || !['on','work'].includes(status(m)[0]) || messagesFor(m).some(x => x.state === 'deferred')),
 };
+// The path one change takes from an idea to the cluster and back, as the repository's
+// workflows run it today. `auto` starts by an event, `hand` waits for a person or an agent
+// to start it, and `none` does not exist yet. Change a line here when its trigger changes.
+const loop = {
+  steps: [['discussion','Discussion',-0.07,1.3],['issue','Issue',0,0],['pr','PR',0.125,0],['ci','CI',0.25,0],['main','main',0.375,0],
+    ['image','镜像',0.5,0],['release','发布',0.625,0],['cluster','集群',0.75,0],['ledger','账本',0.875,0],
+    ['bench','题库',0.49,2.4],['order','工单',0.62,2.4],['grade','评分',0.885,2.4]].map(([ref, name, turn, lift]) => ({ref, name, turn, lift})),
+  links: [['discussion','issue','hand'],['issue','pr','hand'],['pr','ci','auto'],['ci','main','auto'],['main','image','hand'],['image','release','hand'],
+    ['release','cluster','auto'],['cluster','ledger','auto'],['ledger','issue','none'],['main','bench','hand'],['bench','order','hand'],
+    ['order','cluster','auto'],['cluster','grade','hand'],['grade','issue','none']],
+};
+const linkNames = {auto:'自动触发',hand:'手动推动',none:'还没接通'};
+// Only the organizations that build 8i have this loop; another customer has its own.
+const showsLoop = () => ['8iops','re8ch'].includes(data?.organizationRef);
+// The steps an agent's tasks touched: work orders it received, and what its replies link.
+function stepsTouched(m) {
+  const messages = messagesFor(m), kinds = new Set([...githubLinks(messages.map(x => x.reply).join('\n')).values()].map(x => x.kind));
+  return [messages.some(x => x.body?.startsWith('WORK ORDER v1')) && 'order', kinds.has('Issue') && 'issue', kinds.has('Pull Request') && 'pr'].filter(Boolean);
+}
 function closeComb() { comb?.dispose(); comb = null; }
 function sceneGroups() {
   if (!data) return visitors.length ? [{label:'Centurion', cells:visitors.map(v => ({ref:v.ref,name:v.name,face:portraits[v.name],
@@ -356,7 +375,8 @@ function sceneGroups() {
     const key = classifiers[classify](m), [state, stateLabel] = status(m);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({ref:m.ref,name:m.name.replace(' · ', '\n'),face:portraits[m.name],state,stateLabel,memory:messagesFor(m).length,open:openTasks(m) > 0,
-      linked:enabled(m),local:!!m.local,pass:filters[pass](m),active:selected.has(m.ref)});
+      linked:enabled(m),local:!!m.local,pass:filters[pass](m),active:selected.has(m.ref),
+      ...(showsLoop() ? {steps:stepsTouched(m)} : {})});
   }
   return [...groups].map(([label, cells]) => ({label, cells}));
 }
@@ -364,6 +384,7 @@ async function renderScene() {
   document.querySelectorAll('[data-classify]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.classify === classify)));
   document.querySelectorAll('[data-pass]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pass === pass)));
   const groups = sceneGroups(), box = $('scene');
+  $('loopKey').hidden = !showsLoop();
   if (!groups.length) {
     closeComb();
     delete box.dataset.flat;
@@ -378,7 +399,7 @@ async function renderScene() {
     return;
   }
   if (flat) return renderFlat(groups);
-  if (comb) return comb.update(groups, !!data);
+  if (comb) return comb.update(groups, !!data, showsLoop() ? loop : null);
   if (combLoading) return;
   combLoading = true;
   try { comb = (await import('/hive/comb.js')).mount(box, choose); } catch { flat = true; }
@@ -403,6 +424,11 @@ function renderFlat(groups) {
       b.onclick = () => choose(c.ref);
       list.append(b);
     }
+  }
+  if (showsLoop()) {
+    const name = ref => loop.steps.find(s => s.ref === ref).name;
+    list.append(el('h2', '', '代码环'));
+    for (const [from, to, kind] of loop.links) list.append(el('p', '', name(from) + ' 到 ' + name(to) + '：' + linkNames[kind]));
   }
   box.replaceChildren(list);
   if (focus) box.querySelector(`[data-cell="${CSS.escape(focus)}"]`)?.focus({preventScroll:true});

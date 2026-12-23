@@ -40,7 +40,7 @@
    <p id="signinStatus" role="status"></p>
   </section>
   <div class="stagefoot">
-   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>六角外壳是隔离边界。实线外壳是托管 agent，各有独立的 pod；虚线外壳是你自己电脑上的 agent，同一台电脑上的几个共用这台电脑，离线时变灰。内核是节点，下方薄片是你在该 agent 中的任务记录（最多画 5 片）。底座按分类器包络，罩子只包住通过过滤器的 agent。连线只从你的收件箱通向可派发的 agent，agent 之间互不相连。</p></details>
+   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>六角外壳是隔离边界。实线外壳是托管 agent，各有独立的 pod；虚线外壳是你自己电脑上的 agent，同一台电脑上的几个共用这台电脑，离线时变灰。内核是节点，下方薄片是你在该 agent 中的任务记录（最多画 5 片）。底座按分类器包络，罩子只包住通过过滤器的 agent。从收件箱出发的连线通向可派发的 agent。agent 之间互不相连。</p><p id="loopKey" hidden>外圈是代码环：<span class="way auto">自动触发</span><span class="way hand">手动推动</span><span class="way none">还没接通</span><span class="way touched">你派给这个 agent 的任务涉及这一步。</span>连线表示工作经过的路径，不表示访问权限。</p></details>
    <span class="grow"></span><span id="sync" role="status"></span><button id="refresh" aria-label="刷新">↻</button>
    <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
   </div>
