@@ -124,6 +124,7 @@ function choose(ref) {
   // A visitor has no inbox, so the only next step is to sign in.
   if (!data) { $('login').focus(); return; }
   if (multi && !enabled(member(ref))) return;
+  chosenRun = '';
   select(() => {
     if (!multi) selected = new Set([ref]);
     else if (!selected.delete(ref)) selected.add(ref);
@@ -194,6 +195,7 @@ function renderDetail() {
   if (m?.local) tab = 'talk';
   const showHistory = !!m && tab === 'history';
   renderOutputs(m);
+  renderEnvironment(m);
   $('feed').hidden = showHistory;
   $('history').hidden = !showHistory;
   document.querySelectorAll('[data-tab]').forEach(b => {
@@ -261,9 +263,9 @@ async function loadActivity(m) {
       next = result.next;
       if (!next) break;
     }
-    entry.events = events;
+    entry.events = events; entry.done = true;
   } catch { entry.failed = true; entry.version = ''; }
-  if (rev === epoch && data && panelOpen && tab === 'talk') renderDetail();
+  if (rev === epoch && data && panelOpen && tab === 'talk') { renderDetail(); renderScene(); }
 }
 function stepsFor(m, message) {
   if (m.local) return message.steps.map(x => ({kind:'tool', data:{type:x.type, tool:x.tool, duration_ms:x.ms, status:x.failed ? 'failed' : ''}}));
@@ -366,6 +368,54 @@ function stepsTouched(m) {
   const messages = messagesFor(m), kinds = new Set([...githubLinks(messages.map(x => x.reply).join('\n')).values()].map(x => x.kind));
   return [messages.some(x => x.body?.startsWith('WORK ORDER v1')) && 'order', kinds.has('Issue') && 'issue', kinds.has('Pull Request') && 'pr'].filter(Boolean);
 }
+// One run is the model plus the environment around it. Each part says how well this
+// installation recorded it, because only fully recorded runs can be compared.
+const kept = {auto:'已记录',hand:'只记录了一部分',none:'没有记录'};
+let chosenRun = '';
+const runsOf = m => m.local ? [] : messagesFor(m).filter(x => settled(x) || x.state === 'working').reverse();
+function environment(m) {
+  const runs = showsLoop() ? runsOf(m) : [], run = runs.find(x => x.messageRef === chosenRun) || runs[0];
+  if (!run) return null;
+  const events = stepsFor(m, run), read = activity.get(m.ref);
+  if (!events.length) return {run, runs, parts:null, note:read?.failed ? '执行记录读取失败' : read?.done ? '最近的执行记录里没有这次运行' : '正在读取执行记录'};
+  const order = run.body.startsWith('WORK ORDER v1'), field = name => order ? run.body.match(new RegExp('^' + name + ': (\\S+)$', 'm'))?.[1] : '';
+  const model = events.find(e => e.model)?.model || '', repository = field('repository') || '', revision = field('revision') || '';
+  const calls = events.filter(e => e.kind === 'tool'), failed = calls.filter(e => e.data.exitCode > 0 || /fail|error/i.test(e.data.status || '')).length;
+  const context = Math.max(0, ...events.filter(e => e.kind === 'usage').map(e => e.data.input_tokens || 0));
+  const result = events.find(e => e.kind === 'checkpoint')?.data.task_result;
+  const parts = [
+    {name:'模型', value:model || '未知', kept:!model ? 'none' : model.endsWith('-auto') ? 'hand' : 'auto', why:model.endsWith('-auto') ? '这是路由名，不知道实际用了哪个模型' : ''},
+    {name:'代码', value:revision ? revision.slice(0, 7) : '没有代码', kept:revision ? 'auto' : 'none', why:revision ? repository : '这是对话，没有指定代码版本',
+      href:/^[\w.-]+\/[\w.-]+$/.test(repository) && /^[0-9a-f]{40}$/.test(revision) ? 'https://github.com/' + repository + '/tree/' + revision : ''},
+    {name:'上下文', value:context ? (context / 1000).toFixed(1) + 'k token' : '未知', kept:context ? 'hand' : 'none', why:'只有长度，没有当时的提示词和记忆'},
+    {name:'工具', value:calls.length + ' 次' + (failed ? '，' + failed + ' 次失败' : ''), kept:'auto', why:'每一步都在任务记录里'},
+    {name:'沙箱', value:'镜像未知', kept:'none', why:'缺运行时的镜像版本'},
+    {name:'验收', value:result ? '自报 ' + result : '没有结果', kept:result ? 'hand' : 'none', why:'只有 agent 自己的判断，评分还没有写回来'},
+  ];
+  return {run, runs, parts, note:''};
+}
+function renderEnvironment(m) {
+  const box = $('environment'), env = m ? environment(m) : null;
+  box.hidden = !env;
+  if (!env) return;
+  const pick = el('select'), list = el('div', 'parts');
+  pick.setAttribute('aria-label', '选择一次运行');
+  pick.append(...env.runs.slice(0, 30).map(x => new Option(stamp(x.createdAt) + (x.body.startsWith('WORK ORDER v1') ? ' 工单' : ' 对话'), x.messageRef, false, x === env.run)));
+  pick.onchange = () => { chosenRun = pick.value; renderDetail(); renderScene(); };
+  for (const p of env.parts || []) {
+    const row = el('div', 'part ' + p.kept), value = el(p.href ? 'a' : 'b', '', p.value);
+    if (p.href) { value.href = p.href; value.target = '_blank'; value.rel = 'noopener'; }
+    row.append(el('span', '', p.name), value, el('small', '', kept[p.kept] + (p.why ? '。' + p.why : '')));
+    list.append(row);
+  }
+  const gaps = (env.parts || []).filter(p => p.kept !== 'auto').map(p => p.name);
+  const end = env.note || (gaps.length ? '还不能和别的运行直接比较，因为没有记全：' + gaps.join('、') : '六项都有记录，可以和别的运行比较');
+  // Rebuilding an open menu would close it.
+  const shown = JSON.stringify([env.runs.map(x => x.messageRef), env.run.messageRef, env.parts, end]);
+  if (box.dataset.shown === shown) return;
+  box.dataset.shown = shown;
+  box.replaceChildren(el('h2', '', '这次运行的环境'), pick, list, el('p', '', end));
+}
 function closeComb() { comb?.dispose(); comb = null; }
 function sceneGroups() {
   if (!data) return visitors.length ? [{label:'Centurion', cells:visitors.map(v => ({ref:v.ref,name:v.name,face:portraits[v.name],
@@ -376,7 +426,8 @@ function sceneGroups() {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({ref:m.ref,name:m.name.replace(' · ', '\n'),face:portraits[m.name],state,stateLabel,memory:messagesFor(m).length,open:openTasks(m) > 0,
       linked:enabled(m),local:!!m.local,pass:filters[pass](m),active:selected.has(m.ref),
-      ...(showsLoop() ? {steps:stepsTouched(m)} : {})});
+      ...(showsLoop() ? {steps:stepsTouched(m)} : {}),
+      ...(panelOpen && !multi && selected.has(m.ref) && environment(m)?.parts ? {parts:environment(m).parts.map(({name, value, kept}) => ({name, value, kept}))} : {})});
   }
   return [...groups].map(([label, cells]) => ({label, cells}));
 }
@@ -384,7 +435,7 @@ async function renderScene() {
   document.querySelectorAll('[data-classify]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.classify === classify)));
   document.querySelectorAll('[data-pass]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pass === pass)));
   const groups = sceneGroups(), box = $('scene');
-  $('loopKey').hidden = !showsLoop();
+  $('loopKey').hidden = $('partKey').hidden = !showsLoop();
   if (!groups.length) {
     closeComb();
     delete box.dataset.flat;
