@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"github.com/coreos/go-oidc/v3/oidc"
 	jose "github.com/go-jose/go-jose/v4"
 	"net/http"
@@ -67,6 +68,18 @@ func TestSignedOIDCClaimsAndResolverBinding(t *testing.T) {
 	if _, e := a.Authenticate(WithHiveWorkspace(context.Background(), "foreign"), token); e == nil {
 		t.Fatal("foreign workspace")
 	}
+	for _, tc := range []struct{ want, org string }{{"", "re8ch"}, {"admin", "admin"}, {"foreign", ""}} {
+		ctx, scope := withConnectorWorkspace(context.Background(), tc.want)
+		if p, e := a.Authenticate(ctx, token); p.Organization != tc.org || (e == nil) != (tc.org != "") || len(scope.organizations) != 2 {
+			t.Fatalf("connector workspace %+v %v", p, e)
+		}
+	}
+	resolver := a.resolver
+	a.resolver = "https://127.0.0.1:1/unreachable"
+	if _, e := a.Authenticate(context.Background(), token); !errors.Is(e, errAuthority) {
+		t.Fatal("an outage looks like a bad sign-in", e)
+	}
+	a.resolver = resolver
 	if p, e := a.Authenticate(context.Background(), token); e != nil || p.Organization != "admin" {
 		t.Fatal("global context changed")
 	}

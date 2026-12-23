@@ -1,0 +1,13 @@
+{
+  "name": "8iops",
+  "description": "8i plugins for Claude",
+  "owner": { "name": "8iops", "url": "https://github.com/8iops" },
+  "plugins": [
+    {
+      "name": "8i",
+      "source": "./plugins/8i",
+      "description": "Hand tasks to your 8i Centurion agents from Claude and read their results.",
+      "category": "productivity"
+    }
+  ]
+}

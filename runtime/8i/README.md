@@ -305,3 +305,19 @@ Without it, no node route exists and Hive hides the feature.
   to run again. The computer reports it as interrupted.
 - Reports hold the reply, and the type, tool name, result and duration of each
   step. They hold no command line, path or output.
+
+## Plugin endpoint
+
+`POST /plugin/mcp` gives Claude and other MCP clients the Hive capabilities.
+It exists when `EIGHTI_PUBLIC_ORIGIN` is set, and signs users in through
+`EIGHTI_OIDC_ISSUER`, which clients find in the protected resource metadata at
+`/.well-known/oauth-protected-resource/plugin/mcp`. The Identity server must let
+clients register themselves. The Claude plugin is in `plugins/8i`.
+
+- Every tool calls an existing route in process with the caller's own bearer, so
+  roles, audit records and redaction are the route's own.
+- It keeps no session. Any replica can answer, and a release signs nobody out.
+- A tool can name a workspace. The default is the one Hive opens. The account's
+  active organization never changes.
+- It is not a Hive page: local nodes and device approval refuse it.
+- `get_task` can wait 20 seconds, so the ingress must allow a 30 second response.

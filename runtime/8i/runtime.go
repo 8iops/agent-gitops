@@ -21,6 +21,7 @@ type Runtime struct {
 	stalwart     *StalwartConfig
 	public       *PublicDirectory
 	nodes        *nodeAccess
+	plugin       *pluginAccess
 }
 type searchInput struct {
 	Query string `json:"query"`
@@ -192,6 +193,7 @@ func (r *Runtime) Handler(auth Authenticator) http.Handler {
 		}
 	})
 	r.routes(mux, auth)
+	r.pluginRoutes(mux, auth)
 	return mux
 }
 
