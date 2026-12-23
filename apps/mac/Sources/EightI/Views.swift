@@ -176,6 +176,9 @@ struct WorkView: View {
                             }
                         }
                     }
+                    if node.recent.contains(where: { Desktop.opener(for: $0, agents: node.agents) != nil }) {
+                        Text("在桌面版里接着聊，会按桌面版自己的权限运行，不再经过 8i 批准。").font(.callout).foregroundStyle(.secondary)
+                    }
                 }
                 Section("这台 Mac 上的 CLI") {
                     if node.agents.isEmpty && node.phase != .starting {
