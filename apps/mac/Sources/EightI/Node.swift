@@ -7,7 +7,7 @@ struct LocalAgent: Decodable, Identifiable {
     let path: String
     /// Nil when the CLI cannot tell. Sign-in is the CLI's own, so 8i only opens it.
     var signedIn: Bool?
-    var name: String { ["codex": "Codex", "claude": "Claude Code", "agy": "Antigravity"][id] ?? id }
+    var name: String { ["codex": "Codex", "claude": "Claude Code", "agy": "Antigravity", "grok": "Grok Build"][id] ?? id }
 }
 
 struct NodeTask: Identifiable {
@@ -40,6 +40,22 @@ struct Around: Codable, Equatable {
     var nodes: [Computer] = []
 }
 
+/// A conversation that an agent app keeps on this Mac. It is shown here and never sent anywhere.
+struct LocalSession: Codable, Equatable {
+    let id, title, folder: String
+    let updated: Double
+}
+struct SessionList: Encodable, Equatable {
+    var items: [LocalSession] = []
+    var error = ""
+}
+struct OpenSession: Encodable, Equatable {
+    struct Message: Codable, Equatable { let role, text: String }
+    let agent, id: String
+    var messages: [Message]?
+    var error = ""
+}
+
 /// One line from `eighti node run`. Fields depend on the event.
 struct NodeEvent: Decodable {
     var event: String
@@ -55,6 +71,10 @@ struct NodeEvent: Decodable {
     var session: String?
     var message: String?
     var hive: Around?
+    var stores: [String]?
+    var sessions: [LocalSession]?
+    var id: String?
+    var messages: [OpenSession.Message]?
 }
 
 /// Owns the bundled node program. The program holds the key, the queue and the rules;
@@ -70,6 +90,10 @@ final class Node: ObservableObject {
     @Published private(set) var agents: [LocalAgent] = []
     @Published private(set) var tasks: [NodeTask] = []
     @Published private(set) var around = Around()
+    /// Agent apps that keep conversations on this Mac, also those without a CLI.
+    @Published private(set) var stores: [String] = []
+    @Published private(set) var sessions: [String: SessionList] = [:]
+    @Published private(set) var reading: OpenSession?
     @Published private(set) var hive = URL(string: "https://eighti.service.re8ch.com/hive/")!
     @Published var folder: String { didSet { defaults.set(folder, forKey: "folder") } }
     @Published var name: String { didSet { defaults.set(name, forKey: "name") } }
@@ -160,6 +184,16 @@ final class Node: ObservableObject {
     func approve(_ task: NodeTask) { send(["do": "approve", "taskRef": task.id]) }
     func decline(_ task: NodeTask) { send(["do": "decline", "taskRef": task.id]) }
     func stop(_ task: NodeTask) { send(["do": "stop", "taskRef": task.id]) }
+    func listSessions(of agent: String) {
+        if stores.contains(agent) { send(["do": "sessions", "agent": agent]) }
+    }
+    /// Only a conversation from the list can be opened.
+    func read(session id: String, of agent: String) {
+        guard sessions[agent]?.items.contains(where: { $0.id == id }) == true else { return }
+        reading = OpenSession(agent: agent, id: id)
+        send(["do": "session", "agent": agent, "id": id])
+    }
+    func closeSession() { reading = nil }
     func startFresh(_ agent: LocalAgent) { send(["do": "fresh", "agent": agent.id]) }
 
     /// Ask again only while something is missing: each look starts every CLI.
@@ -258,6 +292,16 @@ final class Node: ObservableObject {
             phase = .starting
         case "agents":
             agents = event.agents ?? []
+        case "stores":
+            stores = event.stores ?? []
+        case "sessions":
+            if let agent = event.agent { sessions[agent] = SessionList(items: event.sessions ?? [], error: event.message ?? "") }
+        case "session":
+            // A late answer must not replace the conversation opened after it.
+            if let open = reading, open.agent == event.agent, open.id == event.id {
+                reading?.messages = event.messages ?? []
+                reading?.error = event.message ?? ""
+            }
         case "hive":
             if let hive = event.hive { around = hive }
         case "status":

@@ -19,6 +19,9 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--gold)}
 .choices{display:flex;align-items:center;gap:10px;margin:14px 0}.choices button{flex:none}.choices .quiet{color:var(--ink);font-size:13px;padding:7px 14px}
 .dispatch{display:flex;align-items:center;gap:12px;width:100%;max-width:740px;margin:0 auto;padding-top:10px;border-top:1px solid var(--line)}
 .dispatch small{flex:1}.dispatch button{white-space:nowrap}
+.session{display:grid;grid-template-columns:1fr auto;gap:2px 14px;width:100%;max-width:740px;margin:0 auto 4px;padding:10px 12px;text-align:left}
+.session:hover{background:var(--glass-tile)}.session b,.session small:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.session b{font-weight:550}.session small:last-child{grid-column:1/-1}
+.sessionbar{display:flex;align-items:center;gap:10px;width:100%;max-width:740px;margin:0 auto 22px}.sessionbar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sessionbar button{flex:none}
 .detail{white-space:pre-wrap;overflow-wrap:anywhere}
 .threadhead .gold{padding:5px 12px}
 @media(max-width:820px){header{flex-wrap:nowrap}.brand{font-size:19px}.brand b{display:inline}}

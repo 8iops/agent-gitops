@@ -26,7 +26,7 @@ pub struct Agent {
     pub path: PathBuf,
     /// What the CLI says about its own sign-in. None when it has no such command.
     pub signed_in: Option<bool>,
-    search: String,
+    pub(crate) search: String,
 }
 
 /// What a step was, never its command line, path or output.
