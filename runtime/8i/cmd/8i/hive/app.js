@@ -353,7 +353,7 @@ const filters = {
 const loop = {
   steps: [['discussion','Discussion',-0.07,1.3],['issue','Issue',0,0],['pr','PR',0.125,0],['ci','CI',0.25,0],['main','main',0.375,0],
     ['image','镜像',0.5,0],['release','发布',0.625,0],['cluster','集群',0.75,0],['ledger','账本',0.875,0],
-    ['bench','题库',0.49,2.4],['order','工单',0.62,2.4],['grade','评分',0.9,2.4]].map(([ref, name, turn, lift]) => ({ref, name, turn, lift})),
+    ['bench','题库',0.49,2.4],['order','工单',0.62,2.4],['grade','评分',0.885,2.4]].map(([ref, name, turn, lift]) => ({ref, name, turn, lift})),
   links: [['discussion','issue','hand'],['issue','pr','hand'],['pr','ci','auto'],['ci','main','auto'],['main','image','hand'],['image','release','hand'],
     ['release','cluster','auto'],['cluster','ledger','auto'],['ledger','issue','none'],['main','bench','hand'],['bench','order','hand'],
     ['order','cluster','auto'],['cluster','grade','hand'],['grade','issue','none']],
