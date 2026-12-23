@@ -74,9 +74,9 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
 
     static let background = NSColor(srgbRed: 24 / 255, green: 24 / 255, blue: 24 / 255, alpha: 1)
 
-    private let confirm: (_ title: String, _ text: String, _ action: String) -> Bool
+    private let confirm: @MainActor (_ title: String, _ text: String, _ action: String) -> Bool
 
-    init(node: Node, confirm: ((String, String, String) -> Bool)? = nil) {
+    init(node: Node, confirm: (@MainActor (String, String, String) -> Bool)? = nil) {
         self.node = node
         self.confirm = confirm ?? Page.dialog
     }
