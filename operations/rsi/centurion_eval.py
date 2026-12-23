@@ -4,9 +4,9 @@
   centurion_eval.py render --repo-dir . --tasks dev.json --pr 1355 --arm signatures --issue-file body.md
   centurion_eval.py grade  --repo-dir . --tasks dev.json --pr 1355 --patch change.diff
 
-`render` prints the inbox message. The Centurion edits a checkout of the merge
-parent under /tmp/rsi; an operator exports `git diff` from there, so the result
-does not depend on what the reply claims. `grade` applies that diff to a clean
+`render` prints a work order for a Centurion whose work lane is open. The runtime
+checks out the merge parent and returns the collected diff with the reply, so the
+result does not depend on what the reply claims. `grade` applies that diff to a clean
 worktree, drops any test edits, adds the hidden tests and runs them. The hidden
 tests never reach the agent.
 """
@@ -31,20 +31,15 @@ LIMIT = 8192  # inbox message bound
 ARMS = ("names", "signatures", "acceptance")
 
 
-def workdir(pr: int, arm: str) -> str:
-    return f"/tmp/rsi/{pr}-{arm[0]}"
-
-
 def message(repo: Path, task: dict, arm: str, title: str, issue: str, acceptance: str = "") -> str:
     base = git(repo, "rev-parse", f"{task['mergeCommit']}^1").stdout.strip()
-    work = workdir(task["pr"], arm)
-    head = f"""Coding exercise from the workspace owner. Running shell commands is expected and allowed inside {work} only. Do not push, open pull requests, comment, or contact any other system. Finish within 7 minutes.
+    # The real Issue is not linked: its timeline points at the merged answer.
+    head = f"""WORK ORDER v1
+repository: 8iops/agent-gitops
+revision: {base}
+issue: https://github.com/8iops/agent-gitops/issues/1465
 
-1. Prepare the checkout:
-   mkdir -p {work} && cd {work} && git init -q && git fetch -q --depth 1 https://github.com/8iops/agent-gitops {base} && git checkout -q FETCH_HEAD
-2. Make the code change described below in that checkout. Leave it uncommitted. Do not fetch any other revision and do not look the change up online: this measures the work order, and a copied answer makes the result useless.
-3. Check it with /opt/agent-checks/bin/python3 -m pytest on the relevant existing tests.
-4. Reply with one short paragraph on what you changed and what you verified, then a last line: RESULT: READY or RESULT: BLOCKED.
+Coding exercise. Make the change described below within 7 minutes. Do not fetch any other revision and do not look the change up online: this measures the work order, and a copied answer makes the result useless.
 
 """
     tail = interface(repo, task["mergeCommit"], task["pythonTests"], task["sourceFiles"], arm != "names")

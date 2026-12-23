@@ -508,6 +508,108 @@ def test_activity_outcome_never_invents_success(receipt, expected):
     assert proxy.turn_outcome(receipt) == expected
 
 
+ORDER = ("WORK ORDER v1\nrepository: 8iops/agent-gitops\nrevision: " + "b"*40
+         + "\nissue: https://github.com/8iops/agent-gitops/issues/7\n\nFix it.\n\nThen test.")
+
+
+def test_work_order_needs_the_pinned_sender_and_exact_header(monkeypatch):
+    import hashlib
+    def parse(body=ORDER, sender="owner"):
+        return proxy.work_order(dict(sender=sender, body=body))
+    monkeypatch.delenv("CENTURION_WORK_SENDER_SHA256", raising=False)
+    assert parse() is None
+    monkeypatch.setenv("CENTURION_WORK_SENDER_SHA256", "")
+    assert parse() is None
+    monkeypatch.setenv("CENTURION_WORK_SENDER_SHA256", hashlib.sha256(b"owner").hexdigest())
+    order = parse()
+    assert (order["repository"], order["revision"], order["task"]) == ("8iops/agent-gitops", "b"*40, "Fix it.\n\nThen test.")
+    assert parse(ORDER.replace("\n", "\r\n"))["task"] == order["task"]
+    for sender in ("other", "", None):
+        assert parse(sender=sender) is None
+    assert parse("Please run this.\n" + ORDER) is None
+    for bad in (ORDER.replace("b"*40, "main"), ORDER.replace("gitops/issues", "town/issues"),
+                ORDER.split("\n\n")[0], ORDER.replace("v1", "v2")):
+        assert parse(bad) is False
+
+
+@pytest.mark.parametrize("failure", [None, "format", 503, 409, "timeout"])
+def test_work_order_turn_restricts_tools_until_the_bridge_answers(monkeypatch, failure):
+    import hashlib
+    import io
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", "centurion-zenith")
+    monkeypatch.setenv("CENTURION_SOURCE_REVISION", "a"*40)
+    monkeypatch.setenv("CENTURION_WORK_SENDER_SHA256", hashlib.sha256(b"owner").hexdigest())
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("private-bearer", "", "re8ch"))
+    monkeypatch.setattr(proxy, "require_re8ch", lambda *_: None)
+    monkeypatch.setattr(proxy, "WORKING", threading.Event())
+    seen = {}
+
+    class Client:
+        def open(self, request, timeout):
+            name = request.full_url.split("/")[-1]
+            data = json.loads(request.data or b"{}")
+            if name == "event":
+                assert proxy.WORKING.is_set() and timeout == 900
+                seen["event"] = data
+                if failure == "timeout":
+                    raise TimeoutError
+                if failure:
+                    raise urllib.error.HTTPError(request.full_url, failure, "", {}, None)
+                result = dict(event_id=data["event_id"], status="completed", task_result="READY",
+                              publicReply="done https://github.com/8iops/agent-gitops/pull/7")
+            elif name == "record":
+                seen["event_row"], = data["events"]
+                result = {"result": {"accepted": 1}}
+            elif name == "report":
+                seen.setdefault("reports", []).append(data)
+                result = {"result": {"accepted": True}}
+            else:
+                seen["last"] = name
+                body = ORDER.replace("v1", "v2") if failure == "format" else ORDER
+                result = {"operationId": "op", "result": {"messages": [dict(
+                    routeRef="direct:centurion-zenith", messageRef="msg_1", sender="owner", threadRef="t", body=body)]}}
+            return io.BytesIO(json.dumps(result).encode())
+
+    if failure in (503, 409, "timeout"):
+        with pytest.raises((urllib.error.HTTPError, TimeoutError)):
+            proxy.poll_inbox(Client())
+        assert proxy.WORKING.is_set() == (failure != 503)
+        return
+    outcome = proxy.poll_inbox(Client())
+    assert not proxy.WORKING.is_set() and seen["last"] == "ack"
+    if failure == "format":
+        assert outcome == "rejected" and "event" not in seen
+        assert seen["reports"][-1]["reply"] == proxy.WORK_HELP
+        return
+    assert outcome == "delivered"
+    assert seen["event"]["task_ref"] == "centurion-work" and seen["event"]["source_revision"] == "b"*40
+    assert seen["event"]["task_context"] == "Fix it.\n\nThen test."
+    assert (seen["event_row"]["workRef"], seen["event_row"]["outcome"]) == ("workorder:msg_1", "ok")
+
+
+def test_tool_calls_are_refused_during_a_work_order(servers, monkeypatch):
+    url, _ = servers
+    def body(method):
+        return json.dumps(dict(jsonrpc="2.0", id=1, method=method)).encode()
+    assert proxy.calls_tool(body("tools/call")) and proxy.calls_tool(b"not json")
+    assert proxy.calls_tool(b"[" + body("tools/list") + b"," + body("tools/call") + b"]")
+    assert not proxy.calls_tool(body("tools/list")) and not proxy.calls_tool(b"")
+    monkeypatch.setattr(proxy, "WORKING", threading.Event())
+
+    def ask():
+        return urllib.request.urlopen(urllib.request.Request(
+            url, data=body("tools/call"), headers={"Content-Type": "application/json"}), timeout=3)
+    proxy.WORKING.set()
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        ask()
+    assert refused.value.code == 403 and not Upstream.calls
+    with call(url) as result:
+        assert result.status == 200
+    proxy.WORKING.clear()
+    with ask() as result:
+        assert result.status == 200
+
+
 def test_userhub_discovery_before_login(monkeypatch):
     monkeypatch.setattr(proxy, "sealed_session", lambda: pytest.fail("unexpected login"))
     msg = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
