@@ -54,6 +54,12 @@ verified only when `outcome` is `ok` and `errorClass` is empty; `result-undeclar
 means the turn finished without saying whether the work is done. Even a declared
 READY is a claim, not acceptance.
 
+Each run's checkpoint names the deployments that answered it (`served_models`, a
+count per model) and the runtime image (`image_digest`). After `centurion_eval.py
+grade`, attach the result to the run with the 8i `grade_task` tool. Only the
+account that sent the order can grade it, and only counts are stored: never send
+test names, and never grade a holdout task where the improved agent can read it.
+
 `.github/workflows/rsi-ledger.yml` runs the collectors daily with read-only
 permissions and keeps the ledger as a 90-day artifact, with timestamps cut to
 the day because this repository is public. Agent-report artifacts expire after

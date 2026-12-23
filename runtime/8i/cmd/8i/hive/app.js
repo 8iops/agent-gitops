@@ -379,18 +379,23 @@ function environment(m) {
   const events = stepsFor(m, run), read = activity.get(m.ref);
   if (!events.length) return {run, runs, parts:null, note:read?.failed ? '执行记录读取失败' : read?.done ? '最近的执行记录里没有这次运行' : '正在读取执行记录'};
   const order = run.body.startsWith('WORK ORDER v1'), field = name => order ? run.body.match(new RegExp('^' + name + ': (\\S+)$', 'm'))?.[1] : '';
-  const model = events.find(e => e.model)?.model || '', repository = field('repository') || '', revision = field('revision') || '';
+  const record = events.findLast(e => e.kind === 'checkpoint')?.data || {}, grade = events.findLast(e => e.kind === 'grade')?.data;
+  const served = (record.served_models || '').split(',').filter(Boolean).map(x => [x.slice(0, x.lastIndexOf(':')).replace(/^openai\//, ''), Number(x.slice(x.lastIndexOf(':') + 1))]);
+  const known = served.filter(([name]) => name !== 'unknown'), traced = known.length && known.length === served.length;
+  const route = events.find(e => e.model)?.model || '', image = record.image_digest || '', repository = field('repository') || '', revision = field('revision') || '';
   const calls = events.filter(e => e.kind === 'tool'), failed = calls.filter(e => e.data.exitCode > 0 || /fail|error/i.test(e.data.status || '')).length;
   const context = Math.max(0, ...events.filter(e => e.kind === 'usage').map(e => e.data.input_tokens || 0));
-  const result = events.find(e => e.kind === 'checkpoint')?.data.task_result;
+  const result = record.task_result;
   const parts = [
-    {name:'模型', value:model || '未知', kept:!model ? 'none' : model.endsWith('-auto') ? 'hand' : 'auto', why:model.endsWith('-auto') ? '这是路由名，不知道实际用了哪个模型' : ''},
+    {name:'模型', value:known.map(([name]) => name).join(' + ') || route || '未知', kept:traced ? 'auto' : known.length || route ? 'hand' : 'none',
+      why:known.length ? '经 ' + route + '，' + known.map(([name, n]) => name + ' ' + n + ' 次').join('，') + (traced ? '' : '，另有调用没有记到') : route ? '这是路由名，不知道实际用了哪个模型' : ''},
     {name:'代码', value:revision ? revision.slice(0, 7) : '没有代码', kept:revision ? 'auto' : 'none', why:revision ? repository : '这是对话，没有指定代码版本',
       href:/^[\w.-]+\/[\w.-]+$/.test(repository) && /^[0-9a-f]{40}$/.test(revision) ? 'https://github.com/' + repository + '/tree/' + revision : ''},
     {name:'上下文', value:context ? (context / 1000).toFixed(1) + 'k token' : '未知', kept:context ? 'hand' : 'none', why:'只有长度，没有当时的提示词和记忆'},
     {name:'工具', value:calls.length + ' 次' + (failed ? '，' + failed + ' 次失败' : ''), kept:'auto', why:'每一步都在任务记录里'},
-    {name:'沙箱', value:'镜像未知', kept:'none', why:'缺运行时的镜像版本'},
-    {name:'验收', value:result ? '自报 ' + result : '没有结果', kept:result ? 'hand' : 'none', why:'只有 agent 自己的判断，评分还没有写回来'},
+    {name:'沙箱', value:image ? '镜像 ' + image.slice(7, 14) : '镜像未知', kept:image ? 'auto' : 'none', why:image || '缺运行时的镜像版本'},
+    {name:'验收', value:grade ? '通过 ' + grade.passed + '/' + grade.total : result ? '自报 ' + result : '没有结果', kept:grade ? 'auto' : result ? 'hand' : 'none',
+      why:grade ? '独立测试的结果' + (result ? '，agent 自报 ' + result : '') : result ? '只有 agent 自己的判断，还没有独立评分' : ''},
   ];
   return {run, runs, parts, note:''};
 }
@@ -718,7 +723,7 @@ chrome.observe($('navigator'));
 chrome.observe(document.querySelector('header'));
 
 let historyEpoch = 0, archiveEvents = [], activeTask = '', archiveAgent = '', renderedTask = '', searchTimer;
-const eventLabels={message:'你的消息',request:'任务请求',task_started:'开始执行',commentary:'进度更新',final_answer:'最终回复',tool:'工具',usage:'模型用量',task_complete:'执行结束',turn_aborted:'执行中断',checkpoint:'任务状态'};
+const eventLabels={message:'你的消息',request:'任务请求',task_started:'开始执行',commentary:'进度更新',final_answer:'最终回复',tool:'工具',usage:'模型用量',task_complete:'执行结束',turn_aborted:'执行中断',checkpoint:'任务状态',grade:'独立评分'};
 const taskTitle = t => ({'centurion-inbox':'收件箱对话','centurion-onboarding':'身份与工具接入'}[t] || t);
 const searchText = new WeakMap();
 function searchable(e) {
@@ -770,6 +775,7 @@ function historyIndex(){
       if(e.kind==='tool')label=[d.server,d.tool||d.type,d.status,d.exitCode!=null?'exit '+d.exitCode:'',d.duration_ms!=null?d.duration_ms+' ms':''].filter(Boolean).join(' · ');
       if(e.kind==='usage')label+=' · '+d.total_tokens+' tokens';
       if(e.kind==='checkpoint')label+=' · '+[d.status,d.task_result].filter(Boolean).join(' / ');
+      if(e.kind==='grade')label+=' · 通过 '+d.passed+'/'+d.total;
       if(e.kind==='task_complete'&&d.duration_ms!=null)label+=' · '+(d.duration_ms/1000).toFixed(1)+' s';
       row.append(el(compact?'summary':'small','',fullTime(e.at)+'   '+label));
       if(compact){

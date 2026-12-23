@@ -2,6 +2,7 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
+import urllib.request
 from uuid import uuid4
 
 import pytest
@@ -424,3 +425,52 @@ def test_work_lane_is_bounded_to_product_source(monkeypatch):
     monkeypatch.delenv("CENTURION_NATIVE")
     with pytest.raises(ValueError):
         native.bridge.validate(event)
+
+
+def test_run_records_the_deployments_that_answered_and_the_image(work, monkeypatch):
+    """The relay counts the gateway's own header; the run keeps the difference, also across a resume."""
+    import threading
+    from http.server import ThreadingHTTPServer
+    relay = native.model_relay
+    monkeypatch.setattr(relay, "SERVED", relay.Served())
+    relay.SERVED.add("openai/a")  # An earlier run's call.
+    server = ThreadingHTTPServer(("127.0.0.1", 0), relay.handler(None))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    real = urllib.request.OpenerDirector.open
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", lambda self, url, *a, **k: real(
+        self, url.replace(":8767", f":{server.server_port}"), *a, **k))
+    monkeypatch.setenv("CENTURION_MODEL_SOURCE", "litellm")
+    monkeypatch.setenv("CENTURION_IMAGE_DIGEST", "sha256:" + "a" * 64)
+
+    def interrupted(_):
+        relay.SERVED.add("openai/a")
+        raise TimeoutError
+    work["edit"] = interrupted
+    try:
+        with pytest.raises(TimeoutError):
+            native.bridge.run_event(work["event"])
+
+        def edit(_):
+            relay.SERVED.add("openai/a")
+            relay.SERVED.add("openai/b")
+            relay.SERVED.add(None)
+        work["edit"] = edit
+        result = native.bridge.run_event(work["event"])
+    finally:
+        server.shutdown()
+    assert result["served_models"] == {"openai/a": 2, "openai/b": 1, "unknown": 1}
+    assert result["image_digest"] == "sha256:" + "a" * 64
+
+
+def test_unreachable_relay_is_recorded_as_unknown(work, monkeypatch):
+    monkeypatch.setenv("CENTURION_MODEL_SOURCE", "litellm")
+    monkeypatch.setattr(native.bridge, "served_models", lambda: None)
+    assert native.bridge.run_event(work["event"])["served_models"] == {"unknown": 1}
+
+
+def test_released_image_digest_matches_the_image():
+    for doc in yaml.safe_load_all((ROOT.parents[1] / "releases/agent-runtime-exact-centurion/resources.yaml").read_text()):
+        for container in doc["spec"]["template"]["spec"]["containers"] if doc["kind"] == "StatefulSet" else []:
+            for item in container.get("env", []):
+                if item["name"] == "CENTURION_IMAGE_DIGEST":
+                    assert container["image"].endswith("@" + item["value"])

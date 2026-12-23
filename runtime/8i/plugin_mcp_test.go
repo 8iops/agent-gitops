@@ -2,9 +2,11 @@ package eighti
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -185,11 +187,11 @@ func TestPostgreSQLPlugin(t *testing.T) {
 	alice, bob, stranger := connect("plugin/alice"), connect("plugin/bob"), connect("elsewhere/alice")
 
 	tools, err := alice.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 13 {
+	if err != nil || len(tools.Tools) != 14 {
 		t.Fatal(len(tools.Tools), err)
 	}
 	for _, v := range tools.Tools {
-		writes := v.Name == "send_task" || v.Name == "call_catalog_tool" || v.Name == "submit_workflow"
+		writes := v.Name == "send_task" || v.Name == "grade_task" || v.Name == "call_catalog_tool" || v.Name == "submit_workflow"
 		if v.Annotations == nil || v.Annotations.ReadOnlyHint == writes || v.Title == "" {
 			t.Fatal("wrong hints for", v.Name)
 		}
@@ -252,6 +254,42 @@ func TestPostgreSQLPlugin(t *testing.T) {
 	}
 	if events := call(alice, "read_history", M{"centurion": "Aurora"}, "")["events"].([]any); len(events) != 2 {
 		t.Fatal(events)
+	}
+	// Only the sender grades a finished work order. The agent cannot write a grade.
+	call(alice, "grade_task", M{"taskRef": ref, "passed": 1, "failed": 0}, "no finished work order")
+	order := call(alice, "send_task", M{"centurion": "Aurora", "message": "WORK ORDER v1\nFix it."}, "")["taskRef"].(string)
+	grade := M{"taskRef": order, "passed": 9, "failed": 1}
+	call(alice, "grade_task", grade, "no finished work order")
+	asAgent := func(path, body string) int {
+		req, _ := http.NewRequest("POST", server.URL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer plugin/aurora")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if code := asAgent("/v1/hive/report", `{"routeRef":"direct:centurion-aurora","messageRef":"`+order+`","state":"completed","reply":"RESULT: READY"}`); code != 200 {
+		t.Fatal(code)
+	}
+	call(bob, "grade_task", grade, "no finished work order")
+	call(alice, "grade_task", M{"taskRef": order, "passed": 0, "failed": 0}, "invalid_grade")
+	entry := `{"route":"direct:centurion-aurora","events":[{"event":"e","task":"centurion-work","at":"2026-12-21T09:00:00Z","kind":"%s","data":{%s}}]}`
+	if code := asAgent("/v1/hive/grade", `{"messageRef":"`+order+`","passed":10,"failed":0}`); code != 404 {
+		t.Fatal("agent graded itself", code)
+	}
+	if code := asAgent("/internal/hive/append", fmt.Sprintf(entry, "grade", `"text":"10/10"`)); code != 400 {
+		t.Fatal("agent appended a grade", code)
+	}
+	if code := asAgent("/internal/hive/append", fmt.Sprintf(entry, "checkpoint", `"image_digest":"sha256:a","served_models":"openai/m:2"`)); code != 200 {
+		t.Fatal(code)
+	}
+	call(alice, "grade_task", grade, "")
+	newest := call(alice, "read_history", M{"centurion": "Aurora"}, "")["events"].([]any)[0].(M)
+	sent := fmt.Sprintf("inbox-%x", sha256.Sum256([]byte("direct:centurion-aurora/"+order)))
+	if data := newest["data"].(M); newest["kind"] != "grade" || newest["event"] != sent || data["passed"] != 9.0 || data["total"] != 10.0 {
+		t.Fatal(newest)
 	}
 	if got := call(alice, "list_activity", M{"limit": 5}, ""); got["organizationRef"] != "plugin" {
 		t.Fatal(got)

@@ -85,6 +85,7 @@ def render(directory, bindings, image, *, acceptance=False):
             env.update(AGENT_TOWN_MODEL=b["model"], AGENT_TOWN_COLLEAGUE_EXPIRES_AT=b["expiresAt"],
                        RE8CH_AGENT_USER_ID=b["userId"], RE8CH_AGENT_RUNTIME_UID=b["runtimeUID"],
                        RE8CH_AUTHORIZATION_ID=b["authorizationId"])
+        env["CENTURION_IMAGE_DIGEST"] = image.split("@")[1]
         if tools:
             env["CENTURION_TOOL_ORGANIZATION"] = tools
             env["CENTURION_TOOL_SERVICE"] = service
