@@ -56,3 +56,24 @@ def test_database_access_uses_provider_audience_and_private_pod_pair():
         policy = resource(release, "NetworkPolicy", name)
         assert policy["podSelector"] == {"matchLabels": {"app": name}}
         assert {key: [{"podSelector": {"matchLabels": {"app": peer}}}], "ports": port} in policy[direction]
+
+
+def test_runtime_file_reader_and_authorization_are_scoped():
+    docs = yaml.safe_load_all(subprocess.check_output(
+        ["kubectl", "kustomize", "releases/" + RELEASE], cwd=ROOT))
+    resources = {doc["kind"]: doc for doc in docs}
+    template = resources["Deployment"]["spec"]["template"]
+    assert template["metadata"]["labels"]["app.kubernetes.io/name"] == "workload-executor"
+    pod = template["spec"]
+    container, = pod["containers"]
+    env = {v["name"]: v.get("value") for v in container["env"]}
+    mount, = [m for m in container["volumeMounts"] if m["name"] == "workload-input-identity"]
+    assert mount["readOnly"] and mount["mountPath"] == "/var/run/secrets/workload-inputs"
+    volume, = [v for v in pod["volumes"] if v["name"] == mount["name"]]
+    assert volume["projected"]["sources"] == [{"serviceAccountToken": {
+        "audience": env["WORKLOAD_INPUT_DECISION_URL"], "expirationSeconds": 600, "path": "token"}}]
+    assert env["WORKLOAD_INPUT_STORAGE_URL"] == "https://workload-inputs-reader.service.re8ch.com/v1/workload-inputs/read"
+    assert {"to": [{
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "storage-fabric"}},
+        "podSelector": {"matchLabels": {"app.kubernetes.io/instance": "workload-inputs-reader"}},
+    }], "ports": [{"protocol": "TCP", "port": 9271}]} in resources["NetworkPolicy"]["spec"]["egress"]

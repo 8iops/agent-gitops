@@ -31,6 +31,13 @@ spec:
     - {protocol: TCP, port: 19448}
   egress:
   - to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: storage-fabric}
+      podSelector:
+        matchLabels: {app.kubernetes.io/instance: workload-inputs-reader}
+    ports:
+    - {protocol: TCP, port: 9271}
+  - to:
     - podSelector:
         matchLabels: {app: postgresql-provider}
     ports:
@@ -73,7 +80,7 @@ spec:
     matchLabels: {app: workload-executor}
   template:
     metadata:
-      labels: {app: workload-executor, tenant-runtime: "true"}
+      labels: {app: workload-executor, app.kubernetes.io/name: workload-executor, tenant-runtime: "true"}
     spec:
       nodeSelector: {kubernetes.io/hostname: r640}
       dnsPolicy: None
@@ -94,6 +101,14 @@ spec:
       volumes:
       - name: tmp
         emptyDir: {sizeLimit: 64Mi}
+      - name: workload-input-identity
+        projected:
+          defaultMode: 288
+          sources:
+          - serviceAccountToken:
+              audience: https://auth.re8ch.com/auth/v1/workload-input-decision
+              expirationSeconds: 600
+              path: token
       - name: provider-identity
         projected:
           defaultMode: 288
@@ -106,10 +121,13 @@ spec:
       - name: executor
         volumeMounts:
         - {name: tmp, mountPath: /tmp}
+        - name: workload-input-identity
+          mountPath: /var/run/secrets/workload-inputs
+          readOnly: true
         - name: provider-identity
           mountPath: /var/run/secrets/biziops-postgresql-provider
           readOnly: true
-        image: registry.re8ch.com/image/re8ch-workload-executor@sha256:0736522ca4c735c94f37a5ceea6efeffdffd688f1d84a97bf74950f24423a6f9
+        image: registry.re8ch.com/image/re8ch-workload-executor@sha256:c62798af62aaa987d0f6c89b846c4c932ea41255e4f1b0bba7fe9933689ad235
         ports:
         - {name: http, containerPort: 19448}
         securityContext:
@@ -117,6 +135,8 @@ spec:
           readOnlyRootFilesystem: true
           capabilities: {drop: [ALL]}
         env:
+        - {name: WORKLOAD_INPUT_DECISION_URL, value: "https://auth.re8ch.com/auth/v1/workload-input-decision"}
+        - {name: WORKLOAD_INPUT_STORAGE_URL, value: "https://workload-inputs-reader.service.re8ch.com/v1/workload-inputs/read"}
         - name: TENANT_CLAIM_SERVICE_TOKEN
           valueFrom:
             secretKeyRef: {name: tenant-claim-internal-auth, key: TENANT_CLAIM_SERVICE_TOKEN}
