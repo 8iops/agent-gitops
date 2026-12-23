@@ -256,9 +256,9 @@ func TestPostgreSQLPlugin(t *testing.T) {
 		t.Fatal(events)
 	}
 	// Only the sender grades a finished work order. The agent cannot write a grade.
-	call(alice, "grade_task", M{"taskRef": ref, "passed": 1, "total": 1}, "no finished work order")
+	call(alice, "grade_task", M{"taskRef": ref, "passed": 1, "failed": 0}, "no finished work order")
 	order := call(alice, "send_task", M{"centurion": "Aurora", "message": "WORK ORDER v1\nFix it."}, "")["taskRef"].(string)
-	grade := M{"taskRef": order, "passed": 9, "total": 10}
+	grade := M{"taskRef": order, "passed": 9, "failed": 1}
 	call(alice, "grade_task", grade, "no finished work order")
 	asAgent := func(path, body string) int {
 		req, _ := http.NewRequest("POST", server.URL+path, strings.NewReader(body))
@@ -274,9 +274,9 @@ func TestPostgreSQLPlugin(t *testing.T) {
 		t.Fatal(code)
 	}
 	call(bob, "grade_task", grade, "no finished work order")
-	call(alice, "grade_task", M{"taskRef": order, "passed": 11, "total": 10}, "invalid_grade")
+	call(alice, "grade_task", M{"taskRef": order, "passed": 0, "failed": 0}, "invalid_grade")
 	entry := `{"route":"direct:centurion-aurora","events":[{"event":"e","task":"centurion-work","at":"2026-12-21T09:00:00Z","kind":"%s","data":{%s}}]}`
-	if code := asAgent("/v1/hive/grade", `{"messageRef":"`+order+`","passed":10,"total":10}`); code != 404 {
+	if code := asAgent("/v1/hive/grade", `{"messageRef":"`+order+`","passed":10,"failed":0}`); code != 404 {
 		t.Fatal("agent graded itself", code)
 	}
 	if code := asAgent("/internal/hive/append", fmt.Sprintf(entry, "grade", `"text":"10/10"`)); code != 400 {

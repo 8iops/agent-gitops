@@ -86,11 +86,12 @@ func (r *Runtime) appendHistory(ctx context.Context, req *http.Request, p Princi
 // agent can never grade itself. Grades are append-only and the newest one counts.
 func (r *Runtime) gradeWork(ctx context.Context, req *http.Request, p Principal) (any, error) {
 	var in struct {
-		Message string `json:"messageRef"`
-		Passed  int    `json:"passed"`
-		Total   int    `json:"total"`
+		Message string   `json:"messageRef"`
+		Passed  *float64 `json:"passed"`
+		Failed  *float64 `json:"failed"`
 	}
-	if decode(req, &in) != nil || !inboxText(in.Message, 128) || in.Total < 1 || in.Total > 10000 || in.Passed < 0 || in.Passed > in.Total {
+	if decode(req, &in) != nil || !inboxText(in.Message, 128) || in.Passed == nil || in.Failed == nil ||
+		!integral(in.Passed, 0, 10000) || !integral(in.Failed, 0, 10000) || *in.Passed+*in.Failed == 0 {
 		return nil, fail(400, "invalid_grade")
 	}
 	res, err := r.s.db.ExecContext(ctx, `WITH work AS (
@@ -101,7 +102,7 @@ func (r *Runtime) gradeWork(ctx context.Context, req *http.Request, p Principal)
  SELECT tenant,route_ref,at,jsonb_build_object('event',event,'task','centurion-work','thread','','turn','','model','','kind','grade',
  'at',to_char(at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'seq',0,'part',0,'data',jsonb_build_object('passed',$4::int,'total',$5::int)) AS entry FROM work
  ) INSERT INTO eighti.hive_events(tenant,route_ref,event_key,occurred_at,entry)
- SELECT tenant,route_ref,encode(sha256(convert_to(entry::text,'UTF8')),'hex'),at,entry FROM graded`, p.Organization, p.Subject, in.Message, in.Passed, in.Total)
+ SELECT tenant,route_ref,encode(sha256(convert_to(entry::text,'UTF8')),'hex'),at,entry FROM graded`, p.Organization, p.Subject, in.Message, int(*in.Passed), int(*in.Passed+*in.Failed))
 	if err != nil {
 		return nil, err
 	}
