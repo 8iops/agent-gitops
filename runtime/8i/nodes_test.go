@@ -186,8 +186,9 @@ func TestPostgreSQLNodes(t *testing.T) {
 		t.Fatal("stale task delivered")
 	}
 
+	testPluginNodes(t, r, owner, admin2, node, token)
 	list := call(hive+"nodes", owner, nil, true, 200)
-	if n := len(list["nodes"].([]any)); n != 2 || len(list["tasks"].([]any)) != 3 {
+	if n := len(list["nodes"].([]any)); n != 2 || len(list["tasks"].([]any)) != 5 {
 		t.Fatalf("owner list: %v", list)
 	}
 	// An outage is not a refusal, and a verified token survives a short one.
@@ -209,6 +210,110 @@ func TestPostgreSQLNodes(t *testing.T) {
 	if len(call(hive+"nodes", owner, nil, true, 200)["nodes"].([]any)) != 0 {
 		t.Fatal(fmt.Sprint(node2, " still listed"))
 	}
+}
+
+// The plugin may dispatch to its owner's computer, and only a node program that asks
+// for approval receives the task.
+func testPluginNodes(t *testing.T, r *Runtime, owner, other, node, token string) {
+	t.Helper()
+	pluginRuntime(t, r)
+	h := r.Handler(authFunc(func(_ context.Context, s string) (Principal, error) {
+		org, sub, _ := strings.Cut(s, "/")
+		return Principal{Organization: org, Subject: sub, Role: "admin"}, nil
+	}))
+	post := func(path, who, body string, headers ...string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+who)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		for _, name := range headers {
+			req.Header.Set(name, "1")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	tool := func(who, name string, in map[string]any, wantErr string) map[string]any {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": in}})
+		w := post("/plugin/mcp", who, string(raw))
+		var out struct {
+			Result struct {
+				IsError bool
+				Content []struct{ Text string }
+			}
+		}
+		if json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Result.Content) != 1 {
+			t.Fatal(name, w.Code, w.Body)
+		}
+		text := out.Result.Content[0].Text
+		if out.Result.IsError != (wantErr != "") || !strings.Contains(text, wantErr) {
+			t.Fatalf("%s: want error %q, got %s", name, wantErr, text)
+		}
+		var v map[string]any
+		json.Unmarshal([]byte(text), &v)
+		return v
+	}
+	sync := func(headers ...string) []any {
+		t.Helper()
+		w := post("/v1/node/sync", token, `{"agents":[{"id":"claude","version":"2.1.0"}],"active":[],"wait":false}`, headers...)
+		var out struct{ Result struct{ Tasks []any } }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatal(w.Code, w.Body)
+		}
+		return out.Result.Tasks
+	}
+	send := map[string]any{"node": "neo's mac", "agent": "claude", "message": "from the plugin", "requestKey": "p1"}
+	tool(other, "send_local_task", send, "no computer named")
+	tool("elsewhere/"+strings.TrimPrefix(owner, "nodes/"), "send_local_task", send, "no computer named")
+	first := tool(owner, "send_local_task", map[string]any{"node": node, "agent": "claude", "message": "from the plugin", "requestKey": "p1"}, "")
+	ref := first["taskRef"]
+	if again := tool(owner, "send_local_task", map[string]any{"node": node, "agent": "claude", "message": "from the plugin", "requestKey": "p1"}, ""); again["taskRef"] != ref {
+		t.Fatal("a retry created a second task")
+	}
+	tool(owner, "send_local_task", map[string]any{"node": node, "agent": "codex", "message": "x"}, "does not have this CLI")
+	// The same bearer outside the plugin endpoint is still refused, whatever it claims.
+	for _, path := range []string{"node-send", "node-cancel", "node-pair", "node-remove"} {
+		if w := post("/internal/hive/"+path, owner, `{}`, "X-8i-Hive", "X-8i-Node-Confirm"); w.Code != 403 {
+			t.Fatal(path, w.Code)
+		}
+	}
+
+	if got := sync(); len(got) != 0 {
+		t.Fatal("an older node program received a plugin task", got)
+	}
+	got := sync("X-8i-Node-Confirm")
+	if len(got) != 1 || got[0].(map[string]any)["confirm"] != true || got[0].(map[string]any)["taskRef"] != ref {
+		t.Fatal(got)
+	}
+	// It went back to an older program while the task still waited for approval.
+	if got = sync(); len(got) != 0 {
+		t.Fatal("an older node program received a waiting plugin task", got)
+	}
+	if v := tool(owner, "get_local_task", map[string]any{"taskRef": ref}, ""); v["state"] != "received" || v["body"] != "from the plugin" {
+		t.Fatal(v)
+	}
+	tool(other, "get_local_task", map[string]any{"taskRef": ref}, "not among")
+	tool(other, "cancel_local_task", map[string]any{"taskRef": ref}, "already ended")
+	if w := post("/v1/node/report", token, `{"taskRef":"`+ref.(string)+`","state":"working","reply":"","steps":[]}`); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	// Once it started, any program may learn that, so that it reports it interrupted.
+	if got = sync(); len(got) != 1 || got[0].(map[string]any)["state"] != "working" {
+		t.Fatal(got)
+	}
+	tool(owner, "cancel_local_task", map[string]any{"taskRef": ref}, "")
+	if v := tool(owner, "list_local_nodes", map[string]any{}, ""); len(v["nodes"].([]any)) != 2 || v["tasks"].([]any)[0].(map[string]any)["state"] != "cancelled" {
+		t.Fatal(v)
+	}
+	// Hive tasks carry no mark, so the computer's own setting decides.
+	hive := httptest.NewRequest("POST", "/internal/hive/node-send", strings.NewReader(`{"nodeRef":"`+node+`","agent":"claude","requestKey":"h1","body":"from Hive"}`)).WithContext(WithHiveWorkspace(context.Background(), ""))
+	hive.Header.Set("Authorization", "Bearer "+owner)
+	h.ServeHTTP(httptest.NewRecorder(), hive)
+	if got = sync(); len(got) != 1 || got[0].(map[string]any)["confirm"] != nil {
+		t.Fatal(got)
+	}
+	tool(owner, "cancel_local_task", map[string]any{"taskRef": got[0].(map[string]any)["taskRef"]}, "")
 }
 
 // fakeIdentity follows sql/121_identity_node_device.sql in biziops/identity-gitops.

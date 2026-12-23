@@ -161,7 +161,8 @@ async fn post(
 ) -> Result<(StatusCode, Value), Refusal> {
     let mut request = client.post(url).json(body);
     if let Some(token) = bearer {
-        request = request.bearer_auth(token);
+        // This program honors `confirm`. Without the header the service keeps such tasks back.
+        request = request.bearer_auth(token).header("X-8i-Node-Confirm", "1");
     }
     let reply = request.send().await.map_err(|_| Refusal::Unavailable)?;
     let code = reply.status();
@@ -338,6 +339,9 @@ struct Task {
     agent: String,
     body: String,
     state: String,
+    /// An AI client sent it, so ask here even when Hive tasks run directly.
+    #[serde(default)]
+    confirm: bool,
 }
 
 #[derive(Deserialize)]
@@ -468,7 +472,7 @@ impl Node {
             // effects, so report it and let the owner decide.
             return self.close(task, "interrupted");
         }
-        if self.options.auto {
+        if self.options.auto && !task.confirm {
             show(&task, "approved", "");
             self.approved.push_back(task);
         } else {

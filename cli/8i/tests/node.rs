@@ -1,6 +1,11 @@
 //! Runs the real binary against fake services and a fake CLI on 127.0.0.1.
 #![cfg(unix)]
-use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    routing::post,
+    Json, Router,
+};
 use serde_json::{json, Value};
 use std::{
     os::unix::fs::PermissionsExt,
@@ -42,7 +47,8 @@ async fn cloud() -> (Shared, String) {
         .route("/id/token", post(|| async { Json(json!({"accessToken":"8in_t","expiresAt":"2030-01-01T00:00:00Z"})) }))
         .route("/id/leave", post(|State(s): State<Shared>| async move { s.lock().unwrap().left = true; Json(json!({})) }))
         .route("/run/leave", post(|State(s): State<Shared>| async move { s.lock().unwrap().left = true; Json(json!({})) }))
-        .route("/run/sync", post(|State(s): State<Shared>, Json(v): Json<Value>| async move {
+        .route("/run/sync", post(|State(s): State<Shared>, headers: HeaderMap, Json(v): Json<Value>| async move {
+            assert_eq!(headers["x-8i-node-confirm"], "1");
             tokio::time::sleep(Duration::from_millis(50)).await;
             let mut s = s.lock().unwrap();
             s.synced.push(v);
@@ -252,6 +258,18 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
         .await;
     assert!(starts().contains("--resume s-1 :: server"));
     stopped(home).await;
+
+    // A task from an AI client still waits, although Hive tasks now run directly.
+    let mut asked = task("t7", "from the plugin", "received");
+    asked["confirm"] = json!(true);
+    cloud.lock().unwrap().tasks.push(asked);
+    app.until(json!({"event":"task","taskRef":"t7","state":"waiting"}))
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!starts().contains("from the plugin"));
+    app.say(json!({"do":"approve","taskRef":"t7"})).await;
+    app.until(json!({"event":"task","taskRef":"t7","state":"completed"}))
+        .await;
 
     // Why a CLI failed can name local paths, so only this computer shows it.
     cloud
