@@ -991,28 +991,45 @@ def poll_inbox(transport):
         result = json.loads(response.read(65536))
     if result.get("event_id") != event["event_id"] or result.get("status") != "completed":
         report("deferred", ref)
+        record_activity(transport, token, route, ref, result, "")
         return "deferred"
     reply = result.get("publicReply") or "未返回可公开的回复。"
     report("completed", ref, reply, result.get("tools"))
     inbox("ack", messageRef=ref)
-    record_activity(transport, token, route, ref, reply)
+    record_activity(transport, token, route, ref, result, reply)
     return "delivered"
 
 
 PULL_URL = re.compile(r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100})/pull/([1-9][0-9]{0,9})\b")
 
 
-def record_activity(transport, token, route, ref, reply):
-    """Append the finished turn to the 8i activity ledger; never blocks delivery.
+def turn_outcome(result):
+    """Map a turn receipt to (outcome, errorClass) without inventing success.
+
+    Only an explicit final RESULT line vouches for the work, so count verified
+    work as outcome "ok" with no errorClass. A finished turn that declared
+    nothing stays "ok" but is marked, because the turn itself did complete.
+    """
+    if result.get("status") != "completed":
+        return "error", "turn-incomplete"
+    return {"READY": ("ok", None), "NO_ACTION": ("ok", None),
+            "BLOCKED": ("error", "agent-blocked")}.get(result.get("task_result"), ("ok", "result-undeclared"))
+
+
+def record_activity(transport, token, route, ref, result, reply):
+    """Append the turn to the 8i activity ledger; never blocks delivery.
 
     Work refs come only from pull request links in the already-public reply.
     The ledger resolves the Agent from this session's subject, and public
-    pages still filter to their configured repositories.
+    pages still filter to their configured repositories. An incomplete turn is
+    redelivered, so it gets its own event id and is recorded once.
     """
+    outcome, error = turn_outcome(result)
     pulls = sorted({f"github:pr:{m[1]}#{m[2]}" for m in PULL_URL.finditer(reply)})[:20]
     now = dt.datetime.now(dt.timezone.utc).isoformat()
-    events = [dict(eventId="aae_" + hashlib.sha256(f"{route}/{ref}/{work}".encode()).hexdigest()[:32],
-                   harness="centurion", kind="task_end", activityCategory="none", outcome="ok",
+    attempt = "/incomplete" if error == "turn-incomplete" else ""
+    events = [dict(eventId="aae_" + hashlib.sha256(f"{route}/{ref}/{work}{attempt}".encode()).hexdigest()[:32],
+                   harness="centurion", kind="task_end", activityCategory="none", outcome=outcome, errorClass=error,
                    workRef=work, occurredAt=now) for work in (pulls or [None])]
     req = urllib.request.Request("https://eighti.service.re8ch.com/v1/activity/record",
         data=json.dumps(dict(sessionRef=route, events=events)).encode(),
