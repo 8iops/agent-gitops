@@ -1387,10 +1387,10 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:8d8311cddb08e6637c93ba69cb47393256020ea15b4f4b5df0205b8ef590b4ca
+        image: ghcr.io/8iops/agent-town-runtime@sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:8d8311cddb08e6637c93ba69cb47393256020ea15b4f4b5df0205b8ef590b4ca
+        image: ghcr.io/8iops/agent-town-runtime@sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
         command:
         - python3
         - /app/native.py
@@ -1404,8 +1404,10 @@ spec:
           value: re8ch
         - name: CENTURION_TOOL_SERVICE
           value: product
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:8d8311cddb08e6637c93ba69cb47393256020ea15b4f4b5df0205b8ef590b4ca
+        image: ghcr.io/8iops/agent-town-runtime@sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
         command:
         - python3
         - /app/native.py
@@ -1449,7 +1451,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:8d8311cddb08e6637c93ba69cb47393256020ea15b4f4b5df0205b8ef590b4ca
+        image: ghcr.io/8iops/agent-town-runtime@sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
