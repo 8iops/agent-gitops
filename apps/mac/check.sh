@@ -36,5 +36,9 @@ running=''
 sleep 3
 cat "$work/app.log"
 if pgrep -f "$app/Contents/Helpers/eighti node run" > /dev/null; then echo "the node program outlived the app"; exit 1; fi
+if grep "page failed" "$work/app.log"; then exit 1; fi
+for phase in pairing online; do
+  grep -qx "page shows $phase" "$work/app.log" || { echo "the window never showed: $phase"; exit 1; }
+done
 [ "$result" = 0 ] && echo "check passed"
 exit "$result"

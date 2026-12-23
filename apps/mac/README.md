@@ -10,6 +10,11 @@ Claude desktop app. Claude's desktop sign-in does not cover that program, so it
 needs its own sign-in, which the app offers. Antigravity needs `agy`.
 A finished Codex or Claude task can be opened in the vendor's desktop app.
 
+The window shows `Page/` in a web view. The comb, the stylesheet and the reply view come
+from `runtime/8i/cmd/8i/hive`, so a change there reaches both the hosted page and the
+next build of the app. The page loads nothing from the network. It can only ask for the
+actions in `Page.swift`, and the app itself confirms before it stops asking for approval.
+
 `./build.sh` makes `dist/8i.app` and a disk image for Apple silicon, macOS 13 or
 later. It needs Xcode 15 or later and Rust 1.91 or later.
 

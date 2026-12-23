@@ -16,6 +16,11 @@ swift build -c release
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/EightI" "$app/Contents/MacOS/8i"
 cp ../../cli/8i/target/release/eighti "$app/Contents/Helpers/eighti"
+# The window uses the design of the hosted Hive page, from the same files.
+hive=../../runtime/8i/cmd/8i/hive
+cp -R Page "$app/Contents/Resources/page"
+mkdir "$app/Contents/Resources/page/hive"
+cp "$hive"/{style.css,reply.js,comb.js,three.module.min.js,three.core.min.js,THREE-LICENSE} "$app/Contents/Resources/page/hive/"
 sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$build/" Info.plist > "$app/Contents/Info.plist"
 for size in 16 32 128 256 512; do
   sips -z $size $size icon.png --out "dist/icon.iconset/icon_${size}x${size}.png" >/dev/null

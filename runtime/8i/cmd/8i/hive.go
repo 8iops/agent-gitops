@@ -119,7 +119,7 @@ func hiveAssets(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/" || name == "" {
 		name = "index.html"
 	}
-	types := map[string]string{"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8", "portraits.json": "application/json",
+	types := map[string]string{"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "reply.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8", "portraits.json": "application/json",
 		"comb.js": "text/javascript; charset=utf-8", "three.module.min.js": "text/javascript; charset=utf-8", "three.core.min.js": "text/javascript; charset=utf-8", "THREE-LICENSE": "text/plain; charset=utf-8"}
 	typ, ok := types[name]
 	if !ok {

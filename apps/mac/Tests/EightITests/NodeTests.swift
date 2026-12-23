@@ -48,4 +48,31 @@ final class NodeTests: XCTestCase {
         try feed(node, #"{"event":"pairing","userCode":"X","verificationUri":"file:///etc"}"#)
         XCTAssertEqual(node.hive, before)
     }
+
+    func testThePageShowsTheWholeTaskAndActsOnlyOnKnownOnes() throws {
+        let node = node(), page = Page(node: node)
+        let body = String(repeating: "长", count: 5000)
+        try feed(node, #"{"event":"agents","agents":[{"id":"claude","version":"2","path":"/x","signedIn":false}]}"#)
+        try feed(node, #"{"event":"status","state":"online"}"#)
+        try feed(node, #"{"event":"task","taskRef":"t","agent":"claude","body":"\#(body)","state":"waiting"}"#)
+        let state = page.state()
+        XCTAssertEqual([state.phase, state.tone], ["online", "on"])
+        XCTAssertEqual(state.tasks.map(\.body), [body])
+        XCTAssertEqual(state.agents.first?.signedIn, false)
+        XCTAssertTrue(state.ask)
+        XCTAssertFalse(state.tasks[0].openable)
+        for name in ["approve", "stop", "open", "signIn", "fresh", "nonsense"] { page.act(name, id: "other") }
+        page.act("ask", on: true)
+        XCTAssertFalse(node.auto)
+        XCTAssertEqual(node.waiting.count, 1)
+    }
+
+    func testThePageFilesExist() {
+        let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let hive = mac.appendingPathComponent("../../runtime/8i/cmd/8i").standardizedFileURL
+        for path in Page.files.keys {
+            let file = (path.hasPrefix("/hive/") ? hive : mac.appendingPathComponent("Page")).appendingPathComponent(path)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), path)
+        }
+    }
 }
