@@ -135,6 +135,17 @@ impl App {
 fn task(id: &str, body: &str, state: &str) -> Value {
     json!({"taskRef":id,"agent":"claude","body":body,"state":state,"createdAt":"2030-01-01T00:00:00Z"})
 }
+/// Wait until the fake CLI has written down the process it started.
+async fn started(home: &Path) {
+    for _ in 0..200 {
+        let pid = std::fs::read_to_string(home.join("child")).unwrap_or_default();
+        if pid.ends_with('\n') {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the fake CLI started nothing");
+}
 fn alive(home: &Path) -> bool {
     let pid: i32 = std::fs::read_to_string(home.join("child"))
         .unwrap()
@@ -244,13 +255,14 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
     assert!(!last("t6").to_string().contains("Not logged in"));
 
     // Cancelling in Hive stops the CLI and everything it started.
+    std::fs::remove_file(home.join("child")).unwrap();
     cloud
         .lock()
         .unwrap()
         .tasks
         .push(task("t4", "slow", "received"));
     app.until(json!({"event":"progress","taskRef":"t4"})).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    started(home).await;
     assert!(alive(home));
     cloud.lock().unwrap().cancel.push("t4".into());
     app.until(json!({"event":"task","taskRef":"t4","state":"interrupted"}))
@@ -258,12 +270,15 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
     assert!(!alive(home));
 
     // Closing the app stops a running task, and a restart never runs it again.
+    std::fs::remove_file(home.join("child")).unwrap();
     cloud
         .lock()
         .unwrap()
         .tasks
         .push(task("t5", "slow", "received"));
     app.until(json!({"event":"progress","taskRef":"t5"})).await;
+    started(home).await;
+    assert!(alive(home));
     drop(app.input);
     tokio::time::timeout(Duration::from_secs(15), app.child.wait())
         .await
