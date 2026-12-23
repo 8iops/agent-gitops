@@ -75,7 +75,7 @@ func (r *Runtime) pluginRoutes(mux *http.ServeMux, auth Authenticator) {
 			http.Error(w, "identity required", 401)
 			return
 		}
-		server := (&pluginCaller{api: mux, authorization: h}).server()
+		server := (&pluginCaller{api: mux, authorization: h, nodes: r.nodes != nil}).server()
 		req.Body = http.MaxBytesReader(w, req.Body, 1<<18)
 		mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
 			&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}).ServeHTTP(w, req)
@@ -86,6 +86,7 @@ func (r *Runtime) pluginRoutes(mux *http.ServeMux, auth Authenticator) {
 type pluginCaller struct {
 	api           http.Handler
 	authorization string
+	nodes         bool
 }
 
 type pluginFailure struct {
@@ -113,6 +114,9 @@ var pluginHints = map[string]string{
 	"upstream_binding_denied":   "8i cannot call this tool directly",
 	"publication_unavailable":   "read list_catalog again and use its current references",
 	"activity_not_installed":    "this installation does not record activity yet",
+	"node_denied":               "this account has no such computer in that workspace",
+	"agent_unavailable":         "that computer does not have this CLI",
+	"task_closed":               "the task already ended",
 	"operation_outcome_unknown": "the change may have happened, so check before you repeat it",
 }
 
@@ -215,6 +219,59 @@ type operationInput struct {
 	OperationID string `json:"operationId" jsonschema:"An op_ reference"`
 }
 
+type localTaskInput struct {
+	inWorkspace
+	Node       string `json:"node" jsonschema:"Computer name or nodeRef from list_local_nodes"`
+	Agent      string `json:"agent" jsonschema:"CLI on that computer: codex, claude or agy"`
+	Message    string `json:"message" jsonschema:"The whole task, at most 8192 characters"`
+	RequestKey string `json:"requestKey,omitempty" jsonschema:"Only to retry a send whose result is unknown: the key from that error. The same key never sends twice."`
+}
+type localRefInput struct {
+	inWorkspace
+	TaskRef string `json:"taskRef" jsonschema:"Reference returned by send_local_task or list_local_nodes"`
+}
+type nodeSnapshot struct {
+	Organization string `json:"organizationRef"`
+	Nodes        []struct {
+		Ref      string          `json:"nodeRef"`
+		Name     string          `json:"name"`
+		Platform string          `json:"platform"`
+		Agents   json.RawMessage `json:"agents"`
+		Seen     *time.Time      `json:"seenAt"`
+		Online   bool            `json:"online"`
+	} `json:"nodes"`
+	Tasks []struct {
+		Node    string          `json:"nodeRef"`
+		Ref     string          `json:"taskRef"`
+		Agent   string          `json:"agent"`
+		Body    string          `json:"body"`
+		State   string          `json:"state"`
+		Reply   string          `json:"reply"`
+		Steps   json.RawMessage `json:"steps,omitempty"`
+		Created time.Time       `json:"createdAt"`
+		Updated time.Time       `json:"updatedAt"`
+	} `json:"tasks"`
+}
+
+func (s nodeSnapshot) node(name string) (string, error) {
+	ref := ""
+	for _, n := range s.Nodes {
+		if n.Ref == name {
+			return n.Ref, nil
+		}
+		if strings.EqualFold(n.Name, name) {
+			if ref != "" {
+				return "", fmt.Errorf("more than one computer is named %q; use its nodeRef from list_local_nodes", name)
+			}
+			ref = n.Ref
+		}
+	}
+	if ref == "" {
+		return "", fmt.Errorf("no computer named %q in workspace %s; see list_local_nodes", name, s.Organization)
+	}
+	return ref, nil
+}
+
 type hiveSnapshot struct {
 	Organization string `json:"organizationRef"`
 	Routes       []struct {
@@ -293,6 +350,15 @@ func (s hiveSnapshot) tasks() []pluginTask {
 	return out
 }
 
+// unsureSend tells the client how to retry a send whose outcome is unknown.
+func unsureSend(err error, key string) error {
+	var failed pluginFailure
+	if errors.As(err, &failed) && failed.status >= 500 {
+		return fmt.Errorf("%w. The task may have been sent. To retry safely, repeat the same message with requestKey %s", err, key)
+	}
+	return err
+}
+
 func shorten(s string, max int) string {
 	if r := []rune(s); len(r) > max {
 		return string(r[:max]) + "…"
@@ -368,12 +434,8 @@ func (c *pluginCaller) server() *mcp.Server {
 			}
 			var receipt inboxReceipt
 			_, err = c.call(ctx, snap.Organization, "POST", "/v1/inbox/send", map[string]string{"routeRef": route, "requestKey": in.RequestKey, "body": in.Message}, &receipt)
-			var failed pluginFailure
-			if errors.As(err, &failed) && failed.status >= 500 {
-				return nil, fmt.Errorf("%w. The task may have been sent. To retry safely, repeat the same message with requestKey %s", err, in.RequestKey)
-			}
 			if err != nil {
-				return nil, err
+				return nil, unsureSend(err, in.RequestKey)
 			}
 			return map[string]string{"taskRef": receipt.MessageRef, "centurion": agent, "workspace": snap.Organization, "state": "queued"}, nil
 		})
@@ -507,5 +569,72 @@ func (c *pluginCaller) server() *mcp.Server {
 		func(ctx context.Context, in operationInput) (any, error) {
 			return relay(ctx, in.Workspace, "GET", "/v1/operations/"+url.PathEscape(in.OperationID), nil)
 		})
+	if c.nodes {
+		c.localTools(s, read, act)
+	}
 	return s
+}
+
+// localTools reach the caller's own computers. See nodeOwnerOrPlugin for the approval rule.
+func (c *pluginCaller) localTools(s *mcp.Server, read, act mcp.ToolAnnotations) {
+	nodes := func(ctx context.Context, workspace string) (nodeSnapshot, error) {
+		var snap nodeSnapshot
+		_, err := c.call(ctx, workspace, "GET", "/internal/hive/nodes", nil, &snap)
+		return snap, err
+	}
+	pluginTool(s, "list_local_nodes", "List local nodes", "List this person's own computers that run agent CLIs for 8i, and the 20 newest tasks sent to them. Nobody else can see them.", read,
+		func(ctx context.Context, in inWorkspace) (any, error) {
+			snap, err := nodes(ctx, in.Workspace)
+			if err != nil {
+				return nil, err
+			}
+			tasks := []any{}
+			for i := len(snap.Tasks) - 1; i >= 0 && len(tasks) < 20; i-- {
+				t := snap.Tasks[i]
+				t.Body, t.Reply, t.Steps = shorten(t.Body, 300), shorten(t.Reply, 300), nil
+				tasks = append(tasks, t)
+			}
+			return map[string]any{"workspace": snap.Organization, "nodes": snap.Nodes, "tasks": tasks}, nil
+		})
+	pluginTool(s, "send_local_task", "Send a task to a local node", "Send a task to an agent CLI on one of this person's own computers. It runs commands there, so it always waits until the person approves it in the 8i app on that computer. Returns a taskRef for get_local_task.", act,
+		func(ctx context.Context, in localTaskInput) (any, error) {
+			snap, err := nodes(ctx, in.Workspace)
+			if err != nil {
+				return nil, err
+			}
+			node, err := snap.node(in.Node)
+			if err != nil {
+				return nil, err
+			}
+			if in.RequestKey == "" {
+				in.RequestKey = randomID("")
+			}
+			var out struct {
+				Ref string `json:"taskRef"`
+			}
+			if _, err = c.call(ctx, snap.Organization, "POST", "/internal/hive/node-send", map[string]string{"nodeRef": node, "agent": in.Agent, "requestKey": in.RequestKey, "body": in.Message}, &out); err != nil {
+				return nil, unsureSend(err, in.RequestKey)
+			}
+			return map[string]string{"taskRef": out.Ref, "nodeRef": node, "workspace": snap.Organization, "state": "queued",
+				"next": "The person must approve it in the 8i app on that computer."}, nil
+		})
+	pluginTool(s, "get_local_task", "Read a local task", "Read one task on a local node: state, whole reply and steps. queued means that the computer has not taken it, because it is offline or its 8i app is too old to ask for approval. received means that it waits there for the person's approval.", read,
+		func(ctx context.Context, in localRefInput) (any, error) {
+			snap, err := nodes(ctx, in.Workspace)
+			if err != nil {
+				return nil, err
+			}
+			for _, t := range snap.Tasks {
+				if t.Ref == in.TaskRef {
+					return t, nil
+				}
+			}
+			return nil, fmt.Errorf("the task is not among the 100 most recent in workspace %s", snap.Organization)
+		})
+	pluginTool(s, "cancel_local_task", "Cancel a local task", "Cancel a task on a local node. A running CLI is stopped. What it already changed stays.", act,
+		func(ctx context.Context, in localRefInput) (any, error) {
+			var out json.RawMessage
+			_, err := c.call(ctx, in.Workspace, "POST", "/internal/hive/node-cancel", map[string]string{"taskRef": in.TaskRef}, &out)
+			return out, err
+		})
 }

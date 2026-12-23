@@ -213,7 +213,7 @@ struct WorkView: View {
         .confirmationDialog("以后直接运行从 Hive 派来的任务？", isPresented: $confirmAuto) {
             Button("直接运行") { node.auto = true }
         } message: {
-            Text("能登录你的 Hive 账号的人，就能让这台 Mac 上的 CLI 干活。已经在等的任务仍要你批准。")
+            Text("能登录你的 Hive 账号的人，就能让这台 Mac 上的 CLI 干活。已经在等的任务，和 Claude 插件派来的任务，仍要你批准。")
         }
         .confirmationDialog("断开这台 Mac？", isPresented: $confirmLeave) {
             Button("断开", role: .destructive) { node.leave() }

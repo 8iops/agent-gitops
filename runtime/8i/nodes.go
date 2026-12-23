@@ -150,11 +150,14 @@ func (r *Runtime) nodeRoutes(mux *http.ServeMux, auth Authenticator) {
 	mux.HandleFunc("POST /v1/node/report", nodeEndpoint(r.reportNode))
 	mux.HandleFunc("POST /v1/node/leave", nodeEndpoint(r.leaveNode))
 	for path, handler := range map[string]func(context.Context, *http.Request, Principal) (any, error){
-		"GET /internal/hive/nodes": r.listNodes, "POST /internal/hive/node-pair": r.pairNode,
-		"POST /internal/hive/node-send": r.sendNode, "POST /internal/hive/node-cancel": r.cancelNode,
-		"POST /internal/hive/node-remove": r.removeNode,
+		"POST /internal/hive/node-pair": r.pairNode, "POST /internal/hive/node-remove": r.removeNode,
 	} {
 		mux.Handle(path, r.endpoint(auth, nodeOwner(handler)))
+	}
+	for path, handler := range map[string]func(context.Context, *http.Request, Principal) (any, error){
+		"GET /internal/hive/nodes": r.listNodes, "POST /internal/hive/node-send": r.sendNode, "POST /internal/hive/node-cancel": r.cancelNode,
+	} {
+		mux.Handle(path, r.endpoint(auth, nodeOwnerOrPlugin(handler)))
 	}
 }
 
@@ -168,6 +171,31 @@ func nodeOwner(next func(context.Context, *http.Request, Principal) (any, error)
 		return next(ctx, req, p)
 	}
 }
+
+// The plugin endpoint may also list, dispatch and cancel. An AI client holds that bearer,
+// so the owner approves each of its tasks on the computer, whatever the computer's setting.
+func nodeOwnerOrPlugin(next func(context.Context, *http.Request, Principal) (any, error)) func(context.Context, *http.Request, Principal) (any, error) {
+	page := nodeOwner(next)
+	return func(ctx context.Context, req *http.Request, p Principal) (any, error) {
+		if fromPlugin(ctx) {
+			return next(ctx, req, p)
+		}
+		return page(ctx, req, p)
+	}
+}
+
+// Only the in-process plugin endpoint can set this key. No request header can.
+func fromPlugin(ctx context.Context) bool {
+	scope, _ := ctx.Value(connectorKey{}).(*pageScope)
+	return scope != nil
+}
+
+// pluginTaskKey marks a task that must be approved on the computer.
+const pluginTaskKey = "plugin:"
+
+// nodeConfirms is what a node program sends when it honors that mark. A program that
+// does not send it never receives such a task, because it might run it unasked.
+const nodeConfirms = "X-8i-Node-Confirm"
 
 // Node calls repeat every few seconds, so they do not write operation records.
 func nodeEndpoint(handler func(context.Context, *http.Request) (any, error)) http.HandlerFunc {
@@ -269,6 +297,7 @@ type nodeTask struct {
 	Agent   string    `json:"agent"`
 	Body    string    `json:"body"`
 	State   string    `json:"state"`
+	Confirm bool      `json:"confirm,omitempty"`
 	Created time.Time `json:"createdAt"`
 }
 
@@ -313,7 +342,7 @@ func (r *Runtime) syncNode(ctx context.Context, req *http.Request) (any, error) 
 	}
 	deadline := time.Now().Add(nodeWait)
 	for {
-		tasks, cancel, err := r.nodeWork(ctx, ref, active)
+		tasks, cancel, err := r.nodeWork(ctx, ref, active, req.Header.Get(nodeConfirms) == "1")
 		if err != nil {
 			return nil, err
 		}
@@ -330,7 +359,7 @@ func (r *Runtime) syncNode(ctx context.Context, req *http.Request) (any, error) 
 
 // nodeWork returns open tasks that the computer does not hold, with the state they had.
 // A computer that restarted gets a "working" task back only to report it interrupted.
-func (r *Runtime) nodeWork(ctx context.Context, ref, active string) ([]nodeTask, []string, error) {
+func (r *Runtime) nodeWork(ctx context.Context, ref, active string, confirms bool) ([]nodeTask, []string, error) {
 	var live bool
 	cancel := []string{}
 	var raw []byte
@@ -349,8 +378,8 @@ func (r *Runtime) nodeWork(ctx context.Context, ref, active string) ([]nodeTask,
 	}
 	rows, err := r.s.db.QueryContext(ctx, `UPDATE eighti.node_tasks SET state=CASE state WHEN 'queued' THEN 'received' ELSE state END,updated_at=now()
  WHERE task_ref IN (SELECT task_ref FROM eighti.node_tasks WHERE node_ref=$1 AND state IN ('queued','received','working')
- AND task_ref<>ALL(string_to_array($2,',')) ORDER BY created_at LIMIT 20)
- RETURNING task_ref,agent,body,state,created_at`, ref, active)
+ AND task_ref<>ALL(string_to_array($2,',')) AND ($3 OR state='working' OR NOT starts_with(request_key,$4)) ORDER BY created_at LIMIT 20)
+ RETURNING task_ref,agent,body,state,starts_with(request_key,$4),created_at`, ref, active, confirms, pluginTaskKey)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -358,7 +387,7 @@ func (r *Runtime) nodeWork(ctx context.Context, ref, active string) ([]nodeTask,
 	tasks := []nodeTask{}
 	for rows.Next() {
 		var t nodeTask
-		if err = rows.Scan(&t.Ref, &t.Agent, &t.Body, &t.State, &t.Created); err != nil {
+		if err = rows.Scan(&t.Ref, &t.Agent, &t.Body, &t.State, &t.Confirm, &t.Created); err != nil {
 			return nil, nil, err
 		}
 		tasks = append(tasks, t)
@@ -452,6 +481,9 @@ func (r *Runtime) sendNode(ctx context.Context, req *http.Request, p Principal) 
 	}
 	if decode(req, &in) != nil || !inboxText(in.Node, 64) || !nodeAgents[in.Agent] || !inboxText(in.Key, 128) || !inboxText(in.Body, 8192) {
 		return nil, fail(400, "invalid_task")
+	}
+	if fromPlugin(ctx) {
+		in.Key = pluginTaskKey + in.Key
 	}
 	var known bool
 	err := r.s.db.QueryRowContext(ctx, `SELECT agents @> jsonb_build_array(jsonb_build_object('id',$4::text)) FROM eighti.nodes

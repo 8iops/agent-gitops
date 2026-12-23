@@ -27,10 +27,11 @@ Claude on the web, desktop or phone: add a custom connector with the URL `https:
 | Tool catalog | `list_catalog`, `call_catalog_tool` |
 | Reviewed workflows | `search_workflows`, `load_workflow`, `submit_workflow` |
 | Check an uncertain operation | `get_operation` |
+| Local nodes | `list_local_nodes`, `send_local_task`, `get_local_task`, `cancel_local_task` |
 
 Use `/8i:delegate` to hand over work and `/8i:team` to see what the team is doing, or just ask.
 
-Local nodes and Centurion device approval stay in Hive.
+Every task for a local node waits until you approve it in the 8i app on that computer, also when Hive tasks run there directly. An 8i app that is too old to do this never receives the task. Pairing or removing a computer, and Centurion device approval, stay in Hive.
 
 ## Access
 

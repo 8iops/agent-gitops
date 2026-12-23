@@ -296,8 +296,9 @@ Without it, no node route exists and Hive hides the feature.
 
 - Identity pairs the computer and issues its token. The token lasts one hour,
   names one node, one owner and one organization, and opens only `/v1/node/*`.
-- Only the owner can list, dispatch to, cancel on or remove a node, and only
-  from a signed-in Hive page. An organization administrator cannot.
+- Only the owner can list, dispatch to, cancel on or remove a node. An organization
+  administrator cannot. This needs a signed-in Hive page or, except for pairing and
+  removal, the plugin endpoint below.
 - The computer opens outbound HTTPS only. `/v1/node/sync` is the heartbeat and
   waits up to 20 seconds for work, so any replica can answer it. The ingress
   must allow a 30 second response.
@@ -319,5 +320,8 @@ clients register themselves. The Claude plugin is in `plugins/8i`.
 - It keeps no session. Any replica can answer, and a release signs nobody out.
 - A tool can name a workspace. The default is the one Hive opens. The account's
   active organization never changes.
-- It is not a Hive page: local nodes and device approval refuse it.
+- It is not a Hive page: device approval, and pairing or removing a local node, refuse it.
+- It can list the caller's local nodes, dispatch to them and cancel. Each such task
+  is marked, and the computer asks its owner before it runs, whatever its setting.
+  A node program that does not send `X-8i-Node-Confirm: 1` never receives one.
 - `get_task` can wait 20 seconds, so the ingress must allow a 30 second response.

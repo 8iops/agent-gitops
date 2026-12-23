@@ -21,7 +21,7 @@ def test_plugin_uses_the_released_endpoint():
 
 
 def test_documents_name_exactly_the_served_tools():
-    assert len(TOOLS) == 13
+    assert len(TOOLS) == 17
     named = lambda text: set(re.findall(r"`([a-z]+(?:_[a-z]+)+)`", text)) - {"activity_not_installed"}
     assert named((PLUGIN / "README.md").read_text()) == TOOLS
     for skill in PLUGIN.glob("skills/*/SKILL.md"):
