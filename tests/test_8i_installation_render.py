@@ -71,7 +71,7 @@ def test_bad_customer_inputs_fail_closed(mutation):
 
 def test_runtime_lock_qualifies_only_core_installation_not_all_business_features():
     lock = json.loads((ROOT / "modules/8i/runtime.lock.json").read_text())
-    assert lock["runtimeArtifact"]["sourceRevision"] == "4050060a0a731b47be1c97117c9a9f6e5e8f8c7a"
+    assert lock["runtimeArtifact"]["sourceRevision"] == "1b49974d13f00eb51f1767a2dfc4f94a458fadf3"
     assert lock["installationProfiles"]["core"]["installPermitted"]
     assert not lock["installationProfiles"]["stalwart"]["installPermitted"]
     assert not lock["installationProfiles"]["agenttown"]["installPermitted"]
@@ -167,7 +167,7 @@ def test_provider_snapshot_refuses_ambiguous_or_unbounded_bindings(mutation):
 def test_promoted_artifact_keeps_platform_execution_and_contract_evidence_separate():
     import hashlib
     lock=json.loads((ROOT/"modules/8i/runtime.lock.json").read_text())
-    assert lock['runtimeArtifact']['image']=='ghcr.io/8iops/8i-runtime@sha256:8e90d2d84afdbec57d968b9541f572b12ee88a5dc7c7c0c5f78c562d6154a48c'
+    assert lock['runtimeArtifact']['image']=='ghcr.io/8iops/8i-runtime@sha256:a20faba00c22bd86c0a0b0520700730fb126f0f6f2d9bbdcc136a161f238198b'
     assert lock['artifactVerification']['subjectDigest']==lock['runtimeArtifact']['image'].split('@')[1]
     assert lock['artifactVerification']['sourceRevision']==lock['runtimeArtifact']['sourceRevision']
     assert lock['runtimeInterface']['custodySnapshotVersion']==1
@@ -179,8 +179,8 @@ def test_promoted_artifact_keeps_platform_execution_and_contract_evidence_separa
     for migration in lock["runtimeInterface"]["requiredDatabaseMigrations"]:
         assert (ROOT/"runtime/8i/migrations"/migration).is_file()
     expected_children = {
-        "linux/amd64": "sha256:97b55c6067e8783b091e03576a7d31f51603d0689b70d0d31bab59aca6296777",
-        "linux/arm64": "sha256:0ca9789204ff4f3d97cb8da00500392c6f50c73e14287523976f0e17834d63fe"
+        "linux/amd64": "sha256:a6b44ead165550ed1fc44d2f9a2b92c8a2b056bc2818c54dd57824c216b9c71c",
+        "linux/arm64": "sha256:b99fba4c1f53c038f2c9c93f28a198971eeb9a356003ea6102feac899051042b"
     }
     assert set(lock["platformQualification"]) == set(expected_children)
     for platform, child in lock["platformQualification"].items():
