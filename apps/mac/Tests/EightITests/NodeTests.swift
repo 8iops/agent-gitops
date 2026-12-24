@@ -78,6 +78,28 @@ final class NodeTests: XCTestCase {
         XCTAssertTrue(node.around.agents.isEmpty)
     }
 
+    func testTheBrowserOpensOnlyForASafeSignIn() throws {
+        let node = node()
+        var opened: [String] = []
+        node.openInBrowser = { opened.append($0.absoluteString) }
+        try feed(node, #"{"event":"openUrl","url":"file:///etc/passwd"}"#)
+        try feed(node, #"{"event":"openUrl","url":"https://example.com/authorize?x=1"}"#)
+        XCTAssertEqual(opened, ["https://example.com/authorize?x=1"])
+    }
+
+    func testCloudMessagesAreShownUntilTheAccountSignsOut() throws {
+        let node = node(), page = Page(node: node)
+        XCTAssertEqual(page.state().account.state, "signedOut")
+        try feed(node, #"{"event":"cloud","state":"signedIn","message":""}"#)
+        try feed(node, #"{"event":"cloudTasks","agent":"minerva","cloud":[{"id":"m","state":"completed","body":"hi","reply":"done","at":"2030-01-01T00:00:00Z"}],"message":""}"#)
+        XCTAssertEqual(page.state().talks["minerva"]?.messages.map(\.reply), ["done"])
+        try feed(node, #"{"event":"task","taskRef":"here-1","agent":"codex","body":"x","state":"working","here":true}"#)
+        XCTAssertEqual(page.state().tasks.map(\.here), [true])
+        try feed(node, #"{"event":"cloud","state":"signedOut","message":"again"}"#)
+        XCTAssertEqual(page.state().account.message, "again")
+        XCTAssertTrue(page.state().talks.isEmpty)
+    }
+
     func testALocalConversationOpensOnlyFromTheList() throws {
         let node = node(), page = Page(node: node)
         try feed(node, #"{"event":"stores","stores":["codex","grok"]}"#)

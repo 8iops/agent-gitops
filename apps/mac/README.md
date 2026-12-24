@@ -11,7 +11,14 @@ needs its own sign-in, which the app offers. Antigravity needs `agy`.
 A finished Codex or Claude task can be opened in the vendor's desktop app.
 
 The window also shows the hosted agents and other computers that the owner has in Hive.
-It gets names, times and task counts for them. Their conversations open in Hive.
+It gets names, times and task counts for them with the node token.
+
+You can write to an agent in the window. A local one runs the message at once in the task
+folder. Typing it is the approval, and nothing about it goes to Hive. For a hosted agent
+you sign in with your own account in the browser (`cli/8i/src/node_cloud.rs`, OAuth with
+PKCE through the official Rust MCP SDK). It uses the same service as the 8i plugin for
+Claude. The tokens stay in memory, so a CLI on this Mac cannot read them from a file, and
+you sign in again after 8i restarts. Agents on your other computers open in Hive.
 
 It also lists the conversations that the Codex, Claude, Antigravity and Grok Build apps
 keep on this Mac. `cli/8i/src/node_sessions.rs` reads them: Codex through `codex

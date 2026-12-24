@@ -19,6 +19,8 @@ struct NodeTask: Identifiable {
     var steps = 0
     var session: String?
     var folder = ""
+    /// The person typed it in this window, so Hive does not know it.
+    var here = false
     var updated = Date()
 }
 
@@ -56,6 +58,18 @@ struct OpenSession: Encodable, Equatable {
     var error = ""
 }
 
+/// Messages between the signed-in person and one hosted agent, oldest first.
+struct CloudTalk: Encodable, Equatable {
+    struct Message: Codable, Equatable { let id, state, body, reply, at: String }
+    var messages: [Message] = []
+    var error = ""
+}
+struct CloudAccount: Encodable, Equatable {
+    /// `signedOut`, `waiting` for the browser, or `signedIn`.
+    var state = "signedOut"
+    var message = ""
+}
+
 /// One line from `eighti node run`. Fields depend on the event.
 struct NodeEvent: Decodable {
     var event: String
@@ -75,6 +89,9 @@ struct NodeEvent: Decodable {
     var sessions: [LocalSession]?
     var id: String?
     var messages: [OpenSession.Message]?
+    var here: Bool?
+    var url: String?
+    var cloud: [CloudTalk.Message]?
 }
 
 /// Owns the bundled node program. The program holds the key, the queue and the rules;
@@ -94,6 +111,8 @@ final class Node: ObservableObject {
     @Published private(set) var stores: [String] = []
     @Published private(set) var sessions: [String: SessionList] = [:]
     @Published private(set) var reading: OpenSession?
+    @Published private(set) var account = CloudAccount()
+    @Published private(set) var talks: [String: CloudTalk] = [:]
     @Published private(set) var hive = URL(string: "https://eighti.service.re8ch.com/hive/")!
     @Published var folder: String { didSet { defaults.set(folder, forKey: "folder") } }
     @Published var name: String { didSet { defaults.set(name, forKey: "name") } }
@@ -111,6 +130,7 @@ final class Node: ObservableObject {
     }
 
     var onWaiting: ((NodeTask) -> Void)?
+    var openInBrowser: (URL) -> Void = { NSWorkspace.shared.open($0) }
     private let defaults: UserDefaults
     private var process: Process?
     private var input: FileHandle?
@@ -149,6 +169,7 @@ final class Node: ObservableObject {
         var arguments = ["node", "run", "--attached", "--folder", folder, "--name", shortName]
         if auto { arguments.append("--auto") }
         phase = .starting
+        forgetAccount()
         launch(arguments)
     }
 
@@ -156,6 +177,7 @@ final class Node: ObservableObject {
         guard process != nil else { return }
         phase = .paused
         endProcess()
+        forgetAccount()
     }
 
     /// Change the folder. The node program reads it only when it starts.
@@ -169,6 +191,7 @@ final class Node: ObservableObject {
     /// Remove this Mac from Hive and delete its key.
     func leave() {
         endProcess()
+        forgetAccount()
         defaults.set(false, forKey: "configured")
         tasks = []
         around = Around()
@@ -194,6 +217,25 @@ final class Node: ObservableObject {
         send(["do": "session", "agent": agent, "id": id])
     }
     func closeSession() { reading = nil }
+    /// Run what the person typed, on this Mac and without Hive.
+    func ask(_ agent: LocalAgent, _ text: String) { send(["do": "ask", "agent": agent.id, "body": text]) }
+    func cloudSignIn() { send(["do": "cloudSignIn"]) }
+    func cloudSignOut() { send(["do": "cloudSignOut"]) }
+    /// Only agents that Hive listed can be opened or written to. An empty name closes.
+    func cloudOpen(_ agent: String) {
+        if agent.isEmpty || hosts(agent) { send(["do": "cloudOpen", "to": agent]) }
+    }
+    func cloudSend(_ text: String, to agent: String) {
+        if hosts(agent), account.state == "signedIn" { send(["do": "cloudSend", "to": agent, "body": text]) }
+    }
+    func cloudRetry(_ id: String) { send(["do": "cloudRetry", "id": id]) }
+    func cloudDrop(_ id: String) { send(["do": "cloudDrop", "id": id]) }
+    private func hosts(_ agent: String) -> Bool { around.agents.contains { $0.agentRef == agent } }
+    /// The sign-in lives in the node program and ends with it.
+    private func forgetAccount() {
+        account = CloudAccount()
+        talks = [:]
+    }
     func startFresh(_ agent: LocalAgent) { send(["do": "fresh", "agent": agent.id]) }
 
     /// Ask again only while something is missing: each look starts every CLI.
@@ -262,6 +304,7 @@ final class Node: ObservableObject {
         guard child === process else { return }
         process = nil
         input = nil
+        forgetAccount()
         if phase == .expired || phase == .setup { return }
         phase = .failed(lastError.isEmpty ? "节点程序意外退出。" : lastError.trimmingCharacters(in: .whitespacesAndNewlines))
         // A crash must not leave the Mac offline until somebody notices.
@@ -304,6 +347,16 @@ final class Node: ObservableObject {
             }
         case "hive":
             if let hive = event.hive { around = hive }
+        case "openUrl":
+            if let url = event.url.flatMap(URL.init(string:)), url.scheme == "https" { openInBrowser(url) }
+        case "cloud":
+            let returned = account.state == "waiting" && event.state == "signedIn"
+            account = CloudAccount(state: event.state ?? "signedOut", message: event.message ?? "")
+            if account.state == "signedOut" { talks = [:] }
+            // The person is in the browser now. Bring them back to the conversation.
+            if returned { NSApp?.activate(ignoringOtherApps: true) }
+        case "cloudTasks":
+            if let agent = event.agent { talks[agent] = CloudTalk(messages: event.cloud ?? [], error: event.message ?? "") }
         case "status":
             switch event.state {
             case "online": phase = .online
@@ -319,7 +372,7 @@ final class Node: ObservableObject {
         case "task", "progress":
             guard let id = event.taskRef else { return }
             let index = tasks.firstIndex { $0.id == id } ?? {
-                tasks.append(NodeTask(id: id, agent: event.agent ?? "", body: event.body ?? "", state: "", folder: folder))
+                tasks.append(NodeTask(id: id, agent: event.agent ?? "", body: event.body ?? "", state: "", folder: folder, here: event.here ?? false))
                 return tasks.count - 1
             }()
             tasks[index].updated = Date()

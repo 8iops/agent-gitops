@@ -7,15 +7,16 @@ addEventListener('error', e => tell({do: 'failed', text: String(e.message)}));
 addEventListener('unhandledrejection', e => tell({do: 'failed', text: String(e.reason)}));
 
 const results = {completed: '已处理', failed: '未完成', declined: '你已拒绝，没有运行', interrupted: '已中断，不会自动重跑', cancelled: '已在 Hive 中取消'};
+const cloudStates = {sending: '正在发送', unsent: '没有发出去', queued: '已排队，约 5 分钟内收取', received: '已收取，等待开始', deferred: '等待重试', working: '正在处理', completed: '已回复', failed: '未完成', declined: '已拒绝', interrupted: '已中断', cancelled: '已取消', expired: '已过期'};
 let portraits = {};
-let app = null, chosen = '', view = 'tasks', asked = new Set(), comb = null, loading = false, flat = false;
+let app = null, chosen = '', view = 'tasks', asked = new Set(), comb = null, opened = '', loading = false, flat = false;
 
 const tasksOf = id => app.tasks.filter(t => t.agent === id);
 const open = t => !(t.state in results);
 // An app can keep conversations here without a CLI that 8i could run.
 const locals = () => [...app.agents, ...app.stores.filter(id => !app.agents.some(a => a.id === id)).map(id => ({id, only: true}))];
 // Hosted agents and the person's other computers, as Hive shows them. They run elsewhere,
-// so this window shows their state and opens Hive for the rest.
+// so this window needs the person's own sign-in to talk to the hosted ones.
 const FRESH = 600000;
 const remote = () => [
   ...app.around.agents.map(a => {
@@ -46,6 +47,10 @@ function show(state) {
   asked = new Set(waiting.map(t => t.id));
   if (fresh && !chosen) { chosen = fresh.agent; view = 'tasks'; }
   if (joining || !locals().some(a => a.id === chosen) && !tasksOf(chosen).length && !remote().some(r => r.ref === chosen)) chosen = '';
+
+  // The node program follows one hosted conversation: the one on screen.
+  const follow = app.account.state === 'signedIn' && app.around.agents.some(a => a.agentRef === chosen) ? chosen : '';
+  if (follow !== opened) { opened = follow; tell({do: 'cloudOpen', id: follow}); }
 
   $('join').hidden = !joining;
   $('work').hidden = joining;
@@ -87,6 +92,8 @@ function renderStage(waiting) {
   $('ask').onclick = () => choose(elsewhere[0].agent, 'tasks');
 }
 function renderSettings() {
+  $('account').textContent = {signedIn: '退出登录', waiting: '等浏览器中登录', signedOut: '登录'}[app.account.state];
+  $('account').onclick = () => tell({do: app.account.state === 'signedIn' ? 'cloudSignOut' : 'cloudSignIn'});
   $('askEach').checked = app.ask;
   $('login').checked = app.login;
   document.querySelectorAll('[data-theme-choice]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeChoice === app.theme)));
@@ -97,7 +104,7 @@ function renderSettings() {
 function choose(id, wanted) {
   chosen = id;
   const a = app && locals().find(x => x.id === id);
-  view = wanted || (a?.only || a && !tasksOf(id).length && app.stores.includes(id) ? 'sessions' : 'tasks');
+  view = wanted || (a?.only ? 'sessions' : 'tasks');
   if (app.reading) tell({do: 'closeSession'});
   if (a && view === 'sessions') tell({do: 'sessions', id});
   show(app);
@@ -145,29 +152,98 @@ async function renderScene() {
   if (!$('work').hidden) renderScene();
 }
 
-// An agent that runs elsewhere: its state here, its conversation in Hive.
+// An agent that runs elsewhere. A hosted one talks here, one on another computer in Hive.
 function renderRemote(r) {
   const title = el('div'), face = el(r.face ? 'img' : 'span', 'face', r.face ? '' : r.name[0]), f = $('feed');
   if (r.face) { face.src = r.face; face.alt = ''; }
   title.append(el('h1', '', r.name), el('small', '', r.where));
   title.title = '';
   $('who').replaceChildren(face, title, el('span', 'state ' + r.state, r.stateLabel));
-  $('hint').textContent = '';
+  const account = app.account, talk = app.talks[r.ref], signedIn = account.state === 'signedIn';
+  $('inHive').hidden = false;
+  $('inHive').onclick = () => tell({do: 'hive', id: r.ref});
+  compose(!r.local && signedIn, r.name, r.state === 'on' || r.state === 'work' ? '约 5 分钟内收取' : '它现在没有签到，上线后才会收取', talk?.error || '');
   const seen = r.seenAt ? '上次签到 ' + new Date(r.seenAt).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
-  const shown = JSON.stringify([r, seen]);
+  const talking = !r.local && signedIn;
+  const shown = JSON.stringify(talking ? [r.ref, talk?.messages] : [r, seen, account]);
   if (f.dataset.shown === shown) return;
+  const settle = keepPlace(f, r.ref);
   f.dataset.shown = shown;
-  f.dataset.agent = r.ref;
+  if (talking) {
+    f.replaceChildren(...(talk?.messages || []).map(cloudTurn));
+    if (!talk) explain(f, '正在读取', '');
+    else if (!talk.messages.length) explain(f, '还没有对话', '在下面给 ' + r.name + ' 发第一条消息。它在云端运行，看不到这台 Mac 上的文件。');
+    settle();
+    return;
+  }
   f.replaceChildren();
-  explain(f, r.local ? '在另一台电脑上' : r.memory ? r.memory + ' 个任务，' + r.open + ' 个未完成' : '你还没有派发任务',
-    [seen, '对话和派发在 Hive 中进行，这台 Mac 只显示状态。'].filter(Boolean).join('。'));
-  const b = el('button', 'gold', '在 Hive 中打开 ↗');
-  b.onclick = () => tell({do: 'hive', id: r.ref});
+  if (r.local) { explain(f, '在另一台电脑上', '给它派任务请在 Hive 中进行。'); return; }
+  const waiting = account.state === 'waiting';
+  explain(f, waiting ? '请在浏览器中完成登录' : '登录后就能在这里对话',
+    waiting ? '完成后会自动回到这里。' : [account.message, r.memory ? r.memory + ' 个任务，' + r.open + ' 个未完成' : '', seen, '用你在 Hive 中的账号登录。登录只保存在内存里，每次打开 8i 登录一次。'].filter(Boolean).join('。').replaceAll('。。', '。'));
+  const b = el('button', waiting ? 'quiet' : 'gold', waiting ? '重新打开登录页' : '在浏览器中登录');
+  b.onclick = () => tell({do: 'cloudSignIn'});
   f.firstElementChild.append(b);
+}
+// Keep the reader's place when a conversation grows, and follow it at its end.
+function keepPlace(f, id) {
+  const same = f.dataset.agent === id, bottom = f.scrollHeight - f.scrollTop - f.clientHeight < 36, old = f.scrollTop;
+  f.dataset.agent = id;
+  return () => { f.scrollTop = same && !bottom ? old : f.scrollHeight; };
+}
+function cloudTurn(m) {
+  const box = el('section', 'turn'), live = ['sending', 'working'].includes(m.state);
+  box.append(el('div', 'bubble', m.body));
+  if (m.state !== 'completed') box.append(el('p', 'activity' + (live ? ' live' : ''), cloudStates[m.state] || m.state));
+  if (m.reply) box.append(prose(m.reply));
+  const links = githubLinks(m.reply);
+  if (links.size) box.append(outputCard(links));
+  if (m.state === 'unsent') {
+    const choices = el('div', 'choices');
+    choices.append(button('gold', '重试', {do: 'cloudRetry', id: m.id}), button('quiet', '不发了', {do: 'cloudDrop', id: m.id}));
+    box.append(choices);
+  }
+  if (m.reply) box.append(foot(m.reply, Date.parse(m.at)));
+  return box;
+}
+
+// One input for every agent. A draft stays with its agent, and new state never touches it.
+const drafts = new Map();
+let writing = '';
+function keepDraft() { if (writing) drafts.set(writing, $('body').value); }
+function compose(on, name, hint, notice) {
+  $('composer').hidden = !on;
+  $('notice').textContent = on ? notice : '';
+  if (!on || writing !== chosen) keepDraft();
+  if (!on) { writing = ''; return; }
+  $('hint').textContent = hint;
+  $('hint').title = hint;
+  $('body').placeholder = '给 ' + name + ' 发消息';
+  if (writing === chosen) return;
+  writing = chosen;
+  $('body').value = drafts.get(chosen) || '';
+  growBody();
+}
+function growBody() {
+  const body = $('body');
+  $('send').disabled = !body.value.trim();
+  body.style.height = 'auto';
+  body.style.height = Math.min(body.scrollHeight, 220) + 'px';
+}
+function send() {
+  const text = $('body').value.trim(), hosted = app.around.agents.some(a => a.agentRef === chosen);
+  if (!text || $('composer').hidden) return;
+  if (new TextEncoder().encode(text).length > 8192) { $('notice').textContent = '消息超过 8192 字节'; return; }
+  tell({do: hosted ? 'cloudSend' : 'say', id: chosen, text});
+  $('body').value = '';
+  drafts.delete(chosen);
+  $('feed').scrollTop = $('feed').scrollHeight;
+  growBody();
 }
 function renderThread() {
   const away = remote().find(r => r.ref === chosen);
-  $('fresh').hidden = $('dispatch').hidden = !!away || view === 'sessions';
+  $('fresh').hidden = !!away || view === 'sessions';
+  $('inHive').hidden = !away;
   $('tabs').hidden = !!away;
   if (away) { $('signIn').hidden = true; renderRemote(away); return; }
   const a = locals().find(x => x.id === chosen) || {id: chosen}, [cls, label] = status(a);
@@ -188,18 +264,18 @@ function renderThread() {
     $('fresh').textContent = '下个任务是新对话';
     setTimeout(() => { $('fresh').textContent = '开始新对话'; }, 2500);
   };
-  $('hint').textContent = app.ask ? '每个任务都会先在这里问你。' : '从 Hive 派来的任务会直接运行。Claude 插件派来的仍会先问你。';
+  const ready = ['online', 'offline', 'suspended'].includes(app.phase) && app.agents.some(x => x.id === a.id);
+  compose(ready && view === 'tasks', agentName(a.id), '直接在这台 Mac 上运行，不经过 Hive · ' + app.folderLabel, '');
 
   if (view === 'sessions') { renderSessions(a.id); return; }
   const f = $('feed'), tasks = tasksOf(a.id), shown = JSON.stringify([chosen, tasks]);
   // Redrawing an unchanged thread would drop the reader's text selection.
   if (f.dataset.shown === shown) return;
-  const same = f.dataset.agent === chosen, bottom = f.scrollHeight - f.scrollTop - f.clientHeight < 36, old = f.scrollTop;
+  const settle = keepPlace(f, chosen);
   f.dataset.shown = shown;
-  f.dataset.agent = chosen;
   f.replaceChildren(...tasks.map(turn));
-  if (!tasks.length) explain(f, '还没有任务', '在 Hive 中选择 ' + agentName(a.id) + ' · ' + app.name + '，给它派一个。');
-  f.scrollTop = same && !bottom ? old : f.scrollHeight;
+  if (!tasks.length) explain(f, '还没有任务', ready ? '在下面直接给 ' + agentName(a.id) + ' 发消息，或在 Hive 中派给它。' : '连接后就能在这里给它发消息。');
+  settle();
 }
 
 // Conversations of the app itself, read from this Mac for this window only.
@@ -253,10 +329,10 @@ function turn(t) {
   const box = el('section', 'turn'), choices = el('div', 'choices');
   box.append(el('div', 'bubble', t.body));
   const live = t.state === 'working';
-  const label = results[t.state] || {waiting: '等你批准，还没有运行', approved: '已批准，等待前一项结束', working: '正在处理'}[t.state] || t.state;
+  const label = t.here && {approved: '排队中，等待前一项结束', cancelled: '已取消'}[t.state] || results[t.state] || {waiting: '等你批准，还没有运行', approved: '已批准，等待前一项结束', working: '正在处理'}[t.state] || t.state;
   box.append(el('p', 'activity' + (live ? ' live' : ''), label + (t.steps ? ' · ' + t.steps + ' 个步骤' : '')));
   if (t.state === 'waiting') choices.append(button('gold', '运行', {do: 'approve', id: t.id}), button('quiet', '拒绝', {do: 'decline', id: t.id}));
-  if (live) choices.append(button('quiet', '停止', {do: 'stop', id: t.id}));
+  if (live || t.here && t.state === 'approved') choices.append(button('quiet', '停止', {do: 'stop', id: t.id}));
   if (t.reply) box.append(t.state === 'failed' ? el('p', 'detail', t.reply) : prose(t.reply));
   const links = githubLinks(t.reply);
   if (links.size) box.append(outputCard(links));
@@ -267,19 +343,22 @@ function turn(t) {
   }
   if (choices.children.length) box.append(choices);
   if (open(t)) return box;
-  const foot = el('div', 'foot');
-  if (t.reply) {
+  box.append(foot(t.reply, t.updated));
+  return box;
+}
+function foot(reply, at) {
+  const row = el('div', 'foot');
+  if (reply) {
     const copy = el('button', '', '复制');
     copy.onclick = () => {
-      tell({do: 'copy', text: t.reply});
+      tell({do: 'copy', text: reply});
       copy.textContent = '已复制';
       setTimeout(() => { copy.textContent = '复制'; }, 1500);
     };
-    foot.append(copy);
+    row.append(copy);
   }
-  foot.append(el('small', '', new Date(t.updated).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'})));
-  box.append(foot);
-  return box;
+  if (at) row.append(el('small', '', when(at)));
+  return row;
 }
 
 document.addEventListener('click', e => {
@@ -294,6 +373,14 @@ $('copyCode').onclick = () => {
   tell({do: 'copy', text: app.code});
   $('copyCode').textContent = '已复制';
   setTimeout(() => { $('copyCode').textContent = '复制代码'; }, 1500);
+};
+$('send').onclick = send;
+$('body').oninput = growBody;
+$('body').onkeydown = e => {
+  // Enter also confirms an input method candidate, which must never send.
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || e.shiftKey) return;
+  e.preventDefault();
+  send();
 };
 $('back').onclick = () => choose('');
 $('openSettings').onclick = () => $('settings').showModal();

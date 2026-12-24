@@ -85,13 +85,16 @@ esac
 echo '{"type":"result","is_error":false,"result":"done: '"$prompt"'"}'
 "#;
 
+/// Only the sign-in test listens here.
+const PORT: u16 = 18457;
+
 struct App {
     child: Child,
     input: ChildStdin,
     lines: Lines<BufReader<ChildStdout>>,
 }
 impl App {
-    fn start(home: &Path, base: &str) -> Self {
+    fn start(home: &Path, base: &str, plugin: &str) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_eighti"))
             .args(["node", "run", "--attached", "--name", "Test Mac"])
             .arg("--folder")
@@ -106,6 +109,8 @@ impl App {
             )
             .env("EIGHTI_NODE_IDENTITY", format!("{base}/id"))
             .env("EIGHTI_NODE_RUNTIME", format!("{base}/run"))
+            .env("EIGHTI_NODE_CLOUD", format!("{plugin}/plugin/mcp"))
+            .env("EIGHTI_NODE_CLOUD_PORT", PORT.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .kill_on_drop(true)
@@ -175,10 +180,7 @@ async fn stopped(home: &Path) {
     panic!("a process of the CLI outlived its task");
 }
 
-#[tokio::test]
-async fn a_task_runs_only_after_approval_and_at_most_once() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path();
+fn furnish(home: &Path) {
     for sub in ["bin", "work"] {
         std::fs::create_dir(home.join(sub)).unwrap();
     }
@@ -191,6 +193,13 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
         std::fs::write(&path, text).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
+}
+
+#[tokio::test]
+async fn a_task_runs_only_after_approval_and_at_most_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    furnish(home);
     let starts = || std::fs::read_to_string(home.join("starts")).unwrap_or_default();
     let (cloud, base) = cloud().await;
     let last = |id: &str| {
@@ -202,7 +211,7 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
             .unwrap_or_default()
     };
 
-    let mut app = App::start(home, &base);
+    let mut app = App::start(home, &base, &base);
     app.until(json!({"event":"pairing","userCode":"BCDF-GHJK"}))
         .await;
     cloud.lock().unwrap().approved = true;
@@ -287,6 +296,50 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
     assert!(failed["reply"].as_str().unwrap().contains("Not logged in"));
     assert!(!last("t6").to_string().contains("Not logged in"));
 
+    // What the person types here runs at once, keeps the conversation and stays off Hive.
+    let (reports, before) = {
+        let c = cloud.lock().unwrap();
+        (c.reports.len(), c.synced.len())
+    };
+    app.say(json!({"do":"auto","value":false})).await;
+    app.say(json!({"do":"ask","agent":"claude","body":"typed here"}))
+        .await;
+    let done = app
+        .until(json!({"event":"task","body":"typed here","state":"completed"}))
+        .await;
+    assert_eq!(
+        (&done["reply"], &done["here"]),
+        (&json!("done: typed here"), &json!(true))
+    );
+    assert!(starts().contains("--resume s-1 :: typed here"));
+    // One that still waits for its turn can be taken back.
+    std::fs::remove_file(home.join("child")).unwrap();
+    for body in ["slow here", "never"] {
+        app.say(json!({"do":"ask","agent":"claude","body":body}))
+            .await;
+    }
+    let slow = app.until(json!({"event":"task","body":"slow here"})).await;
+    let queued = app.until(json!({"event":"task","body":"never"})).await;
+    started(home).await;
+    app.say(json!({"do":"stop","taskRef":queued["taskRef"]}))
+        .await;
+    app.until(json!({"event":"task","body":"never","state":"cancelled"}))
+        .await;
+    app.say(json!({"do":"stop","taskRef":slow["taskRef"]}))
+        .await;
+    app.until(json!({"event":"task","body":"slow here","state":"interrupted"}))
+        .await;
+    stopped(home).await;
+    assert!(!starts().contains("never"));
+    app.say(json!({"do":"auto","value":true})).await;
+    {
+        let c = cloud.lock().unwrap();
+        assert_eq!(c.reports.len(), reports);
+        assert!(c.synced[before..]
+            .iter()
+            .all(|s| !s["active"].to_string().contains("here-")));
+    }
+
     // Cancelling in Hive stops the CLI and everything it started.
     std::fs::remove_file(home.join("child")).unwrap();
     cloud
@@ -325,7 +378,7 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
         .unwrap()
         .tasks
         .push(task("t5", "slow", "working"));
-    let mut app = App::start(home, &base);
+    let mut app = App::start(home, &base, &base);
     app.until(json!({"event":"task","taskRef":"t5","state":"interrupted"}))
         .await;
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -340,4 +393,224 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
     let ended = tokio::time::timeout(Duration::from_secs(10), app.child.wait()).await;
     assert!(ended.expect("node still runs").unwrap().success());
     assert!(!home.join("state/node.json").exists());
+}
+
+#[derive(Default)]
+struct Service {
+    base: String,
+    clients: usize,
+    tasks: Vec<Value>,
+    keys: Vec<String>,
+    fail: bool,
+    refreshes: usize,
+}
+type Host = Arc<Mutex<Service>>;
+
+/// The 8i plugin service and its sign-in, as the live ones answer.
+fn tool(s: &mut Service, name: &str, input: &Value) -> Result<Value, String> {
+    // The agent is in the second workspace of this account.
+    if name == "list_centurions" {
+        let second = input["workspace"] == "two";
+        let agents = if second {
+            json!([{"centurion":"minerva"}])
+        } else {
+            json!([])
+        };
+        return Ok(
+            json!({"workspace":if second {"two"} else {"one"},"workspaces":[{"ref":"one"},{"ref":"two"}],"centurions":agents}),
+        );
+    }
+    assert_eq!(input["workspace"], "two");
+    match name {
+        "send_task" => {
+            let key = input["requestKey"].as_str().unwrap().to_string();
+            s.keys.push(key.clone());
+            if s.fail {
+                return Err("busy".into());
+            }
+            s.tasks.insert(0, json!({"taskRef":"m1","centurion":"minerva","state":"queued","message":input["message"],"createdAt":"2030-01-01T00:00:00Z"}));
+            Ok(json!({"taskRef":"m1","centurion":"minerva","workspace":"two","state":"queued"}))
+        }
+        "list_tasks" => {
+            assert_eq!(input["centurion"], "minerva");
+            let mut tasks = s.tasks.clone();
+            for t in &mut tasks {
+                let reply: Vec<char> = t["reply"].as_str().unwrap_or_default().chars().collect();
+                if reply.len() > 300 {
+                    t["reply"] = json!(reply[..300].iter().collect::<String>() + "…");
+                }
+            }
+            Ok(json!({"workspace":"two","tasks":tasks}))
+        }
+        "get_task" => Ok(s.tasks[0].clone()),
+        _ => Err("unknown".into()),
+    }
+}
+
+async fn host() -> (Host, String) {
+    use axum::{extract::Form, response::IntoResponse, routing::get};
+    use std::collections::HashMap;
+    let host = Host::default();
+    let app = Router::new()
+        .route("/.well-known/oauth-protected-resource/plugin/mcp", get(|State(s): State<Host>| async move {
+            let base = s.lock().unwrap().base.clone();
+            Json(json!({"resource":format!("{base}/plugin/mcp"),"authorization_servers":[format!("{base}/auth/v1")],"scopes_supported":["openid","profile","email"]}))
+        }))
+        .route("/.well-known/oauth-authorization-server/auth/v1", get(|State(s): State<Host>| async move {
+            let b = format!("{}/auth/v1", s.lock().unwrap().base);
+            Json(json!({"issuer":b,"authorization_endpoint":format!("{b}/oauth/authorize"),"token_endpoint":format!("{b}/oauth/token"),"registration_endpoint":format!("{b}/oauth/clients/register"),
+                "response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"token_endpoint_auth_methods_supported":["none"],"code_challenge_methods_supported":["S256"]}))
+        }))
+        .route("/auth/v1/oauth/clients/register", post(|State(s): State<Host>, Json(v): Json<Value>| async move {
+            assert_eq!(v["redirect_uris"], json!([format!("http://localhost:{PORT}/callback")]));
+            s.lock().unwrap().clients += 1;
+            (StatusCode::CREATED, Json(json!({"client_id":"c1","redirect_uris":v["redirect_uris"]})))
+        }))
+        .route("/auth/v1/oauth/token", post(|State(s): State<Host>, Form(v): Form<HashMap<String, String>>| async move {
+            assert_eq!(v["client_id"], "c1");
+            if v["grant_type"] == "refresh_token" {
+                s.lock().unwrap().refreshes += 1;
+                return (StatusCode::BAD_REQUEST, Json(json!({"error":"invalid_grant"})));
+            }
+            assert_eq!(v["code"], "code-1");
+            assert!(v["code_verifier"].len() >= 43);
+            // The second sign-in gets a token that ends at once.
+            let life = if s.lock().unwrap().tasks.is_empty() { 3600 } else { 1 };
+            (StatusCode::OK, Json(json!({"access_token":"person","token_type":"bearer","expires_in":life,"refresh_token":"r"})))
+        }))
+        .route("/plugin/mcp", post(|State(s): State<Host>, headers: HeaderMap, Json(v): Json<Value>| async move {
+            if headers.get("authorization").is_none_or(|h| h != "Bearer person") {
+                return StatusCode::UNAUTHORIZED.into_response();
+            }
+            let result = match v["method"].as_str().unwrap() {
+                "initialize" => json!({"protocolVersion":v["params"]["protocolVersion"],"capabilities":{"tools":{}},"serverInfo":{"name":"8i","version":"0"}}),
+                "tools/call" => match tool(&mut s.lock().unwrap(), v["params"]["name"].as_str().unwrap(), &v["params"]["arguments"]) {
+                    Ok(out) => json!({"content":[{"type":"text","text":out.to_string()}],"structuredContent":out}),
+                    Err(e) => json!({"content":[{"type":"text","text":e}],"isError":true}),
+                },
+                _ if v["id"].is_null() => return StatusCode::ACCEPTED.into_response(),
+                _ => return Json(json!({"jsonrpc":"2.0","id":v["id"],"error":{"code":-32601,"message":"no"}})).into_response(),
+            };
+            Json(json!({"jsonrpc":"2.0","id":v["id"],"result":result})).into_response()
+        }).get(|| async { StatusCode::METHOD_NOT_ALLOWED }))
+        .with_state(host.clone());
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", socket.local_addr().unwrap());
+    host.lock().unwrap().base = base.clone();
+    tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
+    (host, base)
+}
+
+#[tokio::test]
+async fn the_person_signs_in_and_talks_to_a_cloud_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    furnish(home);
+    let (cloud, base) = cloud().await;
+    let (host, plugin) = host().await;
+    cloud.lock().unwrap().approved = true;
+    let mut app = App::start(home, &base, &plugin);
+    app.until(json!({"event":"cloud","state":"signedOut"}))
+        .await;
+    app.say(json!({"do":"cloudOpen","to":"minerva"})).await;
+
+    let sign_in = |url: Value, answer: &'static str| async move {
+        let url = reqwest::Url::parse(url["url"].as_str().unwrap()).unwrap();
+        let of = |name: &str| {
+            url.query_pairs()
+                .find(|(k, _)| k == name)
+                .unwrap()
+                .1
+                .into_owned()
+        };
+        assert_eq!(of("code_challenge_method"), "S256");
+        let ask = |query: String| async move {
+            let to = format!("http://127.0.0.1:{PORT}/callback?{query}");
+            let host = format!("localhost:{PORT}");
+            reqwest::Client::new()
+                .get(to)
+                .header("host", host)
+                .send()
+                .await
+                .unwrap()
+                .status()
+        };
+        // Another program cannot answer for the browser.
+        assert_eq!(ask("code=code-1&state=guess".into()).await, 404);
+        assert_eq!(ask(format!("{answer}&state={}", of("state"))).await, 200);
+    };
+    app.say(json!({"do":"cloudSignIn"})).await;
+    let page = app.until(json!({"event":"openUrl"})).await;
+    sign_in(page, "code=code-1").await;
+    app.until(json!({"event":"cloud","state":"signedIn"})).await;
+    app.until(json!({"event":"cloudTasks","agent":"minerva","cloud":[],"message":""}))
+        .await;
+
+    // What could not be sent stays here, and a second try carries the same key.
+    host.lock().unwrap().fail = true;
+    app.say(json!({"do":"cloudSend","to":"minerva","body":"hello"}))
+        .await;
+    let failed = loop {
+        let v = app.until(json!({"event":"cloudTasks"})).await;
+        if v["cloud"][0]["state"] == "unsent" {
+            break v;
+        }
+    };
+    assert!(failed["message"].as_str().unwrap().contains("busy"));
+    host.lock().unwrap().fail = false;
+    app.say(json!({"do":"cloudRetry","id":failed["cloud"][0]["id"]}))
+        .await;
+    loop {
+        let v = app.until(json!({"event":"cloudTasks"})).await;
+        if v["cloud"][0]["id"] == "m1" {
+            assert_eq!(v["cloud"].as_array().unwrap().len(), 1);
+            break;
+        }
+    }
+    {
+        let s = host.lock().unwrap();
+        assert_eq!((s.keys.len(), &s.keys[0]), (2, &s.keys[1]));
+    }
+
+    // A long reply arrives whole.
+    let long = "长".repeat(900);
+    {
+        let mut s = host.lock().unwrap();
+        s.tasks[0]["reply"] = json!(long);
+        s.tasks[0]["state"] = json!("completed");
+        s.tasks[0]["updatedAt"] = json!("2030-01-01T00:05:00Z");
+    }
+    app.say(json!({"do":"cloudOpen","to":"minerva"})).await;
+    loop {
+        let v = app.until(json!({"event":"cloudTasks"})).await;
+        if v["cloud"][0]["reply"] == long.as_str() {
+            break;
+        }
+    }
+
+    // No token reaches the disk, and the client name does.
+    let kept = std::fs::read_to_string(home.join("state/node.json")).unwrap();
+    assert!(kept.contains("\"cloudClient\":\"c1\"") && !kept.contains("person"));
+    // The person can say no, and an ended sign-in asks for a new one.
+    app.say(json!({"do":"cloudSignOut"})).await;
+    app.until(json!({"event":"cloud","state":"signedOut"}))
+        .await;
+    app.say(json!({"do":"cloudSignIn"})).await;
+    let page = app.until(json!({"event":"openUrl"})).await;
+    sign_in(page, "error=access_denied").await;
+    let no = app
+        .until(json!({"event":"cloud","state":"signedOut"}))
+        .await;
+    assert_ne!(no["message"], "");
+    app.say(json!({"do":"cloudSignIn"})).await;
+    let page = app.until(json!({"event":"openUrl"})).await;
+    sign_in(page, "code=code-1").await;
+    app.until(json!({"event":"cloud","state":"signedIn"})).await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    app.say(json!({"do":"cloudOpen","to":"minerva"})).await;
+    let over = app
+        .until(json!({"event":"cloud","state":"signedOut"}))
+        .await;
+    assert_ne!(over["message"], "");
+    assert!(host.lock().unwrap().refreshes > 0);
 }

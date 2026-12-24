@@ -50,14 +50,18 @@
  <section id="panel" hidden aria-label="所选 agent">
   <div class="threadhead">
    <div id="who"></div><span class="grow"></span>
-   <div class="tabs" id="tabs"><button data-view="tasks">任务</button><button data-view="sessions">本机会话</button></div>
+   <div class="tabs" id="tabs"><button data-view="tasks">对话</button><button data-view="sessions">本机会话</button></div>
+   <button class="quiet" id="inHive" hidden>在 Hive 中打开 ↗</button>
    <button class="gold" id="signIn" title="在“终端”中打开这个 CLI 自己的登录">登录</button>
    <button class="quiet" id="fresh" title="下一个任务不再接着上一次的对话">开始新对话</button>
    <button id="back" aria-label="关闭对话">×</button>
   </div>
   <div class="threadbody"><div class="thread">
    <div id="feed"></div>
-   <div class="dispatch" id="dispatch"><small id="hint"></small><button class="quiet" data-do="hive">去 Hive 派任务 ↗</button></div>
+   <p id="notice" role="alert"></p>
+   <div class="composer" id="composer"><textarea id="body" rows="2" maxlength="8192" aria-label="消息"></textarea>
+    <div><small id="hint"></small><button id="send" aria-label="发送" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg></button></div>
+   </div>
   </div></div>
  </section>
 </main>
@@ -68,6 +72,7 @@
  <label>任务文件夹<button class="quiet" data-do="folder"></button></label>
  <label>每个任务都先问我<input type="checkbox" id="askEach"></label>
  <label>登录 Mac 时启动<input type="checkbox" id="login"></label>
+ <label>云端账号<button class="quiet" id="account"></button></label>
  <label>收取任务<button class="quiet" id="pause"></button></label>
  <label>把这台 Mac 从 Hive 中移除<button class="quiet bad" data-do="leave">断开这台 Mac</button></label>
 </dialog>

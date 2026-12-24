@@ -6,7 +6,7 @@
 //! JSON object per line, so the Mac app and a terminal drive the same process.
 use crate::{
     node_agents::{self, Agent, Outcome, Progress},
-    node_sessions,
+    node_cloud, node_sessions,
 };
 use anyhow::{bail, ensure, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -33,7 +33,7 @@ const IDENTITY: &str = "https://api.re8ch.com/auth/v2/node";
 const RUNTIME: &str = "https://eighti.service.re8ch.com/v1/node";
 const REPLY_LIMIT: usize = 32768;
 
-fn emit(value: Value) {
+pub(crate) fn emit(value: Value) {
     let mut out = std::io::stdout().lock();
     // A closed pipe means that the app is gone; the stdin reader ends the process.
     let _ = writeln!(out, "{value}");
@@ -52,6 +52,8 @@ pub struct State {
     paired: bool,
     /// Last conversation for each agent and folder, so a follow-up keeps its context.
     sessions: BTreeMap<String, String>,
+    /// The name of this app at the sign-in service. It is not a secret.
+    cloud_client: Option<String>,
 }
 
 /// The state file holds the private key, so only this user may read it.
@@ -139,7 +141,7 @@ pub struct Api {
     token: Mutex<Option<Token>>,
 }
 
-fn endpoint(name: &str, default: &str) -> Result<String> {
+pub(crate) fn endpoint(name: &str, default: &str) -> Result<String> {
     let value = std::env::var(name).unwrap_or_else(|_| default.into());
     let url = reqwest::Url::parse(&value)?;
     ensure!(
@@ -345,6 +347,9 @@ struct Task {
     /// An AI client sent it, so ask here even when Hive tasks run directly.
     #[serde(default)]
     confirm: bool,
+    /// The person typed it in the app on this computer. Hive never hears of it.
+    #[serde(skip)]
+    here: bool,
 }
 
 #[derive(Deserialize)]
@@ -354,7 +359,7 @@ struct Task {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-enum Command {
+pub(crate) enum Command {
     Approve {
         task_ref: String,
     },
@@ -381,8 +386,29 @@ enum Command {
         agent: String,
         id: String,
     },
+    /// Run a task that the person typed on this computer. Typing it is the approval.
+    Ask {
+        agent: String,
+        body: String,
+    },
+    /// Talk to the agents in the cloud as the signed-in person.
+    CloudSignIn,
+    CloudSignOut,
+    CloudOpen {
+        to: String,
+    },
+    CloudSend {
+        to: String,
+        body: String,
+    },
+    CloudRetry {
+        id: String,
+    },
+    CloudDrop {
+        id: String,
+    },
 }
-enum Event {
+pub(crate) enum Event {
     Command(Command),
     InputClosed,
     Synced(Result<Value, Refusal>),
@@ -391,6 +417,8 @@ enum Event {
     Progress(String, Progress),
     /// The report for this task is settled, so the slot is free.
     Closed(String, Result<(), Refusal>, Option<Outcome>),
+    /// The sign-in service knows this app under a new name.
+    Client(String),
 }
 
 fn show(task: &Task, state: &str, reply: &str) {
@@ -399,7 +427,7 @@ fn show(task: &Task, state: &str, reply: &str) {
 /// The conversation id stays on this computer. The app uses it to open the desktop app.
 fn show_session(task: &Task, state: &str, reply: &str, session: Option<&str>) {
     emit(
-        json!({"event":"task","taskRef":task.task_ref,"agent":task.agent,"body":task.body,"state":state,"reply":reply,"session":session}),
+        json!({"event":"task","taskRef":task.task_ref,"agent":task.agent,"body":task.body,"state":state,"reply":reply,"session":session,"here":task.here}),
     );
 }
 fn show_agents(agents: &[Agent]) {
@@ -475,15 +503,19 @@ struct Node {
     running: Option<Running>,
     /// Tasks whose final report is still on its way.
     closing: BTreeMap<String, Task>,
+    cloud: mpsc::UnboundedSender<node_cloud::Ask>,
 }
 
 impl Node {
+    /// Tasks from Hive that this process still has.
     fn held(&self) -> Vec<&str> {
         self.waiting
-            .keys()
-            .chain(self.approved.iter().map(|t| &t.task_ref))
-            .chain(self.running.iter().map(|r| &r.task.task_ref))
-            .chain(self.closing.keys())
+            .values()
+            .chain(&self.approved)
+            .chain(self.running.iter().map(|r| &r.task))
+            .chain(self.closing.values())
+            .filter(|t| !t.here)
+            .map(|t| &t.task_ref)
             .map(String::as_str)
             .collect()
     }
@@ -513,6 +545,9 @@ impl Node {
     /// Close a task that never ran, or whose run was lost.
     fn close(&mut self, task: Task, state: &'static str) {
         show(&task, state, "");
+        if task.here {
+            return;
+        }
         let (api, events) = (self.api.clone(), self.events.clone());
         let id = task.task_ref.clone();
         self.closing.insert(id.clone(), task);
@@ -582,9 +617,13 @@ impl Node {
             stop,
         });
         tokio::spawn(async move {
-            let id = task.task_ref.clone();
+            let (id, here) = (task.task_ref.clone(), task.here);
             // The server records the start first. If it refuses, nothing runs.
-            let begun = api.report(json!({"taskRef":id,"state":"working"})).await;
+            let begun = if here {
+                Ok(())
+            } else {
+                api.report(json!({"taskRef":id,"state":"working"})).await
+            };
             if begun.is_err() || *stopped.borrow() {
                 let _ = events.send(Event::Closed(id, begun, None));
                 return;
@@ -600,8 +639,10 @@ impl Node {
                         let body = json!({"taskRef":id,"state":"working","reply":clip(&p.reply),"steps":p.steps});
                         let _ = events.send(Event::Progress(id.clone(), p));
                         // The final report carries everything, so a lost update is harmless.
-                        let _ = api.runtime("report", &body).await;
-                        sleep(Duration::from_secs(2)).await;
+                        if !here {
+                            let _ = api.runtime("report", &body).await;
+                        }
+                        sleep(Duration::from_secs(if here { 1 } else { 2 })).await;
                     }
                 })
             };
@@ -615,9 +656,12 @@ impl Node {
             )
             .await;
             relay.abort();
-            let done = api
-                .report(json!({"taskRef":id,"state":outcome.state,"reply":clip(&outcome.reply),"steps":outcome.steps}))
-                .await;
+            let done = if here {
+                Ok(())
+            } else {
+                api.report(json!({"taskRef":id,"state":outcome.state,"reply":clip(&outcome.reply),"steps":outcome.steps}))
+                    .await
+            };
             let _ = events.send(Event::Closed(id, done, Some(outcome)));
         });
     }
@@ -640,6 +684,10 @@ impl Node {
                         let _ = run.stop.send(true);
                     }
                 }
+                let queued = |t: &Task| t.here && t.task_ref == task_ref;
+                if self.approved.iter().any(queued) {
+                    self.drop_cancelled(&task_ref);
+                }
             }
             Command::Auto { value } => self.options.auto = value,
             Command::Fresh { agent } => {
@@ -651,8 +699,30 @@ impl Node {
             Command::Look => {}
             Command::Sessions { agent } => show_sessions(&self.agents, agent, None),
             Command::Session { agent, id } => show_sessions(&self.agents, agent, Some(id)),
+            Command::Ask { agent, body } => {
+                let task = Task {
+                    task_ref: format!("here-{}", uuid::Uuid::new_v4()),
+                    agent,
+                    body,
+                    state: "approved".into(),
+                    confirm: false,
+                    here: true,
+                };
+                show(&task, "approved", "");
+                self.approved.push_back(task);
+            }
+            Command::CloudSignIn => self.cloud(node_cloud::Ask::SignIn),
+            Command::CloudSignOut => self.cloud(node_cloud::Ask::SignOut),
+            Command::CloudOpen { to } => self.cloud(node_cloud::Ask::Open(to)),
+            Command::CloudSend { to, body } => self.cloud(node_cloud::Ask::Send { to, body }),
+            Command::CloudRetry { id } => self.cloud(node_cloud::Ask::Retry(id)),
+            Command::CloudDrop { id } => self.cloud(node_cloud::Ask::Drop(id)),
         }
         Ok(())
+    }
+    fn cloud(&self, ask: node_cloud::Ask) {
+        // It lives as long as this process.
+        let _ = self.cloud.send(ask);
     }
     fn closed(&mut self, id: String, done: Result<(), Refusal>, outcome: Option<Outcome>) {
         self.closing.remove(&id);
@@ -718,6 +788,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
         }
         let _ = input.send(Event::InputClosed);
     });
+    let cloud = node_cloud::start(state.cloud_client.clone(), events.clone());
     let mut node = Node {
         api: Arc::new(Api::new(&state)?),
         store,
@@ -729,6 +800,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
         approved: VecDeque::new(),
         running: None,
         closing: BTreeMap::new(),
+        cloud,
     };
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut shown = "connecting";
@@ -763,6 +835,10 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
                 }
             }
             Event::Closed(id, done, outcome) => node.closed(id, done, outcome),
+            Event::Client(id) => {
+                node.state.cloud_client = Some(id);
+                node.store.save(&node.state)?;
+            }
             Event::Synced(Ok(work)) => {
                 pause = 2;
                 if shown != "online" {

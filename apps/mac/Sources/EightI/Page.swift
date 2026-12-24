@@ -104,7 +104,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
             let id, agent, body, state, reply: String
             let steps: Int
             let updated: Double
-            let openable: Bool
+            let openable, here: Bool
         }
         let phase, title, tone, reason, code, name, folder, folderLabel, theme: String
         let ask, login: Bool
@@ -115,6 +115,8 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         let sessions: [String: SessionList]
         let reading: OpenSession?
         let readingOpens: Bool
+        let account: CloudAccount
+        let talks: [String: CloudTalk]
     }
 
     func state() -> State {
@@ -130,10 +132,10 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
             agents: node.agents.map { .init(id: $0.id, version: $0.version, path: $0.path, signedIn: $0.signedIn) },
             tasks: node.tasks.map {
                 .init(id: $0.id, agent: $0.agent, body: $0.body, state: $0.state, reply: $0.reply, steps: $0.steps,
-                      updated: $0.updated.timeIntervalSince1970 * 1000, openable: Desktop.opener(for: $0, agents: node.agents) != nil)
+                      updated: $0.updated.timeIntervalSince1970 * 1000, openable: Desktop.opener(for: $0, agents: node.agents) != nil, here: $0.here)
             },
             around: node.around, stores: node.stores, sessions: node.sessions, reading: node.reading,
-            readingOpens: sessionOpener() != nil)
+            readingOpens: sessionOpener() != nil, account: node.account, talks: node.talks)
     }
 
     private func sessionOpener() -> (() -> Void)? {
@@ -179,13 +181,21 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         case "folder": chooseFolder()
         case "approve": if let task, task.state == "waiting" { node.approve(task) }
         case "decline": if let task, task.state == "waiting" { node.decline(task) }
-        case "stop": if let task, task.state == "working" { node.stop(task) }
+        case "stop": if let task, task.state == "working" || task.here { node.stop(task) }
         case "open": if let task { Desktop.opener(for: task, agents: node.agents)?() }
         case "sessions": node.listSessions(of: id)
         case "session": node.read(session: id, of: text)
         case "closeSession": node.closeSession()
         case "openSession": sessionOpener()?()
         case "signIn": if let agent { Desktop.signIn(agent) }
+        // Sending is the approval: the person typed it in this window.
+        case "say": if let agent, !text.isEmpty { node.ask(agent, text) }
+        case "cloudSignIn": node.cloudSignIn()
+        case "cloudSignOut": node.cloudSignOut()
+        case "cloudOpen": node.cloudOpen(id)
+        case "cloudSend": if !text.isEmpty { node.cloudSend(text, to: id) }
+        case "cloudRetry": node.cloudRetry(id)
+        case "cloudDrop": node.cloudDrop(id)
         case "fresh": if let agent { node.startFresh(agent) }
         case "copy":
             NSPasteboard.general.clearContents()
