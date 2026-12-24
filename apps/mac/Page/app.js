@@ -285,6 +285,8 @@ function renderThread() {
 
 // Conversations of the app itself, read from this Mac for this window only.
 const when = ms => new Date(ms).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+// Some requests hold nothing but markup. Their folder still tells them apart.
+const sessionName = s => s?.title || (s?.folder.split('/').filter(Boolean).pop() || '未知文件夹') + ' 中的会话';
 function renderSessions(id) {
   const f = $('feed'), kept = app.sessions[id], open = app.reading?.agent === id ? app.reading : null;
   const shown = JSON.stringify([id, 'sessions', kept, open]);
@@ -294,7 +296,7 @@ function renderSessions(id) {
   if (open) {
     const bar = el('div', 'sessionbar'), back = el('button', 'quiet', '‹ 会话');
     back.onclick = () => tell({do: 'closeSession'});
-    bar.append(back, el('b', '', kept?.items.find(s => s.id === open.id)?.title || '未命名'));
+    bar.append(back, el('b', '', sessionName(kept?.items.find(s => s.id === open.id))));
     if (app.readingOpens) {
       const go = el('button', 'quiet', '在桌面版中打开');
       go.onclick = () => tell({do: 'openSession'});
@@ -317,7 +319,7 @@ function renderSessions(id) {
   if (!kept.items.length) { explain(f, '还没有会话', '这里显示 ' + agentName(id) + ' 在这台 Mac 上的会话。内容只在这个窗口里显示，不会上传。'); return; }
   for (const s of kept.items) {
     const b = el('button', 'session');
-    b.append(el('b', '', s.title || '未命名'), el('small', '', when(s.updated)), el('small', '', s.folder));
+    b.append(el('b', '', sessionName(s)), el('small', '', when(s.updated)), el('small', '', s.folder));
     b.onclick = () => tell({do: 'session', id: s.id, text: id});
     f.append(b);
   }

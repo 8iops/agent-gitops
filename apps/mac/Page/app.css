@@ -22,5 +22,5 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--gold)}
 .session:hover{background:var(--glass-tile)}.session b,.session small:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.session b{font-weight:550}.session small:last-child{grid-column:1/-1}
 .sessionbar{display:flex;align-items:center;gap:10px;width:100%;max-width:740px;margin:0 auto 22px}.sessionbar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sessionbar button{flex:none}
 .detail{white-space:pre-wrap;overflow-wrap:anywhere}
-.threadhead .gold{padding:5px 12px}
+.threadhead button{white-space:nowrap;flex:none}.threadhead .gold{padding:5px 12px}
 @media(max-width:820px){header{flex-wrap:nowrap}.brand{font-size:19px}.brand b{display:inline}}
