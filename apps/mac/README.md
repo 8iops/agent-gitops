@@ -69,11 +69,14 @@ Then, on a clean checkout of `main`:
 ```sh
 ./check.sh
 VERSION=0.1.0 BUILD_NUMBER=1 NOTARY_PROFILE=8i-notary \
-  SIGN_IDENTITY="Developer ID Application: NAME (TEAMID)" ./build.sh
+  SIGN_IDENTITY=CERTIFICATE_SHA1 ./build.sh
 gh release create 8i-mac-v0.1.0 dist/*.dmg dist/SHA256SUMS --prerelease \
   --target "$(git rev-parse HEAD)" --title "8i for Mac 0.1.0" \
   --notes "Preview. Apple silicon, macOS 13 or later."
 ```
+
+`security find-identity -v -p codesigning` shows the SHA-1 of each certificate. The name
+works too, unless the keychain holds two certificates with the same name.
 
 Without `SIGN_IDENTITY` the app gets an ad hoc signature. It runs on the Mac that
 built it, and macOS blocks it on others.
