@@ -90,6 +90,7 @@ async fn antigravity_sessions_are_read_with_and_without_the_database() {
     let made = std::process::Command::new("sqlite3").arg(&db).arg(
         "CREATE TABLE conversation_summaries(conversation_id,title,preview,workspace_uris,last_modified_time,parent_conversation_id);
          INSERT INTO conversation_summaries VALUES('top','Build','','[\"file:///work/my%20app\"]','2026-01-01 00:00:02.123456+00:00',NULL),
+          ('bare','No folder','','','2026-01-01 00:00:01.123456+00:00',''),
           ('child','Helper','','[]','2026-01-01 00:00:03.123456+00:00','top');").status();
     if !made.is_ok_and(|s| s.success()) {
         eprintln!("sqlite3 is not installed here");
@@ -102,7 +103,14 @@ async fn antigravity_sessions_are_read_with_and_without_the_database() {
         folder: "/work/my app".into(),
         updated: 1767225602000,
     };
-    assert_eq!(found, [want]);
+    // A conversation without a folder has an empty text there, which is not JSON.
+    let bare = Session {
+        id: "bare".into(),
+        title: "No folder".into(),
+        folder: "".into(),
+        updated: 1767225601000,
+    };
+    assert_eq!(found, [want, bare]);
 }
 
 #[tokio::test]
@@ -140,7 +148,7 @@ read a; read b; read ask
 echo '{"id":0,"result":{}}'
 echo '{"id":1,"method":"some/request"}'
 case "$ask" in
-  *thread/list*) echo '{"id":1,"result":{"data":[{"id":"c-1","name":null,"preview":"Fix it","cwd":"/work","updatedAt":7,"source":"vscode","parentThreadId":null},{"id":"c-2","preview":"x","cwd":"/","updatedAt":8,"source":{"subAgent":{}},"parentThreadId":"c-1"}]}}';;
+  *thread/list*recency_at*) echo '{"id":1,"result":{"data":[{"id":"c-1","name":null,"preview":"Fix it","cwd":"/work","updatedAt":9,"recencyAt":7,"source":"vscode","parentThreadId":null},{"id":"c-2","preview":"x","cwd":"/","updatedAt":8,"source":{"subAgent":{}},"parentThreadId":"c-1"}]}}';;
   *) echo '{"id":1,"result":{"data":[{"items":[{"type":"userMessage","content":[{"type":"text","text":"two"}]}]},{"items":[{"type":"userMessage","content":[{"type":"text","text":"one"}]},{"type":"commandExecution","command":"secret"},{"type":"agentMessage","text":"ok"}]}]}}';;
 esac
 read wait

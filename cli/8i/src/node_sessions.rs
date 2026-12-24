@@ -191,7 +191,10 @@ fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().trim().into()
 }
 async fn codex_list(codex: Option<&Agent>) -> Result<Vec<Session>> {
-    let found = codex_ask(codex, "thread/list", json!({"limit":LISTED})).await?;
+    // The default order is by creation, and "updated_at" follows the time of the files,
+    // which Codex changes when it compresses old ones.
+    let params = json!({"limit":LISTED,"sortKey":"recency_at"});
+    let found = codex_ask(codex, "thread/list", params).await?;
     let threads = found["data"].as_array().context("unknown thread list")?;
     Ok(threads
         .iter()
@@ -205,7 +208,11 @@ async fn codex_list(codex: Option<&Agent>) -> Result<Vec<Session>> {
                 .find(|s| !s.is_empty())
                 .unwrap_or_default(),
             folder: text(&t["cwd"]),
-            updated: t["updatedAt"].as_i64().unwrap_or_default() * 1000,
+            updated: t["recencyAt"]
+                .as_i64()
+                .or(t["updatedAt"].as_i64())
+                .unwrap_or_default()
+                * 1000,
         })
         .collect())
 }
@@ -391,7 +398,8 @@ async fn agy_titles(db: &Path) -> Option<Vec<Session>> {
         if closed { "immutable=1" } else { "mode=ro" }
     );
     let query = "SELECT conversation_id AS id, coalesce(nullif(title,''),preview,'') AS title, \
-        coalesce(json_extract(workspace_uris,'$[0]'),'') AS folder, \
+        CASE WHEN json_valid(workspace_uris) \
+        THEN coalesce(json_extract(workspace_uris,'$[0]'),'') ELSE '' END AS folder, \
         CAST(strftime('%s',last_modified_time) AS INTEGER)*1000 AS updated \
         FROM conversation_summaries WHERE coalesce(parent_conversation_id,'')='' \
         ORDER BY last_modified_time DESC LIMIT 60";
@@ -409,6 +417,10 @@ async fn agy_titles(db: &Path) -> Option<Vec<Session>> {
         .kill_on_drop(true)
         .output();
     let out = timeout(Duration::from_secs(10), asked).await.ok()?.ok()?;
+    // After an error in one row sqlite3 still prints the rows before it as valid JSON.
+    if !out.status.success() {
+        return None;
+    }
     let rows: Vec<Value> = serde_json::from_slice(&out.stdout).ok()?;
     let folder = |v: &Value| {
         let uri = reqwest::Url::parse(&text(v)).ok();
