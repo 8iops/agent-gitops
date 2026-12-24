@@ -104,7 +104,7 @@ fn agy_stream() {
 fn no_flag_skips_permissions() {
     for id in ["codex", "claude", "agy"] {
         for session in [None, Some("s")] {
-            let args = arguments(id, Path::new("/work"), session, "hi").join(" ");
+            let args = arguments(id, Path::new("/work"), session, "hi", Mode::Work).join(" ");
             assert!(!args.contains("dangerously") && !args.contains("bypass"));
             assert_eq!(
                 args.contains(" s"),

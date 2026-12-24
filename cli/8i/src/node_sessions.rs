@@ -96,21 +96,23 @@ pub async fn list(id: &str, home: PathBuf, codex: Option<&Agent>) -> Result<Vec<
     Ok(sessions)
 }
 
+/// Names of conversations become part of a path or an argument of a CLI.
+pub fn is_id(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && !name.starts_with('-')
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+}
+
 pub async fn read(
     id: &str,
     session: &str,
     home: PathBuf,
     codex: Option<&Agent>,
 ) -> Result<Vec<Message>> {
-    // The identifier becomes part of a path.
-    ensure!(
-        !session.is_empty()
-            && session.len() <= 100
-            && session
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'),
-        "invalid session"
-    );
+    ensure!(is_id(session), "invalid session");
     let name = session.to_string();
     let mut messages = match id {
         "codex" => codex_read(codex, session).await?,

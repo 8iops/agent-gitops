@@ -196,7 +196,22 @@ pub async fn discover() -> Vec<Agent> {
     found
 }
 
-fn arguments(id: &str, folder: &Path, session: Option<&str>, prompt: &str) -> Vec<String> {
+/// How a run may act and what it leaves behind.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Mode {
+    #[default]
+    Work,
+    /// Think about the work: change nothing and keep no conversation.
+    Think,
+}
+
+fn arguments(
+    id: &str,
+    folder: &Path,
+    session: Option<&str>,
+    prompt: &str,
+    mode: Mode,
+) -> Vec<String> {
     let folder = folder.display().to_string();
     let mut args: Vec<&str> = vec![];
     match id {
@@ -205,11 +220,14 @@ fn arguments(id: &str, folder: &Path, session: Option<&str>, prompt: &str) -> Ve
                 "exec",
                 "--json",
                 "--skip-git-repo-check",
-                "--sandbox",
-                "workspace-write",
                 "-C",
                 &folder,
+                "--sandbox",
             ]);
+            match mode {
+                Mode::Work => args.push("workspace-write"),
+                Mode::Think => args.extend(["read-only", "--ephemeral"]),
+            }
             if let Some(s) = session {
                 args.extend(["resume", s]);
             }
@@ -222,8 +240,17 @@ fn arguments(id: &str, folder: &Path, session: Option<&str>, prompt: &str) -> Ve
                 "stream-json",
                 "--verbose",
                 "--permission-mode",
-                "acceptEdits",
             ]);
+            match mode {
+                Mode::Work => args.push("acceptEdits"),
+                Mode::Think => args.extend([
+                    "default",
+                    "--tools",
+                    "Read,Grep,Glob",
+                    "--strict-mcp-config",
+                    "--no-session-persistence",
+                ]),
+            }
             if let Some(s) = session {
                 args.extend(["--resume", s]);
             }
@@ -464,11 +491,13 @@ fn signal(group: Option<u32>, signal: i32) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     agent: &Agent,
     folder: &Path,
     session: Option<&str>,
     prompt: &str,
+    mode: Mode,
     progress: mpsc::UnboundedSender<Progress>,
     mut stop: watch::Receiver<bool>,
 ) -> Outcome {
@@ -487,7 +516,7 @@ pub async fn run(
         detail: String::new(),
     };
     let spawned = Command::new(&agent.path)
-        .args(arguments(agent.id, folder, session, &prompt))
+        .args(arguments(agent.id, folder, session, &prompt, mode))
         .current_dir(folder)
         .env("PATH", &agent.search)
         .stdin(Stdio::piped())

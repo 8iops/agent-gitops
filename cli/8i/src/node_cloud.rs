@@ -2,7 +2,8 @@
 //!
 //! The node key can only take tasks. Sending one is the person's act, so it uses their
 //! own sign-in, in their own browser, and the same service as the 8i plugin for Claude.
-//! Tokens stay in memory: a CLI that runs a task on this computer must not find them.
+//! A CLI that runs a task on this computer must not find the tokens, so they never reach
+//! a file. The Mac app keeps them in the Keychain between starts, if it says that it can.
 use crate::node::{emit, Event};
 use anyhow::{bail, ensure, Context, Result};
 use rmcp::{
@@ -10,7 +11,8 @@ use rmcp::{
     service::RunningService,
     transport::{
         auth::{
-            AuthClient, AuthError, AuthorizationManager, AuthorizationRequest, AuthorizationSession,
+            AuthClient, AuthError, AuthorizationManager, AuthorizationRequest,
+            AuthorizationSession, CredentialStore, InMemoryCredentialStore, StoredCredentials,
         },
         streamable_http_client::StreamableHttpClientTransportConfig,
         StreamableHttpClientTransport,
@@ -35,6 +37,8 @@ const SERVICE: &str = "https://eighti.service.re8ch.com/plugin/mcp";
 /// The sign-in service keeps the return address with the client, so the port is fixed.
 const PORT: u16 = 18456;
 const SCOPES: [&str; 3] = ["openid", "profile", "email"];
+/// Lets the sign-in outlive its first hour, where the service offers that.
+const LASTING: &str = "offline_access";
 const SIGN_IN_TIME: Duration = Duration::from_secs(600);
 const CALL_TIME: Duration = Duration::from_secs(30);
 /// An agent looks into its inbox every few minutes, so this is quick enough.
@@ -56,6 +60,58 @@ pub enum Ask {
     Retry(String),
     Drop(String),
     SignedIn(Result<Http>),
+    /// The app can keep a sign-in. The text is the one it kept, or empty.
+    Restore(String),
+    /// Send a step of a coordinated run and follow it to its end.
+    Step {
+        key: String,
+        to: String,
+        body: String,
+        task_ref: Option<String>,
+    },
+    /// Stop following these steps.
+    Leave(Vec<String>),
+}
+
+struct Followed {
+    key: String,
+    to: String,
+    task: String,
+}
+
+/// Holds the tokens and tells the app about each new version of them.
+#[derive(Clone)]
+struct Kept {
+    now: InMemoryCredentialStore,
+    tell: bool,
+}
+impl Kept {
+    fn new(tell: bool) -> Self {
+        Self {
+            now: InMemoryCredentialStore::new(),
+            tell,
+        }
+    }
+}
+#[async_trait::async_trait]
+impl CredentialStore for Kept {
+    async fn load(&self) -> Result<Option<StoredCredentials>, AuthError> {
+        self.now.load().await
+    }
+    async fn save(&self, credentials: StoredCredentials) -> Result<(), AuthError> {
+        if self.tell && credentials.token_response.is_some() {
+            if let Ok(secret) = serde_json::to_string(&credentials) {
+                keep(&secret);
+            }
+        }
+        self.now.save(credentials).await
+    }
+    async fn clear(&self) -> Result<(), AuthError> {
+        self.now.clear().await
+    }
+}
+fn keep(secret: &str) {
+    emit(json!({"event":"cloudKeep","secret":secret}));
 }
 
 #[derive(Clone, Deserialize)]
@@ -108,6 +164,9 @@ struct Cloud {
     whole: BTreeMap<String, Message>,
     missing: VecDeque<Message>,
     outgoing: Vec<Outgoing>,
+    followed: Vec<Followed>,
+    /// The app keeps sign-ins, so it hears about new ones.
+    keeps: bool,
     next: Instant,
     shown: Value,
 }
@@ -131,6 +190,8 @@ pub(crate) fn start(
         whole: BTreeMap::new(),
         missing: VecDeque::new(),
         outgoing: vec![],
+        followed: vec![],
+        keeps: false,
         next: Instant::now(),
         shown: Value::Null,
     };
@@ -146,7 +207,7 @@ impl Cloud {
     async fn run(mut self, mut inbox: mpsc::UnboundedReceiver<Ask>) {
         say("signedOut", "");
         loop {
-            let busy = self.http.is_some() && !self.open.is_empty();
+            let busy = self.http.is_some() && !(self.open.is_empty() && self.followed.is_empty());
             let ask = tokio::select! {
                 biased;
                 ask = inbox.recv() => match ask { Some(ask) => Some(ask), None => return },
@@ -168,10 +229,14 @@ impl Cloud {
                     let _ = old.await;
                 }
                 say("waiting", "");
-                let (asks, events, client) =
-                    (self.asks.clone(), self.events.clone(), self.client.clone());
+                let (asks, events, client, kept) = (
+                    self.asks.clone(),
+                    self.events.clone(),
+                    self.client.clone(),
+                    Kept::new(self.keeps),
+                );
                 self.signing = Some(tokio::spawn(async move {
-                    let done = timeout(SIGN_IN_TIME, sign_in(client, events)).await;
+                    let done = timeout(SIGN_IN_TIME, sign_in(client, events, kept)).await;
                     let done = done.unwrap_or_else(|_| Err(anyhow::anyhow!("登录超时，请重试。")));
                     let _ = asks.send(Ask::SignedIn(done));
                 }));
@@ -196,6 +261,31 @@ impl Cloud {
                 say(state, &e.to_string());
             }
             Ask::SignOut => self.sign_out(""),
+            Ask::Restore(secret) => {
+                self.keeps = true;
+                if secret.is_empty() || self.http.is_some() || self.signing.is_some() {
+                    return;
+                }
+                let Ok(stored) = serde_json::from_str(&secret) else {
+                    return self.sign_out("");
+                };
+                say("restoring", "");
+                let (asks, kept) = (self.asks.clone(), Kept::new(true));
+                self.signing = Some(tokio::spawn(async move {
+                    let done = restore(stored, kept).await;
+                    let _ = asks.send(match done {
+                        Some(http) => Ask::SignedIn(Ok(http)),
+                        None => Ask::SignOut,
+                    });
+                }));
+            }
+            Ask::Step {
+                key,
+                to,
+                body,
+                task_ref,
+            } => self.step(key, to, body, task_ref).await,
+            Ask::Leave(keys) => self.followed.retain(|f| !keys.contains(&f.key)),
             Ask::Open(to) => {
                 if to != self.open {
                     self.open = to;
@@ -237,7 +327,74 @@ impl Cloud {
         self.whole.clear();
         self.missing.clear();
         self.shown = Value::Null;
+        if self.keeps {
+            keep("");
+        }
         say("signedOut", why);
+    }
+
+    fn news(&self, key: &str, state: &str, reply: &str, task: Option<String>) {
+        let _ = self.events.send(Event::Hosted {
+            key: key.into(),
+            state: state.into(),
+            reply: reply.into(),
+            task,
+        });
+    }
+    async fn step(&mut self, key: String, to: String, body: String, task: Option<String>) {
+        let task = match task {
+            Some(task) => Ok(task),
+            None => self.send(&key, &to, &body).await,
+        };
+        match task {
+            Ok(task) => {
+                self.news(&key, "queued", "", Some(task.clone()));
+                self.followed.push(Followed { key, to, task });
+                self.next = Instant::now();
+            }
+            Err(e) => self.news(&key, "failed", &e.to_string(), None),
+        }
+    }
+    /// Look at every followed step. One that cannot be read now is read next time.
+    async fn follow(&mut self) {
+        let all: Vec<_> = self
+            .followed
+            .iter()
+            .map(|f| (f.key.clone(), f.to.clone(), f.task.clone()))
+            .collect();
+        for (key, to, task) in all {
+            let read = async {
+                let place = self.place(&to).await?;
+                let input = json!({"workspace":place,"taskRef":task});
+                let found = self.call("get_task", input).await?;
+                Ok::<Message, anyhow::Error>(serde_json::from_value(found)?)
+            };
+            let Ok(found) = read.await else {
+                // Without a sign-in the others cannot be read either.
+                if self.http.is_none() {
+                    return;
+                }
+                continue;
+            };
+            self.news(&key, &found.state, &found.reply, Some(task));
+            let over = [
+                "completed",
+                "failed",
+                "declined",
+                "interrupted",
+                "cancelled",
+                "expired",
+            ];
+            if over.contains(&found.state.as_str()) {
+                self.followed.retain(|f| f.key != key);
+            }
+        }
+    }
+    async fn send(&mut self, key: &str, to: &str, body: &str) -> Result<String> {
+        let place = self.place(to).await?;
+        let input = json!({"workspace":place,"centurion":to,"message":body,"requestKey":key});
+        let receipt = self.call("send_task", input).await?;
+        Ok(receipt["taskRef"].as_str().unwrap_or(key).into())
     }
 
     /// The same key goes with every try, so the service never takes one message twice.
@@ -246,23 +403,14 @@ impl Cloud {
         self.show("");
         let Outgoing { key, to, body, .. } = &self.outgoing[i];
         let (key, to, body) = (key.clone(), to.clone(), body.clone());
-        let sent = async {
-            let place = self.place(&to).await?;
-            self.call(
-                "send_task",
-                json!({"workspace":place,"centurion":to,"message":body,"requestKey":key}),
-            )
-            .await
-        }
-        .await;
-        match sent {
-            Ok(receipt) => {
+        match self.send(&key, &to, &body).await {
+            Ok(task_ref) => {
                 let gone = self.outgoing.remove(i);
                 if gone.to == self.open {
                     self.listed.insert(
                         0,
                         Message {
-                            task_ref: receipt["taskRef"].as_str().unwrap_or(&key).into(),
+                            task_ref,
                             state: "queued".into(),
                             message: gone.body,
                             reply: String::new(),
@@ -300,6 +448,10 @@ impl Cloud {
             return;
         }
         self.next = Instant::now() + EVERY;
+        self.follow().await;
+        if self.open.is_empty() || self.http.is_none() {
+            return;
+        }
         let to = self.open.clone();
         let read = async {
             let place = self.place(&to).await?;
@@ -445,11 +597,12 @@ fn ended(e: &AuthError) -> bool {
 
 /// The sign-in for apps in RFC 8252: the browser shows the page, and the answer comes
 /// back to a port that only this computer can reach.
-async fn sign_in(client: Option<String>, events: mpsc::UnboundedSender<Event>) -> Result<Http> {
-    // The process may already have one. Either way there is one afterwards.
-    // `ring` is what the rest of this program already builds with.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+async fn sign_in(
+    client: Option<String>,
+    events: mpsc::UnboundedSender<Event>,
+    kept: Kept,
+) -> Result<Http> {
+    ready();
     let port = match std::env::var("EIGHTI_NODE_CLOUD_PORT") {
         Ok(port) => port.parse()?,
         Err(_) => PORT,
@@ -461,14 +614,21 @@ async fn sign_in(client: Option<String>, events: mpsc::UnboundedSender<Event>) -
     let mut manager = AuthorizationManager::new(service()?.as_str())
         .await
         .map_err(unreachable)?;
+    manager.set_credential_store(kept);
     let mut found = manager.resolve_metadata().await.map_err(unreachable)?;
-    // The library adds `offline_access` where a service offers it. This sign-in ends with
-    // the app, so it asks for no more than the page of the service names.
-    found.metadata.scopes_supported = Some(SCOPES.map(String::from).to_vec());
+    // Ask for what the page of the service names, and for a lasting sign-in if there is one.
+    let offered = found.metadata.scopes_supported.unwrap_or_default();
+    let lasting = offered.iter().any(|s| s == LASTING).then_some(LASTING);
+    let scopes: Vec<String> = SCOPES
+        .into_iter()
+        .chain(lasting)
+        .map(String::from)
+        .collect();
+    found.metadata.scopes_supported = Some(scopes.clone());
     manager.set_metadata(found.metadata);
     let back = format!("http://localhost:{port}/callback");
     let mut request = AuthorizationRequest::new(&back)
-        .with_scopes(SCOPES)
+        .with_scopes(scopes)
         .with_client_name("8i for Mac");
     if let Some(client) = client {
         request = request.with_preregistered_client(client);
@@ -490,11 +650,41 @@ async fn sign_in(client: Option<String>, events: mpsc::UnboundedSender<Event>) -
         .map_err(|_| anyhow::anyhow!("登录没有成功，请重试。"))?;
     let (id, _) = session.get_credentials().await?;
     let _ = events.send(Event::Client(id));
-    let http = reqwest13::Client::builder()
+    Ok(AuthClient::new(plain()?, session.auth_manager))
+}
+/// The process may already have a provider. Either way there is one afterwards.
+/// `ring` is what the rest of this program already builds with.
+fn ready() {
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+fn plain() -> Result<reqwest13::Client> {
+    Ok(reqwest13::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .user_agent(concat!("eighti-node/", env!("CARGO_PKG_VERSION")))
-        .build()?;
-    Ok(AuthClient::new(http, session.auth_manager))
+        .build()?)
+}
+
+/// Go on with a kept sign-in. A computer without a network keeps trying, because only the
+/// service can say that a sign-in is over. None means that it is.
+async fn restore(stored: StoredCredentials, kept: Kept) -> Option<Http> {
+    ready();
+    let mut pause = 2;
+    loop {
+        let tried = async {
+            let mut manager = AuthorizationManager::new(service()?.as_str()).await?;
+            // Straight into memory: the app has this version already.
+            kept.now.save(stored.clone()).await?;
+            manager.set_credential_store(kept.clone());
+            let good = manager.initialize_from_store().await?;
+            Ok::<_, anyhow::Error>(good.then_some(AuthClient::new(plain()?, manager)))
+        };
+        if let Ok(Ok(done)) = timeout(CALL_TIME, tried).await {
+            return done;
+        }
+        tokio::time::sleep(Duration::from_secs(pause)).await;
+        pause = (pause * 2).min(60);
+    }
 }
 
 fn parameter(url: &reqwest::Url, name: &str) -> Option<String> {

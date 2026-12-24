@@ -81,6 +81,9 @@ case "$prompt" in
   broken*) echo "Not logged in at $HOME" >&2; exit 1;;
   slow*) sleep 300 & echo $! > "$HOME/child"; wait;;
   server*) sleep 300 & echo $! > "$HOME/child";;
+  "You coordinate a team"*)
+    printf '{"type":"result","is_error":false,"result":"%s"}\n' "$(sed 's/"/\\"/g' "$HOME/plan")"; exit 0;;
+  "You coordinated"*) echo '{"type":"result","is_error":false,"result":"done: summary"}'; exit 0;;
 esac
 echo '{"type":"result","is_error":false,"result":"done: '"$prompt"'"}'
 "#;
@@ -302,7 +305,8 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
         (c.reports.len(), c.synced.len())
     };
     app.say(json!({"do":"auto","value":false})).await;
-    app.say(json!({"do":"ask","agent":"claude","body":"typed here"}))
+    let work = home.join("work");
+    app.say(json!({"do":"ask","agent":"claude","body":"typed here","session":"s-1","folder":work}))
         .await;
     let done = app
         .until(json!({"event":"task","body":"typed here","state":"completed"}))
@@ -315,7 +319,7 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
     // One that still waits for its turn can be taken back.
     std::fs::remove_file(home.join("child")).unwrap();
     for body in ["slow here", "never"] {
-        app.say(json!({"do":"ask","agent":"claude","body":body}))
+        app.say(json!({"do":"ask","agent":"claude","body":body,"session":"s-1","folder":work}))
             .await;
     }
     let slow = app.until(json!({"event":"task","body":"slow here"})).await;
@@ -331,6 +335,30 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
         .await;
     stopped(home).await;
     assert!(!starts().contains("never"));
+    // A new conversation does not wait for another one, and Hive keeps its own.
+    for body in ["slow one", "aside"] {
+        app.say(json!({"do":"ask","agent":"claude","body":body,"id":body.replace(' ', "-")}))
+            .await;
+    }
+    let done = app
+        .until(json!({"event":"task","body":"aside","state":"completed"}))
+        .await;
+    assert_eq!(done["taskRef"], "here-aside");
+    assert!(starts().contains("acceptEdits :: aside"));
+    app.say(json!({"do":"stop","taskRef":"here-slow-one"}))
+        .await;
+    app.until(json!({"event":"task","body":"slow one","state":"interrupted"}))
+        .await;
+    // A conversation is not continued outside its folder, and its name is no option.
+    for (session, folder) in [("s-1", home.join("gone")), ("--help", work.clone())] {
+        app.say(
+            json!({"do":"ask","agent":"claude","body":"lost","session":session,"folder":folder}),
+        )
+        .await;
+        app.until(json!({"event":"task","body":"lost","state":"failed"}))
+            .await;
+    }
+    assert!(!starts().contains("lost"));
     app.say(json!({"do":"auto","value":true})).await;
     {
         let c = cloud.lock().unwrap();
@@ -403,6 +431,8 @@ struct Service {
     keys: Vec<String>,
     fail: bool,
     refreshes: usize,
+    /// Whether a refresh token is still good.
+    lasting: bool,
 }
 type Host = Arc<Mutex<Service>>;
 
@@ -469,7 +499,12 @@ async fn host() -> (Host, String) {
         .route("/auth/v1/oauth/token", post(|State(s): State<Host>, Form(v): Form<HashMap<String, String>>| async move {
             assert_eq!(v["client_id"], "c1");
             if v["grant_type"] == "refresh_token" {
-                s.lock().unwrap().refreshes += 1;
+                let mut s = s.lock().unwrap();
+                s.refreshes += 1;
+                if s.lasting {
+                    assert_eq!(v["refresh_token"], "r");
+                    return (StatusCode::OK, Json(json!({"access_token":"person","token_type":"bearer","expires_in":3600,"refresh_token":"r2"})));
+                }
                 return (StatusCode::BAD_REQUEST, Json(json!({"error":"invalid_grant"})));
             }
             assert_eq!(v["code"], "code-1");
@@ -524,7 +559,7 @@ async fn the_person_signs_in_and_talks_to_a_cloud_agent() {
                 .into_owned()
         };
         assert_eq!(of("code_challenge_method"), "S256");
-        assert_eq!(of("scope"), "openid profile email");
+        assert_eq!(of("scope"), "openid profile email offline_access");
         let ask = |query: String| async move {
             let to = format!("http://127.0.0.1:{PORT}/callback?{query}");
             let host = format!("localhost:{PORT}");
@@ -591,7 +626,7 @@ async fn the_person_signs_in_and_talks_to_a_cloud_agent() {
 
     // No token reaches the disk, and the client name does.
     let kept = std::fs::read_to_string(home.join("state/node.json")).unwrap();
-    assert!(kept.contains("\"cloudClient\":\"c1\"") && !kept.contains("person"));
+    assert!(kept.contains("\"cloudApp\":\"c1\"") && !kept.contains("person"));
     // The person can say no, and an ended sign-in asks for a new one.
     app.say(json!({"do":"cloudSignOut"})).await;
     app.until(json!({"event":"cloud","state":"signedOut"}))
@@ -614,4 +649,78 @@ async fn the_person_signs_in_and_talks_to_a_cloud_agent() {
         .await;
     assert_ne!(over["message"], "");
     assert!(host.lock().unwrap().refreshes > 0);
+}
+
+/// The app keeps the sign-in, so a restart needs no browser until the service ends it.
+#[tokio::test]
+async fn a_kept_sign_in_outlives_the_app_and_a_plan_waits_for_approval() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    furnish(home);
+    let (cloud, base) = cloud().await;
+    let (host, plugin) = host().await;
+    cloud.lock().unwrap().approved = true;
+    // A sign-in from an earlier start, whose access token is over.
+    let kept = json!({"client_id":"c1","granted_scopes":["openid"],"token_received_at":1,"issuer":format!("{plugin}/auth/v1"),
+        "token_response":{"access_token":"old","token_type":"bearer","expires_in":60,"refresh_token":"r"}});
+    host.lock().unwrap().lasting = true;
+    let mut app = App::start(home, &base, &plugin);
+    app.until(json!({"event":"hive"})).await;
+    app.say(json!({"do":"cloudRestore","secret":kept.to_string()}))
+        .await;
+    app.until(json!({"event":"cloud","state":"signedIn"})).await;
+    app.say(json!({"do":"cloudOpen","to":"minerva"})).await;
+    let newer = app.until(json!({"event":"cloudKeep"})).await;
+    assert!(newer["secret"].as_str().unwrap().contains("\"r2\""));
+    app.until(json!({"event":"cloudTasks","agent":"minerva"}))
+        .await;
+
+    // The lead plans, nothing starts, and an approved plan runs here and in the cloud.
+    let plan = r#"{"steps":[{"title":"a","agent":"claude","prompt":"first"},{"title":"b","agent":"cloud:minerva","prompt":"second","after":[0]}]}"#;
+    std::fs::write(home.join("plan"), plan).unwrap();
+    app.say(
+        json!({"do":"swarmPlan","id":"w1","goal":"ship it","lead":"claude",
+        "members":[{"id":"claude","name":"Claude"},{"id":"cloud:minerva","name":"Minerva"}]}),
+    )
+    .await;
+    let state = |v: &Value| v["swarm"]["state"].as_str().unwrap().to_string();
+    let planned = loop {
+        let v = app.until(json!({"event":"swarm"})).await;
+        if state(&v) == "planned" {
+            break v;
+        }
+    };
+    assert_eq!(planned["swarm"]["steps"][1]["after"], json!([0]));
+    let starts = || std::fs::read_to_string(home.join("starts")).unwrap_or_default();
+    assert!(starts().contains("--tools Read,Grep,Glob"));
+    assert!(!starts().contains(":: first") && host.lock().unwrap().tasks.is_empty());
+    app.say(json!({"do":"swarmRun","id":"w1"})).await;
+    loop {
+        let v = app.until(json!({"event":"swarm"})).await;
+        if v["swarm"]["steps"][1]["taskRef"] == "m1" {
+            break;
+        }
+    }
+    {
+        let mut s = host.lock().unwrap();
+        assert!(s.tasks[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("done: first"));
+        s.tasks[0]["state"] = json!("completed");
+        s.tasks[0]["reply"] = json!("found it");
+    }
+    let done = loop {
+        let v = app.until(json!({"event":"swarm"})).await;
+        if state(&v) == "completed" {
+            break v;
+        }
+    };
+    assert!(done["swarm"]["summary"].as_str().unwrap().contains("done:"));
+
+    // Signing out makes the app forget it.
+    app.say(json!({"do":"cloudSignOut"})).await;
+    app.until(json!({"event":"cloudKeep","secret":""})).await;
+    let files = std::fs::read_to_string(home.join("state/node.json")).unwrap();
+    assert!(!files.contains("person") && !files.contains("r2"));
 }
