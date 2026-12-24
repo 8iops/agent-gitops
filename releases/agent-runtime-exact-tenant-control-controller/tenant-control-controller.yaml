@@ -48,7 +48,7 @@ spec:
       - name: harbor-registry-pull
       containers:
       - name: controller
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:86e530e404dc453a9e92227506d6e627d916a82fc75cfa8709cabe00305d54b9
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:ce646667017b9b41b3a60ad504edadf678f1beeddd32bb3b9e006bc5f40f2aca
         command:
         - python
         - /app/tenant_control_controller.py
@@ -75,7 +75,7 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: tenant-control@7a90ec9abb68507087006e900ec62ecc9fa787d0
+          value: tenant-control@59d8df18efeecdcd3645ede4e23b7f95a6ef0d2f
         - name: EIGHTI_INVOCATION_TLS_DIR
           value: /var/run/eighti-invocation-tls
         - name: LISTEN_PORT
