@@ -668,10 +668,11 @@ async fn a_kept_sign_in_outlives_the_app_and_a_plan_waits_for_approval() {
     app.until(json!({"event":"hive"})).await;
     app.say(json!({"do":"cloudRestore","secret":kept.to_string()}))
         .await;
-    app.until(json!({"event":"cloud","state":"signedIn"})).await;
-    app.say(json!({"do":"cloudOpen","to":"minerva"})).await;
+    // It is renewed before the person opens anything.
     let newer = app.until(json!({"event":"cloudKeep"})).await;
     assert!(newer["secret"].as_str().unwrap().contains("\"r2\""));
+    app.until(json!({"event":"cloud","state":"signedIn"})).await;
+    app.say(json!({"do":"cloudOpen","to":"minerva"})).await;
     app.until(json!({"event":"cloudTasks","agent":"minerva"}))
         .await;
 

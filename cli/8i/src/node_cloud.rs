@@ -60,6 +60,8 @@ pub enum Ask {
     Retry(String),
     Drop(String),
     SignedIn(Result<Http>),
+    /// The service no longer accepts the kept sign-in.
+    Ended,
     /// The app can keep a sign-in. The text is the one it kept, or empty.
     Restore(String),
     /// Send a step of a coordinated run and follow it to its end.
@@ -261,6 +263,7 @@ impl Cloud {
                 say(state, &e.to_string());
             }
             Ask::SignOut => self.sign_out(""),
+            Ask::Ended => self.sign_out("登录已过期，请重新登录。"),
             Ask::Restore(secret) => {
                 self.keeps = true;
                 if secret.is_empty() || self.http.is_some() || self.signing.is_some() {
@@ -275,7 +278,7 @@ impl Cloud {
                     let done = restore(stored, kept).await;
                     let _ = asks.send(match done {
                         Some(http) => Ask::SignedIn(Ok(http)),
-                        None => Ask::SignOut,
+                        None => Ask::Ended,
                     });
                 }));
             }
@@ -669,15 +672,23 @@ fn plain() -> Result<reqwest13::Client> {
 /// service can say that a sign-in is over. None means that it is.
 async fn restore(stored: StoredCredentials, kept: Kept) -> Option<Http> {
     ready();
+    // Straight into memory: the app has this version already. Only once, because a renewal
+    // replaces it.
+    kept.now.save(stored).await.ok()?;
     let mut pause = 2;
     loop {
         let tried = async {
             let mut manager = AuthorizationManager::new(service()?.as_str()).await?;
-            // Straight into memory: the app has this version already.
-            kept.now.save(stored.clone()).await?;
             manager.set_credential_store(kept.clone());
-            let good = manager.initialize_from_store().await?;
-            Ok::<_, anyhow::Error>(good.then_some(AuthClient::new(plain()?, manager)))
+            if !manager.initialize_from_store().await? {
+                return Ok(None);
+            }
+            // Renew now, so that the app learns at the start whether the sign-in still counts.
+            match manager.get_access_token().await {
+                Ok(_) => Ok::<_, anyhow::Error>(Some(AuthClient::new(plain()?, manager))),
+                Err(e) if ended(&e) => Ok(None),
+                Err(e) => Err(e.into()),
+            }
         };
         if let Ok(Ok(done)) = timeout(CALL_TIME, tried).await {
             return done;
