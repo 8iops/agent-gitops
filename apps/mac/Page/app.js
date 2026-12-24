@@ -483,8 +483,9 @@ const edits = new Map(), unfolded = new Set();
 function renderSwarmForm() {
   const leads = app.agents.filter(a => ['codex', 'claude'].includes(a.id)), signedIn = app.account.state === 'signedIn';
   if (!picks.touched) {
-    picks.members = new Set(app.agents.filter(a => a.signedIn !== false).map(a => a.id));
     picks.lead = (leads.find(a => a.signedIn !== false) || leads[0])?.id || '';
+    // Every further member spends that agent's quota, so the person adds them.
+    picks.members = new Set(picks.lead ? [picks.lead] : []);
   }
   const all = [...app.agents.map(a => ({id: a.id, name: agentName(a.id), face: agentMarks[a.id], note: a.signedIn === false ? '本机 · 未登录' : '本机'})),
     ...hosted().map(r => ({id: 'cloud:' + r.ref, name: r.name, face: r.face, note: signedIn ? '云端 · ' + r.stateLabel : '云端 · 先登录', off: !signedIn}))];
