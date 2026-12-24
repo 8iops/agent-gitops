@@ -459,7 +459,7 @@ async fn host() -> (Host, String) {
         .route("/.well-known/oauth-authorization-server/auth/v1", get(|State(s): State<Host>| async move {
             let b = format!("{}/auth/v1", s.lock().unwrap().base);
             Json(json!({"issuer":b,"authorization_endpoint":format!("{b}/oauth/authorize"),"token_endpoint":format!("{b}/oauth/token"),"registration_endpoint":format!("{b}/oauth/clients/register"),
-                "response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"token_endpoint_auth_methods_supported":["none"],"code_challenge_methods_supported":["S256"]}))
+                "scopes_supported":["openid","profile","email","offline_access"],"response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"token_endpoint_auth_methods_supported":["none"],"code_challenge_methods_supported":["S256"]}))
         }))
         .route("/auth/v1/oauth/clients/register", post(|State(s): State<Host>, Json(v): Json<Value>| async move {
             assert_eq!(v["redirect_uris"], json!([format!("http://localhost:{PORT}/callback")]));
@@ -524,6 +524,7 @@ async fn the_person_signs_in_and_talks_to_a_cloud_agent() {
                 .into_owned()
         };
         assert_eq!(of("code_challenge_method"), "S256");
+        assert_eq!(of("scope"), "openid profile email");
         let ask = |query: String| async move {
             let to = format!("http://127.0.0.1:{PORT}/callback?{query}");
             let host = format!("localhost:{PORT}");

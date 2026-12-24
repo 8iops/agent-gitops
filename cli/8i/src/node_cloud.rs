@@ -461,7 +461,10 @@ async fn sign_in(client: Option<String>, events: mpsc::UnboundedSender<Event>) -
     let mut manager = AuthorizationManager::new(service()?.as_str())
         .await
         .map_err(unreachable)?;
-    let found = manager.resolve_metadata().await.map_err(unreachable)?;
+    let mut found = manager.resolve_metadata().await.map_err(unreachable)?;
+    // The library adds `offline_access` where a service offers it. This sign-in ends with
+    // the app, so it asks for no more than the page of the service names.
+    found.metadata.scopes_supported = Some(SCOPES.map(String::from).to_vec());
     manager.set_metadata(found.metadata);
     let back = format!("http://localhost:{port}/callback");
     let mut request = AuthorizationRequest::new(&back)
