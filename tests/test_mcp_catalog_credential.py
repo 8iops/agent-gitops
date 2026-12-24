@@ -18,7 +18,7 @@ def test_catalog_runtime_uses_immutable_provider_and_metadata_only_projection():
     container = deployment["spec"]["template"]["spec"]["containers"][0]
     assert container["image"] == (
         "registry.re8ch.com/image/re8ch-postgresql-provider@sha256:"
-        "5a0eca5f0015c98c9bad35a5ce46bbf2baf197309c70d43dc62c02e4afd13363"
+        "7e934ff46b71f1dc599ed3571d2d0cd4a0923e7002702bf3a9b04c0eb7cfa4e5"
     )
     assert not {"MCP_CATALOG_ADMIN_TOKEN", "MCP_CATALOG_ADMIN_URL"} & {
         value["name"] for value in container["env"]

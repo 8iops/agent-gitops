@@ -8,4 +8,4 @@ spec:
     spec:
       containers:
       - name: provider
-        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:5a0eca5f0015c98c9bad35a5ce46bbf2baf197309c70d43dc62c02e4afd13363
+        image: registry.re8ch.com/image/re8ch-postgresql-provider@sha256:7e934ff46b71f1dc599ed3571d2d0cd4a0923e7002702bf3a9b04c0eb7cfa4e5
