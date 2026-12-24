@@ -91,7 +91,7 @@ pub async fn list(id: &str, home: PathBuf, codex: Option<&Agent>) -> Result<Vec<
     sessions.sort_by_key(|s| std::cmp::Reverse(s.updated));
     sessions.truncate(LISTED);
     for s in &mut sessions {
-        s.title = s.title.trim().chars().take(120).collect();
+        s.title = plain(&s.title).chars().take(120).collect();
     }
     Ok(sessions)
 }
@@ -187,13 +187,28 @@ async fn codex_ask(codex: Option<&Agent>, method: &str, params: Value) -> Result
     };
     timeout(Duration::from_secs(40), answer).await?
 }
+/// Another program can wrap its request in tags. The words between them name the
+/// conversation, not the tags.
+fn plain(title: &str) -> String {
+    let title = title.trim();
+    if !title.starts_with('<') {
+        return title.into();
+    }
+    let words = title.split('<').skip(1);
+    // A title can end inside a tag, because the app cuts it.
+    let words = words.filter_map(|part| part.split_once('>').map(|(_, after)| after));
+    let words = words.flat_map(str::split_whitespace);
+    words.collect::<Vec<_>>().join(" ")
+}
 fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().trim().into()
 }
 async fn codex_list(codex: Option<&Agent>) -> Result<Vec<Session>> {
     // The default order is by creation, and "updated_at" follows the time of the files,
     // which Codex changes when it compresses old ones.
-    let params = json!({"limit":LISTED,"sortKey":"recency_at"});
+    let params = json!({"limit":LISTED,"sortKey":"recency_at",
+        // Without this Codex leaves out what 8i itself started with `codex exec`.
+        "sourceKinds":["cli","vscode","exec","appServer"]});
     let found = codex_ask(codex, "thread/list", params).await?;
     let threads = found["data"].as_array().context("unknown thread list")?;
     Ok(threads

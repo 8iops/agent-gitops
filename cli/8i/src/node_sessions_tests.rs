@@ -186,3 +186,12 @@ async fn a_session_name_never_leaves_its_folder() {
         assert!(read("claude", bad, "/nowhere".into(), None).await.is_err());
     }
 }
+
+#[test]
+fn a_title_shows_the_words_and_not_the_tags_around_them() {
+    let wrapped =
+        "<wake reason=\"mention\">\n <message from=\"human\">修复  登录页</message>\n <system-no";
+    assert_eq!(plain(wrapped), "修复 登录页");
+    assert_eq!(plain("a < b 的问题"), "a < b 的问题");
+    assert_eq!(plain("<wake reason=\"men"), "");
+}
