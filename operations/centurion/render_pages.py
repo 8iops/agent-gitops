@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PORTRAITS = ROOT / 'runtime/8i/cmd/8i/hive/portraits.json'
 BASE = 'https://8i.fyi'
 HIVE = 'https://eighti.service.re8ch.com/hive/'
-CDN = 'https://brand-assets.re8ch.com/dist/navigator/20261223-4779fdd/re8ch-navigator'
-FOOT = 'https://brand-assets.re8ch.com/dist/footer/20261223-4779fdd/re8ch-footer'
+CDN = 'https://brand-assets.re8ch.com/dist/navigator/20261224-d7fda4f/re8ch-navigator'
+FOOT = 'https://brand-assets.re8ch.com/dist/footer/20261224-d7fda4f/re8ch-footer'
 
 # Names and roles match the public roster in town/presence/worker/src/index.js.
 AGENTS = {
