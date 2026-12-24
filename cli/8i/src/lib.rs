@@ -9,7 +9,10 @@ pub mod mailbox;
 pub mod node;
 #[cfg(unix)]
 pub mod node_agents;
+#[cfg(unix)]
+pub mod node_cloud;
 pub mod node_sessions;
+pub mod node_swarm;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 pub fn commitment(v: &Value) -> String {

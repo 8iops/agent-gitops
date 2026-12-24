@@ -46,8 +46,24 @@ function prose(text) {
   const box = el('div', 'prose');
   text.split(/^```[^\n]*\n([\s\S]*?)(?:^```[ \t]*$|$(?![\s\S]))/m).forEach((part, i) => {
     if (i % 2) { box.append(el('pre', '', part.replace(/\n$/, ''))); return; }
-    let list = null;
-    for (const block of part.split('\n')) {
+    let list = null, table = null;
+    const lines = part.split('\n'), cells = l => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.trim().replaceAll('\\|', '|'));
+    const rule = l => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(l || '');
+    for (const [n, block] of lines.entries()) {
+      // A table starts with its heads above a line of dashes and ends with its last bar.
+      if (table ? block.includes('|') : block.includes('|') && rule(lines[n + 1])) {
+        if (table && n === table.rule) continue;
+        const row = el('tr'), kind = table ? 'td' : 'th';
+        if (!table) {
+          const frame = el('div', 'table');
+          table = {body: el('table'), rule: n + 1};
+          frame.append(table.body); box.append(frame); list = null;
+        }
+        for (const c of cells(block)) { const cell = el(kind); inline(cell, c); row.append(cell); }
+        table.body.append(row);
+        continue;
+      }
+      table = null;
       const item = block.match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.+)/), head = block.match(/^#{1,4}\s+(.+)/);
       if (item) {
         const tag = item[1] ? 'UL' : 'OL';

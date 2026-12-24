@@ -28,7 +28,19 @@ struct EightIApp: App {
 }
 
 extension Node {
-    static let shared = Node()
+    static let shared = Node(vault: .account)
+}
+
+private func notify(_ id: String, _ title: String, _ text: String) {
+    let center = UNUserNotificationCenter.current()
+    center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
+        guard allowed else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = String(text.prefix(160))
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    }
 }
 
 @MainActor
@@ -40,23 +52,17 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         // Notifications need a bundle; `swift run` has none.
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
-            Node.shared.onWaiting = { task in
-                let center = UNUserNotificationCenter.current()
-                center.requestAuthorization(options: [.alert, .sound]) { allowed, _ in
-                    guard allowed else { return }
-                    let content = UNMutableNotificationContent()
-                    content.title = "有任务等你批准"
-                    content.body = String(task.body.prefix(160))
-                    content.sound = .default
-                    center.add(UNNotificationRequest(identifier: task.id, content: content, trigger: nil))
-                }
-            }
+            Node.shared.onWaiting = { notify($0.id, "有任务等你批准", $0.body) }
+            Node.shared.onPlanned = { notify($0.id, "计划等你批准", $0.goal) }
         }
         Node.shared.resume()
     }
 
-    // The person may come back from signing in to a CLI.
-    func applicationDidBecomeActive(_: Notification) { Node.shared.look() }
+    // The person may come back from signing in to a CLI or from a conversation in its app.
+    func applicationDidBecomeActive(_: Notification) {
+        Node.shared.look()
+        Node.shared.refresh()
+    }
 
     // The node keeps working from the menu bar after the window closes.
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { false }

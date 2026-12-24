@@ -217,7 +217,9 @@ export function mount(box, onPick) {
     });
     whole = bounds;
     if (focused) labels.querySelector(`[data-cell="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
-    draw();
+    // A covered window gets no frames, and new labels without one would all lie in the corner.
+    cancelAnimationFrame(frame);
+    paint(performance.now());
   }
 
   function path(curve, color, opacity, dash) {

@@ -5,8 +5,9 @@
 //! the 8i runtime holds the queue. Events go to stdout and commands come from stdin, one
 //! JSON object per line, so the Mac app and a terminal drive the same process.
 use crate::{
-    node_agents::{self, Agent, Outcome, Progress},
-    node_sessions,
+    node_agents::{self, Agent, Mode, Outcome, Progress},
+    node_cloud, node_sessions,
+    node_swarm::{Act, Member, Part, Slot, Step, Swarms},
 };
 use anyhow::{bail, ensure, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -33,7 +34,7 @@ const IDENTITY: &str = "https://api.re8ch.com/auth/v2/node";
 const RUNTIME: &str = "https://eighti.service.re8ch.com/v1/node";
 const REPLY_LIMIT: usize = 32768;
 
-fn emit(value: Value) {
+pub(crate) fn emit(value: Value) {
     let mut out = std::io::stdout().lock();
     // A closed pipe means that the app is gone; the stdin reader ends the process.
     let _ = writeln!(out, "{value}");
@@ -52,6 +53,10 @@ pub struct State {
     paired: bool,
     /// Last conversation for each agent and folder, so a follow-up keeps its context.
     sessions: BTreeMap<String, String>,
+    /// The name of this app at the sign-in service. It is not a secret. An older version
+    /// kept one under `cloudClient` that was not registered for a lasting sign-in.
+    #[serde(rename = "cloudApp")]
+    cloud_client: Option<String>,
 }
 
 /// The state file holds the private key, so only this user may read it.
@@ -139,7 +144,7 @@ pub struct Api {
     token: Mutex<Option<Token>>,
 }
 
-fn endpoint(name: &str, default: &str) -> Result<String> {
+pub(crate) fn endpoint(name: &str, default: &str) -> Result<String> {
     let value = std::env::var(name).unwrap_or_else(|_| default.into());
     let url = reqwest::Url::parse(&value)?;
     ensure!(
@@ -345,6 +350,17 @@ struct Task {
     /// An AI client sent it, so ask here even when Hive tasks run directly.
     #[serde(default)]
     confirm: bool,
+    /// The person typed it in the app on this computer. Hive never hears of it.
+    #[serde(skip)]
+    here: bool,
+    /// The conversation that it goes on with, and the folder of that conversation.
+    #[serde(skip)]
+    session: Option<String>,
+    #[serde(skip)]
+    folder: Option<PathBuf>,
+    /// The coordinated run that it is part of. The window shows that run, not this task.
+    #[serde(skip)]
+    slot: Option<Slot>,
 }
 
 #[derive(Deserialize)]
@@ -354,7 +370,7 @@ struct Task {
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-enum Command {
+pub(crate) enum Command {
     Approve {
         task_ref: String,
     },
@@ -381,8 +397,59 @@ enum Command {
         agent: String,
         id: String,
     },
+    /// Run a task that the person typed on this computer. Typing it is the approval.
+    /// With a session it goes on with that conversation, in its folder.
+    Ask {
+        agent: String,
+        body: String,
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        session: Option<String>,
+        #[serde(default)]
+        folder: Option<PathBuf>,
+    },
+    /// Let a lead agent split a goal into steps. Nothing runs before `swarmRun`.
+    SwarmPlan {
+        id: String,
+        goal: String,
+        lead: String,
+        members: Vec<Member>,
+    },
+    /// Run an approved plan, or go on with one that ended early.
+    SwarmRun {
+        id: String,
+        #[serde(default)]
+        steps: Option<Vec<Step>>,
+    },
+    SwarmStop {
+        id: String,
+    },
+    SwarmForget {
+        id: String,
+    },
+    /// Talk to the agents in the cloud as the signed-in person.
+    CloudSignIn,
+    CloudSignOut,
+    /// The app can keep a sign-in, and this is the one it kept.
+    CloudRestore {
+        secret: String,
+    },
+    CloudOpen {
+        to: String,
+    },
+    CloudSend {
+        to: String,
+        body: String,
+    },
+    CloudRetry {
+        id: String,
+    },
+    CloudDrop {
+        id: String,
+    },
 }
-enum Event {
+pub(crate) enum Event {
     Command(Command),
     InputClosed,
     Synced(Result<Value, Refusal>),
@@ -391,15 +458,27 @@ enum Event {
     Progress(String, Progress),
     /// The report for this task is settled, so the slot is free.
     Closed(String, Result<(), Refusal>, Option<Outcome>),
+    /// The sign-in service knows this app under a new name.
+    Client(String),
+    /// News about a hosted step of a coordinated run.
+    Hosted {
+        key: String,
+        state: String,
+        reply: String,
+        task: Option<String>,
+    },
 }
 
 fn show(task: &Task, state: &str, reply: &str) {
-    show_session(task, state, reply, None);
+    show_session(task, state, reply, task.session.as_deref());
 }
 /// The conversation id stays on this computer. The app uses it to open the desktop app.
 fn show_session(task: &Task, state: &str, reply: &str, session: Option<&str>) {
+    if task.slot.is_some() {
+        return;
+    }
     emit(
-        json!({"event":"task","taskRef":task.task_ref,"agent":task.agent,"body":task.body,"state":state,"reply":reply,"session":session}),
+        json!({"event":"task","taskRef":task.task_ref,"agent":task.agent,"body":task.body,"state":state,"reply":reply,"session":session,"folder":task.folder,"here":task.here}),
     );
 }
 fn show_agents(agents: &[Agent]) {
@@ -459,8 +538,12 @@ pub struct Options {
     pub attached: bool,
 }
 
+/// More CLIs at once would only slow each other down.
+const AT_ONCE: usize = 4;
 struct Running {
     task: Task,
+    /// Runs that share a name here must not overlap.
+    lanes: Vec<String>,
     stop: watch::Sender<bool>,
 }
 struct Node {
@@ -472,18 +555,25 @@ struct Node {
     events: mpsc::UnboundedSender<Event>,
     waiting: BTreeMap<String, Task>,
     approved: VecDeque<Task>,
-    running: Option<Running>,
+    running: Vec<Running>,
     /// Tasks whose final report is still on its way.
     closing: BTreeMap<String, Task>,
+    cloud: mpsc::UnboundedSender<node_cloud::Ask>,
+    swarms: Swarms,
+    /// The owner's hosted agents and other computers, as last seen.
+    around: Value,
 }
 
 impl Node {
+    /// Tasks from Hive that this process still has.
     fn held(&self) -> Vec<&str> {
         self.waiting
-            .keys()
-            .chain(self.approved.iter().map(|t| &t.task_ref))
-            .chain(self.running.iter().map(|r| &r.task.task_ref))
-            .chain(self.closing.keys())
+            .values()
+            .chain(&self.approved)
+            .chain(self.running.iter().map(|r| &r.task))
+            .chain(self.closing.values())
+            .filter(|t| !t.here)
+            .map(|t| &t.task_ref)
             .map(String::as_str)
             .collect()
     }
@@ -513,6 +603,13 @@ impl Node {
     /// Close a task that never ran, or whose run was lost.
     fn close(&mut self, task: Task, state: &'static str) {
         show(&task, state, "");
+        if let Some(slot) = &task.slot {
+            let acts = self.swarms.done(slot, state, "这台电脑上找不到这个 CLI。");
+            return self.act(acts);
+        }
+        if task.here {
+            return;
+        }
         let (api, events) = (self.api.clone(), self.events.clone());
         let id = task.task_ref.clone();
         self.closing.insert(id.clone(), task);
@@ -539,7 +636,7 @@ impl Node {
         }
     }
     fn drop_cancelled(&mut self, id: &str) {
-        if let Some(run) = self.running.as_ref().filter(|r| r.task.task_ref == id) {
+        if let Some(run) = self.running.iter().find(|r| r.task.task_ref == id) {
             let _ = run.stop.send(true);
             return;
         }
@@ -555,36 +652,75 @@ impl Node {
     fn session_key(&self, agent: &str) -> String {
         format!("{agent}|{}", self.options.folder.display())
     }
+    /// Tasks from Hive share a folder and a conversation, so they run one after another.
+    fn lanes(&self, task: &Task, session: Option<&String>) -> Vec<String> {
+        let hive = (!task.here).then(|| "hive".to_string());
+        let talk = session.map(|s| format!("{}|{s}", task.agent));
+        hive.into_iter().chain(talk).collect()
+    }
     fn start_next(&mut self) {
-        if self.running.is_some() {
-            return;
+        let mut i = 0;
+        while i < self.approved.len() && self.running.len() < AT_ONCE {
+            let task = &self.approved[i];
+            let session = if task.here {
+                task.session.clone()
+            } else {
+                let key = self.session_key(&task.agent);
+                self.state.sessions.get(&key).cloned()
+            };
+            let lanes = self.lanes(task, session.as_ref());
+            // Look at the queue before this one too, so that nobody is overtaken in a lane.
+            let earlier = self.approved.iter().take(i).any(|t| {
+                let key = self.session_key(&t.agent);
+                let held = t.session.as_ref().or(self.state.sessions.get(&key));
+                self.lanes(t, held.filter(|_| t.session.is_some() || !t.here))
+                    .iter()
+                    .any(|l| lanes.contains(l))
+            });
+            let taken = |r: &Running| r.lanes.iter().any(|l| lanes.contains(l));
+            if earlier || self.running.iter().any(taken) {
+                i += 1;
+                continue;
+            }
+            let mut task = self.approved.remove(i).expect("checked above");
+            task.session = session;
+            self.start(task, lanes);
         }
-        let Some(task) = self.approved.pop_front() else {
-            return;
-        };
+    }
+    fn start(&mut self, task: Task, lanes: Vec<String>) {
         let Some(agent) = self.agents.iter().find(|a| a.id == task.agent).cloned() else {
             return self.close(task, "failed");
         };
         let (stop, stopped) = watch::channel(false);
-        let session = self
-            .state
-            .sessions
-            .get(&self.session_key(&task.agent))
-            .cloned();
+        let session = task.session.clone();
+        let mode = match &task.slot {
+            Some(s) if !matches!(s.part, Part::Step(_)) => Mode::Think,
+            _ => Mode::Work,
+        };
         let (api, events, folder) = (
             self.api.clone(),
             self.events.clone(),
-            self.options.folder.clone(),
+            task.folder
+                .clone()
+                .unwrap_or_else(|| self.options.folder.clone()),
         );
         show(&task, "working", "");
-        self.running = Some(Running {
+        if let Some(slot) = &task.slot {
+            self.swarms.working(slot);
+        }
+        self.running.push(Running {
             task: task.clone(),
+            lanes,
             stop,
         });
         tokio::spawn(async move {
-            let id = task.task_ref.clone();
+            let (id, here) = (task.task_ref.clone(), task.here);
             // The server records the start first. If it refuses, nothing runs.
-            let begun = api.report(json!({"taskRef":id,"state":"working"})).await;
+            let begun = if here {
+                Ok(())
+            } else {
+                api.report(json!({"taskRef":id,"state":"working"})).await
+            };
             if begun.is_err() || *stopped.borrow() {
                 let _ = events.send(Event::Closed(id, begun, None));
                 return;
@@ -600,8 +736,10 @@ impl Node {
                         let body = json!({"taskRef":id,"state":"working","reply":clip(&p.reply),"steps":p.steps});
                         let _ = events.send(Event::Progress(id.clone(), p));
                         // The final report carries everything, so a lost update is harmless.
-                        let _ = api.runtime("report", &body).await;
-                        sleep(Duration::from_secs(2)).await;
+                        if !here {
+                            let _ = api.runtime("report", &body).await;
+                        }
+                        sleep(Duration::from_secs(if here { 1 } else { 2 })).await;
                     }
                 })
             };
@@ -610,14 +748,18 @@ impl Node {
                 &folder,
                 session.as_deref(),
                 &task.body,
+                mode,
                 progress,
                 stopped,
             )
             .await;
             relay.abort();
-            let done = api
-                .report(json!({"taskRef":id,"state":outcome.state,"reply":clip(&outcome.reply),"steps":outcome.steps}))
-                .await;
+            let done = if here {
+                Ok(())
+            } else {
+                api.report(json!({"taskRef":id,"state":outcome.state,"reply":clip(&outcome.reply),"steps":outcome.steps}))
+                    .await
+            };
             let _ = events.send(Event::Closed(id, done, Some(outcome)));
         });
     }
@@ -635,10 +777,12 @@ impl Node {
                 }
             }
             Command::Stop { task_ref } => {
-                if let Some(run) = &self.running {
-                    if run.task.task_ref == task_ref {
-                        let _ = run.stop.send(true);
-                    }
+                for run in self.running.iter().filter(|r| r.task.task_ref == task_ref) {
+                    let _ = run.stop.send(true);
+                }
+                let queued = |t: &Task| t.here && t.task_ref == task_ref;
+                if self.approved.iter().any(queued) {
+                    self.drop_cancelled(&task_ref);
                 }
             }
             Command::Auto { value } => self.options.auto = value,
@@ -651,20 +795,152 @@ impl Node {
             Command::Look => {}
             Command::Sessions { agent } => show_sessions(&self.agents, agent, None),
             Command::Session { agent, id } => show_sessions(&self.agents, agent, Some(id)),
+            Command::Ask {
+                agent,
+                body,
+                id,
+                session,
+                folder,
+            } => {
+                let id = id.filter(|id| node_sessions::is_id(id));
+                let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                let mut task = Task {
+                    task_ref: format!("here-{id}"),
+                    agent,
+                    body,
+                    state: "approved".into(),
+                    confirm: false,
+                    here: true,
+                    session,
+                    folder: None,
+                    slot: None,
+                };
+                // A conversation belongs to its folder, which can be gone or too wide.
+                let checked = match &task.session {
+                    Some(s) if !node_sessions::is_id(s) => Err(anyhow::anyhow!("invalid session")),
+                    Some(_) => folder
+                        .context("no folder")
+                        .and_then(|f| check_folder(&f))
+                        .map(Some),
+                    None => Ok(None),
+                };
+                match checked {
+                    Ok(folder) => task.folder = folder,
+                    Err(_) => {
+                        let why = "这个对话的文件夹已经不在，或者是整个个人文件夹，不能从这里接着运行。请在它自己的应用里继续。";
+                        show(&task, "failed", why);
+                        return Ok(());
+                    }
+                }
+                show(&task, "approved", "");
+                self.approved.push_back(task);
+            }
+            Command::SwarmPlan {
+                id,
+                goal,
+                lead,
+                members,
+            } => {
+                let known = |m: &Member| match m.id.strip_prefix(crate::node_swarm::HOSTED) {
+                    Some(name) => self.hosts(name),
+                    None => self.agents.iter().any(|a| a.id == m.id),
+                };
+                // Only these two can promise a run that changes nothing.
+                let able = ["codex", "claude"].contains(&lead.as_str());
+                if able && node_sessions::is_id(&id) && members.iter().all(known) {
+                    let folder = self.options.folder.clone();
+                    let acts = self.swarms.plan(id, goal, lead, members, folder);
+                    self.act(acts);
+                }
+            }
+            Command::SwarmRun { id, steps } => {
+                let acts = self.swarms.run(&id, steps);
+                self.act(acts);
+            }
+            Command::SwarmStop { id } => {
+                let keys = self.swarms.stop(&id);
+                self.cloud(node_cloud::Ask::Leave(keys));
+                let part = |t: &Task| t.slot.as_ref().is_some_and(|s| s.swarm == id);
+                self.approved.retain(|t| !part(t));
+                for run in self.running.iter().filter(|r| part(&r.task)) {
+                    let _ = run.stop.send(true);
+                }
+            }
+            Command::SwarmForget { id } => self.swarms.forget(&id),
+            Command::CloudSignIn => self.cloud(node_cloud::Ask::SignIn),
+            Command::CloudSignOut => self.cloud(node_cloud::Ask::SignOut),
+            Command::CloudRestore { secret } => self.cloud(node_cloud::Ask::Restore(secret)),
+            Command::CloudOpen { to } => self.cloud(node_cloud::Ask::Open(to)),
+            Command::CloudSend { to, body } => self.cloud(node_cloud::Ask::Send { to, body }),
+            Command::CloudRetry { id } => self.cloud(node_cloud::Ask::Retry(id)),
+            Command::CloudDrop { id } => self.cloud(node_cloud::Ask::Drop(id)),
         }
         Ok(())
     }
+    fn hosts(&self, agent: &str) -> bool {
+        let agents = self.around["agents"].as_array();
+        agents.is_some_and(|all| all.iter().any(|a| a["agentRef"] == agent))
+    }
+    /// Do what a coordinated run asks for next.
+    fn act(&mut self, acts: Vec<Act>) {
+        for act in acts {
+            match act {
+                Act::Local {
+                    slot,
+                    agent,
+                    prompt,
+                    folder,
+                } => self.approved.push_back(Task {
+                    task_ref: format!("here-{}", uuid::Uuid::new_v4()),
+                    agent,
+                    body: prompt,
+                    state: "approved".into(),
+                    confirm: false,
+                    here: true,
+                    session: None,
+                    folder: Some(folder),
+                    slot: Some(slot),
+                }),
+                Act::Hosted {
+                    key,
+                    to,
+                    body,
+                    task_ref,
+                } => self.cloud(node_cloud::Ask::Step {
+                    key,
+                    to,
+                    body,
+                    task_ref,
+                }),
+            }
+        }
+    }
+    fn cloud(&self, ask: node_cloud::Ask) {
+        // It lives as long as this process.
+        let _ = self.cloud.send(ask);
+    }
     fn closed(&mut self, id: String, done: Result<(), Refusal>, outcome: Option<Outcome>) {
         self.closing.remove(&id);
-        if self.running.as_ref().is_none_or(|r| r.task.task_ref != id) {
+        let Some(at) = self.running.iter().position(|r| r.task.task_ref == id) else {
             return;
+        };
+        let task = self.running.remove(at).task;
+        if let Some(slot) = &task.slot {
+            let (state, reply) = match &outcome {
+                Some(o) if o.detail.is_empty() => (o.state, o.reply.as_str()),
+                Some(o) => (o.state, o.detail.as_str()),
+                None => ("interrupted", ""),
+            };
+            let acts = self.swarms.done(slot, state, reply);
+            return self.act(acts);
         }
-        let task = self.running.take().expect("checked above").task;
         let Some(outcome) = outcome else {
             return show(&task, "cancelled", "");
         };
+        // What the person types here does not change where the next Hive task goes on.
         let key = self.session_key(&task.agent);
         match &outcome.session {
+            _ if task.here => {}
             Some(session) => {
                 self.state.sessions.insert(key, session.clone());
             }
@@ -686,7 +962,12 @@ impl Node {
         } else {
             &outcome.detail
         };
-        show_session(&task, state, shown, outcome.session.as_deref());
+        show_session(
+            &task,
+            state,
+            shown,
+            outcome.session.as_deref().or(task.session.as_deref()),
+        );
     }
 }
 
@@ -718,6 +999,9 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
         }
         let _ = input.send(Event::InputClosed);
     });
+    let cloud = node_cloud::start(state.cloud_client.clone(), events.clone());
+    let swarms = Swarms::open(&store.dir);
+    swarms.show_all();
     let mut node = Node {
         api: Arc::new(Api::new(&state)?),
         store,
@@ -727,8 +1011,11 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
         events,
         waiting: BTreeMap::new(),
         approved: VecDeque::new(),
-        running: None,
+        running: vec![],
         closing: BTreeMap::new(),
+        cloud,
+        swarms,
+        around: Value::Null,
     };
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut shown = "connecting";
@@ -736,7 +1023,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
     node.sync(false, Duration::ZERO);
     let mut pause = 2;
     let mut checked = Instant::now();
-    let (mut looked, mut around) = (None::<Instant>, Value::Null);
+    let mut looked = None::<Instant>;
     loop {
         let event = tokio::select! {
             event = inbox.recv() => event.context("event channel closed")?,
@@ -746,23 +1033,42 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
         match event {
             Event::InputClosed if node.options.attached => break,
             Event::InputClosed => {}
-            Event::Command(Command::Look) if node.running.is_none() => {
+            Event::Command(Command::Look) if node.running.is_empty() => {
                 node.agents = node_agents::discover().await;
                 show_agents(&node.agents);
             }
             Event::Command(command) => node.command(command)?,
             Event::Progress(id, progress) => {
+                let run = node.running.iter().find(|r| r.task.task_ref == id);
+                if let Some(slot) = run.and_then(|r| r.task.slot.clone()) {
+                    let steps = progress.steps.len();
+                    node.swarms.progress(&slot, steps, &progress.reply);
+                    continue;
+                }
                 emit(
                     json!({"event":"progress","taskRef":id,"steps":progress.steps.len(),"reply":progress.reply}),
                 );
             }
             Event::Around(hive) => {
-                if hive.is_object() && hive != around {
+                if hive.is_object() && hive != node.around {
                     emit(json!({"event":"hive","hive":hive}));
-                    around = hive;
+                    node.around = hive;
                 }
             }
             Event::Closed(id, done, outcome) => node.closed(id, done, outcome),
+            Event::Client(id) => {
+                node.state.cloud_client = Some(id);
+                node.store.save(&node.state)?;
+            }
+            Event::Hosted {
+                key,
+                state,
+                reply,
+                task,
+            } => {
+                let acts = node.swarms.hosted(&key, &state, &reply, task);
+                node.act(acts);
+            }
             Event::Synced(Ok(work)) => {
                 pause = 2;
                 if shown != "online" {
@@ -778,7 +1084,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
                     node.receive(task);
                 }
                 // CLIs come, go and update while the app stays open.
-                if checked.elapsed() > Duration::from_secs(600) && node.running.is_none() {
+                if checked.elapsed() > Duration::from_secs(600) && node.running.is_empty() {
                     checked = Instant::now();
                     node.agents = node_agents::discover().await;
                     show_agents(&node.agents);
@@ -790,13 +1096,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
                 node.sync(true, Duration::ZERO);
             }
             Event::Synced(Err(Refusal::Gone)) => {
-                if let Some(run) = &node.running {
-                    let _ = run.stop.send(true);
-                    let _ = tokio::time::timeout(Duration::from_secs(8), async {
-                        while !matches!(inbox.recv().await, None | Some(Event::Closed(..))) {}
-                    })
-                    .await;
-                }
+                halt(&node.running, &mut inbox).await;
                 node.api.leave().await;
                 node.store.forget()?;
                 status("removed");
@@ -820,18 +1120,27 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
     }
     // Stop the CLI before leaving and try to say so. If that report is lost, the next
     // start reports the task as interrupted.
-    if let Some(run) = &node.running {
-        let _ = run.stop.send(true);
-        let _ = tokio::time::timeout(Duration::from_secs(8), async {
-            while !matches!(
-                inbox.recv().await,
-                None | Some(Event::Closed(_, _, Some(_)))
-            ) {}
-        })
-        .await;
-    }
+    halt(&node.running, &mut inbox).await;
     status("stopped");
     Ok(())
+}
+
+/// Stop every CLI and wait for its last word.
+async fn halt(running: &[Running], inbox: &mut mpsc::UnboundedReceiver<Event>) {
+    for run in running {
+        let _ = run.stop.send(true);
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(8), async {
+        let mut left = running.len();
+        while left > 0 {
+            match inbox.recv().await {
+                None => return,
+                Some(Event::Closed(..)) => left -= 1,
+                Some(_) => {}
+            }
+        }
+    })
+    .await;
 }
 
 fn home_dir() -> Result<PathBuf> {
