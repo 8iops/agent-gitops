@@ -28,6 +28,11 @@ spec:
             secretKeyRef:
               key: LITELLM_MASTER_KEY
               name: litellm-runtime
+        - name: LITELLM_SALT_KEY
+          valueFrom:
+            secretKeyRef:
+              key: LITELLM_SALT_KEY
+              name: litellm-salt
         - name: DATABASE_URL
           valueFrom:
             secretKeyRef:

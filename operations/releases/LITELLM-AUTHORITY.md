@@ -25,3 +25,8 @@ session probe through the public hostname.
 
 `agent-runtime-domain-llm-gateway` remains the exact owner of the LiteLLM
 Deployment. Tenant consumers have no delivery authority over the gateway or its credentials.
+
+LiteLLM encrypts the credentials in its database with `LITELLM_SALT_KEY` from the
+write-only `litellm-salt` Secret. The Secret must exist before the release.
+Changing it makes the stored credentials unreadable unless they are re-encrypted
+in the same step, so it is not part of scheduled rotation.
