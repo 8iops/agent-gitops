@@ -4,7 +4,10 @@
 //! The process opens outbound HTTPS only. Identity pairs the node and issues its token;
 //! the 8i runtime holds the queue. Events go to stdout and commands come from stdin, one
 //! JSON object per line, so the Mac app and a terminal drive the same process.
-use crate::node_agents::{self, Agent, Outcome, Progress};
+use crate::{
+    node_agents::{self, Agent, Outcome, Progress},
+    node_sessions,
+};
 use anyhow::{bail, ensure, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::{Client, StatusCode};
@@ -369,6 +372,15 @@ enum Command {
     },
     /// Look for CLIs again, for example after a sign-in.
     Look,
+    /// List the conversations that an agent app keeps on this computer.
+    Sessions {
+        agent: String,
+    },
+    /// Read one of them.
+    Session {
+        agent: String,
+        id: String,
+    },
 }
 enum Event {
     Command(Command),
@@ -396,6 +408,40 @@ fn show_agents(agents: &[Agent]) {
         .map(|a| json!({"id":a.id,"version":a.version,"path":a.path,"signedIn":a.signed_in}))
         .collect();
     emit(json!({"event":"agents","agents":agents}));
+    let stores = user_home().map(|h| node_sessions::stores(&h));
+    emit(json!({"event":"stores","stores":stores.unwrap_or_default()}));
+}
+fn user_home() -> Result<PathBuf> {
+    Ok(PathBuf::from(
+        std::env::var_os("HOME").context("HOME is not set")?,
+    ))
+}
+/// Local conversations go to the app on this computer and nowhere else.
+fn show_sessions(agents: &[Agent], agent: String, id: Option<String>) {
+    let codex = agents.iter().find(|a| a.id == "codex").cloned();
+    tokio::spawn(async move {
+        let mut event = json!({"event":"sessions","agent":agent});
+        let found = async {
+            let home = user_home()?;
+            Ok::<_, anyhow::Error>(match &id {
+                None => json!(node_sessions::list(&agent, home, codex.as_ref()).await?),
+                Some(id) => json!(node_sessions::read(&agent, id, home, codex.as_ref()).await?),
+            })
+        };
+        let found = found.await;
+        if let Err(e) = &found {
+            event["message"] = json!(e.to_string());
+        }
+        match id {
+            None => event["sessions"] = found.unwrap_or_else(|_| json!([])),
+            Some(id) => {
+                event["event"] = json!("session");
+                event["id"] = json!(id);
+                event["messages"] = found.unwrap_or_else(|_| json!([]));
+            }
+        }
+        emit(event);
+    });
 }
 fn clip(text: &str) -> String {
     let text = text.replace('\0', "");
@@ -603,6 +649,8 @@ impl Node {
             }
             // Handled in the event loop, which can wait for the CLIs.
             Command::Look => {}
+            Command::Sessions { agent } => show_sessions(&self.agents, agent, None),
+            Command::Session { agent, id } => show_sessions(&self.agents, agent, Some(id)),
         }
         Ok(())
     }
@@ -787,7 +835,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
 }
 
 fn home_dir() -> Result<PathBuf> {
-    let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
+    let home = user_home()?;
     Ok(if cfg!(target_os = "macos") {
         home.join("Library/Application Support/8i")
     } else {

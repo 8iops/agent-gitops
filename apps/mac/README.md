@@ -13,6 +13,11 @@ A finished Codex or Claude task can be opened in the vendor's desktop app.
 The window also shows the hosted agents and other computers that the owner has in Hive.
 It gets names, times and task counts for them. Their conversations open in Hive.
 
+It also lists the conversations that the Codex, Claude, Antigravity and Grok Build apps
+keep on this Mac. `cli/8i/src/node_sessions.rs` reads them: Codex through `codex
+app-server`, the others with the `franken-agent-detection` library. The text goes to this
+window only. It is never uploaded, and nothing is written to the folders of those apps.
+
 The window shows `Page/` in a web view. The comb, the stylesheet and the reply view come
 from `runtime/8i/cmd/8i/hive`, so a change there reaches both the hosted page and the
 next build of the app. The page loads nothing from the network. It can only ask for the

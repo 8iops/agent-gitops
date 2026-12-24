@@ -5,8 +5,12 @@ import AppKit
 enum Desktop {
     /// Nil when the desktop app is missing or cannot open one conversation.
     static func opener(for task: NodeTask, agents: [LocalAgent]) -> (() -> Void)? {
-        guard let session = task.session, isIdentifier(session) else { return nil }
-        switch task.agent {
+        task.session.flatMap { opener(session: $0, of: task.agent, folder: task.folder, agents: agents) }
+    }
+
+    static func opener(session: String, of agent: String, folder: String, agents: [LocalAgent]) -> (() -> Void)? {
+        guard isIdentifier(session) else { return nil }
+        switch agent {
         case "codex":
             guard let url = URL(string: "codex://threads/\(session)"),
                   NSWorkspace.shared.urlForApplication(toOpen: url) != nil else { return nil }
@@ -16,7 +20,7 @@ enum Desktop {
                   NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop") != nil
             else { return nil }
             // Claude Code finds a conversation only from the folder it ran in.
-            return { terminal([claude.path, "--desktop", "--resume", session], folder: task.folder) }
+            return { terminal([claude.path, "--desktop", "--resume", session], folder: folder) }
         default: return nil
         }
     }

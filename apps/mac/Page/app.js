@@ -8,10 +8,12 @@ addEventListener('unhandledrejection', e => tell({do: 'failed', text: String(e.r
 
 const results = {completed: '已处理', failed: '未完成', declined: '你已拒绝，没有运行', interrupted: '已中断，不会自动重跑', cancelled: '已在 Hive 中取消'};
 let portraits = {};
-let app = null, chosen = '', asked = new Set(), comb = null, loading = false, flat = false;
+let app = null, chosen = '', view = 'tasks', asked = new Set(), comb = null, loading = false, flat = false;
 
 const tasksOf = id => app.tasks.filter(t => t.agent === id);
 const open = t => !(t.state in results);
+// An app can keep conversations here without a CLI that 8i could run.
+const locals = () => [...app.agents, ...app.stores.filter(id => !app.agents.some(a => a.id === id)).map(id => ({id, only: true}))];
 // Hosted agents and the person's other computers, as Hive shows them. They run elsewhere,
 // so this window shows their state and opens Hive for the rest.
 const FRESH = 600000;
@@ -26,6 +28,7 @@ const remote = () => [
 ];
 const agentName = id => localAgents[id] || id;
 function status(a) {
+  if (a.only) return ['on', '可查看会话'];
   if (app.phase !== 'online') return ['', app.title];
   const tasks = tasksOf(a.id);
   if (tasks.some(t => t.state === 'waiting')) return ['work', '等你批准'];
@@ -41,8 +44,8 @@ function show(state) {
   // A new task opens its own agent, but never replaces a conversation being read.
   const waiting = app.tasks.filter(t => t.state === 'waiting'), fresh = waiting.find(t => !asked.has(t.id));
   asked = new Set(waiting.map(t => t.id));
-  if (fresh && !chosen) chosen = fresh.agent;
-  if (joining || !app.agents.some(a => a.id === chosen) && !tasksOf(chosen).length && !remote().some(r => r.ref === chosen)) chosen = '';
+  if (fresh && !chosen) { chosen = fresh.agent; view = 'tasks'; }
+  if (joining || !locals().some(a => a.id === chosen) && !tasksOf(chosen).length && !remote().some(r => r.ref === chosen)) chosen = '';
 
   $('join').hidden = !joining;
   $('work').hidden = joining;
@@ -81,7 +84,7 @@ function renderStage(waiting) {
   const elsewhere = waiting.filter(t => t.agent !== chosen);
   $('ask').hidden = !elsewhere.length;
   $('ask').textContent = elsewhere.length + ' 个任务等你批准 ›';
-  $('ask').onclick = () => choose(elsewhere[0].agent);
+  $('ask').onclick = () => choose(elsewhere[0].agent, 'tasks');
 }
 function renderSettings() {
   $('askEach').checked = app.ask;
@@ -91,20 +94,27 @@ function renderSettings() {
   $('pause').dataset.do = app.phase === 'paused' ? 'start' : 'pause';
 }
 
-function choose(id) { chosen = id; show(app); }
+function choose(id, wanted) {
+  chosen = id;
+  const a = app && locals().find(x => x.id === id);
+  view = wanted || (a?.only || a && !tasksOf(id).length && app.stores.includes(id) ? 'sessions' : 'tasks');
+  if (app.reading) tell({do: 'closeSession'});
+  if (a && view === 'sessions') tell({do: 'sessions', id});
+  show(app);
+}
 async function renderScene() {
   const box = $('scene');
-  if (!app.agents.length && !remote().length) {
+  if (!locals().length && !remote().length) {
     comb?.dispose(); comb = null;
     box.replaceChildren();
     if (app.phase === 'starting') explain(box, '正在连接', '8i 正在查找这台 Mac 上的 agent。');
     else explain(box, '没有找到 agent', '请先安装并登录 ChatGPT 或 Claude 桌面版，或者 Codex、Claude Code、Antigravity 的 CLI。');
     return;
   }
-  const cells = app.agents.map(a => {
+  const cells = locals().map(a => {
     const tasks = tasksOf(a.id), [state, stateLabel] = status(a);
     return {ref: a.id, name: agentName(a.id), face: agentMarks[a.id], state, stateLabel, memory: tasks.length, open: tasks.some(open),
-      linked: app.phase === 'online', local: true, pass: true, active: a.id === chosen};
+      linked: app.phase === 'online' && !a.only, local: true, pass: true, active: a.id === chosen};
   });
   // Without an agent of its own this Mac still has a place, so its owner sees what is missing.
   const groups = new Map(cells.length ? [['', {label: app.name, cells}]] : []);
@@ -157,16 +167,21 @@ function renderRemote(r) {
 }
 function renderThread() {
   const away = remote().find(r => r.ref === chosen);
-  $('fresh').hidden = $('dispatch').hidden = !!away;
+  $('fresh').hidden = $('dispatch').hidden = !!away || view === 'sessions';
+  $('tabs').hidden = !!away;
   if (away) { $('signIn').hidden = true; renderRemote(away); return; }
-  const a = app.agents.find(x => x.id === chosen) || {id: chosen}, [cls, label] = status(a);
+  const a = locals().find(x => x.id === chosen) || {id: chosen}, [cls, label] = status(a);
+  for (const b of document.querySelectorAll('[data-view]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.view === view));
+    b.hidden = b.dataset.view === 'tasks' ? !!a.only : !app.stores.includes(a.id);
+  }
   const title = el('div'), face = el(agentMarks[a.id] ? 'img' : 'span', 'face', agentMarks[a.id] ? '' : agentName(a.id)[0]);
   if (agentMarks[a.id]) { face.src = agentMarks[a.id]; face.alt = ''; }
   face.setAttribute('aria-hidden', 'true');
   title.append(el('h1', '', agentName(a.id)), el('small', '', a.version || ''));
   title.title = a.path || '';
   $('who').replaceChildren(face, title, el('span', 'state ' + cls, label));
-  $('signIn').hidden = a.signedIn !== false;
+  $('signIn').hidden = a.signedIn !== false || view === 'sessions';
   $('signIn').onclick = () => tell({do: 'signIn', id: a.id});
   $('fresh').onclick = () => {
     tell({do: 'fresh', id: a.id});
@@ -175,6 +190,7 @@ function renderThread() {
   };
   $('hint').textContent = app.ask ? '每个任务都会先在这里问你。' : '从 Hive 派来的任务会直接运行。Claude 插件派来的仍会先问你。';
 
+  if (view === 'sessions') { renderSessions(a.id); return; }
   const f = $('feed'), tasks = tasksOf(a.id), shown = JSON.stringify([chosen, tasks]);
   // Redrawing an unchanged thread would drop the reader's text selection.
   if (f.dataset.shown === shown) return;
@@ -184,6 +200,47 @@ function renderThread() {
   f.replaceChildren(...tasks.map(turn));
   if (!tasks.length) explain(f, '还没有任务', '在 Hive 中选择 ' + agentName(a.id) + ' · ' + app.name + '，给它派一个。');
   f.scrollTop = same && !bottom ? old : f.scrollHeight;
+}
+
+// Conversations of the app itself, read from this Mac for this window only.
+const when = ms => new Date(ms).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+function renderSessions(id) {
+  const f = $('feed'), kept = app.sessions[id], open = app.reading?.agent === id ? app.reading : null;
+  const shown = JSON.stringify([id, 'sessions', kept, open]);
+  if (f.dataset.shown === shown) return;
+  f.dataset.shown = shown;
+  f.dataset.agent = id;
+  if (open) {
+    const bar = el('div', 'sessionbar'), back = el('button', 'quiet', '‹ 会话');
+    back.onclick = () => tell({do: 'closeSession'});
+    bar.append(back, el('b', '', kept?.items.find(s => s.id === open.id)?.title || '未命名'));
+    if (app.readingOpens) {
+      const go = el('button', 'quiet', '在桌面版中打开');
+      go.onclick = () => tell({do: 'openSession'});
+      bar.append(go);
+    }
+    f.replaceChildren(bar);
+    if (!open.messages) explain(f, '正在读取', '');
+    else if (open.error || !open.messages.length) explain(f, '读不出这个会话', open.error || '里面没有可以显示的文字。');
+    else for (const m of open.messages) {
+      const box = el('section', 'turn');
+      box.append(m.role === 'user' ? el('div', 'bubble', m.text) : prose(m.text));
+      f.append(box);
+    }
+    f.scrollTop = f.scrollHeight;
+    return;
+  }
+  f.replaceChildren();
+  if (!kept) { explain(f, '正在读取', '8i 正在查看这台 Mac 上的会话。'); return; }
+  if (kept.error) { explain(f, '读不出会话列表', kept.error); return; }
+  if (!kept.items.length) { explain(f, '还没有会话', '这里显示 ' + agentName(id) + ' 在这台 Mac 上的会话。内容只在这个窗口里显示，不会上传。'); return; }
+  for (const s of kept.items) {
+    const b = el('button', 'session');
+    b.append(el('b', '', s.title || '未命名'), el('small', '', when(s.updated)), el('small', '', s.folder));
+    b.onclick = () => tell({do: 'session', id: s.id, text: id});
+    f.append(b);
+  }
+  f.scrollTop = 0;
 }
 
 function button(cls, text, message) {
@@ -229,6 +286,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-do]');
   if (b) tell({do: b.dataset.do});
 });
+document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => choose(chosen, b.dataset.view); });
 document.querySelectorAll('[data-zoom]').forEach(b => { b.onclick = () => comb?.zoom(Number(b.dataset.zoom)); });
 document.querySelectorAll('[data-theme-choice]').forEach(b => { b.onclick = () => tell({do: 'theme', text: b.dataset.themeChoice}); });
 $('setup').onsubmit = e => { e.preventDefault(); tell({do: 'start', text: $('name').value}); };

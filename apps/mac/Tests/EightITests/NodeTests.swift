@@ -78,6 +78,24 @@ final class NodeTests: XCTestCase {
         XCTAssertTrue(node.around.agents.isEmpty)
     }
 
+    func testALocalConversationOpensOnlyFromTheList() throws {
+        let node = node(), page = Page(node: node)
+        try feed(node, #"{"event":"stores","stores":["codex","grok"]}"#)
+        try feed(node, #"{"event":"sessions","agent":"grok","sessions":[{"id":"g-1","title":"Plan","folder":"/w","updated":5}]}"#)
+        page.act("session", id: "g-2", text: "grok")
+        XCTAssertNil(node.reading)
+        page.act("session", id: "g-1", text: "grok")
+        XCTAssertNil(page.state().reading?.messages, "still reading")
+        try feed(node, #"{"event":"session","agent":"grok","id":"g-0","messages":[{"role":"user","text":"late"}]}"#)
+        XCTAssertNil(node.reading?.messages)
+        try feed(node, #"{"event":"session","agent":"grok","id":"g-1","messages":[{"role":"user","text":"hi"}]}"#)
+        XCTAssertEqual(page.state().reading?.messages?.map(\.text), ["hi"])
+        try feed(node, #"{"event":"sessions","agent":"codex","sessions":[],"message":"no Codex program"}"#)
+        XCTAssertEqual(page.state().sessions["codex"]?.error, "no Codex program")
+        page.act("closeSession")
+        XCTAssertNil(node.reading)
+    }
+
     func testTheThemeFollowsTheSystemUntilThePersonChooses() {
         let node = node(), page = Page(node: node)
         XCTAssertEqual(page.state().theme, "auto")

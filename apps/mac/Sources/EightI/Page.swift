@@ -111,6 +111,10 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         let agents: [Agent]
         let tasks: [Task]
         let around: Around
+        let stores: [String]
+        let sessions: [String: SessionList]
+        let reading: OpenSession?
+        let readingOpens: Bool
     }
 
     func state() -> State {
@@ -128,7 +132,13 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
                 .init(id: $0.id, agent: $0.agent, body: $0.body, state: $0.state, reply: $0.reply, steps: $0.steps,
                       updated: $0.updated.timeIntervalSince1970 * 1000, openable: Desktop.opener(for: $0, agents: node.agents) != nil)
             },
-            around: node.around)
+            around: node.around, stores: node.stores, sessions: node.sessions, reading: node.reading,
+            readingOpens: sessionOpener() != nil)
+    }
+
+    private func sessionOpener() -> (() -> Void)? {
+        guard let open = node.reading, let kept = node.sessions[open.agent]?.items.first(where: { $0.id == open.id }) else { return nil }
+        return Desktop.opener(session: open.id, of: open.agent, folder: kept.folder, agents: node.agents)
     }
 
     private func show() {
@@ -171,6 +181,10 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         case "decline": if let task, task.state == "waiting" { node.decline(task) }
         case "stop": if let task, task.state == "working" { node.stop(task) }
         case "open": if let task { Desktop.opener(for: task, agents: node.agents)?() }
+        case "sessions": node.listSessions(of: id)
+        case "session": node.read(session: id, of: text)
+        case "closeSession": node.closeSession()
+        case "openSession": sessionOpener()?()
         case "signIn": if let agent { Desktop.signIn(agent) }
         case "fresh": if let agent { node.startFresh(agent) }
         case "copy":
