@@ -85,6 +85,9 @@ final class NodeTests: XCTestCase {
         try feed(node, #"{"event":"openUrl","url":"file:///etc/passwd"}"#)
         try feed(node, #"{"event":"openUrl","url":"https://example.com/authorize?x=1"}"#)
         XCTAssertEqual(opened, ["https://example.com/authorize?x=1"])
+        XCTAssertEqual(node.signInPage?.host, "example.com")
+        try feed(node, #"{"event":"cloud","state":"signedIn","message":""}"#)
+        XCTAssertNil(node.signInPage, "a used address is not offered again")
     }
 
     func testCloudMessagesAreShownUntilTheAccountSignsOut() throws {

@@ -191,6 +191,11 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         // Sending is the approval: the person typed it in this window.
         case "say": if let agent, !text.isEmpty { node.ask(agent, text) }
         case "cloudSignIn": node.cloudSignIn()
+        case "copySignIn":
+            if let page = node.signInPage {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(page.absoluteString, forType: .string)
+            }
         case "cloudSignOut": node.cloudSignOut()
         case "cloudOpen": node.cloudOpen(id)
         case "cloudSend": if !text.isEmpty { node.cloudSend(text, to: id) }

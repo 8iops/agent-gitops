@@ -184,6 +184,11 @@ function renderRemote(r) {
   const b = el('button', waiting ? 'quiet' : 'gold', waiting ? '重新打开登录页' : '在浏览器中登录');
   b.onclick = () => tell({do: 'cloudSignIn'});
   f.firstElementChild.append(b);
+  if (!waiting) return;
+  const copy = el('button', 'quiet', '复制登录链接');
+  copy.title = '在另一个浏览器里登录时用';
+  copy.onclick = () => { tell({do: 'copySignIn'}); copy.textContent = '已复制'; };
+  f.firstElementChild.append(' ', copy);
 }
 // Keep the reader's place when a conversation grows, and follow it at its end.
 function keepPlace(f, id) {

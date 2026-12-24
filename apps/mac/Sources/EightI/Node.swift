@@ -130,6 +130,8 @@ final class Node: ObservableObject {
     }
 
     var onWaiting: ((NodeTask) -> Void)?
+    /// Good for one sign-in, so that the person can use another browser for it.
+    private(set) var signInPage: URL?
     var openInBrowser: (URL) -> Void = { NSWorkspace.shared.open($0) }
     private let defaults: UserDefaults
     private var process: Process?
@@ -234,6 +236,7 @@ final class Node: ObservableObject {
     /// The sign-in lives in the node program and ends with it.
     private func forgetAccount() {
         account = CloudAccount()
+        signInPage = nil
         talks = [:]
     }
     func startFresh(_ agent: LocalAgent) { send(["do": "fresh", "agent": agent.id]) }
@@ -348,11 +351,15 @@ final class Node: ObservableObject {
         case "hive":
             if let hive = event.hive { around = hive }
         case "openUrl":
-            if let url = event.url.flatMap(URL.init(string:)), url.scheme == "https" { openInBrowser(url) }
+            if let url = event.url.flatMap(URL.init(string:)), url.scheme == "https" {
+                signInPage = url
+                openInBrowser(url)
+            }
         case "cloud":
             let returned = account.state == "waiting" && event.state == "signedIn"
             account = CloudAccount(state: event.state ?? "signedOut", message: event.message ?? "")
             if account.state == "signedOut" { talks = [:] }
+            if account.state != "waiting" { signInPage = nil }
             // The person is in the browser now. Bring them back to the conversation.
             if returned { NSApp?.activate(ignoringOtherApps: true) }
         case "cloudTasks":
