@@ -166,6 +166,41 @@ func TestPostgreSQLNodes(t *testing.T) {
 	node2, token2 := pair()
 	call("/v1/node/report", token2, M{"taskRef": ref, "state": "completed", "reply": "all green"}, false, 409)
 
+	// The computer sees its owner's hosted agents and other computers, without any text.
+	if _, err = db.Exec(`INSERT INTO eighti.inbox_routes(tenant,route_ref,recipient,thread_ref,expires_at,agent_ref,route_kind,label)
+ VALUES('nodes','direct:minerva','r1','',now()+interval '1 day','minerva','agent','Minerva'),('nodes','direct:hidden','r2','',now()+interval '1 day','hidden','agent','Hidden')`); err != nil {
+		t.Fatal(err)
+	}
+	for query, args := range map[string][]any{
+		`INSERT INTO eighti.inbox_grants(tenant,route_ref,sender,expires_at) VALUES('nodes','direct:minerva',$1,now()+interval '1 day'),('nodes','direct:hidden',$2,now()+interval '1 day')`: {neo, other},
+		`INSERT INTO eighti.hive_presence(tenant,route_ref) VALUES('nodes','direct:minerva')`:                                                                                                nil,
+	} {
+		if _, err = db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, sender := range []string{neo, neo, other} {
+		if _, err = db.Exec(`INSERT INTO eighti.inbox_messages(message_ref,tenant,sender,request_key,route_ref,recipient,thread_ref,body)
+ VALUES($1,'nodes',$2,$1,'direct:minerva','r1','','a private question')`, fmt.Sprint("hosted-", i), sender); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.Exec(`INSERT INTO eighti.hive_turns(message_ref,state,reply) VALUES('hosted-0','completed','a private answer'),('hosted-1','working','')`); err != nil {
+		t.Fatal(err)
+	}
+	around := call("/v1/node/hive", token, M{}, false, 200)
+	if text := fmt.Sprint(around); strings.Contains(text, "private") || strings.Contains(text, "Hidden") {
+		t.Fatal("the computer received more than names and counts: ", text)
+	}
+	hosted, others := around["agents"].([]any), around["nodes"].([]any)
+	if len(hosted) != 1 || len(others) != 1 || others[0].(M)["nodeRef"] != node2 {
+		t.Fatalf("hive for a node: %v", around)
+	}
+	if a := hosted[0].(M); a["name"] != "Minerva" || a["tasks"] != 2.0 || a["open"] != 1.0 || a["working"] != true || a["seenAt"] == nil {
+		t.Fatalf("hosted agent: %v", a)
+	}
+	call("/v1/node/hive", owner, M{}, false, 401)
+
 	// Cancelling reaches the computer, and the late result is refused.
 	call(hive+"node-send", owner, M{"nodeRef": node, "agent": "claude", "requestKey": "k2", "body": "long job"}, true, 200)
 	ref = poll(token, nil, false, 200)["tasks"].([]any)[0].(M)["taskRef"].(string)

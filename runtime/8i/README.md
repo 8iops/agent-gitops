@@ -306,6 +306,10 @@ Without it, no node route exists and Hive hides the feature.
   to run again. The computer reports it as interrupted.
 - Reports hold the reply, and the type, tool name, result and duration of each
   step. They hold no command line, path or output.
+- `/v1/node/hive` lets the computer show the hosted agents its owner may message and the
+  owner's other computers. It returns names, times and task counts. A CLI on that
+  computer could use the node key, so it returns no message or reply and opens no
+  dispatch.
 
 ## Plugin endpoint
 

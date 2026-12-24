@@ -56,6 +56,7 @@ async fn cloud() -> (Shared, String) {
             let (tasks, cancel) = (std::mem::take(&mut s.tasks), std::mem::take(&mut s.cancel));
             (StatusCode::OK, Json(json!({"result":{"tasks":tasks,"cancel":cancel}})))
         }))
+        .route("/run/hive", post(|| async { Json(json!({"result":{"agents":[{"agentRef":"minerva","name":"Minerva"}],"nodes":[]}})) }))
         .route("/run/report", post(|State(s): State<Shared>, Json(v): Json<Value>| async move {
             s.lock().unwrap().reports.push(v);
             Json(json!({"result":{"accepted":true}}))
@@ -225,6 +226,9 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
         .unwrap()
         .iter()
         .any(|a| a["id"] == "claude" && a["signedIn"] == true));
+
+    let around = app.until(json!({"event":"hive"})).await;
+    assert_eq!(around["hive"]["agents"][0]["name"], "Minerva");
 
     // Nothing runs before the person approves it here.
     cloud.lock().unwrap().tasks.extend([

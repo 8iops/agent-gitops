@@ -53,10 +53,10 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
     static let shared = Page(node: .shared)
     static let scheme = "eighti"
     private static let home = URL(string: "eighti://app/index.html")!
-    private static let policy = "default-src 'none'; script-src eighti://app; style-src eighti://app; img-src data:; base-uri 'none'; form-action 'none'"
+    private static let policy = "default-src 'none'; script-src eighti://app; style-src eighti://app; img-src data:; connect-src eighti://app; base-uri 'none'; form-action 'none'"
     nonisolated static let files = [
         "/index.html": "text/html", "/app.css": "text/css", "/app.js": "text/javascript",
-        "/hive/theme.js": "text/javascript", "/hive/style.css": "text/css", "/hive/marks.js": "text/javascript", "/hive/reply.js": "text/javascript", "/hive/comb.js": "text/javascript",
+        "/hive/theme.js": "text/javascript", "/hive/style.css": "text/css", "/hive/marks.js": "text/javascript", "/hive/reply.js": "text/javascript", "/hive/comb.js": "text/javascript", "/hive/portraits.json": "application/json",
         "/hive/three.module.min.js": "text/javascript", "/hive/three.core.min.js": "text/javascript",
     ]
 
@@ -110,6 +110,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         let ask, login: Bool
         let agents: [Agent]
         let tasks: [Task]
+        let around: Around
     }
 
     func state() -> State {
@@ -126,7 +127,8 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
             tasks: node.tasks.map {
                 .init(id: $0.id, agent: $0.agent, body: $0.body, state: $0.state, reply: $0.reply, steps: $0.steps,
                       updated: $0.updated.timeIntervalSince1970 * 1000, openable: Desktop.opener(for: $0, agents: node.agents) != nil)
-            })
+            },
+            around: node.around)
     }
 
     private func show() {
@@ -159,7 +161,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
             reported = ""
             show()
         case "failed": print("page failed: \(text)"); fflush(stdout)
-        case "hive": NSWorkspace.shared.open(node.hive)
+        case "hive": NSWorkspace.shared.open(address(of: id))
         case "start":
             if !text.isEmpty { node.name = text }
             node.start()
@@ -188,6 +190,15 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
             if confirm("断开这台 Mac？", "它会从 Hive 中移除，未结束的任务会取消。文件不受影响。", "断开") { node.leave() }
         default: break
         }
+    }
+
+    /// Hive's own address, with the conversation of an agent that the service listed.
+    func address(of id: String) -> URL {
+        let known = node.around.agents.contains { $0.agentRef == id }
+            || node.around.nodes.contains { computer in computer.agents.contains { "local:\(computer.nodeRef):\($0)" == id } }
+        guard known, var parts = URLComponents(url: node.hive, resolvingAgainstBaseURL: false) else { return node.hive }
+        parts.fragment = "thread/" + id
+        return parts.url ?? node.hive
     }
 
     private static func dialog(_ title: String, _ text: String, _ action: String) -> Bool {

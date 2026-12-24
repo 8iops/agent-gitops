@@ -22,6 +22,24 @@ struct NodeTask: Identifiable {
     var updated = Date()
 }
 
+/// What Hive shows around this Mac: hosted agents and the owner's other computers.
+/// The service sends names, times and counts only.
+struct Around: Codable, Equatable {
+    struct Agent: Codable, Equatable {
+        let agentRef, name: String
+        let seenAt: Double?
+        let tasks, open: Int
+        let working: Bool
+    }
+    struct Computer: Codable, Equatable {
+        let nodeRef, name: String
+        let agents: [String]
+        let online: Bool
+    }
+    var agents: [Agent] = []
+    var nodes: [Computer] = []
+}
+
 /// One line from `eighti node run`. Fields depend on the event.
 struct NodeEvent: Decodable {
     var event: String
@@ -36,6 +54,7 @@ struct NodeEvent: Decodable {
     var steps: Int?
     var session: String?
     var message: String?
+    var hive: Around?
 }
 
 /// Owns the bundled node program. The program holds the key, the queue and the rules;
@@ -50,6 +69,7 @@ final class Node: ObservableObject {
     @Published private(set) var phase = Phase.setup
     @Published private(set) var agents: [LocalAgent] = []
     @Published private(set) var tasks: [NodeTask] = []
+    @Published private(set) var around = Around()
     @Published private(set) var hive = URL(string: "https://eighti.service.re8ch.com/hive/")!
     @Published var folder: String { didSet { defaults.set(folder, forKey: "folder") } }
     @Published var name: String { didSet { defaults.set(name, forKey: "name") } }
@@ -127,6 +147,7 @@ final class Node: ObservableObject {
         endProcess()
         defaults.set(false, forKey: "configured")
         tasks = []
+        around = Around()
         phase = .setup
         let leaving = Process()
         leaving.executableURL = Self.program
@@ -237,6 +258,8 @@ final class Node: ObservableObject {
             phase = .starting
         case "agents":
             agents = event.agents ?? []
+        case "hive":
+            if let hive = event.hive { around = hive }
         case "status":
             switch event.state {
             case "online": phase = .online
@@ -245,6 +268,7 @@ final class Node: ObservableObject {
             case "removed":
                 defaults.set(false, forKey: "configured")
                 tasks = []
+                around = Around()
                 phase = .setup
             default: break
             }
