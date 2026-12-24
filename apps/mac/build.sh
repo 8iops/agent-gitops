@@ -4,7 +4,7 @@
 # SIGN_IDENTITY  "Developer ID Application: ..." in the keychain. Without it the app
 #                gets an ad hoc signature, which runs only on the Mac that allows it.
 # NOTARY_PROFILE Name of a keychain profile made with `xcrun notarytool store-credentials`.
-#                With it the disk image is notarized and stapled.
+#                With it the app and the disk image are notarized and stapled.
 set -euo pipefail
 cd "$(dirname "$0")"
 version=${VERSION:-0.1.0} build=${BUILD_NUMBER:-1} identity=${SIGN_IDENTITY:--}
@@ -36,6 +36,16 @@ codesign --force --options runtime $stamp --identifier fyi.8i.mac.node --sign "$
 codesign --force --options runtime $stamp --sign "$identity" "$app"
 codesign --verify --strict --deep "$app"
 
+notarize() { xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait --timeout 20m; }
+# The app gets its own ticket, so that a copy opens the first time without a network.
+if [ -n "${NOTARY_PROFILE:-}" ]; then
+  ditto -c -k --keepParent "$app" dist/app.zip
+  notarize dist/app.zip
+  rm dist/app.zip
+  xcrun stapler staple "$app"
+  xcrun stapler validate "$app"
+fi
+
 mkdir dist/image
 cp -R "$app" dist/image/
 ln -s /Applications dist/image/Applications
@@ -44,7 +54,7 @@ hdiutil create -quiet -volname 8i -srcfolder dist/image -format UDZO "$image"
 rm -r dist/image
 if [ "$identity" != - ]; then codesign --force $stamp --sign "$identity" "$image"; fi
 if [ -n "${NOTARY_PROFILE:-}" ]; then
-  xcrun notarytool submit "$image" --keychain-profile "$NOTARY_PROFILE" --wait --timeout 20m
+  notarize "$image"
   xcrun stapler staple "$image"
   xcrun stapler validate "$image"
   spctl --assess --type open --context context:primary-signature --verbose "$image"
