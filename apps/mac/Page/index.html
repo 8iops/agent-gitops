@@ -14,6 +14,14 @@
 </header>
 
 <main id="hive">
+ <nav id="side" hidden aria-label="对话">
+  <button id="newTalk"><span aria-hidden="true">＋</span>新对话</button>
+  <button id="newSwarm"><span aria-hidden="true">⑂</span>协调多个 agent</button>
+  <button id="home"><span aria-hidden="true">⬡</span>蜂巢</button>
+  <input id="search" type="search" placeholder="搜索对话" aria-label="搜索对话" autocomplete="off" spellcheck="false">
+  <div class="choice" role="group" aria-label="来源"><button data-from="">全部</button><button data-from="cloud">云端</button><button data-from="local">本机</button></div>
+  <div id="talks"></div>
+ </nav>
  <section class="stage" id="join" hidden aria-label="连接这台 Mac">
   <form class="card" id="setup">
    <h2>把这台 Mac 接入蜂巢</h2>
@@ -47,14 +55,14 @@
   </div>
  </section>
 
- <section id="panel" hidden aria-label="所选 agent">
+ <section id="panel" hidden aria-label="所选对话">
   <div class="threadhead">
    <div id="who"></div><span class="grow"></span>
-   <div class="tabs" id="tabs"><button data-view="tasks">对话</button><button data-view="sessions">本机会话</button></div>
    <button class="quiet" id="inHive" hidden>在 Hive 中打开 ↗</button>
-   <button class="gold" id="signIn" title="在“终端”中打开这个 CLI 自己的登录">登录</button>
-   <button class="quiet" id="fresh" title="下一个任务不再接着上一次的对话">开始新对话</button>
-   <button id="back" aria-label="关闭对话">×</button>
+   <button class="quiet" id="inApp" hidden>在桌面版中打开</button>
+   <button class="gold" id="signIn" title="在“终端”中打开这个 CLI 自己的登录" hidden>登录</button>
+   <button class="quiet" id="fresh" title="从 Hive 派来的下一个任务不再接着上一次的对话" hidden>Hive 任务另起对话</button>
+   <button id="back" aria-label="回到蜂巢">×</button>
   </div>
   <div class="threadbody"><div class="thread">
    <div id="feed"></div>

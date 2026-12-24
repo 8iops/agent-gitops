@@ -4,7 +4,6 @@ body{overflow:hidden;-webkit-user-select:none;user-select:none;cursor:default}
 #feed,#code,#reason{-webkit-user-select:text;user-select:text}
 #hive{height:calc(100vh - var(--chrome))}
 .composer[hidden]{display:none}.composer textarea{-webkit-user-select:text;user-select:text;font-family:inherit;color:inherit}
-@media(min-width:821px){#panel{width:clamp(400px,50vw,860px)}#hive:has(#panel:not([hidden])){--under:clamp(400px,50vw,860px)}}
 .card{margin:auto;width:min(460px,calc(100% - 32px));background:var(--glass);border:1px solid var(--glass-edge);box-shadow:var(--glass-light);border-radius:16px;padding:24px}
 .card h2{font-size:18px;font-weight:600;margin:0}.card p{color:var(--dim);font-size:13px;margin:10px 0}
 .card .warning{color:var(--accent)}.card>.gold{width:100%;margin-top:6px}
@@ -18,9 +17,31 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--gold)}
 #ask{margin:0 20px 6px;padding:10px 14px;text-align:left;background:color-mix(in srgb,var(--gold) 14%,transparent);border-color:color-mix(in srgb,var(--gold) 45%,transparent);color:var(--accent);font-size:13px}
 #settings h2{margin-bottom:8px}#settings label:last-child{padding-bottom:0}
 .choices{display:flex;align-items:center;gap:10px;margin:14px 0}.choices button{flex:none}.choices .quiet{color:var(--ink);font-size:13px;padding:7px 14px}
-.session{display:grid;grid-template-columns:1fr auto;gap:2px 14px;width:100%;max-width:740px;margin:0 auto 4px;padding:10px 12px;text-align:left}
-.session:hover{background:var(--glass-tile)}.session b,.session small:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.session b{font-weight:550}.session small:last-child{grid-column:1/-1}
-.sessionbar{display:flex;align-items:center;gap:10px;width:100%;max-width:740px;margin:0 auto 22px}.sessionbar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sessionbar button{flex:none}
 .detail{white-space:pre-wrap;overflow-wrap:anywhere}
 .threadhead button{white-space:nowrap;flex:none}.threadhead .gold{padding:5px 12px}
 @media(max-width:820px){header{flex-wrap:nowrap}.brand{font-size:19px}.brand b{display:inline}}
+/* The list of conversations beside the comb or the open one. */
+#side{display:flex;flex-direction:column;width:288px;flex:none;padding:10px 0 0;border-right:1px solid var(--line);min-height:0}
+#side>button{display:flex;align-items:center;gap:10px;margin:0 8px;padding:7px 10px;text-align:left;font-size:13.5px}#side>button span{width:18px;text-align:center;color:var(--dim)}
+#side>button:hover,.talk:hover{background:var(--glass-tile);color:inherit}#side>button[aria-pressed=true]{background:var(--raise);color:var(--ink)}
+#search{margin:8px 12px 6px;padding:7px 11px;font-size:13px;-webkit-user-select:text;user-select:text}
+#side>.choice{margin:0 12px 2px}#side>.choice button{padding:3px 10px;font-size:12.5px}
+#talks{flex:1;overflow-y:auto;min-height:0;padding:0 8px 14px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+#talks h2{font-size:12px;font-weight:500;color:var(--dim);margin:14px 10px 4px}
+.talk{display:flex;align-items:center;gap:10px;width:100%;padding:6px 10px;text-align:left}
+.talk[aria-current]{background:var(--press)}.talk .face{width:24px;height:24px;font-size:12px}
+.talk div{flex:1;min-width:0}.talk b,.talk small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.talk b{font-size:13px;font-weight:500;line-height:1.4}.talk small{font-size:11.5px;line-height:1.35}
+.talk time,.talk .state{flex:none;font-size:11.5px;color:var(--dim)}
+.note{color:var(--dim);font-size:12.5px;margin:10px}
+#hive #panel{flex:1;width:auto;min-width:0;margin:0;border:0;border-radius:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+#hive #scene{--under:0px}
+.empty:has(.picks){max-width:560px}.empty h3{font-size:12.5px;font-weight:500;margin:20px 0 6px}
+.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px;margin-top:14px;text-align:left}.empty h3+.picks{margin-top:0}
+.empty .pick{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;align-items:center;margin:0;padding:9px 11px;border-color:var(--edge);border-radius:12px;color:var(--ink);text-align:left}
+.pick .face{grid-row:span 2}.pick b{font-size:13px;font-weight:550}.pick :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pick[aria-pressed=true]{border-color:var(--accent);background:var(--glass-tile)}
+article.part{border:1px solid var(--edge);border-radius:12px;padding:10px 14px;margin:10px 0}
+.part header{height:auto;min-height:28px;padding:0;border:0;gap:9px}.part header .face{width:22px;height:22px;font-size:11px}.part header b{font-size:13.5px;font-weight:550;min-width:0}.part header small,.part header .state{white-space:nowrap}
+.part .note{margin:6px 0 0}.part textarea{margin-top:8px;padding:9px 11px;font:inherit;font-size:13.5px;line-height:1.55;color:inherit;background:var(--glass-tile);border-radius:8px;max-height:none;resize:vertical;-webkit-user-select:text;user-select:text}
+.part textarea:focus-visible{outline:2px solid var(--accent)}
+.part summary{cursor:pointer;color:var(--dim);font-size:13px;margin-top:6px;width:fit-content}.part details .prose{margin-top:8px}
+@media(max-width:820px){#side{width:220px}#hive .stage{display:flex}#hive #work[hidden]{display:none}button.talk,#side button{min-height:0}}

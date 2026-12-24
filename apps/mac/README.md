@@ -13,17 +13,28 @@ A finished Codex or Claude task can be opened in the vendor's desktop app.
 The window also shows the hosted agents and other computers that the owner has in Hive.
 It gets names, times and task counts for them with the node token.
 
-You can write to an agent in the window. A local one runs the message at once in the task
-folder. Typing it is the approval, and nothing about it goes to Hive. For a hosted agent
-you sign in with your own account in the browser (`cli/8i/src/node_cloud.rs`, OAuth with
-PKCE through the official Rust MCP SDK). It uses the same service as the 8i plugin for
-Claude. The tokens stay in memory, so a CLI on this Mac cannot read them from a file, and
-you sign in again after 8i restarts. Agents on your other computers open in Hive.
+The list on the left holds every conversation: hosted agents, conversations that the
+Codex, Claude, Antigravity and Grok Build apps keep on this Mac, and coordinated work.
+`cli/8i/src/node_sessions.rs` reads the local ones: Codex through `codex app-server`, the
+others with the `franken-agent-detection` library. The text goes to this window only. It
+is never uploaded, and 8i writes nothing to the folders of those apps itself.
 
-It also lists the conversations that the Codex, Claude, Antigravity and Grok Build apps
-keep on this Mac. `cli/8i/src/node_sessions.rs` reads them: Codex through `codex
-app-server`, the others with the `franken-agent-detection` library. The text goes to this
-window only. It is never uploaded, and nothing is written to the folders of those apps.
+You can write to an agent in the window. A local one runs the message at once. Typing it
+is the approval, and nothing about it goes to Hive. In an open Codex or Claude
+conversation it goes on with that conversation, in its folder. For a hosted agent you sign
+in with your own account in the browser (`cli/8i/src/node_cloud.rs`, OAuth with PKCE
+through the official Rust MCP SDK). It uses the same service as the 8i plugin for Claude.
+Agents on your other computers open in Hive.
+
+The sign-in is kept in the Keychain, but only in an app that is signed by a team: the
+Keychain then gives it to 8i alone. With an ad hoc signature it stays in memory, so you
+sign in again after 8i restarts.
+
+To coordinate several agents, write a goal and choose a lead and members
+(`cli/8i/src/node_swarm.rs`). The lead, a local agent, splits the goal without changing
+anything. You edit the plan and approve it. Steps that do not depend on each other then
+run at the same time, a later step gets the results it needs, and the lead writes the
+summary. A restart never runs a step again by itself.
 
 The window shows `Page/` in a web view. The comb, the stylesheet and the reply view come
 from `runtime/8i/cmd/8i/hive`, so a change there reaches both the hosted page and the
@@ -42,11 +53,15 @@ the pull request. GitHub Actions does not build the app.
 ## Release
 
 Build on a Mac that has a Developer ID Application certificate in its keychain
-(Xcode > Settings > Accounts > Manage Certificates). Store the notary credentials
-once. The command asks for them and keeps them in the keychain:
+(Xcode > Settings > Accounts > Manage Certificates; only the Account Holder can make one).
+8i is not sold in the Mac App Store: its sandbox would stop 8i from starting your CLIs.
+
+One App Store Connect team key (Users and Access > Integrations, role App Manager) serves
+both the notary service and the [`asc`](https://asccli.sh) command line tool. Keep the
+`.p8` file in `~/.appstoreconnect/private_keys`, readable only by you, and store it once:
 
 ```sh
-xcrun notarytool store-credentials 8i-notary
+xcrun notarytool store-credentials 8i-notary --key KEY.p8 --key-id KEY_ID --issuer ISSUER_ID
 ```
 
 Then, on a clean checkout of `main`:

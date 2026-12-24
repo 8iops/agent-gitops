@@ -9,10 +9,22 @@ addEventListener('unhandledrejection', e => tell({do: 'failed', text: String(e.r
 const results = {completed: '已处理', failed: '未完成', declined: '你已拒绝，没有运行', interrupted: '已中断，不会自动重跑', cancelled: '已在 Hive 中取消'};
 const cloudStates = {sending: '正在发送', unsent: '没有发出去', queued: '已排队，约 5 分钟内收取', received: '已收取，等待开始', deferred: '等待重试', working: '正在处理', completed: '已回复', failed: '未完成', declined: '已拒绝', interrupted: '已中断', cancelled: '已取消', expired: '已过期'};
 let portraits = {};
-let app = null, chosen = '', view = 'tasks', asked = new Set(), comb = null, opened = '', loading = false, flat = false;
+let app = null, comb = null, opened = '', loading = false, flat = false;
+// What is on screen. The first letter says what follows: `c:` a hosted agent, `n:` an agent
+// on another computer, `s:AGENT:ID` a conversation on this Mac, `t:` a task that has none
+// yet, `new:AGENT` an empty one, `w:` a coordinated run and `swarm` the form for a new run.
+// Empty is the comb.
+let chosen = null;
+const after = (text, mark) => text.startsWith(mark) ? text.slice(mark.length) : '';
 
 const tasksOf = id => app.tasks.filter(t => t.agent === id);
 const open = t => !(t.state in results);
+const runs = id => app.agents.find(a => a.id === id);
+const ready = () => ['online', 'offline', 'suspended'].includes(app.phase);
+const sessionOf = key => { const [, agent, id] = key.split(':'); return {agent, id}; };
+const keyOf = (agent, id) => 's:' + agent + ':' + id;
+const kept = (agent, id) => app.sessions[agent]?.items.find(s => s.id === id);
+const folderName = path => path.split('/').filter(Boolean).pop() || '';
 // An app can keep conversations here without a CLI that 8i could run.
 const locals = () => [...app.agents, ...app.stores.filter(id => !app.agents.some(a => a.id === id)).map(id => ({id, only: true}))];
 // Hosted agents and the person's other computers, as Hive shows them. They run elsewhere,
@@ -37,29 +49,39 @@ function status(a) {
   return a.signedIn === false ? ['late', '未登录'] : ['on', '可用'];
 }
 
+const hosted = () => remote().filter(r => !r.local);
+
 // The app calls this with its whole state after every change.
 function show(state) {
   const first = !app || app.phase !== state.phase;
   app = state;
+  if (chosen === null) chosen = app.opened;
   const joining = ['setup', 'expired', 'pairing'].includes(app.phase);
-  // A new task opens its own agent, but never replaces a conversation being read.
-  const waiting = app.tasks.filter(t => t.state === 'waiting'), fresh = waiting.find(t => !asked.has(t.id));
-  asked = new Set(waiting.map(t => t.id));
-  if (fresh && !chosen) { chosen = fresh.agent; view = 'tasks'; }
-  if (joining || !locals().some(a => a.id === chosen) && !tasksOf(chosen).length && !remote().some(r => r.ref === chosen)) chosen = '';
+  if (joining) chosen = '';
+  // A task that has a conversation by now is shown in it.
+  const task = app.tasks.find(t => 't:' + t.id === chosen);
+  if (task?.session) go(keyOf(task.agent, task.session));
+  // Around stays empty until the service answered, so only a filled one can miss an agent.
+  if (chosen.startsWith('c:') && app.around.agents.length && !hosted().some(r => 'c:' + r.ref === chosen)) go('');
+  if (chosen.startsWith('w:') && ready() && !swarm()) go('');
 
   // The node program follows one hosted conversation: the one on screen.
-  const follow = app.account.state === 'signedIn' && app.around.agents.some(a => a.agentRef === chosen) ? chosen : '';
+  const follow = app.account.state === 'signedIn' ? after(chosen, 'c:') : '';
   if (follow !== opened) { opened = follow; tell({do: 'cloudOpen', id: follow}); }
+  if (chosen.startsWith('s:')) {
+    const {agent, id} = sessionOf(chosen);
+    if (kept(agent, id) && (app.reading?.agent !== agent || app.reading.id !== id)) tell({do: 'session', id, text: agent});
+  }
 
   $('join').hidden = !joining;
-  $('work').hidden = joining;
+  $('side').hidden = joining;
+  $('work').hidden = joining || !!chosen;
   $('openSettings').hidden = joining;
   $('panel').hidden = !chosen;
   if (joining && $('settings').open) $('settings').close();
   for (const b of document.querySelectorAll('[data-do=folder]')) {
     b.textContent = app.folderLabel;
-    b.disabled = app.tasks.some(t => ['approved', 'working'].includes(t.state));
+    b.disabled = app.tasks.some(t => ['approved', 'working'].includes(t.state)) || app.swarms.some(moving);
     b.title = b.disabled ? '任务结束后才能更换' : app.folder;
   }
   if (joining) {
@@ -70,15 +92,97 @@ function show(state) {
     if (first) $('name').value = app.name;
     $('code').textContent = app.code;
     $('code').setAttribute('aria-label', [...app.code].join(' '));
-  } else {
-    renderStage(waiting);
-    renderSettings();
-    renderScene();
-    if (chosen) renderThread();
+    return;
   }
+  renderSide();
+  renderSettings();
+  if (chosen) renderThread();
+  else { renderStage(); renderScene(); }
+}
+// Change what is on screen and let the app remember it for the next start.
+function go(key) {
+  chosen = key;
+  const lasting = /^(s:|c:|w:)/.test(key) ? key : '';
+  if (lasting !== app.opened) tell({do: 'opened', text: lasting});
+  app.opened = lasting;
+}
+function choose(key) {
+  go(key);
+  if (!key.startsWith('s:') && app.reading) tell({do: 'closeSession'});
+  show(app);
+  if (!$('composer').hidden && matchMedia('(pointer:fine)').matches) $('body').focus();
 }
 
-function renderStage(waiting) {
+// ---- The list of every conversation ----
+
+let from = '';
+const day = 86400000;
+function items() {
+  const all = [];
+  const local = agent => ({agent, face: agentMarks[agent], where: agentName(agent), local: true});
+  const threads = new Map();
+  for (const agent of Object.keys(app.sessions)) for (const s of app.sessions[agent].items) {
+    threads.set(keyOf(agent, s.id), {...local(agent), key: keyOf(agent, s.id), title: sessionName(s), folder: s.folder, at: s.updated});
+  }
+  for (const t of app.tasks) {
+    const key = t.session ? keyOf(t.agent, t.session) : 't:' + t.id, known = threads.get(key);
+    const state = t.state === 'waiting' ? 'waiting' : open(t) ? 'work' : '';
+    // One that ended without a conversation stays only while the app runs.
+    const it = known || {...local(t.agent), key, title: t.body, folder: t.folder, at: 0};
+    it.at = Math.max(it.at, t.updated);
+    it.state = [it.state, state].includes('waiting') ? 'waiting' : it.state || state;
+    threads.set(key, it);
+  }
+  all.push(...threads.values());
+  for (const w of app.swarms) all.push({key: 'w:' + w.id, title: w.goal, where: '协调 · ' + w.members.map(m => m.name).join('、'), sign: '⑂', at: w.updated, local: true,
+    cloud: w.members.some(m => m.id.startsWith('cloud:')), state: w.state === 'planned' ? 'waiting' : moving(w) ? 'work' : ''});
+  for (const r of hosted()) all.push({key: 'c:' + r.ref, title: r.name, where: '云端 · ' + r.stateLabel, face: r.face, sign: r.name[0], pinned: true, cloud: true, state: r.open ? 'work' : ''});
+  return all;
+}
+function renderSide() {
+  for (const [id, key] of [['newTalk', 'new:'], ['newSwarm', 'swarm'], ['home', '']]) $(id).setAttribute('aria-pressed', String(key.length > 1 ? chosen.startsWith(key) : chosen === key));
+  document.querySelectorAll('[data-from]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.from === from)));
+  const words = $('search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const found = items().filter(i => !from || i[from]).filter(i => {
+    const text = (i.title + ' ' + i.where + ' ' + (i.folder || '')).toLowerCase();
+    return words.every(w => text.includes(w));
+  });
+  const today = new Date().setHours(0, 0, 0, 0);
+  const group = i => i.state === 'waiting' ? '等你批准' : i.pinned ? '云端 agent' : i.at >= today ? '今天' : i.at >= today - day ? '昨天' : i.at >= today - 7 * day ? '过去 7 天' : '更早';
+  const order = ['等你批准', '云端 agent', '今天', '昨天', '过去 7 天', '更早'];
+  found.sort((a, b) => order.indexOf(group(a)) - order.indexOf(group(b)) || (b.at || 0) - (a.at || 0) || a.title.localeCompare(b.title));
+  const errors = from === 'cloud' ? [] : Object.entries(app.sessions).filter(([, s]) => s.error).map(([id]) => agentName(id));
+  const reading = app.stores.some(id => !app.sessions[id]);
+  const box = $('talks'), shown = JSON.stringify([chosen, found, errors, reading, today]);
+  if (box.dataset.shown === shown) return;
+  box.dataset.shown = shown;
+  const place = box.scrollTop, focused = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  const rows = [];
+  let last = '';
+  for (const i of found) {
+    if (group(i) !== last) rows.push(el('h2', '', last = group(i)));
+    const b = el('button', 'talk'), face = el(i.face ? 'img' : 'span', 'face', i.face ? undefined : i.sign || '?'), words = el('div');
+    if (i.face) { face.src = i.face; face.alt = ''; }
+    const place = i.folder ? folderName(i.folder) : '';
+    words.append(el('b', '', i.title.split('\n')[0].slice(0, 120)), el('small', '', i.where + (place ? ' · ' + place : '')));
+    b.append(face, words);
+    if (i.state) b.append(el('span', 'state work', i.state === 'waiting' ? '待批准' : '进行中'));
+    else if (i.at) b.append(el('time', '', shortTime(i.at, today)));
+    b.dataset.key = i.key;
+    b.title = i.title.slice(0, 300) + (i.folder ? '\n' + i.folder : '');
+    if (i.key === chosen) b.setAttribute('aria-current', 'true');
+    b.onclick = () => choose(i.key);
+    rows.push(b);
+  }
+  if (!found.length) rows.push(el('p', 'note', reading ? '正在读取这台 Mac 上的会话。' : words.length ? '没有匹配的对话。' : '还没有对话。'));
+  if (errors.length) rows.push(el('p', 'note', '读不出这些应用的会话：' + errors.join('、')));
+  box.replaceChildren(...rows);
+  box.scrollTop = place;
+  if (focused) [...box.children].find(b => b.dataset.key === focused)?.focus();
+}
+const shortTime = (at, today) => new Date(at).toLocaleString('zh-CN', at >= today ? {hour: '2-digit', minute: '2-digit'} : {month: 'numeric', day: 'numeric'});
+
+function renderStage() {
   $('mac').textContent = app.name;
   $('phase').className = 'state ' + app.tone;
   $('phase').textContent = app.title;
@@ -86,13 +190,14 @@ function renderStage(waiting) {
   $('resume').textContent = app.phase === 'paused' ? '继续收取' : '立即重试';
   $('reason').hidden = !app.reason;
   $('reason').textContent = app.reason;
-  const elsewhere = waiting.filter(t => t.agent !== chosen);
+  const elsewhere = [...app.tasks.filter(t => t.state === 'waiting').map(t => 't:' + t.id), ...app.swarms.filter(w => w.state === 'planned').map(w => 'w:' + w.id)];
   $('ask').hidden = !elsewhere.length;
-  $('ask').textContent = elsewhere.length + ' 个任务等你批准 ›';
-  $('ask').onclick = () => choose(elsewhere[0].agent, 'tasks');
+  $('ask').textContent = elsewhere.length + ' 项等你批准 ›';
+  $('ask').onclick = () => choose(elsewhere[0]);
 }
 function renderSettings() {
-  $('account').textContent = {signedIn: '退出登录', waiting: '等浏览器中登录', signedOut: '登录'}[app.account.state];
+  $('account').textContent = {signedIn: '退出登录', waiting: '等浏览器中登录', restoring: '正在恢复登录', signedOut: '登录'}[app.account.state];
+  $('account').title = app.keeps ? '登录保存在这台 Mac 的钥匙串里' : '这个版本没有正式签名，登录只保留到退出 8i';
   $('account').onclick = () => tell({do: app.account.state === 'signedIn' ? 'cloudSignOut' : 'cloudSignIn'});
   $('askEach').checked = app.ask;
   $('login').checked = app.login;
@@ -101,13 +206,12 @@ function renderSettings() {
   $('pause').dataset.do = app.phase === 'paused' ? 'start' : 'pause';
 }
 
-function choose(id, wanted) {
-  chosen = id;
-  const a = app && locals().find(x => x.id === id);
-  view = wanted || (a?.only ? 'sessions' : 'tasks');
-  if (app.reading) tell({do: 'closeSession'});
-  if (a && view === 'sessions') tell({do: 'sessions', id});
-  show(app);
+// A cell of the comb leads to the conversation with that agent.
+function pick(ref) {
+  const r = remote().find(r => r.ref === ref);
+  if (r) choose((r.local ? 'n:' : 'c:') + ref);
+  else if (runs(ref)) choose('new:' + ref);
+  else { $('search').value = agentName(ref); from = 'local'; renderSide(); }
 }
 async function renderScene() {
   const box = $('scene');
@@ -121,7 +225,7 @@ async function renderScene() {
   const cells = locals().map(a => {
     const tasks = tasksOf(a.id), [state, stateLabel] = status(a);
     return {ref: a.id, name: agentName(a.id), face: agentMarks[a.id], state, stateLabel, memory: tasks.length, open: tasks.some(open),
-      linked: app.phase === 'online' && !a.only, local: true, pass: true, active: a.id === chosen};
+      linked: app.phase === 'online' && !a.only, local: true, pass: true, active: false};
   });
   // Without an agent of its own this Mac still has a place, so its owner sees what is missing.
   const groups = new Map(cells.length ? [['', {label: app.name, cells}]] : []);
@@ -129,7 +233,7 @@ async function renderScene() {
     const key = r.key || r.group;
     if (!groups.has(key)) groups.set(key, {label: r.group, cells: []});
     groups.get(key).cells.push({ref: r.ref, name: r.name, face: r.face, state: r.state, stateLabel: r.stateLabel, memory: r.memory, open: r.open > 0,
-      linked: r.state !== '', local: !!r.local, pass: true, active: r.ref === chosen});
+      linked: r.state !== '', local: !!r.local, pass: true, active: false});
   }
   if (flat) {
     const list = el('div', 'flat');
@@ -137,7 +241,7 @@ async function renderScene() {
       const b = el('button', '', c.name);
       b.setAttribute('aria-pressed', String(c.active));
       b.append(el('span', 'state ' + c.state, c.stateLabel));
-      b.onclick = () => choose(c.ref);
+      b.onclick = () => pick(c.ref);
       list.append(b);
     }
     box.replaceChildren(list);
@@ -147,18 +251,15 @@ async function renderScene() {
   if (loading) return;
   loading = true;
   // Without WebGL the same agents stay reachable as plain buttons.
-  try { comb = (await import('/hive/comb.js')).mount(box, choose); } catch (e) { flat = true; tell({do: 'failed', text: '3D: ' + e}); }
+  try { comb = (await import('/hive/comb.js')).mount(box, pick); } catch (e) { flat = true; tell({do: 'failed', text: '3D: ' + e}); }
   loading = false;
   if (!$('work').hidden) renderScene();
 }
 
 // An agent that runs elsewhere. A hosted one talks here, one on another computer in Hive.
 function renderRemote(r) {
-  const title = el('div'), face = el(r.face ? 'img' : 'span', 'face', r.face ? '' : r.name[0]), f = $('feed');
-  if (r.face) { face.src = r.face; face.alt = ''; }
-  title.append(el('h1', '', r.name), el('small', '', r.where));
-  title.title = '';
-  $('who').replaceChildren(face, title, el('span', 'state ' + r.state, r.stateLabel));
+  const f = $('feed');
+  heading(r.face, r.name, r.where, [r.state, r.stateLabel]);
   const account = app.account, talk = app.talks[r.ref], signedIn = account.state === 'signedIn';
   $('inHive').hidden = false;
   $('inHive').onclick = () => tell({do: 'hive', id: r.ref});
@@ -178,9 +279,10 @@ function renderRemote(r) {
   }
   f.replaceChildren();
   if (r.local) { explain(f, '在另一台电脑上', '给它派任务请在 Hive 中进行。'); return; }
+  if (account.state === 'restoring') { explain(f, '正在恢复登录', '网络恢复后会自动继续。'); return; }
   const waiting = account.state === 'waiting';
   explain(f, waiting ? '请在浏览器中完成登录' : '登录后就能在这里对话',
-    waiting ? '完成后会自动回到这里。' : [account.message, r.memory ? r.memory + ' 个任务，' + r.open + ' 个未完成' : '', seen, '用你在 Hive 中的账号登录。登录只保存在内存里，每次打开 8i 登录一次。'].filter(Boolean).join('。').replaceAll('。。', '。'));
+    waiting ? '完成后会自动回到这里。' : [account.message, r.memory ? r.memory + ' 个任务，' + r.open + ' 个未完成' : '', seen, '用你在 Hive 中的账号登录。' + (app.keeps ? '登录保存在这台 Mac 的钥匙串里，下次打开不用再登录。' : '这个版本没有正式签名，退出 8i 后要重新登录。')].filter(Boolean).join('。').replaceAll('。。', '。'));
   const b = el('button', waiting ? 'quiet' : 'gold', waiting ? '重新打开登录页' : '在浏览器中登录');
   b.onclick = () => tell({do: 'cloudSignIn'});
   f.firstElementChild.append(b);
@@ -212,18 +314,19 @@ function cloudTurn(m) {
   return box;
 }
 
-// One input for every agent. A draft stays with its agent, and new state never touches it.
+
+// One input for every conversation. A draft stays with it, and new state never touches it.
 const drafts = new Map();
 let writing = '';
 function keepDraft() { if (writing) drafts.set(writing, $('body').value); }
 function compose(on, name, hint, notice) {
   $('composer').hidden = !on;
-  $('notice').textContent = on ? notice : '';
+  $('notice').textContent = notice;
   if (!on || writing !== chosen) keepDraft();
   if (!on) { writing = ''; return; }
   $('hint').textContent = hint;
   $('hint').title = hint;
-  $('body').placeholder = '给 ' + name + ' 发消息';
+  $('body').placeholder = name;
   if (writing === chosen) return;
   writing = chosen;
   $('body').value = drafts.get(chosen) || '';
@@ -235,95 +338,266 @@ function growBody() {
   body.style.height = 'auto';
   body.style.height = Math.min(body.scrollHeight, 220) + 'px';
 }
+// The page of the app is not a secure context for WebKit, so `randomUUID` can be missing.
+const fresh = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
 function send() {
-  const text = $('body').value.trim(), hosted = app.around.agents.some(a => a.agentRef === chosen);
+  const text = $('body').value.trim(), to = after(chosen, 'c:'), id = fresh();
   if (!text || $('composer').hidden) return;
-  if (new TextEncoder().encode(text).length > 8192) { $('notice').textContent = '消息超过 8192 字节'; return; }
-  tell({do: hosted ? 'cloudSend' : 'say', id: chosen, text});
+  if (to && new TextEncoder().encode(text).length > 8192) { $('notice').textContent = '消息超过 8192 字节'; return; }
+  if (chosen === 'swarm' && !(picks.lead && picks.members.size)) { $('notice').textContent = '请先选一个主持的 agent 和至少一个成员'; return; }
   $('body').value = '';
   drafts.delete(chosen);
-  $('feed').scrollTop = $('feed').scrollHeight;
   growBody();
-}
-function renderThread() {
-  const away = remote().find(r => r.ref === chosen);
-  $('fresh').hidden = !!away || view === 'sessions';
-  $('inHive').hidden = !away;
-  $('tabs').hidden = !!away;
-  if (away) { $('signIn').hidden = true; renderRemote(away); return; }
-  const a = locals().find(x => x.id === chosen) || {id: chosen}, [cls, label] = status(a);
-  for (const b of document.querySelectorAll('[data-view]')) {
-    b.setAttribute('aria-pressed', String(b.dataset.view === view));
-    b.hidden = b.dataset.view === 'tasks' ? !!a.only : !app.stores.includes(a.id);
+  if (to) tell({do: 'cloudSend', id: to, text});
+  else if (chosen === 'swarm') {
+    tell({do: 'swarmPlan', id, text, lead: picks.lead, members: [...picks.members]});
+    begun = id;
+    choose('w:' + id);
+  } else if (chosen.startsWith('new:')) {
+    tell({do: 'say', id: starter(), text, task: id});
+    choose('t:here-' + id);
+  } else {
+    const {agent, id: session} = sessionOf(chosen);
+    tell({do: 'say', id: agent, text, session, task: id});
   }
-  const title = el('div'), face = el(agentMarks[a.id] ? 'img' : 'span', 'face', agentMarks[a.id] ? '' : agentName(a.id)[0]);
-  if (agentMarks[a.id]) { face.src = agentMarks[a.id]; face.alt = ''; }
-  face.setAttribute('aria-hidden', 'true');
-  title.append(el('h1', '', agentName(a.id)), el('small', '', a.version || ''));
-  title.title = a.path || '';
-  $('who').replaceChildren(face, title, el('span', 'state ' + cls, label));
-  $('signIn').hidden = a.signedIn !== false || view === 'sessions';
-  $('signIn').onclick = () => tell({do: 'signIn', id: a.id});
-  $('fresh').onclick = () => {
-    tell({do: 'fresh', id: a.id});
-    $('fresh').textContent = '下个任务是新对话';
-    setTimeout(() => { $('fresh').textContent = '开始新对话'; }, 2500);
-  };
-  const ready = ['online', 'offline', 'suspended'].includes(app.phase) && app.agents.some(x => x.id === a.id);
-  compose(ready && view === 'tasks', agentName(a.id), '直接在这台 Mac 上运行，不经过 Hive · ' + app.folderLabel, '');
+  $('feed').scrollTop = $('feed').scrollHeight;
+}
 
-  if (view === 'sessions') { renderSessions(a.id); return; }
-  const f = $('feed'), tasks = tasksOf(a.id), shown = JSON.stringify([chosen, tasks]);
-  // Redrawing an unchanged thread would drop the reader's text selection.
+// ---- The conversation on screen ----
+
+function heading(face, name, small, state, tip = '') {
+  const title = el('div'), mark = el(face ? 'img' : 'span', 'face', face ? undefined : name[0]);
+  if (face) { mark.src = face; mark.alt = ''; } else mark.setAttribute('aria-hidden', 'true');
+  title.append(el('h1', '', name), el('small', '', small));
+  title.title = tip;
+  $('who').replaceChildren(mark, title, ...(state ? [el('span', 'state ' + state[0], state[1])] : []));
+}
+// Draw only when something changed: a new drawing drops the reader's text selection.
+function draw(content, nodes) {
+  const f = $('feed'), shown = JSON.stringify([chosen, content]);
   if (f.dataset.shown === shown) return;
   const settle = keepPlace(f, chosen);
   f.dataset.shown = shown;
-  f.replaceChildren(...tasks.map(turn));
-  if (!tasks.length) explain(f, '还没有任务', ready ? '在下面直接给 ' + agentName(a.id) + ' 发消息，或在 Hive 中派给它。' : '连接后就能在这里给它发消息。');
+  f.replaceChildren();
+  nodes(f);
   settle();
 }
-
-// Conversations of the app itself, read from this Mac for this window only.
+function renderThread() {
+  for (const id of ['inHive', 'inApp', 'signIn', 'fresh']) $(id).hidden = true;
+  const ref = after(chosen, 'c:') || after(chosen, 'n:');
+  if (ref) {
+    const r = remote().find(r => r.ref === ref);
+    if (r) { renderRemote(r); return; }
+    heading('', '…', '', null);
+    compose(false, '', '', '');
+    draw('', f => explain(f, '正在连接', ''));
+  } else if (chosen.startsWith('s:')) renderSession();
+  else if (chosen.startsWith('t:')) renderTask();
+  else if (chosen.startsWith('w:')) renderSwarm();
+  else if (chosen === 'swarm') renderSwarmForm();
+  else renderNew();
+}
 const when = ms => new Date(ms).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
 // Some requests hold nothing but markup. Their folder still tells them apart.
-const sessionName = s => s?.title || (s?.folder.split('/').filter(Boolean).pop() || '未知文件夹') + ' 中的会话';
-function renderSessions(id) {
-  const f = $('feed'), kept = app.sessions[id], open = app.reading?.agent === id ? app.reading : null;
-  const shown = JSON.stringify([id, 'sessions', kept, open]);
-  if (f.dataset.shown === shown) return;
-  f.dataset.shown = shown;
-  f.dataset.agent = id;
-  if (open) {
-    const bar = el('div', 'sessionbar'), back = el('button', 'quiet', '‹ 会话');
-    back.onclick = () => tell({do: 'closeSession'});
-    bar.append(back, el('b', '', sessionName(kept?.items.find(s => s.id === open.id))));
-    if (app.readingOpens) {
-      const go = el('button', 'quiet', '在桌面版中打开');
-      go.onclick = () => tell({do: 'openSession'});
-      bar.append(go);
-    }
-    f.replaceChildren(bar);
-    if (!open.messages) explain(f, '正在读取', '');
-    else if (open.error || !open.messages.length) explain(f, '读不出这个会话', open.error || '里面没有可以显示的文字。');
-    else for (const m of open.messages) {
+const sessionName = s => s?.title || (folderName(s?.folder || '') || '未知文件夹') + ' 中的会话';
+
+// A conversation that an app keeps on this Mac, with what 8i runs in it right now. The
+// text is read for this window only.
+function renderSession() {
+  const {agent, id} = sessionOf(chosen), s = kept(agent, id), a = runs(agent);
+  const reading = app.reading?.agent === agent && app.reading.id === id ? app.reading : null;
+  const mine = app.tasks.filter(t => t.agent === agent && t.session === id);
+  const folder = s?.folder || mine[0]?.folder || '';
+  heading(agentMarks[agent], s ? sessionName(s) : mine[0]?.body.split('\n')[0].slice(0, 80) || '对话', agentName(agent) + (folder ? ' · ' + folder.replace(app.home, '~') : ''),
+    mine.some(open) ? ['work', '处理中'] : null, folder);
+  $('inApp').hidden = !(reading && app.readingOpens);
+  $('signIn').hidden = a?.signedIn !== false;
+  $('signIn').onclick = () => tell({do: 'signIn', id: agent});
+  const why = !a ? agentName(agent) + ' 在这台 Mac 上没有可以调用的 CLI，这里只能查看。'
+    : !folder || folder === app.home ? '这个对话不在一个具体的项目文件夹里，请在它自己的应用里继续。' : !ready() ? '连接后才能继续这个对话。' : '';
+  compose(!why, '继续这个对话', '在 ' + folder.replace(app.home, '~') + ' 中运行，不经过 Hive', why);
+  // A task that ended before the last reading is part of the text already.
+  const live = mine.filter(t => open(t) || t.state !== 'completed' || !reading?.messages || t.updated > reading.at);
+  draw([reading?.messages, reading?.error, live, !!s, !!app.sessions[agent]], f => {
+    if (reading?.error) explain(f, '读不出这个会话', reading.error);
+    else if (reading && !reading.messages || !reading && !mine.length && !app.sessions[agent]) explain(f, '正在读取', '');
+    else if (!reading && !live.length) explain(f, '找不到这个会话', '它可能已被删除或归档。');
+    const said = new Set();
+    for (const m of reading?.messages || []) {
       const box = el('section', 'turn');
       box.append(m.role === 'user' ? el('div', 'bubble', m.text) : prose(m.text));
+      if (m.role === 'user') said.add(m.text.trim());
       f.append(box);
     }
-    f.scrollTop = f.scrollHeight;
-    return;
+    for (const t of live) f.append(turn(t, !open(t) && said.has(t.body.trim())));
+  });
+}
+// A task that has no conversation yet: it waits, it just started, or it never got one.
+function renderTask() {
+  const t = app.tasks.find(t => 't:' + t.id === chosen);
+  heading(agentMarks[t?.agent], t ? agentName(t.agent) : '新对话', t ? (t.here ? '' : '来自 Hive · ') + t.folder.replace(app.home, '~') : '', null);
+  compose(false, '', '', '');
+  draw(t, f => { if (t) f.append(turn(t)); else explain(f, '正在开始', ''); });
+}
+// The agent for a new conversation: the one that was picked, or the first that can work.
+const starter = () => after(chosen, 'new:') || (app.agents.find(a => a.signedIn !== false) || app.agents[0])?.id || '';
+function renderNew() {
+  const id = starter(), a = runs(id);
+  heading(agentMarks[id], '新对话', a ? agentName(id) + ' ' + a.version : '', a ? status(a) : null, a?.path || '');
+  $('signIn').hidden = a?.signedIn !== false;
+  $('signIn').onclick = () => tell({do: 'signIn', id});
+  $('fresh').hidden = !a;
+  $('fresh').onclick = () => {
+    tell({do: 'fresh', id});
+    $('fresh').textContent = '下个任务是新对话';
+    setTimeout(() => { $('fresh').textContent = 'Hive 任务另起对话'; }, 2500);
+  };
+  compose(!!a && ready(), '给 ' + agentName(id) + ' 发消息', '在 ' + app.folderLabel + ' 中运行，不经过 Hive', a && !ready() ? '连接后就能在这里开始。' : '');
+  draw([id, app.agents, hosted()], f => {
+    const blank = explain(f, a ? '和谁聊？' : '没有可以调用的 CLI', a ? '' : '请先安装并登录 ChatGPT 或 Claude 桌面版，或者 Codex、Claude Code、Antigravity 的 CLI。');
+    const box = el('div', 'picks');
+    const add = (key, face, name, note, on) => {
+      const b = el('button', 'pick'), mark = el(face ? 'img' : 'span', 'face', face ? undefined : name[0]);
+      if (face) { mark.src = face; mark.alt = ''; }
+      b.append(mark, el('b', '', name), el('small', '', note));
+      b.setAttribute('aria-pressed', String(on));
+      b.onclick = () => choose(key);
+      box.append(b);
+    };
+    for (const x of app.agents) add('new:' + x.id, agentMarks[x.id], agentName(x.id), x.signedIn === false ? '本机 · 未登录' : '本机', x.id === id);
+    for (const r of hosted()) add('c:' + r.ref, r.face, r.name, '云端 · ' + r.stateLabel, false);
+    blank.append(box);
+  });
+}
+
+// ---- One goal, several agents ----
+
+const moving = w => ['planning', 'running', 'summing'].includes(w.state);
+const swarmStates = {planning: '正在拆分计划，还没有改动任何东西', planned: '计划等你批准，还没有运行', running: '正在运行', summing: '正在汇总结果', completed: '已完成', failed: '没有完成', stopped: '你已停止', interrupted: '8i 退出时中断了，不会自动重跑'};
+const stepStates = {'': '等前面的步骤', queued: '排队中', working: '正在处理', completed: '已完成', failed: '未完成', declined: '被拒绝', interrupted: '已中断', cancelled: '已取消', expired: '已过期', skipped: '已跳过，前面的步骤没有完成'};
+const picks = {lead: '', members: new Set(), touched: false};
+let begun = '';
+const swarm = () => app.swarms.find(w => 'w:' + w.id === chosen) || (chosen === 'w:' + begun ? {id: begun, goal: '', members: [], steps: [], state: 'planning', error: '', summary: ''} : null);
+const edits = new Map(), unfolded = new Set();
+
+function renderSwarmForm() {
+  const leads = app.agents.filter(a => ['codex', 'claude'].includes(a.id)), signedIn = app.account.state === 'signedIn';
+  if (!picks.touched) {
+    picks.members = new Set(app.agents.filter(a => a.signedIn !== false).map(a => a.id));
+    picks.lead = (leads.find(a => a.signedIn !== false) || leads[0])?.id || '';
   }
-  f.replaceChildren();
-  if (!kept) { explain(f, '正在读取', '8i 正在查看这台 Mac 上的会话。'); return; }
-  if (kept.error) { explain(f, '读不出会话列表', kept.error); return; }
-  if (!kept.items.length) { explain(f, '还没有会话', '这里显示 ' + agentName(id) + ' 在这台 Mac 上的会话。内容只在这个窗口里显示，不会上传。'); return; }
-  for (const s of kept.items) {
-    const b = el('button', 'session');
-    b.append(el('b', '', sessionName(s)), el('small', '', when(s.updated)), el('small', '', s.folder));
-    b.onclick = () => tell({do: 'session', id: s.id, text: id});
-    f.append(b);
+  const all = [...app.agents.map(a => ({id: a.id, name: agentName(a.id), face: agentMarks[a.id], note: a.signedIn === false ? '本机 · 未登录' : '本机'})),
+    ...hosted().map(r => ({id: 'cloud:' + r.ref, name: r.name, face: r.face, note: signedIn ? '云端 · ' + r.stateLabel : '云端 · 先登录', off: !signedIn}))];
+  for (const id of picks.members) if (!all.some(m => m.id === id && !m.off)) picks.members.delete(id);
+  heading('', '协调多个 agent', '', null);
+  compose(ready() && !!leads.length, '写下你要达成的目标', '先出计划，你批准后才会运行 · ' + app.folderLabel, '');
+  draw([all, leads.map(a => a.id), app.account.state, picks.lead, [...picks.members]], f => {
+    const blank = explain(f, '一个目标，几个 agent 一起做', leads.length ? '主持的 agent 先把目标拆成步骤。你可以改计划，批准后没有先后关系的步骤会同时运行，最后汇总结果。' : '主持需要这台 Mac 上有 Codex 或 Claude Code。');
+    blank.classList.add('wide');
+    if (!leads.length) return;
+    const group = (title, list, on, press) => {
+      const box = el('div', 'picks');
+      for (const m of list) {
+        const b = el('button', 'pick'), mark = el(m.face ? 'img' : 'span', 'face', m.face ? undefined : m.name[0]);
+        if (m.face) { mark.src = m.face; mark.alt = ''; }
+        b.append(mark, el('b', '', m.name), el('small', '', m.note));
+        b.disabled = !!m.off;
+        b.setAttribute('aria-pressed', String(on(m.id)));
+        b.onclick = () => { picks.touched = true; press(m.id); show(app); };
+        box.append(b);
+      }
+      blank.append(el('h3', '', title), box);
+    };
+    group('主持', all.filter(m => leads.some(a => a.id === m.id)), id => picks.lead === id, id => { picks.lead = id; });
+    group('成员', all, id => picks.members.has(id), id => { if (!picks.members.delete(id)) picks.members.add(id); });
+    if (!signedIn && hosted().length) {
+      const b = el('button', 'quiet', app.account.state === 'waiting' ? '请在浏览器中完成登录' : '登录后加入云端 agent');
+      b.onclick = () => tell({do: 'cloudSignIn'});
+      blank.append(b);
+    }
+  });
+}
+function renderSwarm() {
+  const w = swarm();
+  const names = new Map((w?.members || []).map(m => [m.id, m.name]));
+  heading('', '协调', w ? [...names.values()].join('、') : '', w && moving(w) ? ['work', '进行中'] : null);
+  compose(false, '', '', '');
+  if (!w) { draw('', f => explain(f, '正在读取', '')); return; }
+  const plan = w.state === 'planned';
+  if (plan && !edits.has(w.id)) edits.set(w.id, w.steps.map(s => ({title: s.title, agent: s.agent, prompt: s.prompt, after: [...s.after]})));
+  if (!plan) edits.delete(w.id);
+  const steps = plan ? edits.get(w.id) : w.steps, signedIn = app.account.state === 'signedIn';
+  const cloudOpen = steps.some(s => s.agent.startsWith('cloud:') && s.state !== 'completed') && !signedIn;
+  draw([w, steps.length, cloudOpen], f => {
+    const box = el('section', 'turn');
+    if (w.goal) box.append(el('div', 'bubble', w.goal));
+    box.append(el('p', 'activity' + (moving(w) ? ' live' : ''), swarmStates[w.state] || w.state));
+    if (w.error) box.append(el('p', 'detail', w.error));
+    if (w.summary) box.append(prose(w.summary));
+    const links = githubLinks([w.summary, ...w.steps.map(s => s.reply)].join('\n'));
+    if (links.size) box.append(outputCard(links));
+    steps.forEach((s, i) => box.append(stepCard(w, s, i, names, plan)));
+    if (cloudOpen && !moving(w)) box.append(el('p', 'activity', '计划里有云端步骤，运行前请先登录云端账号。'));
+    if (cloudOpen && w.state === 'running') box.append(el('p', 'activity', '云端登录已失效。登录后会继续查看云端步骤的结果。'));
+    const row = el('div', 'choices');
+    if (cloudOpen) row.append(button('quiet', '登录云端账号', {do: 'cloudSignIn'}));
+    if (plan) {
+      const b = el('button', 'gold', '批准并运行');
+      b.disabled = !steps.length || cloudOpen || !ready();
+      b.onclick = () => { b.disabled = true; tell({do: 'swarmRun', id: w.id, steps}); };
+      row.append(b);
+    }
+    if (moving(w)) row.append(button('quiet', '停止', {do: 'swarmStop', id: w.id}));
+    if (['failed', 'stopped', 'interrupted'].includes(w.state)) {
+      const b = button('gold', w.steps.length ? '继续没完成的步骤' : '重新拆分', {do: 'swarmRun', id: w.id});
+      b.disabled = cloudOpen;
+      row.append(b);
+    }
+    if (!moving(w)) row.append(button('quiet', '删除', {do: 'swarmForget', id: w.id}));
+    if (w.state === 'stopped' && w.steps.some(s => s.agent.startsWith('cloud:') && s.state === 'interrupted')) row.append(el('small', '', '已经发到云端的步骤收不回来，云端可能仍会完成它。'));
+    box.append(row);
+    if (w.summary) box.append(foot(w.summary, w.updated));
+    f.append(box);
+  });
+}
+function stepCard(w, s, i, names, plan) {
+  const card = el('article', 'part'), head = el('header'), local = !s.agent.startsWith('cloud:');
+  const face = local ? agentMarks[s.agent] : portraits[names.get(s.agent)];
+  const mark = el(face ? 'img' : 'span', 'face', face ? undefined : (names.get(s.agent) || '?')[0]);
+  if (face) { mark.src = face; mark.alt = ''; }
+  const cls = {completed: 'on', working: 'work', queued: 'work', failed: 'late'}[s.state] || '';
+  head.append(mark, el('b', '', (i + 1) + '. ' + s.title), el('small', '', (names.get(s.agent) || s.agent) + (local ? '' : ' · 云端')), el('span', 'grow'));
+  if (!plan) head.append(el('span', 'state ' + cls, stepStates[s.state] + (s.steps ? ' · ' + s.steps + ' 个步骤' : '')));
+  card.append(head);
+  if (s.after.length) card.append(el('p', 'note', (local ? '带上步骤 ' : '会把步骤 ') + s.after.map(n => n + 1).join('、') + (local ? ' 的结果' : ' 的结果发到云端')));
+  if (plan) {
+    const text = el('textarea');
+    text.value = s.prompt;
+    text.rows = Math.min(10, Math.max(2, Math.ceil(s.prompt.length / 45)));
+    text.setAttribute('aria-label', '步骤 ' + (i + 1) + ' 的内容');
+    text.oninput = () => { s.prompt = text.value; };
+    const drop = el('button', 'quiet', '去掉');
+    drop.onclick = () => {
+      const kept = edits.get(w.id);
+      kept.splice(i, 1);
+      // The numbers name positions, so they move with the list.
+      for (const k of kept) k.after = k.after.filter(n => n !== i).map(n => n > i ? n - 1 : n);
+      show(app);
+    };
+    head.append(drop);
+    card.append(text);
+    return card;
   }
-  f.scrollTop = 0;
+  const fold = (name, body) => {
+    const d = el('details'), key = [w.id, i, name].join();
+    d.open = unfolded.has(key);
+    d.ontoggle = () => { if (d.open) unfolded.add(key); else unfolded.delete(key); };
+    d.append(el('summary', '', name), body);
+    card.append(d);
+  };
+  fold('内容', el('p', 'detail', s.prompt));
+  if (s.reply) fold('回复', s.state === 'failed' ? el('p', 'detail', s.reply) : prose(s.reply));
+  return card;
 }
 
 function button(cls, text, message) {
@@ -331,10 +605,10 @@ function button(cls, text, message) {
   b.onclick = () => { b.disabled = true; tell(message); };
   return b;
 }
-function turn(t) {
+function turn(t, said = false) {
   // The whole text is shown, because this is what the person approves.
   const box = el('section', 'turn'), choices = el('div', 'choices');
-  box.append(el('div', 'bubble', t.body));
+  if (!said) box.append(el('div', 'bubble', t.body));
   const live = t.state === 'working';
   const label = t.here && {approved: '排队中，等待前一项结束', cancelled: '已取消'}[t.state] || results[t.state] || {waiting: '等你批准，还没有运行', approved: '已批准，等待前一项结束', working: '正在处理'}[t.state] || t.state;
   box.append(el('p', 'activity' + (live ? ' live' : ''), label + (t.steps ? ' · ' + t.steps + ' 个步骤' : '')));
@@ -372,7 +646,17 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-do]');
   if (b) tell({do: b.dataset.do});
 });
-document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => choose(chosen, b.dataset.view); });
+document.querySelectorAll('[data-from]').forEach(b => { b.onclick = () => { from = b.dataset.from; renderSide(); }; });
+$('search').oninput = renderSide;
+$('newTalk').onclick = () => choose('new:');
+$('newSwarm').onclick = () => choose('swarm');
+$('home').onclick = () => choose('');
+$('inApp').onclick = () => tell({do: 'openSession'});
+addEventListener('keydown', e => {
+  if (!e.metaKey || !app || $('side').hidden) return;
+  if (e.key === 'n') { e.preventDefault(); choose('new:'); }
+  if (e.key === 'f' || e.key === 'k') { e.preventDefault(); $('search').select(); }
+});
 document.querySelectorAll('[data-zoom]').forEach(b => { b.onclick = () => comb?.zoom(Number(b.dataset.zoom)); });
 document.querySelectorAll('[data-theme-choice]').forEach(b => { b.onclick = () => tell({do: 'theme', text: b.dataset.themeChoice}); });
 $('setup').onsubmit = e => { e.preventDefault(); tell({do: 'start', text: $('name').value}); };

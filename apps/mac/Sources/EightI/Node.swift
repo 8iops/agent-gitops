@@ -56,6 +56,22 @@ struct OpenSession: Encodable, Equatable {
     let agent, id: String
     var messages: [Message]?
     var error = ""
+    /// When the text was read, in milliseconds. A task that ended before is part of it.
+    var at = 0.0
+}
+
+/// One goal that several agents work on. `cli/8i/src/node_swarm.rs` decides what comes next.
+struct Swarm: Codable, Equatable {
+    struct Member: Codable, Equatable { let id, name: String }
+    struct Step: Codable, Equatable {
+        let title, agent, prompt, state, reply: String
+        let after: [Int]
+        let steps: Int
+    }
+    let id, goal, lead, folder, state, summary, error: String
+    let members: [Member]
+    let steps: [Step]
+    let updated: Double
 }
 
 /// Messages between the signed-in person and one hosted agent, oldest first.
@@ -65,7 +81,7 @@ struct CloudTalk: Encodable, Equatable {
     var error = ""
 }
 struct CloudAccount: Encodable, Equatable {
-    /// `signedOut`, `waiting` for the browser, or `signedIn`.
+    /// `signedOut`, `restoring` a kept sign-in, `waiting` for the browser, or `signedIn`.
     var state = "signedOut"
     var message = ""
 }
@@ -92,6 +108,10 @@ struct NodeEvent: Decodable {
     var here: Bool?
     var url: String?
     var cloud: [CloudTalk.Message]?
+    var folder: String?
+    var swarms: [Swarm]?
+    var swarm: Swarm?
+    var secret: String?
 }
 
 /// Owns the bundled node program. The program holds the key, the queue and the rules;
@@ -113,7 +133,11 @@ final class Node: ObservableObject {
     @Published private(set) var reading: OpenSession?
     @Published private(set) var account = CloudAccount()
     @Published private(set) var talks: [String: CloudTalk] = [:]
+    @Published private(set) var swarms: [Swarm] = []
     @Published private(set) var hive = URL(string: "https://eighti.service.re8ch.com/hive/")!
+    /// The conversation on screen, so that the next start shows it again.
+    var opened: String { didSet { defaults.set(opened, forKey: "opened") } }
+    var keepsAccount: Bool { vault != nil }
     @Published var folder: String { didSet { defaults.set(folder, forKey: "folder") } }
     @Published var name: String { didSet { defaults.set(name, forKey: "name") } }
     @Published var theme: Theme {
@@ -130,10 +154,13 @@ final class Node: ObservableObject {
     }
 
     var onWaiting: ((NodeTask) -> Void)?
+    var onPlanned: ((Swarm) -> Void)?
     /// Good for one sign-in, so that the person can use another browser for it.
     private(set) var signInPage: URL?
     var openInBrowser: (URL) -> Void = { NSWorkspace.shared.open($0) }
     private let defaults: UserDefaults
+    private let vault: Vault?
+    private var refreshed = Date.distantPast
     private var process: Process?
     private var input: FileHandle?
     private var buffer = Data()
@@ -145,8 +172,10 @@ final class Node: ObservableObject {
         tasks.filter { !["waiting", "approved", "working"].contains($0.state) }.sorted { $0.updated > $1.updated }
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, vault: Vault? = nil) {
         self.defaults = defaults
+        self.vault = vault
+        opened = defaults.string(forKey: "opened") ?? ""
         folder = defaults.string(forKey: "folder")
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("8i").path
         name = defaults.string(forKey: "name") ?? Host.current().localizedName ?? "Mac"
@@ -173,6 +202,7 @@ final class Node: ObservableObject {
         phase = .starting
         forgetAccount()
         launch(arguments)
+        if let vault { send(["do": "cloudRestore", "secret": vault.read()]) }
     }
 
     func pause() {
@@ -195,6 +225,7 @@ final class Node: ObservableObject {
         endProcess()
         forgetAccount()
         defaults.set(false, forKey: "configured")
+        vault?.write("")
         tasks = []
         around = Around()
         phase = .setup
@@ -216,11 +247,54 @@ final class Node: ObservableObject {
     func read(session id: String, of agent: String) {
         guard sessions[agent]?.items.contains(where: { $0.id == id }) == true else { return }
         reading = OpenSession(agent: agent, id: id)
-        send(["do": "session", "agent": agent, "id": id])
+        readAgain()
+    }
+    private func readAgain() {
+        if let open = reading { send(["do": "session", "agent": open.agent, "id": open.id]) }
     }
     func closeSession() { reading = nil }
-    /// Run what the person typed, on this Mac and without Hive.
-    func ask(_ agent: LocalAgent, _ text: String) { send(["do": "ask", "agent": agent.id, "body": text]) }
+    /// The person can go on with a conversation in the app that owns it, so look again
+    /// when they come back. Each look starts programs, hence the pause.
+    func refresh(after pause: TimeInterval = 10) {
+        guard Date().timeIntervalSince(refreshed) > pause else { return }
+        refreshed = Date()
+        stores.forEach(listSessions)
+        readAgain()
+    }
+    /// Run what the person typed, on this Mac and without Hive. With a session it goes on
+    /// with that conversation, in the folder where the conversation lives.
+    func ask(_ agent: LocalAgent, _ text: String, task: String, session: String = "") {
+        var command: [String: Any] = ["do": "ask", "agent": agent.id, "body": text, "id": task]
+        if !session.isEmpty {
+            guard let folder = folder(of: session, agent: agent.id) else { return }
+            command["session"] = session
+            command["folder"] = folder
+        }
+        send(command)
+    }
+    /// Only a conversation that the node program named has one.
+    private func folder(of session: String, agent: String) -> String? {
+        let listed = sessions[agent]?.items.first { $0.id == session }?.folder
+        return listed ?? tasks.last { $0.session == session && $0.agent == agent }?.folder
+    }
+    /// Let the lead split a goal. The plan waits for `run`.
+    func plan(_ id: String, goal: String, lead: String, members: [String]) {
+        let known = members.compactMap { member -> [String: String]? in
+            if let agent = agents.first(where: { $0.id == member }) { return ["id": agent.id, "name": agent.name] }
+            guard let hosted = around.agents.first(where: { "cloud:" + $0.agentRef == member }) else { return nil }
+            return ["id": member, "name": hosted.name]
+        }
+        guard !known.isEmpty, !goal.isEmpty else { return }
+        send(["do": "swarmPlan", "id": id, "goal": goal, "lead": lead, "members": known])
+    }
+    /// Run an approved plan, as the person changed it, or go on with one that ended early.
+    func run(_ swarm: Swarm, steps: [[String: Any]]?) {
+        var command: [String: Any] = ["do": "swarmRun", "id": swarm.id]
+        if let steps { command["steps"] = steps }
+        send(command)
+    }
+    func stop(_ swarm: Swarm) { send(["do": "swarmStop", "id": swarm.id]) }
+    func forget(_ swarm: Swarm) { send(["do": "swarmForget", "id": swarm.id]) }
     func cloudSignIn() { send(["do": "cloudSignIn"]) }
     func cloudSignOut() { send(["do": "cloudSignOut"]) }
     /// Only agents that Hive listed can be opened or written to. An empty name closes.
@@ -340,6 +414,7 @@ final class Node: ObservableObject {
             agents = event.agents ?? []
         case "stores":
             stores = event.stores ?? []
+            refresh(after: 0)
         case "sessions":
             if let agent = event.agent { sessions[agent] = SessionList(items: event.sessions ?? [], error: event.message ?? "") }
         case "session":
@@ -347,7 +422,17 @@ final class Node: ObservableObject {
             if let open = reading, open.agent == event.agent, open.id == event.id {
                 reading?.messages = event.messages ?? []
                 reading?.error = event.message ?? ""
+                reading?.at = Date().timeIntervalSince1970 * 1000
             }
+        case "swarms": swarms = event.swarms ?? []
+        case "swarm":
+            guard let swarm = event.swarm else { return }
+            if let index = swarms.firstIndex(where: { $0.id == swarm.id }) {
+                let before = swarms[index].state
+                swarms[index] = swarm
+                if before == "planning", swarm.state == "planned" { onPlanned?(swarm) }
+            } else { swarms.append(swarm) }
+        case "cloudKeep": vault?.write(event.secret ?? "")
         case "hive":
             if let hive = event.hive { around = hive }
         case "openUrl":
@@ -386,9 +471,12 @@ final class Node: ObservableObject {
             if let reply = event.reply, !reply.isEmpty { tasks[index].reply = reply }
             if let steps = event.steps { tasks[index].steps = steps }
             if let session = event.session { tasks[index].session = session }
+            if let folder = event.folder { tasks[index].folder = folder }
             if let state = event.state {
                 tasks[index].state = state
                 if state == "waiting" { onWaiting?(tasks[index]) }
+                // The CLI wrote this turn into its conversation, so read that again.
+                if tasks[index].session != nil, !["waiting", "approved", "working"].contains(state) { refresh(after: 0) }
             }
             if let oldest = recent.dropFirst(50).last { tasks.removeAll { $0.id == oldest.id } }
         default: break
