@@ -67,6 +67,16 @@ final class NodeTests: XCTestCase {
         XCTAssertEqual(node.waiting.count, 1)
     }
 
+    func testTheThemeFollowsTheSystemUntilThePersonChooses() {
+        let node = node(), page = Page(node: node)
+        XCTAssertEqual(page.state().theme, "auto")
+        XCTAssertNil(node.theme.appearance)
+        page.act("theme", text: "light")
+        XCTAssertEqual(page.state().theme, "light")
+        page.act("theme", text: "nonsense")
+        XCTAssertEqual(node.theme, .light)
+    }
+
     func testARuleIsRelaxedOnlyAfterAYesInTheDialog() {
         let node = node()
         var answer = false, asked = 0

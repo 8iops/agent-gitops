@@ -3,18 +3,18 @@
 body{overflow:hidden;-webkit-user-select:none;user-select:none;cursor:default}
 #feed,#code,#reason{-webkit-user-select:text;user-select:text}
 #hive{height:calc(100vh - var(--chrome))}
-@media(min-width:821px){#panel{width:clamp(400px,50vw,860px)}}
-.card{margin:auto;width:min(460px,calc(100% - 32px));background:var(--base);border:1px solid #3a3a3a;border-radius:14px;padding:24px}
+@media(min-width:821px){#panel{width:clamp(400px,50vw,860px)}#hive:has(#panel:not([hidden])){--under:clamp(400px,50vw,860px)}}
+.card{margin:auto;width:min(460px,calc(100% - 32px));background:var(--glass);border:1px solid var(--glass-edge);box-shadow:var(--glass-light);border-radius:16px;padding:24px}
 .card h2{font-size:18px;font-weight:600;margin:0}.card p{color:var(--dim);font-size:13px;margin:10px 0}
-.card .warning{color:var(--gold)}.card>.gold{width:100%;margin-top:6px}
-label{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid var(--line);font-size:13.5px}
+.card .warning{color:var(--accent)}.card>.gold{width:100%;margin-top:6px}
+label,.row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid var(--line);font-size:13.5px}
 label input:not([type=checkbox]),label button{max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 input[type=checkbox]{width:17px;height:17px;accent-color:var(--gold)}
 #pairing{text-align:center}
-#code{display:block;font:44px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:3px;margin:22px 0;color:var(--gold)}
+#code{display:block;font:44px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:3px;margin:22px 0;color:var(--accent)}
 #pairing div{display:flex;justify-content:center;gap:10px;margin-top:20px}
 #reason{margin:0;padding:0 20px 8px;font-size:13px;overflow-wrap:anywhere}
-#ask{margin:0 20px 6px;padding:10px 14px;text-align:left;background:#ffbf401f;border-color:#ffbf4066;color:var(--gold);font-size:13px}
+#ask{margin:0 20px 6px;padding:10px 14px;text-align:left;background:color-mix(in srgb,var(--gold) 14%,transparent);border-color:color-mix(in srgb,var(--gold) 45%,transparent);color:var(--accent);font-size:13px}
 #settings h2{margin-bottom:8px}#settings label:last-child{padding-bottom:0}
 .choices{display:flex;align-items:center;gap:10px;margin:14px 0}.choices button{flex:none}.choices .quiet{color:var(--ink);font-size:13px;padding:7px 14px}
 .dispatch{display:flex;align-items:center;gap:12px;width:100%;max-width:740px;margin:0 auto;padding-top:10px;border-top:1px solid var(--line)}

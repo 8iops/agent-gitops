@@ -53,6 +53,12 @@ final class Node: ObservableObject {
     @Published private(set) var hive = URL(string: "https://eighti.service.re8ch.com/hive/")!
     @Published var folder: String { didSet { defaults.set(folder, forKey: "folder") } }
     @Published var name: String { didSet { defaults.set(name, forKey: "name") } }
+    @Published var theme: Theme {
+        didSet {
+            defaults.set(theme.rawValue, forKey: "theme")
+            NSApp?.appearance = theme.appearance
+        }
+    }
     @Published var auto: Bool {
         didSet {
             defaults.set(auto, forKey: "auto")
@@ -78,6 +84,7 @@ final class Node: ObservableObject {
         folder = defaults.string(forKey: "folder")
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("8i").path
         name = defaults.string(forKey: "name") ?? Host.current().localizedName ?? "Mac"
+        theme = defaults.string(forKey: "theme").flatMap(Theme.init(rawValue:)) ?? .auto
         auto = defaults.bool(forKey: "auto")
     }
 

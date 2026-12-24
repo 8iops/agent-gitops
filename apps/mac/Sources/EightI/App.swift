@@ -36,6 +36,7 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     func applicationDidFinishLaunching(_: Notification) {
         // The node program can end while a command is on its way.
         signal(SIGPIPE, SIG_IGN)
+        NSApp.appearance = Node.shared.theme.appearance
         // Notifications need a bundle; `swift run` has none.
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self

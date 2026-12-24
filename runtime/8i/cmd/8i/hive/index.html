@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark"><title>Hive · 8i</title>
+<meta name="color-scheme" content="dark light"><title>Hive · 8i</title>
 <link rel="stylesheet" href="https://brand-assets.re8ch.com/dist/navigator/20261223-4779fdd/re8ch-navigator.css"><script defer src="https://brand-assets.re8ch.com/dist/navigator/20261223-4779fdd/re8ch-navigator.js"></script>
 <link rel="stylesheet" href="https://brand-assets.re8ch.com/dist/footer/20261223-4779fdd/re8ch-footer.css"><script defer src="https://brand-assets.re8ch.com/dist/footer/20261223-4779fdd/re8ch-footer.js"></script>
 <link rel="re8ch-workspaces" href="/.well-known/re8ch-workspaces.json">
-<link rel="stylesheet" href="/hive/style.css"><script defer src="/hive/reply.js"></script><script defer src="/hive/app.js"></script>
+<script src="/hive/theme.js"></script><link rel="stylesheet" href="/hive/style.css"><script defer src="/hive/marks.js"></script><script defer src="/hive/reply.js"></script><script defer src="/hive/app.js"></script>
 </head>
 <body>
-<re8ch-navigator id="navigator" product="8iops" brand="8i" locale="zh-CN" home-href="https://8i.fyi/" account-href="https://eighti.service.re8ch.com/login/hive" theme="dark"></re8ch-navigator>
+<re8ch-navigator id="navigator" product="8iops" brand="8i" locale="zh-CN" home-href="https://8i.fyi/" account-href="https://eighti.service.re8ch.com/login/hive"></re8ch-navigator>
 <header>
  <a class="brand" href="/hive/"><svg width="28" height="29" viewBox="0 0 34 36" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M17 2 30 9.5v15L17 32 4 24.5v-15Z M4 10l13 7 13-7M17 17v15M10 6.5l13 7.5v14M10.5 28V14L23.5 6.5"/></svg>8i <b>Hive</b></a>
  <span class="grow"></span>
@@ -24,8 +24,8 @@
   <div class="combbar">
    <h1 id="org">Centurion</h1><span id="stat"></span>
    <div id="controls" hidden>
-    <div class="choice" role="group" aria-label="分类器"><span>分类器</span><button data-classify="duty">职责</button><button data-classify="state">状态</button><button data-classify="access">派发权限</button><button data-classify="place">托管/本地</button></div>
-    <div class="choice" role="group" aria-label="过滤器"><span>过滤器</span><button data-pass="all">全部</button><button data-pass="ready">可派发</button><button data-pass="open">有未完成任务</button><button data-pass="attention">需要注意</button></div>
+    <div class="choice" role="group" aria-label="分组方式"><button data-classify="place">按位置</button><button data-classify="duty">按职责</button></div>
+    <div class="choice" role="group" aria-label="只看"><button data-pass="all">全部<b></b></button><button data-pass="open">进行中<b></b></button><button data-pass="attention">需要注意<b></b></button></div>
    </div>
    <span class="grow"></span>
    <button id="addNode" hidden>+ 连接电脑</button>
@@ -40,7 +40,7 @@
    <p id="signinStatus" role="status"></p>
   </section>
   <div class="stagefoot">
-   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>六角外壳是隔离边界。实线外壳是托管 agent，各有独立的 pod；虚线外壳是你自己电脑上的 agent，同一台电脑上的几个共用这台电脑，离线时变灰。内核是节点，下方薄片是你在该 agent 中的任务记录（最多画 5 片）。底座按分类器包络，罩子只包住通过过滤器的 agent。从收件箱出发的连线通向可派发的 agent。agent 之间互不相连。</p><p id="loopKey" hidden>外圈是代码环：<span class="way auto">自动触发</span><span class="way hand">手动推动</span><span class="way none">还没接通</span><span class="way touched">你派给这个 agent 的任务涉及这一步。</span>连线表示工作经过的路径，不表示访问权限。</p><p id="partKey" hidden>点开一个 agent，它周围的六个点是那次运行的环境：实线表示已记录，虚线表示只记录了一部分，橙色虚线表示没有记录。</p></details>
+   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>图标是 agent，外圈颜色是它的状态。六角外壳是隔离边界：实线是托管 agent，各有独立的 pod；虚线是你自己电脑上的 agent，同一台电脑上的几个共用这台电脑，离线时变灰。下方薄片是你在该 agent 中的任务记录（最多画 5 片）。底座表示分组，罩子只包住符合筛选的 agent。从收件箱出发的连线通向可派发的 agent。agent 之间互不相连。</p><p id="loopKey" hidden>外圈是代码环：<span class="way auto">自动触发</span><span class="way hand">手动推动</span><span class="way none">还没接通</span><span class="way touched">你派给这个 agent 的任务涉及这一步。</span>连线表示工作经过的路径，不表示访问权限。</p><p id="partKey" hidden>点开一个 agent，它周围的六个点是那次运行的环境：实线表示已记录，虚线表示只记录了一部分，橙色虚线表示没有记录。</p></details>
    <span class="grow"></span><span id="sync" role="status"></span><button id="refresh" aria-label="刷新">↻</button>
    <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
   </div>

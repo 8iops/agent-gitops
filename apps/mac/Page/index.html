@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark"><title>8i</title>
-<link rel="stylesheet" href="/hive/style.css"><link rel="stylesheet" href="/app.css">
-<script defer src="/hive/reply.js"></script><script defer src="/app.js"></script>
+<meta name="color-scheme" content="dark light"><title>8i</title>
+<script src="/hive/theme.js"></script><link rel="stylesheet" href="/hive/style.css"><link rel="stylesheet" href="/app.css">
+<script defer src="/hive/marks.js"></script><script defer src="/hive/reply.js"></script><script defer src="/app.js"></script>
 </head>
 <body>
 <header>
@@ -41,7 +41,7 @@
   <button id="ask" hidden></button>
   <div id="scene"></div>
   <div class="stagefoot">
-   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">有任务</span><span class="state late">未登录</span><span class="state">离线</span></p><p>每个虚线格子是这台 Mac 上的一个 agent。下方薄片是它的任务（最多画 5 片）。连线通向你在 Hive 的收件箱，任务都从那里来。</p></details>
+   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">有任务</span><span class="state late">未登录</span><span class="state">离线</span></p><p>每个图标是这台 Mac 上的一个 agent，外圈颜色是它的状态。下方薄片是它的任务（最多画 5 片）。连线通向你在 Hive 的收件箱，任务都从那里来。</p></details>
    <span class="grow"></span>
    <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
   </div>
@@ -63,6 +63,7 @@
 
 <dialog id="settings" aria-labelledby="settingsTitle">
  <div><h2 id="settingsTitle">设置</h2><span class="grow"></span><button class="quiet" id="closeSettings">关闭</button></div>
+ <div class="row"><span>外观</span><div class="choice" role="group" aria-label="外观"><button data-theme-choice="auto">跟随系统</button><button data-theme-choice="light">浅色</button><button data-theme-choice="dark">深色</button></div></div>
  <label>任务文件夹<button class="quiet" data-do="folder"></button></label>
  <label>每个任务都先问我<input type="checkbox" id="askEach"></label>
  <label>登录 Mac 时启动<input type="checkbox" id="login"></label>
