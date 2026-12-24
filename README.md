@@ -12,6 +12,14 @@
 
 Install includes repairs. Reconcile replays an accepted artifact. [Usage](customers/USAGE.md) is opt-in.
 
+## License
+
+The 8i product source is licensed under [Apache-2.0](LICENSE). 8i is an early preview: the source is open, but installing it on your own is not ready yet.
+
+- `clusters/` and `releases/` hold the RE8CH deployment. They are public for inspection and are not licensed for reuse.
+- Third-party code keeps its own license: [Three.js](runtime/8i/cmd/8i/hive/THREE-LICENSE) (MIT), [Scalar](runtime/8i/docs/SCALAR-LICENSE) (MIT) and [Cube Sandbox](operations/cube-recovery/vendor/LICENSE) (Apache-2.0 and listed components).
+- The 8i, 8iops and RE8CH names and logos are not licensed.
+
 <details>
 <summary>Engineering guide</summary>
 
