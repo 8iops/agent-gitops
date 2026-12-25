@@ -1,18 +1,20 @@
 # Only the MCP endpoint and its OAuth metadata are public. /internal/ stays private.
+# tools.re8ch.com gets its records automatically; service.re8ch.com is a delegated zone
+# that does not pick up new names (pillars-infra/network-gitops#671).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: runtime-source-broker
   annotations:
     external-dns.alpha.kubernetes.io/cloudflare-proxied: 'false'
-    external-dns.alpha.kubernetes.io/hostname: source-broker.service.re8ch.com
+    external-dns.alpha.kubernetes.io/hostname: source-broker.tools.re8ch.com
     external-dns.alpha.kubernetes.io/ttl: '60'
   labels:
     public.re8ch.com/external-dns: enabled
 spec:
   parentRefs:
-  - {name: re8ch-gateway-canary, namespace: kube-system, sectionName: service-wildcard-https}
-  hostnames: [source-broker.service.re8ch.com]
+  - {name: re8ch-gateway-canary, namespace: kube-system, sectionName: tools-wildcard-https}
+  hostnames: [source-broker.tools.re8ch.com]
   rules:
   - matches:
     - path: {type: Exact, value: /mcp}
@@ -29,7 +31,7 @@ metadata:
   name: runtime-source-broker
   annotations:
     external-dns.alpha.kubernetes.io/cloudflare-proxied: 'false'
-    external-dns.alpha.kubernetes.io/hostname: source-broker.service.re8ch.com
+    external-dns.alpha.kubernetes.io/hostname: source-broker.tools.re8ch.com
     external-dns.alpha.kubernetes.io/target: tools.service.re8ch.com
     external-dns.alpha.kubernetes.io/ttl: '60'
     networking.re8ch.com/provider: public-edge-manager
@@ -38,7 +40,7 @@ metadata:
 spec:
   ingressClassName: external-dns-only
   rules:
-  - host: source-broker.service.re8ch.com
+  - host: source-broker.tools.re8ch.com
     http:
       paths:
       - path: /

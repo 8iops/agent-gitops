@@ -29,7 +29,13 @@ def test_cleanup_is_private_to_the_build_worker():
 def test_only_the_mcp_endpoint_and_its_metadata_are_public():
     values = rendered()
     route = values["HTTPRoute"]["spec"]
-    assert route["hostnames"] == ["source-broker.service.re8ch.com"]
+    assert route["hostnames"] == ["source-broker.tools.re8ch.com"]
+    assert route["parentRefs"][0]["sectionName"] == "tools-wildcard-https"
+    # Clients follow the advertised URL, so it must be the routed hostname.
+    env = {e["name"]: e.get("value") for e in
+           values["Deployment"]["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert env["PUBLIC_MCP_URL"] == f"https://{route['hostnames'][0]}/mcp"
+    assert values["Ingress"]["spec"]["rules"][0]["host"] == route["hostnames"][0]
     # Exact paths: the internal cleanup and health endpoints never leave the cluster.
     assert [m["path"] for r in route["rules"] for m in r["matches"]] == [
         {"type": "Exact", "value": "/mcp"},
