@@ -3,3 +3,4 @@ kind: Kustomization
 namespace: tenant-infrastructure
 resources:
 - resources.yaml
+- publication.yaml
