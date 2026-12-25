@@ -12,17 +12,33 @@ def rendered():
         ["kubectl", "kustomize", "releases/" + RELEASE], cwd=ROOT)))
     assert all(d["metadata"]["namespace"] == "tenant-infrastructure" and d["metadata"]["name"] == NAME for d in docs)
     values = {d["kind"]: d for d in docs}
-    assert len(docs) == 4 and set(values) == {"Deployment", "Service", "NetworkPolicy", "ServiceAccount"}
+    assert len(docs) == 7 and set(values) == {"Deployment", "Service", "NetworkPolicy", "ServiceAccount",
+                                              "HTTPRoute", "Ingress", "CiliumNetworkPolicy"}
     return values
 
 
-def test_broker_is_private_to_the_build_worker():
+def test_cleanup_is_private_to_the_build_worker():
     values = rendered()
     assert values["Service"]["spec"].get("type", "ClusterIP") == "ClusterIP"
     policy = values["NetworkPolicy"]["spec"]
     assert policy["podSelector"] == {"matchLabels": {"app": NAME}}
     assert policy["ingress"] == [{"from": [{"podSelector": {"matchLabels": {"app": "harbor-supply-chain"}}}],
                                   "ports": [{"protocol": "TCP", "port": 19451}]}]
+
+
+def test_only_the_mcp_endpoint_and_its_metadata_are_public():
+    values = rendered()
+    route = values["HTTPRoute"]["spec"]
+    assert route["hostnames"] == ["source-broker.service.re8ch.com"]
+    # Exact paths: the internal cleanup and health endpoints never leave the cluster.
+    assert [m["path"] for r in route["rules"] for m in r["matches"]] == [
+        {"type": "Exact", "value": "/mcp"},
+        {"type": "Exact", "value": "/.well-known/oauth-protected-resource/mcp"}]
+    assert all(b == {"name": NAME, "port": 19451} for r in route["rules"] for b in r["backendRefs"])
+    # This class only declares DNS; it serves no traffic.
+    assert values["Ingress"]["spec"]["ingressClassName"] == "external-dns-only"
+    assert values["CiliumNetworkPolicy"]["spec"]["ingress"] == [
+        {"fromEntities": ["ingress"], "toPorts": [{"ports": [{"port": "19451", "protocol": "TCP"}]}]}]
 
 
 def test_broker_uses_isolated_custody_and_only_its_own_credentials():

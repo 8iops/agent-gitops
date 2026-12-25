@@ -13,7 +13,7 @@ spec:
   ports:
   - {name: http, port: 19451, targetPort: http}
 ---
-# Only the build worker's cleanup call is admitted. The Catalog step adds its own caller.
+# Only the build worker's cleanup call is admitted here. publication.yaml admits the gateway.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -65,7 +65,7 @@ spec:
           capabilities: {drop: [ALL]}
         env:
         - {name: LISTEN_PORT, value: "19451"}
-        # Resource identifier only. No public route exists until the Catalog step.
+        # The public resource identifier, routed by publication.yaml.
         - {name: PUBLIC_MCP_URL, value: "https://source-broker.service.re8ch.com/mcp"}
         - {name: SOURCE_CREDENTIAL_NAMESPACE, value: runtime-source-custody}
         - {name: SOURCE_CREDENTIAL_REVOKE_CLIENT, value: "system:serviceaccount:tenant-infrastructure:harbor-supply-chain"}

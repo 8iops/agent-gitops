@@ -24,8 +24,11 @@ spec:
     fieldManager: re8ch-release/agent-runtime-exact-runtime-source-broker
     resources:
     - apps/Deployment
+    - cilium.io/CiliumNetworkPolicy
     - core/Service
     - core/ServiceAccount
+    - gateway.networking.k8s.io/HTTPRoute
+    - networking.k8s.io/Ingress
     - networking.k8s.io/NetworkPolicy
     objectNames:
     - runtime-source-broker
@@ -33,7 +36,7 @@ spec:
     requireExisting: false
     forceConflictObjects: []
   inventory:
-    digest: sha256:21d4c84934285513faebfc9b91a4f877180bfce21b73b1f6663d5fe25e7bd415
+    digest: sha256:08266b254183b714de9676746d7f52f18d30ff7bf62a946a5c5b676b7a7b58e0
   lifecycle:
     prune: true
     healthTimeoutSeconds: 300
