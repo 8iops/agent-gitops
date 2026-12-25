@@ -66,7 +66,7 @@ spec:
         env:
         - {name: LISTEN_PORT, value: "19451"}
         # The public resource identifier, routed by publication.yaml.
-        - {name: PUBLIC_MCP_URL, value: "https://source-broker.service.re8ch.com/mcp"}
+        - {name: PUBLIC_MCP_URL, value: "https://source-broker.tools.re8ch.com/mcp"}
         - {name: SOURCE_CREDENTIAL_NAMESPACE, value: runtime-source-custody}
         - {name: SOURCE_CREDENTIAL_REVOKE_CLIENT, value: "system:serviceaccount:tenant-infrastructure:harbor-supply-chain"}
         - {name: SUPABASE_USER_URL, value: "http://supabase-identity-auth.supabase-identity.svc:9999/user"}
