@@ -10,3 +10,27 @@ The resulting `oas_list_catalog` operation requires `catalog.read` and
 `CatalogBinding` in the existing customer-managed `EIGHTI_DIRECTORY_AUTHORITY`.
 Omitting this field keeps delegated catalog access disabled. Native OIDC reads
 remain unchanged. No publication, invocation or mutation route is delegated.
+
+## Additional consumer organizations
+
+An installation operator can optionally add a `Consumers` array to
+`EIGHTI_DIRECTORY_AUTHORITY` for the 8iops provider. The default is empty.
+Use one entry per approved active organization. Set `Tenant` to its exact
+organization reference. Set `Binding` for the agent directory or
+`CatalogBinding` for the tool catalog, or supply both distinct approved
+bindings. Omit the field for a read the customer has not authorized.
+Catalog reads also require the installation's existing catalog configuration.
+
+Keep the primary tenant, owner, signing keys, audience and issuer unchanged.
+Each binding must be unique across the entire installation, including the
+owner's metadata operations. Consumer entries cannot enable metadata writes.
+The shadow listener still requires the primary installation tenant and owner
+to be 8iops.
+
+Before rollout, verify each consumer's independent binding and revision in
+`eighti.active_read_grants`. An owner-only projection cannot serve consumers.
+The runtime checks the signed active organization, exact tool, binding, scope,
+owner and audience against a single live grant, then checks the same revision
+again when recording usage. Revoke the live grant to stop reads immediately.
+Remove its configuration entry on the next deployment. Configuration alone
+does not publish a tool, create an entitlement, or grant access.

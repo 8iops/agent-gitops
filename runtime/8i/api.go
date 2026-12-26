@@ -75,6 +75,12 @@ func (r *Runtime) endpoint(auth Authenticator, handler func(context.Context, *ht
 			finish(401, nil, errors.New("identity_denied"))
 			return
 		}
+		if usage != nil {
+			if selected := req.Header.Values("X-RE8CH-Tenant"); len(selected) > 1 || len(selected) == 1 && selected[0] != p.Organization {
+				finish(403, nil, errors.New("active_organization_mismatch"))
+				return
+			}
+		}
 		_, e = r.s.db.ExecContext(req.Context(), `INSERT INTO eighti.operations(operation_id,tenant,subject,method,path,state) VALUES($1,$2,$3,$4,$5,'Pending')`, id, p.Organization, p.Subject, req.Method, req.URL.Path)
 		if e != nil {
 			finish(503, nil, errors.New("operation_store_unavailable"))
