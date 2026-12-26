@@ -11,7 +11,9 @@ cp ../../cli/8i/target/release/eighti "$out/eighti"
 
 [ -f CodexBar/Package.swift ] || git submodule update --init --depth 1 CodexBar
 revision=$(git -C CodexBar rev-parse HEAD)
-[ "$(cat "$out/CodexBar.revision" 2>/dev/null)" != "$revision" ] || exit 0
+# A change of this script also needs a new build.
+made="$revision $(shasum helpers.sh)"
+[ "$(cat "$out/CodexBar.made" 2>/dev/null)" != "$made" ] || exit 0
 
 # Build a copy, so that the submodule stays exactly as its author released it.
 copy=$PWD/.build/CodexBar
@@ -22,6 +24,14 @@ git -C "$copy" checkout --quiet --force "$revision"
 # It also gets an own identifier, because its author's belongs to the author's team.
 sed -i '' '/\.define("ENABLE_SPARKLE"),/d' "$copy/Package.swift"
 sed -i '' 's/^BUNDLE_ID="com\.steipete\.codexbar"$/BUNDLE_ID="fyi.8i.mac.codexbar"/' "$copy/Scripts/package_app.sh"
+# The launch check puts its test data where WebKit looks for it: under the identifier.
+sed -i '' 's|/WebKit/com\.steipete\.codexbar/|/WebKit/fyi.8i.mac.codexbar/|' "$copy/Scripts/verify_packaged_app_launch.sh"
+# Without the updater CodexBar takes a branch that its author does not build: it lacks an actor mark.
+app_source=$copy/Sources/CodexBar/CodexbarApp.swift
+perl -0pi -e 's/(#else\n)(private func makeUpdaterController\(\))/$1\@MainActor\n$2/' "$app_source"
+if ! perl -0ne 'exit !/#else\n\@MainActor\nprivate func makeUpdaterController\(\)/' "$app_source"; then
+  echo "CodexBar changed: check makeUpdaterController"; exit 1
+fi
 if grep -q ENABLE_SPARKLE "$copy/Package.swift" || ! grep -q '^BUNDLE_ID="fyi.8i.mac.codexbar"$' "$copy/Scripts/package_app.sh"; then
   echo "CodexBar changed: check its updater and identifier"; exit 1
 fi
@@ -30,4 +40,4 @@ rm -rf "$out/CodexBar.app"
 ditto "$copy/CodexBar.app" "$out/CodexBar.app"
 # macOS does not offer the widgets of an app inside another app.
 rm -rf "$out/CodexBar.app/Contents/PlugIns"
-echo "$revision" > "$out/CodexBar.revision"
+echo "$made" > "$out/CodexBar.made"
