@@ -177,6 +177,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
             reported = ""
             show()
         case "failed": print("page failed: \(text)"); fflush(stdout)
+        case "library": ChatLibrary.present()
         case "hive": NSWorkspace.shared.open(address(of: id))
         case "start":
             if !text.isEmpty { node.name = text }

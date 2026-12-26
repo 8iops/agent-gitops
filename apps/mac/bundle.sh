@@ -18,6 +18,7 @@ cp "$hive"/{theme.js,style.css,marks.js,reply.js,comb.js,portraits.json,three.mo
 cp "$helpers/eighti" "$contents/Helpers/eighti"
 ditto "$helpers/CodexBar.app" "$contents/Helpers/CodexBar.app"
 cp CodexBar/LICENSE "$contents/Resources/CodexBar-LICENSE"
+cp Notices/ask-my-chatgpt.txt "$contents/Resources/ask-my-chatgpt-LICENSE"
 
 [ "${CODE_SIGNING_ALLOWED:-YES}" = YES ] || exit 0
 identity=${EXPANDED_CODE_SIGN_IDENTITY:--}
