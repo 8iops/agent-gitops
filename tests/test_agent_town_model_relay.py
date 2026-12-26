@@ -152,3 +152,68 @@ def test_response_relay_preserves_upstream_not_found_without_body_or_retry(upstr
     assert calls == [b'{}']
     error = json.loads(body)['error']
     assert error.get('code') == ('model_upstream_not_found' if upstream == 404 else None)
+
+
+@pytest.mark.parametrize('detail,code,direct', [
+    ('No credits remaining', 'insufficient_quota', True),
+    ('No credits remaining', 'insufficient_quota', False),
+    ('credit_balance_exhausted', 'insufficient_quota', True),
+    ('HTTP 429 rate limited', 'rate_limit_exceeded', False),
+    ('invalid request', 'server_error', False),
+    (None, None, False),
+])
+def test_partial_stream_boundary(monkeypatch, detail, code, direct):
+    from email.message import Message
+    import threading
+    monkeypatch.setenv('CENTURION_NATIVE', '1')
+    monkeypatch.setenv('CENTURION_MODEL_SOURCE', 'litellm' if direct else 'gateway')
+    prefix = b'data: {"type":"response.output_text.delta","delta":"no credits remaining","sequence_number":7}\n\n'
+    tail = b'data: {"type":"response.completed"}\n\ndata: [DONE]\n\n'
+    error = b'data: {"error":\r\ndata: {"message":"' + str(detail).encode() + b' Bearer PRIVATE_FIXTURE"}}\r\n\r\n'
+    stream = io.BytesIO(prefix + (error if detail else b'') + tail)
+    stream.status = 200
+    stream.headers = Message()
+    stream.headers['Content-Type'] = 'text/event-stream'
+    wire = io.BytesIO()
+
+    class FakeRelay:
+        exhausted = threading.Event()
+
+        def admission(self):
+            return 'dummy-key', dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=1), AUTH
+
+        def request(self, body):
+            return stream, *self.admission()
+
+    class Connection:
+        def makefile(self, mode, *args):
+            return io.BytesIO(b'POST /v1/responses HTTP/1.0\r\nContent-Type: application/json\r\n'
+                              b'Content-Length: 2\r\n\r\n{}')
+
+        def sendall(self, data):
+            wire.write(data)
+
+    module.handler(FakeRelay())(Connection(), ('localhost', 0), None)
+    body = wire.getvalue().split(b'\r\n\r\n', 1)[1]
+    assert stream.closed and body.startswith(prefix)
+    assert FakeRelay.exhausted.is_set() == (code == 'insufficient_quota' and not direct)
+    if not detail:
+        assert body == prefix + tail
+        return
+    assert b'PRIVATE_FIXTURE' not in body and b'response.completed' not in body
+    event, data, end = body[len(prefix):].split(b'\n', 2)
+    assert event == b'event: response.failed' and end == b'\n'
+    failure = json.loads(data.removeprefix(b'data: '))
+    assert failure['type'] == 'response.failed' and failure['response']['status'] == 'failed'
+    assert failure['response']['error']['code'] == code
+    assert failure['sequence_number'] == 8
+
+
+def test_bare_policy_error_keeps_recognized_code_without_provider_details():
+    failure = module.stream_failure({'error': {'code': 'misalignment_policy_violation',
+                                               'message': 'PRIVATE_FIXTURE'}})
+    assert failure['code'] == 'misalignment_policy_violation'
+    assert 'PRIVATE_FIXTURE' not in json.dumps(failure)
+    typed = {'type': 'error', 'error': {'code': 'misalignment_policy_violation',
+                                      'message': 'terminal policy error'}}
+    assert module.stream_failure(typed) is None

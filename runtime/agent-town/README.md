@@ -54,8 +54,15 @@ Reports do not prove runtime acceptance. Patch receipts include untracked files,
 reject private material and remain unpublished. New inference requires an explicit reviewed customer cutoff in
 `AGENT_TOWN_COLLEAGUE_EXPIRES_AT`; missing/expired configuration fails closed.
 A virtual-key expiry does not establish upstream credit validity. An upstream
-payment/credit/budget error persists a stop circuit and never switches provider
-or token automatically; the upstream key also enforces its cumulative cap.
+payment/credit/budget error never switches provider or token automatically.
+The relay converts bare SSE errors into terminal Responses failures without
+forwarding provider text. Ordinary rate limits do not trigger a credit stop.
+Inbox messages and work orders receive a completed delivery with a failed
+turn and a fixed BLOCKED reply. Replaying the same event returns that receipt
+without inference. After the operator verifies restored credit, resend with
+a new message reference. Native direct LiteLLM keeps the stop local to the
+delivery. Other modes also require operator clearance of provider-stop.json
+and restart of any latched relay. Existing admission deadlines still apply.
 
 Validation evidence: the official Linux package completed a real LiteLLM
 Responses turn, was killed, then resumed the saved thread in a new process and
