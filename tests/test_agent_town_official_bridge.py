@@ -90,6 +90,9 @@ def test_payment_budget_errors_stop_but_tpm_is_not_misclassified():
     assert bridge.budget_error({'type':'BudgetExceededError'})
     assert bridge.budget_error({'message':'Max budget reached'})
     assert not bridge.budget_error({'message':'HTTP status 429 tokens per minute exceeded'})
+    assert not bridge.budget_error({'message':'HTTP status 429 per-minute quota exceeded'})
+    assert bridge.budget_error({'message':'Quota exceeded. Check your plan and billing details.'})
+    assert bridge.budget_error({'code':'credit_balance_exhausted'})
 
 
 def _launch(monkeypatch):
@@ -141,3 +144,49 @@ def test_subscription_window_pauses_and_resumes_without_switching(tmp_path, monk
     bridge.inference_window(tmp_path)
     assert not (tmp_path/'subscription-pause.json').exists()
     assert not (tmp_path/'provider-stop.json').exists()
+
+
+@pytest.mark.parametrize('direct', [True, False])
+@pytest.mark.parametrize('rpc_error', [True, False])
+@pytest.mark.parametrize('message', ['No credits remaining; Bearer PRIVATE_FIXTURE',
+                                    'Quota exceeded. Check your plan and billing details.'])
+def test_native_inbox_credit_stop_and_recovery(tmp_path, monkeypatch, rpc_error, direct, message):
+    from unittest.mock import Mock
+    for name in ('CODEX_HOME', 'AGENT_TOWN_DRIVER_HOME'):
+        monkeypatch.setenv(name, str(tmp_path))
+    monkeypatch.setenv('CENTURION_NATIVE', '1')
+    monkeypatch.setenv('CENTURION_MODEL_SOURCE', 'litellm' if direct else 'gateway')
+    monkeypatch.setenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT', '2099-01-01T00:00:00Z')
+    monkeypatch.setenv('AGENT_TOWN_AGENT_REF', 'fixture')
+    monkeypatch.setattr(bridge, 'served_models', lambda: None)
+    server = Mock()
+    server.process.poll.return_value = None
+    server.request.return_value = {'thread': {'id': 'test'}}
+    monkeypatch.setattr(bridge, 'SERVER', server)
+    monkeypatch.setattr(bridge, 'AppServer', Mock(return_value=server))
+    event = dict(envelope(), task_ref='centurion-inbox', source_repository='8iops/agent-gitops',
+                 source_url='https://github.com/8iops/agent-gitops/issues/1301')
+    error = {'message': message}
+    assert bridge.budget_error(error)
+    if rpc_error:
+        server.request.side_effect = bridge.ProviderBudgetExhausted('PRIVATE_FIXTURE')
+    else:
+        server.receive.return_value = {'params': {'turn': {'status': 'failed', 'error': error}}}
+    receipt = bridge.run_event(event)
+    assert receipt['status'] == 'completed' and receipt['task_result'] == 'BLOCKED'
+    assert '额度' in receipt['publicReply'] and 'PRIVATE_FIXTURE' not in json.dumps(receipt)
+    marker = tmp_path / 'provider-stop.json'
+    calls = server.request.call_count
+    assert bridge.run_event(event) == receipt
+    if direct:
+        assert not marker.exists()
+    else:
+        assert json.loads(marker.read_text())['automatic_provider_or_token_switch'] is False
+        assert bridge.run_event(dict(event, event_id='second'))['provider_budget_stopped']
+        marker.unlink()
+    assert server.request.call_count == calls
+    bridge.AppServer.assert_not_called()
+    assert bridge.run_event(event) == receipt
+    server.request.side_effect = None
+    server.receive.return_value = {'params': {'turn': {'status': 'completed'}}}
+    assert bridge.run_event(dict(event, event_id='fresh'))['turn_status'] == 'completed'
