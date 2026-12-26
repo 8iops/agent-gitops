@@ -21,8 +21,7 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       nodeSelector: {kubernetes.io/hostname: r640}
-      tolerations:
-      - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      tolerations: []
       containers:
       - name: steel
         image: ghcr.io/steel-dev/steel-browser-api:latest@sha256:21142907c6f9c4eb671defc9c722ee68e2be48a3490a30f12405f181f61ca0f4

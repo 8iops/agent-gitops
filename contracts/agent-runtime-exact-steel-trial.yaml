@@ -28,14 +28,17 @@ spec:
     objectNames:
     - steel-trial
     allowClusterScoped: false
-    requireExisting: false
+    requireExisting: true
+    forceConflictObjects:
+    - networking.k8s.io/NetworkPolicy/ai-operations/steel-trial
+    - apps/Deployment/ai-operations/steel-trial
   inventory:
     digest: sha256:8567576d0506d238b96b35246808b5ea2655e38ddc4d860961ca4ca71b4328d2
   lifecycle:
     stages:
     - {name: cluster-rbac, kinds: [NetworkPolicy]}
     - {name: runtime, kinds: [Deployment]}
-    prune: true
+    prune: false
     healthTimeoutSeconds: 120
     protectedKinds:
     - Namespace

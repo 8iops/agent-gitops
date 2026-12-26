@@ -26,3 +26,7 @@ def test_private_steel_pair():
     assert all("emptyDir" in v for v in pod["volumes"])
     command = pod["containers"][0]["startupProbe"]["exec"]["command"]
     assert "Runtime.evaluate" in command[-1] and "/release" in command[-1]
+    assert pod["tolerations"] == []
+    auth = contract["spec"]["authorization"]
+    assert auth["requireExisting"] and not contract["spec"]["lifecycle"]["prune"]
+    assert sorted(auth["forceConflictObjects"]) == sorted(manifest["inventory"])
