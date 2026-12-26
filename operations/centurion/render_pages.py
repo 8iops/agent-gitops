@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PORTRAITS = ROOT / 'runtime/8i/cmd/8i/hive/portraits.json'
 BASE = 'https://8i.fyi'
 HIVE = 'https://eighti.service.re8ch.com/hive/'
-CDN = 'https://brand-assets.re8ch.com/dist/navigator/20261225-0de5be3/re8ch-navigator'
+CDN = 'https://brand-assets.re8ch.com/dist/navigator/20261226-d33b5de/re8ch-navigator'
 FOOT = 'https://brand-assets.re8ch.com/dist/footer/20261225-0de5be3/re8ch-footer'
 
 # Names and roles match the public roster in town/presence/worker/src/index.js.
@@ -75,7 +75,7 @@ def shell(lang, name, title, description, body):
 <link rel="stylesheet" href="{CDN}.css"><script defer src="{CDN}.js"></script>
 <link rel="stylesheet" href="{FOOT}.css"><script defer src="{FOOT}.js"></script>
 </head><body>
-<re8ch-navigator product="8iops" account-href="https://eighti.service.re8ch.com/login/hive" home-href="{words['home']}" extra-actions="[]" links="{escape(links)}" {common}></re8ch-navigator>
+<re8ch-navigator product="8iops" site-account="/hive/" home-href="{words['home']}" extra-actions="[]" links="{escape(links)}" {common}></re8ch-navigator>
 <main>
 {body}
 </main>
