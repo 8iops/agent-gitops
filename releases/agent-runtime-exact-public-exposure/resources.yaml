@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: public-exposure
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: public-exposure
+spec:
+  selector: {app: public-exposure}
+  ports:
+  - {name: http, port: 8080, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: public-exposure
+spec:
+  # Quota and hostname checks are serialized in one process, so two must never overlap.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: public-exposure}
+  template:
+    metadata:
+      labels: {app: public-exposure, app.kubernetes.io/name: public-exposure}
+    spec:
+      # The node where this registry, identity and API path is already proven.
+      nodeSelector: {kubernetes.io/hostname: r640}
+      serviceAccountName: public-exposure
+      automountServiceAccountToken: true
+      imagePullSecrets: [{name: harbor-registry-pull}]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: public-exposure
+        # re8ch/service-backend 65b9dd482ea275a6ea6e4e55e4f7e13767d0eef7
+        image: registry.re8ch.com/image/re8ch-public-exposure@sha256:a1cf9ddfd617e34134240492a13cc9d2e899b521da4129097bf603859a802207
+        ports:
+        - {name: http, containerPort: 8080}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        env:
+        # The public resource identifier, routed by publication.yaml.
+        - {name: PUBLIC_MCP_URL, value: "https://public-exposure.tools.re8ch.com/mcp"}
+        - {name: SUPABASE_USER_URL, value: "http://supabase-identity-auth.supabase-identity.svc:9999/user"}
+        - {name: IDENTITY_CONTEXTS_URL, value: "http://supabase-identity-rest.supabase-identity.svc:3000/rpc/my_tenant_runtime_contexts"}
+        # Public addresses per tenant. A tenant that is not listed gets 5; the most is 50.
+        - {name: PUBLIC_ENDPOINT_LIMITS, value: '{"re8ch":20}'}
+        startupProbe:
+          httpGet: {path: /livez, port: http}
+          periodSeconds: 2
+          failureThreshold: 30
+        readinessProbe:
+          httpGet: {path: /readyz, port: http}
+          periodSeconds: 10
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet: {path: /livez, port: http}
+          periodSeconds: 15
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 500m, memory: 256Mi}

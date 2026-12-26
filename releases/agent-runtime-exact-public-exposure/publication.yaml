@@ -1,0 +1,64 @@
+# Only the MCP endpoint and its OAuth metadata are public. Health checks stay private.
+# tools.re8ch.com gets its records automatically; service.re8ch.com is a delegated zone
+# that does not pick up new names (pillars-infra/network-gitops#671).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: public-exposure
+  annotations:
+    external-dns.alpha.kubernetes.io/cloudflare-proxied: 'false'
+    external-dns.alpha.kubernetes.io/hostname: public-exposure.tools.re8ch.com
+    external-dns.alpha.kubernetes.io/ttl: '60'
+  labels:
+    public.re8ch.com/external-dns: enabled
+spec:
+  parentRefs:
+  - {name: re8ch-gateway-canary, namespace: kube-system, sectionName: tools-wildcard-https}
+  hostnames: [public-exposure.tools.re8ch.com]
+  rules:
+  - matches:
+    - path: {type: Exact, value: /mcp}
+    backendRefs:
+    - {name: public-exposure, port: 8080}
+  - matches:
+    - path: {type: Exact, value: /.well-known/oauth-protected-resource/mcp}
+    backendRefs:
+    - {name: public-exposure, port: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: public-exposure
+  annotations:
+    external-dns.alpha.kubernetes.io/cloudflare-proxied: 'false'
+    external-dns.alpha.kubernetes.io/hostname: public-exposure.tools.re8ch.com
+    external-dns.alpha.kubernetes.io/target: tools.service.re8ch.com
+    external-dns.alpha.kubernetes.io/ttl: '60'
+    networking.re8ch.com/provider: public-edge-manager
+  labels:
+    networking.re8ch.com/dns-authority: public-edge
+spec:
+  ingressClassName: external-dns-only
+  rules:
+  - host: public-exposure.tools.re8ch.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: public-exposure
+            port: {number: 8080}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: public-exposure
+spec:
+  endpointSelector:
+    matchLabels: {app: public-exposure}
+  ingress:
+  - fromEntities: [ingress]
+    toPorts:
+    - ports:
+      - {port: '8080', protocol: TCP}
