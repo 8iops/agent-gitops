@@ -124,7 +124,7 @@ describes the separate identity and policy approval required before activation.
 
 8i product source: Go runtime, OpenAPI contracts, native Rust CLI, customer installation protocol, Pages site and the GitOps delivery that runs RE8CH's self-hosted agents.
 
-[Repository](https://github.com/8iops/agent-gitops) · [Pages](https://8i.fyi/) · [Wiki](https://github.com/8iops/agent-gitops/wiki) · [Project](https://github.com/orgs/8iops/projects/5) · [Organization](https://github.com/8iops)
+[Repository](https://github.com/8iops/agent-gitops) · [Pages](https://8iops.github.io/agent-gitops/) · [Wiki](https://github.com/8iops/agent-gitops/wiki) · [Project](https://github.com/orgs/8iops/projects/5) · [Organization](https://github.com/8iops)
 
 | Related repository | Relation |
 | --- | --- |
@@ -144,6 +144,10 @@ describes the separate identity and policy approval required before activation.
 | `identity-adapter` | independent OIDC verification tested; full customer lifecycle pending |
 | `installation` | customer controller prepared; native Rust and real Kubernetes qualification pending |
 | `lifecycle` | bounded component controller prepared; live cutover pending |
+
+Merged pull requests in the last 7 days: **89** (first 100 checked).
+
+Latest release: [8i-mac-v0.5.0](https://github.com/8iops/agent-gitops/releases/tag/untagged-5bfa8ace1b0a14a2c7c5) ().
 
 <!-- 8iops-context:end -->
 
