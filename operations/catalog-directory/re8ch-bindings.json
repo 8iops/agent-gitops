@@ -12,5 +12,12 @@
         "use": "sig"
       }
     ]
-  }
+  },
+  "Consumers": [
+    {
+      "Tenant": "re8ch",
+      "Binding": "toolbind_5c8165ce441662f4e7a778eba1351790",
+      "CatalogBinding": "toolbind_fd25a6809000bfe232debf434f9a7653"
+    }
+  ]
 }

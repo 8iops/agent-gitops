@@ -189,3 +189,34 @@ func TestDirectoryInvocation(t *testing.T) {
 		}
 	}
 }
+
+func TestReadConsumerPins(t *testing.T) {
+	const (
+		agents  = "toolbind_a123456789abcdef0123456789abcdef"
+		catalog = "toolbind_b123456789abcdef0123456789abcdef"
+	)
+	a := directoryAuthority{Owner: "8iops", Tenant: "8iops", Binding: "toolbind_0123456789abcdef0123456789abcdef", CatalogBinding: "toolbind_1123456789abcdef0123456789abcdef", MetaBinding: "toolbind_2123456789abcdef0123456789abcdef"}
+	if _, ok := a.readPins("tenant-a"); ok {
+		t.Fatal("extra tenant enabled by default")
+	}
+	for _, pins := range [][]readConsumer{
+		{{"8iops", agents, ""}}, {{"admin", agents, ""}}, {{"*", agents, ""}}, {{"tenant-a", "", ""}},
+		{{"tenant-a", "bad", ""}}, {{"tenant-a", agents, agents}}, {{"tenant-a", a.MetaBinding, ""}},
+		{{"tenant-a", a.CatalogBinding, ""}}, {{"tenant-a", "", a.Binding}},
+		{{"tenant-a", agents, ""}, {"tenant-a", "", catalog}},
+		{{"tenant-a", agents, ""}, {"tenant-b", "", agents}},
+	} {
+		a.Consumers = pins
+		if a.validConsumers() {
+			t.Fatalf("ambiguous consumer pins: %+v", pins)
+		}
+	}
+	a.Consumers = []readConsumer{{"tenant-a", agents, catalog}}
+	if !a.validConsumers() {
+		t.Fatal("distinct read pins rejected")
+	}
+	a.CatalogBinding = ""
+	if a.validConsumers() {
+		t.Fatal("enabled disabled catalog")
+	}
+}

@@ -30,8 +30,8 @@ func authenticateRead(ctx context.Context, auth Authenticator, raw string) (Prin
 	return p, &d, err
 }
 
-const liveReadGrant = `SELECT revision_ref FROM eighti.active_read_grants
- WHERE tenant=$1 AND owner_org=$2 AND binding_ref=$3 AND tool_ref=$4 AND audience=$5 AND scope=$6`
+const liveReadGrant = `SELECT min(revision_ref) AS revision_ref FROM eighti.active_read_grants
+ WHERE tenant=$1 AND owner_org=$2 AND binding_ref=$3 AND tool_ref=$4 AND audience=$5 AND scope=$6 HAVING count(*)=1 AND min(revision_ref)<>''`
 
 func (d *delegatedRead) check(ctx context.Context, r *Runtime) error {
 	c := d.claims

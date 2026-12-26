@@ -66,7 +66,10 @@ func (s *hiveSessions) start(w http.ResponseWriter, r *http.Request, token strin
 func (s *hiveSessions) api(w http.ResponseWriter, r *http.Request, next http.Handler, origin string) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-8i-Hive-Build", hiveBuild)
-	if "https://"+r.Host != origin || r.Header.Get("X-8i-Hive") != "1" || (r.Method == "POST" && r.Header.Get("Origin") != origin) {
+	// 8i.fyi signs people in itself and sends their token here. A browser never adds that
+	// header by itself, so only the cookie session needs the origin check.
+	bearer := r.Header.Get("Authorization")
+	if "https://"+r.Host != origin || r.Header.Get("X-8i-Hive") != "1" || (bearer == "" && r.Method == "POST" && r.Header.Get("Origin") != origin) {
 		http.Error(w, "forbidden", 403)
 		return
 	}
@@ -76,6 +79,10 @@ func (s *hiveSessions) api(w http.ResponseWriter, r *http.Request, next http.Han
 	path, ok := routes[r.Method+" "+r.URL.Path]
 	if !ok || r.URL.RawQuery != "" {
 		http.NotFound(w, r)
+		return
+	}
+	if bearer != "" && path != "logout" {
+		forwardHive(w, r, next, path, bearer)
 		return
 	}
 	cookies := r.CookiesNamed(hiveCookie)
@@ -99,13 +106,17 @@ func (s *hiveSessions) api(w http.ResponseWriter, r *http.Request, next http.Han
 		http.Error(w, "login required", 401)
 		return
 	}
+	forwardHive(w, r, next, path, "Bearer "+session.token)
+}
+
+func forwardHive(w http.ResponseWriter, r *http.Request, next http.Handler, path, bearer string) {
 	ctx := eighti.WithHiveWorkspace(r.Context(), r.Header.Get("X-8i-Workspace"))
 	req, err := http.NewRequestWithContext(ctx, r.Method, path, http.MaxBytesReader(w, r.Body, 65536))
 	if err != nil {
 		http.Error(w, "invalid request", 400)
 		return
 	}
-	req.Header.Set("Authorization", "Bearer "+session.token)
+	req.Header.Set("Authorization", bearer)
 	req.Header.Set("Content-Type", "application/json")
 	next.ServeHTTP(w, req)
 }
