@@ -29,11 +29,12 @@ func (r *Runtime) ShadowReads(config string) (*ShadowReads, error) {
 }
 
 func (s *ShadowReads) Grants(ctx context.Context, p Principal) ([]DirectoryGrant, error) {
-	if p.Organization != s.pins.Tenant || !validPrincipal(p) {
+	pins, ok := s.pins.readPins(p.Organization)
+	if !ok || !validPrincipal(p) {
 		return nil, denyDirectory
 	}
 	rows, err := s.runtime.s.db.QueryContext(ctx, `SELECT tool_ref,scope,binding_ref,audience,revision_ref
- FROM eighti.active_read_grants WHERE tenant=$1 AND owner_org=$1 AND audience=$2`, p.Organization, s.pins.Audience)
+ FROM eighti.active_read_grants WHERE tenant=$1 AND owner_org=$2 AND audience=$3`, p.Organization, s.pins.Owner, s.pins.Audience)
 	if err != nil {
 		return nil, err
 	}
@@ -46,9 +47,9 @@ func (s *ShadowReads) Grants(ctx context.Context, p Principal) ([]DirectoryGrant
 			return nil, err
 		}
 		switch {
-		case g.Tool == "tool://8iops/agent-directory" && g.Scope == "agents.read" && g.Binding == s.pins.Binding:
+		case g.Tool == "tool://8iops/agent-directory" && g.Scope == "agents.read" && pins.Binding != "" && g.Binding == pins.Binding:
 			g.Name = "oas_list_agents"
-		case g.Tool == "tool://8iops/tool-catalog" && g.Scope == "catalog.read" && g.Binding == s.pins.CatalogBinding:
+		case g.Tool == "tool://8iops/tool-catalog" && g.Scope == "catalog.read" && pins.CatalogBinding != "" && g.Binding == pins.CatalogBinding:
 			g.Name = "oas_list_catalog"
 		default:
 			continue
@@ -65,7 +66,7 @@ func (s *ShadowReads) Grants(ctx context.Context, p Principal) ([]DirectoryGrant
 // Read invokes the normal provider in-process. Its authenticated endpoint still
 // verifies the delegation, consumes its unique ID and persists the usage receipt.
 func (s *ShadowReads) Read(ctx context.Context, p Principal, g DirectoryGrant, raw string) (string, error) {
-	if !validPrincipal(p) || (g.Name != "oas_list_agents" && g.Name != "oas_list_catalog") || raw == "" || len(raw) > 16000 || p.Organization != s.pins.Tenant {
+	if !validPrincipal(p) || (g.Name != "oas_list_agents" && g.Name != "oas_list_catalog") || raw == "" || len(raw) > 16000 {
 		return "", denyDirectory
 	}
 	path := "/v1/agents"

@@ -20,7 +20,74 @@ import (
 type directoryAuthority struct {
 	Issuer, Audience, Owner, Tenant, Binding, MetaBinding, CatalogBinding string
 	JWKS                                                                  jose.JSONWebKeySet
+	Consumers                                                             []readConsumer `json:",omitempty"`
 }
+
+// A consumer can be approved for either read independently. No meta operations.
+type readConsumer struct {
+	Tenant, Binding, CatalogBinding string
+}
+
+var bindingName = regexp.MustCompile("^toolbind_[0-9a-f]{32}$")
+
+func (a directoryAuthority) validConsumers() bool {
+	if len(a.Consumers) == 0 {
+		return true
+	}
+	if a.Owner != "8iops" {
+		return false
+	}
+	tenants := map[string]bool{a.Tenant: true, a.Owner: true, "admin": true}
+	bindings := map[string]bool{a.Binding: true, a.MetaBinding: true, a.CatalogBinding: true}
+	for _, p := range a.Consumers {
+		if !tenantName.MatchString(p.Tenant) || tenants[p.Tenant] || (p.Binding == "" && p.CatalogBinding == "") ||
+			(p.CatalogBinding != "" && a.CatalogBinding == "") {
+			return false
+		}
+		tenants[p.Tenant] = true
+		for _, id := range []string{p.Binding, p.CatalogBinding} {
+			if id == "" {
+				continue
+			}
+			if !bindingName.MatchString(id) || bindings[id] {
+				return false
+			}
+			bindings[id] = true
+		}
+	}
+	return true
+}
+
+func (a directoryAuthority) readPins(tenant string) (readConsumer, bool) {
+	if tenant == a.Tenant {
+		return readConsumer{a.Tenant, a.Binding, a.CatalogBinding}, true
+	}
+	for _, p := range a.Consumers {
+		if p.Tenant == tenant {
+			return p, true
+		}
+	}
+	return readConsumer{}, false
+}
+
+// Select additional pins only after signature verification, using the signed tenant.
+func (a directoryAuthority) matchesBinding(c *directoryClaims, binding, tool string) bool {
+	if c.Tenant == a.Tenant {
+		return binding != "" && c.Binding == binding
+	}
+	p, ok := a.readPins(c.Tenant)
+	if !ok || c.Binding == "" {
+		return false
+	}
+	switch tool {
+	case "tool://8iops/agent-directory":
+		return c.Binding == p.Binding
+	case "tool://8iops/tool-catalog":
+		return c.Binding == p.CatalogBinding
+	}
+	return false
+}
+
 type directoryClaims struct {
 	jwt.Claims
 	Tenant  string   `json:"active_org_ref"`
@@ -72,7 +139,7 @@ func (a directoryAuthority) verifyInto(raw, binding, tool, scope string, c *dire
 	if token.Claims(keys[0].Key, c) != nil || c.ValidateWithLeeway(jwt.Expected{Issuer: a.Issuer, Time: now}, 0) != nil ||
 		len(c.Audience) != 1 || c.Audience[0] != a.Audience || c.Subject == "00000000-0000-0000-0000-000000000000" || !directoryID.MatchString(c.Subject) || !directoryID.MatchString(c.ID) ||
 		c.IssuedAt == nil || c.Expiry == nil || !c.Expiry.Time().After(now) || c.Expiry.Time().Sub(c.IssuedAt.Time()) > 300*time.Second ||
-		c.Tenant != a.Tenant || c.Owner != a.Owner || c.Binding != binding || c.Tool != tool ||
+		c.Owner != a.Owner || c.Tool != tool || !a.matchesBinding(c, binding, tool) ||
 		len(c.Scopes) != 1 || c.Scopes[0] != scope {
 		return Principal{}, denyDirectory
 	}
@@ -121,7 +188,7 @@ func (r *Runtime) WithDirectoryInvocation(native http.Handler, config string) (h
 	}
 	var a directoryAuthority
 	if json.Unmarshal([]byte(config), &a) != nil || !tenantName.MatchString(a.Tenant) || !tenantName.MatchString(a.Owner) ||
-		!regexp.MustCompile("^toolbind_[0-9a-f]{32}$").MatchString(a.Binding) || len(a.JWKS.Keys) == 0 {
+		!bindingName.MatchString(a.Binding) || len(a.JWKS.Keys) == 0 || !a.validConsumers() {
 		return nil, denyDirectory
 	}
 	for _, k := range a.JWKS.Keys {
@@ -139,14 +206,14 @@ func (r *Runtime) WithDirectoryInvocation(native http.Handler, config string) (h
 	read := r.endpoint(a, func(ctx context.Context, _ *http.Request, p Principal) (any, error) { return r.agents(ctx, p) })
 	var meta http.Handler
 	if a.MetaBinding != "" {
-		if a.MetaBinding == a.Binding || !regexp.MustCompile("^toolbind_[0-9a-f]{32}$").MatchString(a.MetaBinding) {
+		if a.MetaBinding == a.Binding || !bindingName.MatchString(a.MetaBinding) {
 			return nil, denyDirectory
 		}
 		meta = r.endpoint(metaAuthority{a}, r.metaOperation)
 	}
 	var catalog http.Handler
 	if a.CatalogBinding != "" {
-		if a.CatalogBinding == a.Binding || a.CatalogBinding == a.MetaBinding || !regexp.MustCompile("^toolbind_[0-9a-f]{32}$").MatchString(a.CatalogBinding) {
+		if a.CatalogBinding == a.Binding || a.CatalogBinding == a.MetaBinding || !bindingName.MatchString(a.CatalogBinding) {
 			return nil, denyDirectory
 		}
 		catalog = r.endpoint(catalogReadAuthority{a}, r.readCatalog)
