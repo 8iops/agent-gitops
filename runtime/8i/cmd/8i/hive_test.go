@@ -50,6 +50,13 @@ func TestHiveAssetsServeEveryScript(t *testing.T) {
 			t.Fatalf("%s: %d %v", name, w.Code, w.Header())
 		}
 	}
+	for name, typ := range map[string]string{"favicon.svg": "image/svg+xml", "apple-touch-icon.png": "image/png"} {
+		w := httptest.NewRecorder()
+		hiveAssets(w, httptest.NewRequest("GET", "/hive/"+name, nil))
+		if w.Code != 200 || w.Header().Get("Content-Type") != typ {
+			t.Fatalf("%s: %d %v", name, w.Code, w.Header())
+		}
+	}
 	w := httptest.NewRecorder()
 	hiveAssets(w, httptest.NewRequest("GET", "/hive/workspaces.json", nil))
 	if w.Code != 404 {

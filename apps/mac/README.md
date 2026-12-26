@@ -41,8 +41,16 @@ from `runtime/8i/cmd/8i/hive`, so a change there reaches both the hosted page an
 next build of the app. The page loads nothing from the network. It can only ask for the
 actions in `Page.swift`, and the app itself confirms before it stops asking for approval.
 
+The menu item "用量（CodexBar）" opens [CodexBar](https://github.com/steipete/CodexBar) (MIT), which
+shows the limits of Codex, Claude and other providers in the menu bar. A CodexBar that you
+installed yourself is used first. Otherwise 8i opens the one it carries. It needs macOS 14.
+That one is built from the submodule `apps/mac/CodexBar`, without its own updater and
+widgets. To update it, check out a newer release tag in the submodule and commit that.
+
+`brand/render_icons.py` draws the app icon and the web icons.
+
 `./build.sh` makes `dist/8i.app` and a disk image for Apple silicon, macOS 13 or
-later. It needs Xcode 15 or later and Rust 1.91 or later.
+later. It needs Xcode 26 or later and Rust 1.91 or later.
 
 `./check.sh` runs the Swift tests, builds the app, pairs it with a fake service on
 127.0.0.1 and checks that a task waits for approval. It uses a temporary home
@@ -81,7 +89,12 @@ works too, unless the keychain holds two certificates with the same name.
 Without `SIGN_IDENTITY` the app gets an ad hoc signature. It runs on the Mac that
 built it, and macOS blocks it on others.
 
-Xcode Cloud is a later option. It needs an Xcode project with a shared scheme and
-an App Store Connect app record, and this app is a Swift package without either.
+### Xcode Cloud
+
+App Store Connect can do the same build in Xcode Cloud: `8i.xcodeproj` has the shared scheme
+`8i`, and `ci_scripts/ci_post_clone.sh` installs Rust and builds the helpers. The workflow
+needs an Archive action for macOS and the Notarize post-action. The result is a notarized
+app with a Developer ID signature, to download from the build's artifacts. It is not a
+Mac App Store build.
 
 The app does not update itself yet. A new version is a new download.

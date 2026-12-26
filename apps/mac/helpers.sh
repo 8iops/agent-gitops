@@ -1,0 +1,33 @@
+#!/bin/bash
+# Build the programs that 8i.app carries: eighti (cli/8i) and CodexBar (a submodule).
+# They land in .build/helpers. bundle.sh puts them into the app and signs them.
+set -euo pipefail
+cd "$(dirname "$0")"
+out=$PWD/.build/helpers
+mkdir -p "$out"
+
+cargo build --locked --release --manifest-path ../../cli/8i/Cargo.toml
+cp ../../cli/8i/target/release/eighti "$out/eighti"
+
+[ -f CodexBar/Package.swift ] || git submodule update --init --depth 1 CodexBar
+revision=$(git -C CodexBar rev-parse HEAD)
+[ "$(cat "$out/CodexBar.revision" 2>/dev/null)" != "$revision" ] || exit 0
+
+# Build a copy, so that the submodule stays exactly as its author released it.
+copy=$PWD/.build/CodexBar
+[ -d "$copy" ] || git clone --quiet --no-checkout CodexBar "$copy"
+git -C "$copy" fetch --quiet ../../CodexBar HEAD
+git -C "$copy" checkout --quiet --force "$revision"
+# 8i updates as a whole: CodexBar's own updater would replace a part of the signed app.
+# It also gets an own identifier, because its author's belongs to the author's team.
+sed -i '' '/\.define("ENABLE_SPARKLE"),/d' "$copy/Package.swift"
+sed -i '' 's/^BUNDLE_ID="com\.steipete\.codexbar"$/BUNDLE_ID="fyi.8i.mac.codexbar"/' "$copy/Scripts/package_app.sh"
+if grep -q ENABLE_SPARKLE "$copy/Package.swift" || ! grep -q '^BUNDLE_ID="fyi.8i.mac.codexbar"$' "$copy/Scripts/package_app.sh"; then
+  echo "CodexBar changed: check its updater and identifier"; exit 1
+fi
+CODEXBAR_SIGNING=adhoc APP_TEAM_ID=4CAQWRA29P ARCHES=arm64 "$copy/Scripts/package_app.sh" release
+rm -rf "$out/CodexBar.app"
+ditto "$copy/CodexBar.app" "$out/CodexBar.app"
+# macOS does not offer the widgets of an app inside another app.
+rm -rf "$out/CodexBar.app/Contents/PlugIns"
+echo "$revision" > "$out/CodexBar.revision"

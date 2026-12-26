@@ -1,0 +1,193 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		8100000000000000000000A1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8100000000000000000000B1 /* Assets.xcassets */; };
+		8100000000000000000000B1 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		8100000000000000000000B2 /* 8i.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = 8i.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8100000000000000000000B3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		8100000000000000000000C1 /* EightI */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			name = EightI;
+			path = Sources/EightI;
+			sourceTree = "<group>";
+		};
+		8100000000000000000000D1 = {
+			isa = PBXGroup;
+			children = (
+				8100000000000000000000C1 /* EightI */,
+				8100000000000000000000B1 /* Assets.xcassets */,
+				8100000000000000000000B3 /* Info.plist */,
+				8100000000000000000000D2 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		8100000000000000000000D2 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				8100000000000000000000B2 /* 8i.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		8100000000000000000000E1 /* 8i */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8100000000000000000000F2 /* Build configuration list for PBXNativeTarget "8i" */;
+			buildPhases = (
+				8100000000000000000000E2 /* Sources */,
+				8100000000000000000000E3 /* Frameworks */,
+				8100000000000000000000E4 /* Resources */,
+				8100000000000000000000E5 /* Page and helpers */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				8100000000000000000000C1 /* EightI */,
+			);
+			name = 8i;
+			productName = 8i;
+			productReference = 8100000000000000000000B2 /* 8i.app */;
+			productType = "com.apple.product-type.application";
+		};
+		8100000000000000000000E2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8100000000000000000000E3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8100000000000000000000E4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8100000000000000000000A1 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8100000000000000000000E5 /* Page and helpers */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Page and helpers";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "\"$SRCROOT/bundle.sh\"\n";
+		};
+		8100000000000000000000F0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2700;
+			};
+			buildConfigurationList = 8100000000000000000000F1 /* Build configuration list for PBXProject "8i" */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hans",
+				Base,
+			);
+			mainGroup = 8100000000000000000000D1;
+			productRefGroup = 8100000000000000000000D2 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				8100000000000000000000E1 /* 8i */,
+			);
+		};
+		8100000000000000000000F1 /* Build configuration list for PBXProject "8i" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8100000000000000000000F3 /* Debug */,
+				8100000000000000000000F4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		8100000000000000000000F2 /* Build configuration list for PBXNativeTarget "8i" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8100000000000000000000F5 /* Debug */,
+				8100000000000000000000F6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		8100000000000000000000F3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		8100000000000000000000F4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		8100000000000000000000F5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 14;
+				DEVELOPMENT_TEAM = 4CAQWRA29P;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 0.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = fyi.8i.mac;
+				PRODUCT_MODULE_NAME = EightI;
+				PRODUCT_NAME = 8i;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		8100000000000000000000F6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 14;
+				DEVELOPMENT_TEAM = 4CAQWRA29P;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 0.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = fyi.8i.mac;
+				PRODUCT_MODULE_NAME = EightI;
+				PRODUCT_NAME = 8i;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+	};
+	rootObject = 8100000000000000000000F0 /* Project object */;
+}

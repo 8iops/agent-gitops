@@ -99,6 +99,7 @@ struct MenuContent: View {
             NSApp.activate(ignoringOtherApps: true)
         }
         Button("打开 Hive") { NSWorkspace.shared.open(node.hive) }
+        Button("用量（CodexBar）") { Desktop.openUsage() }
         if node.phase == .paused {
             Button("继续收取任务") { node.start() }
         } else if node.phase == .online || node.phase == .offline {

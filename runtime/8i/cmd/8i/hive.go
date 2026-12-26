@@ -120,7 +120,8 @@ func hiveAssets(w http.ResponseWriter, r *http.Request) {
 		name = "index.html"
 	}
 	types := map[string]string{"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "reply.js": "text/javascript; charset=utf-8", "marks.js": "text/javascript; charset=utf-8", "theme.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8", "portraits.json": "application/json",
-		"comb.js": "text/javascript; charset=utf-8", "three.module.min.js": "text/javascript; charset=utf-8", "three.core.min.js": "text/javascript; charset=utf-8", "THREE-LICENSE": "text/plain; charset=utf-8"}
+		"comb.js": "text/javascript; charset=utf-8", "three.module.min.js": "text/javascript; charset=utf-8", "three.core.min.js": "text/javascript; charset=utf-8", "THREE-LICENSE": "text/plain; charset=utf-8",
+		"favicon.svg": "image/svg+xml", "apple-touch-icon.png": "image/png"}
 	typ, ok := types[name]
 	if !ok {
 		http.NotFound(w, r)
