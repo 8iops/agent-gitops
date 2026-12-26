@@ -43,11 +43,23 @@ CUSTOMER = {
 }
 
 def directory_authority(pins):
-    if not isinstance(pins, dict) or set(pins) != {'Binding', 'CatalogBinding', 'JWKS'}:
+    if not isinstance(pins, dict) or set(pins) - {'Consumers'} != {'Binding', 'CatalogBinding', 'JWKS'}:
         raise ValueError('expected two binding references and public JWKS')
     refs = [pins[k] for k in ('Binding', 'CatalogBinding')]
     if not all(isinstance(r, str) and re.fullmatch('toolbind_[a-f0-9]{32}', r) for r in refs) or refs[0] == refs[1]:
         raise ValueError('distinct tool bindings required')
+    if 'Consumers' in pins:
+        consumers = pins['Consumers']
+        if not isinstance(consumers, list) or len(consumers) != 1:
+            raise ValueError('expected only the reviewed Re8ch consumer')
+        buyer = consumers[0]
+        if (not isinstance(buyer, dict) or set(buyer) != {'Tenant', 'Binding', 'CatalogBinding'}
+                or buyer['Tenant'] != 're8ch'):
+            raise ValueError('expected both Re8ch read bindings')
+        buyer_refs = [buyer[k] for k in ('Binding', 'CatalogBinding')]
+        if (not all(isinstance(r, str) and re.fullmatch('toolbind_[a-f0-9]{32}', r) for r in buyer_refs)
+                or len(set(refs + buyer_refs)) != 4):
+            raise ValueError('consumer bindings must be distinct from provider and each other')
     jwks = pins['JWKS']
     if not isinstance(jwks, dict) or set(jwks) != {'keys'} or not isinstance(jwks['keys'], list) or not jwks['keys']:
         raise ValueError('missing public signing keys')

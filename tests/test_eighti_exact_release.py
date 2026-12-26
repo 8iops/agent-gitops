@@ -74,6 +74,13 @@ def test_customer_directory_bindings_and_public_keys():
  assert auth['Audience']=='https://eighti.service.re8ch.com'
  assert auth['Issuer']=='https://tools.service.re8ch.com/invocation'
  assert all(auth[k]==v for k,v in pins.items())
+ buyer=dict(Tenant='re8ch',Binding='toolbind_'+'c'*32,CatalogBinding='toolbind_'+'d'*32)
+ assert 'Consumers' not in auth
+ assert json.loads(env(dict(pins,Consumers=[buyer]))[name])==dict(auth,Consumers=[buyer])
+ for bad in ([],[buyer,buyer],[None],None,[dict(buyer,Tenant='admin')],[dict(buyer,Scope='write')],
+             [dict(buyer,Binding=pins['CatalogBinding'])],[dict(buyer,CatalogBinding=buyer['Binding'])],
+             [dict(buyer,Binding='')],[dict(buyer,Binding=[])],[{'Tenant':'re8ch'}]):
+  with pytest.raises(ValueError):env(dict(pins,Consumers=bad))
  for bad in [dict(pins,Tenant='re8ch'),dict(pins,CatalogBinding=pins['Binding']),dict(pins,Binding=''),
              *[dict(pins,JWKS={'keys':keys}) for keys in [[],[key,key],[dict(key,d='private')],[dict(key,n='AQAB')],[dict(key,alg='none')]]]]:
   with pytest.raises(ValueError):env(bad)
