@@ -8,8 +8,8 @@ import yaml
 ROOT = Path(__file__).parents[1]
 RID = "agent-runtime-exact-tenant-control-controller"
 IDENTITY = "apps/Deployment/tenant-infrastructure/tenant-control-controller"
-SOURCE = "59d8df18efeecdcd3645ede4e23b7f95a6ef0d2f"
-IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:ce646667017b9b41b3a60ad504edadf678f1beeddd32bb3b9e006bc5f40f2aca"
+SOURCE = "940c057fb71375319dc3baf78cd7e5fdd44451dd"
+IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:33114429461904cd07d2e3a4e3f59b2dd7192a3193e25faa8f0aaa6bf99c8706"
 
 
 def docs(path):
@@ -41,6 +41,12 @@ def test_exact_controller_limits_changes_to_approved_image_env_and_scoped_tls_li
     mount = "/var/run/" + tls
     index = next(i for i, e in enumerate(container["env"]) if e["name"] == "LISTEN_PORT")
     container["env"].insert(index, {"name": "EIGHTI_INVOCATION_TLS_DIR", "value": mount})
+    customer = json.loads((ROOT / "operations/catalog-directory/re8ch-bindings.json").read_text())["Consumers"]
+    assert len(customer) == 1 and customer[0]["Tenant"] == "re8ch"
+    pins = [{"tenant": "re8ch", "tool": "tool://8iops/" + tool, "binding": customer[0][key]}
+            for tool, key in [("agent-directory", "Binding"), ("tool-catalog", "CatalogBinding")]]
+    container["env"].insert(index, {"name": "EIGHTI_CONSUMER_READ_BINDINGS",
+                                    "value": json.dumps(pins, separators=(",", ":"))})
     container["ports"].append({"name": "eighti-tls", "containerPort": 19451})
     container["volumeMounts"].append({"name": tls, "mountPath": mount, "readOnly": True})
     expected["spec"]["template"]["spec"]["volumes"].insert(0, {

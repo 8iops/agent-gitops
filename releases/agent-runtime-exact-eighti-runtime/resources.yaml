@@ -21,7 +21,7 @@ spec:
     metadata:
       labels: *id001
       annotations:
-        products.8iops.com/source-revision: a8fbb3a163522869eba8d15b3fca61c253360dae
+        products.8iops.com/source-revision: 18ff5c4a905eb0d496d0f11d84c66fade28ba05d
     spec:
       nodeSelector:
         kubernetes.io/arch: amd64
@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: runtime
-        image: ghcr.io/8iops/8i-runtime@sha256:6fce831492645970b0dc0266f09c0465d91636314e93360e55a04c38b0396f24
+        image: ghcr.io/8iops/8i-runtime@sha256:3c7935398f9ffa9d73904b410fa0fe6a5bff0964aca203201439a7c101d26a06
         ports:
         - name: http
           containerPort: 8080
@@ -64,7 +64,7 @@ spec:
         - name: EIGHTI_NODE_AUTHORITY
           value: '{"endpoint":"https://api.re8ch.com/auth/v2/node","rpc":"https://db-rw.re8ch.com/identity/rest/v1/rpc"}'
         - name: EIGHTI_DIRECTORY_AUTHORITY
-          value: '{"Audience":"https://eighti.service.re8ch.com","Binding":"toolbind_25639cb8c44307a2fd86331036e1f53a","CatalogBinding":"toolbind_bfb96f8e37c9abfa3b12958af32cda9e","Issuer":"https://tools.service.re8ch.com/invocation","JWKS":{"keys":[{"alg":"RS256","e":"AQAB","kid":"inv-20261212-08ba4414cfef","kty":"RSA","n":"yBJ8VenNwmaJK7NCHj09FzBrtCtagRmLnfJkklY3KEb1uWvHfakQf0MUXMOYJXM_v2fG8nPon4vcO0BKflzCquY2r0TbEt_YfO5m122Cfm2QIgIdzBL36qOAQFUtDQ7-KGPqLy9o1O4pfMwhrScgKkkQHz8eQmw8gKycesM7KYdnqgPq6psLaWTuBqsZCfli4idB0stZZelj1lO-pamZweOI9_NHOMqTqpKLIkrEXDzQMCU1KkBHczlvAUdXsWzraWRuXsjpOMV662ag38xyqwSIBdUUkXpaJNLNTsXRbj4bONODDJM4DCngzmmQPallWWSfQ-O_5wv69uAQrAYd-caBja0iOMXRZDln2CHq2YQZkku5bdix9PjzgtKacI7fGe9Bnwe6KlUQ3EPnXrZ91TRkJdPryPYBWhuIfAAMv0vtrEVpxJbQWjwceentRG7Ifj_VlgpF_NwROUkvOwznBpKd6Pt1BJjci5UVca-u6Eycsfr2Em0w-a3VixHGY6wh","use":"sig"}]},"Owner":"8iops","Tenant":"8iops"}'
+          value: '{"Audience":"https://eighti.service.re8ch.com","Binding":"toolbind_25639cb8c44307a2fd86331036e1f53a","CatalogBinding":"toolbind_bfb96f8e37c9abfa3b12958af32cda9e","Consumers":[{"Binding":"toolbind_5c8165ce441662f4e7a778eba1351790","CatalogBinding":"toolbind_fd25a6809000bfe232debf434f9a7653","Tenant":"re8ch"}],"Issuer":"https://tools.service.re8ch.com/invocation","JWKS":{"keys":[{"alg":"RS256","e":"AQAB","kid":"inv-20261212-08ba4414cfef","kty":"RSA","n":"yBJ8VenNwmaJK7NCHj09FzBrtCtagRmLnfJkklY3KEb1uWvHfakQf0MUXMOYJXM_v2fG8nPon4vcO0BKflzCquY2r0TbEt_YfO5m122Cfm2QIgIdzBL36qOAQFUtDQ7-KGPqLy9o1O4pfMwhrScgKkkQHz8eQmw8gKycesM7KYdnqgPq6psLaWTuBqsZCfli4idB0stZZelj1lO-pamZweOI9_NHOMqTqpKLIkrEXDzQMCU1KkBHczlvAUdXsWzraWRuXsjpOMV662ag38xyqwSIBdUUkXpaJNLNTsXRbj4bONODDJM4DCngzmmQPallWWSfQ-O_5wv69uAQrAYd-caBja0iOMXRZDln2CHq2YQZkku5bdix9PjzgtKacI7fGe9Bnwe6KlUQ3EPnXrZ91TRkJdPryPYBWhuIfAAMv0vtrEVpxJbQWjwceentRG7Ifj_VlgpF_NwROUkvOwznBpKd6Pt1BJjci5UVca-u6Eycsfr2Em0w-a3VixHGY6wh","use":"sig"}]},"Owner":"8iops","Tenant":"8iops"}'
         - name: EIGHTI_PLUGIN_MCP
           value: 'true'
         - name: EIGHTI_SHADOW_MCP
