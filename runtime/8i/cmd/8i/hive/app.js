@@ -1,9 +1,18 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const origin = 'https://eighti.service.re8ch.com';
-const preview = location.hostname === '8i.fyi' || location.hostname === 'www.8i.fyi';
-// Keep the session on its first-party origin, including in Safari.
-if (preview) location.replace(origin + '/hive/');
+// 8i.fyi signs people in itself, where that service is in place. Without it, the page
+// moves to the runtime's own address, which has its own sign-in.
+const site = location.origin !== origin && location.protocol === 'https:';
+if (site) {
+  const signIn = '/auth/start?source=re8ch&return_to=/hive/';
+  $('login').href = signIn;
+  $('navigator').setAttribute('account-href', signIn);
+  $('navigator').render?.();
+}
+const ready = !site ? Promise.resolve(true) : fetch('/auth/session', {cache:'no-store', signal:AbortSignal.timeout(20000)})
+  .then(r => r.ok && r.json()).then(s => !!s.defaultSource).catch(() => false)
+  .then(ok => { if (!ok) location.replace(origin + '/hive/'); return ok; });
 
 // An idle agent checks in about every 5 minutes and one turn may take 500 seconds.
 const FRESH = 600000;
@@ -571,7 +580,7 @@ async function api(action, body) {
   return res.status === 204 ? null : (await res.json()).result;
 }
 async function refresh() {
-  if (preview || busy || document.hidden) return;
+  if (busy || document.hidden) return;
   busy = true;
   const rev = epoch;
   try {
@@ -675,7 +684,8 @@ $('body').onkeydown = e => {
 };
 $('logout').onclick = async () => {
   try {
-    await api('logout', {});
+    if (!site) await api('logout', {});
+    else if (!(await fetch('/auth/logout', {method:'POST', signal:AbortSignal.timeout(20000)})).ok) throw Error('logout');
     sessionStorage.removeItem('hiveDrafts');
     workspace = ''; history.replaceState({...history.state,hiveWorkspace:''}, '', location.pathname); clear(); loadVisitors();
   } catch { $('sync').textContent = '退出失败，请重试'; }
@@ -932,9 +942,10 @@ async function loadDevices(){
   }catch(e){if(version===reviewVersion)note.textContent='读取失败 · '+e.message}
 }
 
-fetch('/hive/portraits.json').then(r => r.json()).then(p => { portraits = p; }).catch(() => {}).finally(() => {
-  render(); refresh();
-  if (preview) return;
+fetch('/hive/portraits.json').then(r => r.json()).then(p => { portraits = p; }).catch(() => {}).finally(async () => {
+  render();
+  if (!await ready) return;
+  refresh();
   setInterval(refresh, 20000);
   // A local task can finish in seconds, and a new computer connects in seconds, so follow both closely.
   setInterval(() => { if (data && !document.hidden && (nodes?.tasks.some(t => !settled(t)) || nodes?.nodes.some(n => !n.seenAt))) refreshNodes(); }, 3000);

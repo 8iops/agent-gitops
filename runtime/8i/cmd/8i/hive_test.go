@@ -42,6 +42,30 @@ func TestHiveSessionIsolation(t *testing.T) {
 	}
 }
 
+func TestHiveAcceptsTheTokenOfASite(t *testing.T) {
+	const origin = "https://eighti.service.re8ch.com"
+	s := hiveSessions{values: map[string]hiveSession{}}
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer site-token" || r.URL.Path != "/v1/inbox/send" {
+			t.Fatal("wrong internal request")
+		}
+	})
+	for _, x := range []struct {
+		path, bearer, hive string
+		code               int
+	}{{"send", "Bearer site-token", "1", 200}, {"send", "Bearer site-token", "", 403}, {"arbitrary", "Bearer site-token", "1", 404}, {"send", "", "1", 403}, {"logout", "Bearer site-token", "1", 401}} {
+		req := httptest.NewRequest("POST", origin+"/hive/api/"+x.path, strings.NewReader("{}"))
+		req.Header.Set("Origin", "https://8i.fyi")
+		req.Header.Set("Authorization", x.bearer)
+		req.Header.Set("X-8i-Hive", x.hive)
+		w := httptest.NewRecorder()
+		s.api(w, req, next, origin)
+		if w.Code != x.code {
+			t.Fatalf("%v got %d", x, w.Code)
+		}
+	}
+}
+
 func TestHiveAssetsServeEveryScript(t *testing.T) {
 	for name, cache := range map[string]string{"app.js": "no-store", "reply.js": "no-store", "marks.js": "no-store", "theme.js": "no-store", "comb.js": "no-store", "three.module.min.js": "public, max-age=604800", "three.core.min.js": "public, max-age=604800"} {
 		w := httptest.NewRecorder()
