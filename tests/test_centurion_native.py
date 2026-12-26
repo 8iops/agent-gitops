@@ -259,7 +259,8 @@ def test_onboarding_turn_without_source_or_userhub(monkeypatch, tmp_path, ref):
         assert "Do not request public exposure" in prompt
     elif ref == "centurion-public-lifecycle":
         for expected in ("slug=thread scope=personal", "action=expose", "anonymous HTTPS GET",
-                         "v1, then v2, then v1", "Always restore", "expectedImage=v2"):
+                         "v1, then v2, then v1", "Always restore", "expectedImage=v2",
+                         "SHA-256 over the exact", "before parsing or trimming", "response body digest"):
             assert expected in prompt
         assert "HANDOFF" not in prompt and "Do not request public exposure" not in prompt
     elif ref == "centurion-catalog-project":
