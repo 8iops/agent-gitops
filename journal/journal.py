@@ -59,6 +59,7 @@ def recovery(root, nav, footer, home):
     head = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             '<meta name="robots" content="noindex">'
+            '<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
             '<link rel="stylesheet" href="/updates/journal.css">' + CHROME)
     missing = (head + f'<title>404 · {brand}</title></head><body>{nav}<main class="reading">'
                '<h1>404</h1><p>Page not found · <span lang="zh-CN">此页面不存在或已迁移</span></p>'
@@ -181,6 +182,7 @@ time,code{font: .92rem monospace;direction:ltr;display:inline-block;margin-inlin
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{brand} · {title}</title><meta name="description" content="{description}">
 <link rel="canonical" href="{url}">{alternatives}
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/updates/journal.css"><script defer src="/updates/filter.js"></script>{CHROME}<script defer src="https://brand-assets.re8ch.com/dist/contact/v1/card.js"></script></head>
 <body>{nav}<div class="reading"><header><a href="{home}">{brand}</a> · <a dir="ltr" href="{github}">{repo} ↗</a>
 <h1>{title}</h1><p>{sales_link(f"/updates/{lang}/")}</p><nav dir="ltr">{menu}</nav></header>

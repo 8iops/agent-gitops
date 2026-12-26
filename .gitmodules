@@ -1,0 +1,3 @@
+[submodule "apps/mac/CodexBar"]
+	path = apps/mac/CodexBar
+	url = https://github.com/steipete/CodexBar.git
