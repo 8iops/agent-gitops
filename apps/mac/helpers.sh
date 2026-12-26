@@ -6,7 +6,8 @@ cd "$(dirname "$0")"
 out=$PWD/.build/helpers
 mkdir -p "$out"
 
-cargo build --locked --release --manifest-path ../../cli/8i/Cargo.toml
+# From its own folder, because rustup looks for rust-toolchain.toml there.
+(cd ../../cli/8i && cargo build --locked --release)
 cp ../../cli/8i/target/release/eighti "$out/eighti"
 
 [ -f CodexBar/Package.swift ] || git submodule update --init --depth 1 CodexBar
