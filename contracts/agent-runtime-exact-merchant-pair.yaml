@@ -36,7 +36,7 @@ spec:
     digest: sha256:db6901007bfbae136826710d86a5e39a0a4a52437e89b157447d7df0a5779535
   lifecycle:
     prune: false
-    healthTimeoutSeconds: 120
+    healthTimeoutSeconds: 300
     protectedKinds:
     - Namespace
     - Secret
