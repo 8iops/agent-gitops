@@ -8,6 +8,7 @@ for _ in {1..60}; do
     docker exec "$container" sh -ec '
       test "$(id -u):$(id -g)" = 1000:1000
       test -d /app/api/user-data-dir/Default
+      test -w "$HOME/.config"
       fc-match :lang=zh-cn | grep -i noto
       chromium --version
     '
