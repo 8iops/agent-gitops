@@ -70,8 +70,9 @@ def test_history_uses_only_merged_related_examples(monkeypatch):
             return [dict(filename='scripts/collect.py'),dict(filename='.github/workflows/publish.yml')]
         if '/reviews?' in url:
             return [dict(state='CHANGES_REQUESTED')]
-        return [dict(merged_at=m,user=dict(login=a),title='Improve dataset',number=i,merge_commit_sha='a'*40)
+        return [dict(merged_at=m,user=dict(login=a),title='Improve dataset',number=i,body='## Outcome\nPreserve source facts')
                 for i,(m,a) in enumerate([(None,'Woomou'),('now','other'),('now','Woomou')])]
     rows = examples(api,'dataset correction')
     assert len(rows)==1 and rows[0]['pr']==2 and rows[0]['requested_changes']==1
+    assert rows[0]['outcome']=='Preserve source facts'
     assert rows[0]['files']==['scripts/collect.py']

@@ -28,7 +28,11 @@ def examples(api, task):
         if not paths or not (score or terms(' '.join(paths)) & terms(task)):
             continue
         reviews = api('GET', route + '/reviews?per_page=100', None)
-        result.append(dict(pr=number, title=row['title'][:180], merged=row['merge_commit_sha'],
+        summary = re.split(r'(?im)^#{1,3} ', (row.get('body') or '').strip().removeprefix('## Outcome').strip())[0]
+        if SENSITIVE.search(summary) or '://' in summary or '@' in summary:
+            summary = ''
+        summary = ' '.join(summary.split()).encode()[:300].decode(errors='ignore')
+        result.append(dict(pr=number, outcome=summary, title=row['title'][:180], merged_at=row['merged_at'],
                            files=paths[:6], checks_changed=any('test' in p for p in paths),
                            requested_changes=sum(r['state']=='CHANGES_REQUESTED' for r in reviews)))
         if len(result) >= 2:
