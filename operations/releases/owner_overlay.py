@@ -8,6 +8,16 @@ NAME = "centurion-zenith"
 MODEL = {"gpt-5.6-sol", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra"}
 
 
+START = """import os, stat
+fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+info = os.fstat(fd)
+if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+    raise SystemExit('unexpected account file identity')
+os.fchmod(fd, 0o600)
+os.close(fd)
+os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])"""
+
+
 def render(items, image, model, cutoff, now, *, solaris=False):
     if not re.fullmatch(r"ghcr.io/8iops/agent-town-runtime@sha256:[0-9a-f]{64}", image):
         raise ValueError("expected reviewed runtime digest")
@@ -65,7 +75,7 @@ def attach(sts, image, model, cutoff):
                AGENT_TOWN_MODEL=model, CENTURION_MODEL_SOURCE="chatgpt-account",
                AGENT_TOWN_COLLEAGUE_EXPIRES_AT=cutoff, HTTPS_PROXY=PROXY, https_proxy=PROXY,
                NO_PROXY="localhost,127.0.0.1", CENTURION_IMAGE_DIGEST=image.split("@")[1])
-    pod["containers"].append(dict(name="owner-work", image=image, command=["python3","/app/native.py","owner-work"],
+    pod["containers"].append(dict(name="owner-work", image=image, command=["python3","-c",START],
         env=[dict(name=k,value=v) for k,v in env.items()],
         securityContext=dict(runAsUser=10001, runAsNonRoot=True, allowPrivilegeEscalation=False,
                              readOnlyRootFilesystem=True, capabilities=dict(drop=["ALL"])),

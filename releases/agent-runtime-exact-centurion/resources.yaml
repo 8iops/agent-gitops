@@ -1223,8 +1223,16 @@ spec:
         image: ghcr.io/8iops/agent-town-runtime@sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
         command:
         - python3
-        - /app/native.py
-        - owner-work
+        - -c
+        - |-
+          import os, stat
+          fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+          info = os.fstat(fd)
+          if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+              raise SystemExit('unexpected account file identity')
+          os.fchmod(fd, 0o600)
+          os.close(fd)
+          os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
         env:
         - name: HOME
           value: /owner
@@ -1613,8 +1621,16 @@ spec:
         image: ghcr.io/8iops/agent-town-runtime@sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
         command:
         - python3
-        - /app/native.py
-        - owner-work
+        - -c
+        - |-
+          import os, stat
+          fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+          info = os.fstat(fd)
+          if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+              raise SystemExit('unexpected account file identity')
+          os.fchmod(fd, 0o600)
+          os.close(fd)
+          os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
         env:
         - name: HOME
           value: /owner

@@ -49,3 +49,20 @@ def test_two_separate_workers():
         worker = a["spec"]["template"]["spec"]["containers"][-1]
         assert worker["name"] == "owner-work"
         assert next(e["value"] for e in worker["env"] if e["name"]=="AGENT_TOWN_AGENT_REF") == a["metadata"]["name"]
+
+
+def test_start_repairs_group_mode_and_rejects_links(tmp_path):
+    from operations.releases.owner_overlay import START
+    import subprocess, sys
+    code = START.replace('/owner/auth.json', str(tmp_path / 'auth.json')).split('os.execvp')[0]
+    f = tmp_path / 'auth.json'
+    f.write_text("fixture")
+    f.chmod(0o660)
+    subprocess.run([sys.executable, '-c', code], check=True)
+    assert f.stat().st_mode & 0o777 == 0o600
+    f.rename(tmp_path / 'other')
+    f.symlink_to(tmp_path / 'other')
+    assert subprocess.run([sys.executable, '-c', code], capture_output=True).returncode
+    live = yaml.safe_load_all(Path("releases/agent-runtime-exact-centurion/resources.yaml").read_text())
+    workers = [c for doc in live for c in doc['spec']['template']['spec']['containers'] if c['name']=='owner-work']
+    assert len(workers) == 2 and all(c['command'] == ['python3','-c',START] for c in workers)
