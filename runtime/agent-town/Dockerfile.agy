@@ -1,0 +1,13 @@
+FROM public.ecr.aws/docker/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+ARG TARGETARCH
+RUN test "$TARGETARCH" = amd64 && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git python3 python3-pytest bubblewrap && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /opt/agy && curl -fsSL --retry 3 https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-x64/cli_linux_x64.tar.gz -o /tmp/agy.tgz \
+    && echo 'ec5844c3130cd78b9ccdb10ec9bf6f6ec960933b4cc3efe7c23c6a80b4635591d2a4b3cc9d8e25c5afe0b60adddca3452cbea67112bade42f09240ad5e1d3272  /tmp/agy.tgz' | sha512sum -c - \
+    && tar xzf /tmp/agy.tgz -C /opt/agy antigravity && rm /tmp/agy.tgz \
+    && mv /opt/agy/antigravity /opt/agy/agy && /opt/agy/agy --version
+COPY bridge.py controlled_endpoint.py model_relay.py history.py native/native.py /app/
+RUN mkdir -p /state/agy /state/events /opt/agent-checks/bin && ln -s /usr/bin/python3 /opt/agent-checks/bin/python3 && chown -R 10001:10001 /state
+USER 10001:10001
+WORKDIR /state
+ENV CENTURION_NATIVE=1 AGENT_TOWN_RUNTIME=agy CENTURION_MODEL_SOURCE=agy-account HOME=/state/agy CODEX_HOME=/state/events
+ENTRYPOINT ["python3", "/app/native.py", "app"]
