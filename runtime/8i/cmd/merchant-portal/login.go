@@ -22,6 +22,8 @@ const (
 
 var nonce = regexp.MustCompile("^[a-zA-Z0-9_-]{43}$")
 
+var signInURL = regexp.MustCompile(`^https://auth[.]re8ch[.]com/[?]authorization_id=[A-Za-z0-9_-]{1,256}$`)
+
 type session struct {
 	token string
 	until time.Time
@@ -47,9 +49,28 @@ func (p *portal) trusted(ctx context.Context, token string) bool {
 func (p *portal) login(w http.ResponseWriter, r *http.Request) {
 	verifier, state := randomID(), randomID()
 	challenge := sha256.Sum256([]byte(verifier))
-	http.SetCookie(w, cookie(loginCookie, state+"."+verifier, 300))
 	q := url.Values{"client_id": {p.clientID}, "redirect_uri": {p.origin + loginRedirect}, "response_type": {"code"}, "scope": {"openid profile"}, "state": {state}, "code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}}
-	http.Redirect(w, r, issuer+"/oauth/authorize?"+q.Encode(), http.StatusFound)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, issuer+"/oauth/authorize?"+q.Encode(), nil)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	// Use a cookieless client and never follow the issuer's redirect.
+	client := http.Client{Timeout: p.identity.Timeout, Transport: p.identity.Transport, CheckRedirect: noRedirect}
+	resp, err := client.Do(req)
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	locations := resp.Header.Values("Location")
+	if resp.StatusCode != http.StatusFound || len(locations) != 1 || !signInURL.MatchString(locations[0]) {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	http.SetCookie(w, cookie(loginCookie, state+"."+verifier, 300))
+	w.Header().Set("Location", locations[0])
+	w.WriteHeader(http.StatusFound)
 }
 func (p *portal) callback(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, cookie(loginCookie, "", -1))
