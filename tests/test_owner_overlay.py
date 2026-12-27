@@ -10,6 +10,7 @@ for item in items:
     pod = item["spec"]["template"]["spec"]
     if item["metadata"]["name"] not in ("centurion-zenith", "centurion-solaris"):
         continue
+    item["spec"]["replicas"] = 1
     assert pod["containers"].pop()["name"] == "owner-work"
     tools = pod["containers"][-1]
     tools["volumeMounts"].pop()

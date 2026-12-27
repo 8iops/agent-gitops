@@ -1073,7 +1073,7 @@ metadata:
     catalog.re8ch.com/consumer-org: re8ch
     catalog.re8ch.com/account-ref: 8336188a-26d4-4f98-98e8-04a4afda6bd3
 spec:
-  replicas: 1
+  replicas: 0
   persistentVolumeClaimRetentionPolicy:
     whenDeleted: Retain
     whenScaled: Retain
@@ -1469,7 +1469,7 @@ metadata:
     catalog.re8ch.com/consumer-org: re8ch
     catalog.re8ch.com/account-ref: 719d72b1-ce78-467a-9cdf-76c852ebf379
 spec:
-  replicas: 1
+  replicas: 0
   persistentVolumeClaimRetentionPolicy:
     whenDeleted: Retain
     whenScaled: Retain
