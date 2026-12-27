@@ -57,7 +57,11 @@ def chatgpt_account_ready():
 
 def usage_window_error(value):
     text = json.dumps(value).lower()
-    return bool(re.search(r'usage_limit_reached|usage limit|rate_limits?_reached|you\'ve hit your usage limit', text))
+    return bool(re.search(
+        r'"codexerrorinfo"\s*:\s*"usagelimitexceeded"'
+        r'|usage_limit_reached|usage limit|rate_limits?_reached|you\'ve hit your usage limit',
+        text,
+    ))
 
 def pause_until(value):
     text = json.dumps(value)
