@@ -98,15 +98,6 @@ spec:
           value: BMLh9YYY5syEDyd0JVWxl/kjmfniuF5EYC6yQi5xTW7SMfMzgvN6vgtJHvldf3cqmKBAjBHt8dl/rAWgnZ++Xrw=
         - name: OPEN_MERCHANT
           value: 'yes'
-        - name: STAGEHAND_MODEL
-          value: openai/deepseek-v4-flash
-        - name: LITELLM_BASE_URL
-          value: http://litellm.llm-gateway.svc.cluster.local:4000/v1
-        - name: LITELLM_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: cluster-infra-litellm
-              key: LITELLM_API_TOKEN
         readinessProbe:
           exec:
             command:
@@ -129,7 +120,7 @@ spec:
           sizeLimit: 1Gi
       - name: ui
         configMap:
-          name: merchant-console-v3
+          name: merchant-console-v4
       imagePullSecrets:
       - name: ghcr-re8ch
 ---
@@ -233,15 +224,6 @@ spec:
           value: BMLh9YYY5syEDyd0JVWxl/kjmfniuF5EYC6yQi5xTW7SMfMzgvN6vgtJHvldf3cqmKBAjBHt8dl/rAWgnZ++Xrw=
         - name: OPEN_MERCHANT
           value: 'yes'
-        - name: STAGEHAND_MODEL
-          value: openai/deepseek-v4-flash
-        - name: LITELLM_BASE_URL
-          value: http://litellm.llm-gateway.svc.cluster.local:4000/v1
-        - name: LITELLM_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: cluster-infra-litellm
-              key: LITELLM_API_TOKEN
         readinessProbe:
           exec:
             command:
@@ -264,6 +246,6 @@ spec:
           sizeLimit: 1Gi
       - name: ui
         configMap:
-          name: merchant-console-v3
+          name: merchant-console-v4
       imagePullSecrets:
       - name: ghcr-re8ch
