@@ -24,13 +24,14 @@ func result(v any) (*mcp.CallToolResult, any, error) {
 
 func (p *portal) agent() http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "merchant-portal", Version: "1.0.0"}, nil)
+	p.registerBatch(server)
 	no := false
 	mcp.AddTool(server, &mcp.Tool{Name: "merchant_list", Description: "List configured workspace IDs for this operator.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: &no, OpenWorldHint: &no}},
 		func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 			return result(map[string]any{"workspaces": p.labels})
 		})
 	for action, description := range map[string]string{
-		"observe": "Read the page category and loading state. No page content.",
+		"observe": "Read the page category, loading state and health. Health is not proof of login.",
 		"open":    "Open a fixed workspace destination. Orders, store and share are only available on Wed2C.",
 		"home":    "Open the selected platform homepage.",
 	} {

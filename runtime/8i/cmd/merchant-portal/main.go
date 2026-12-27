@@ -37,12 +37,13 @@ type config struct {
 }
 type portal struct {
 	config
-	auth     eighti.Authenticator
-	identity *http.Client
-	targets  map[string]*workspace
-	labels   []string
-	mu       sync.Mutex
-	sessions map[string]session
+	auth       eighti.Authenticator
+	identity   *http.Client
+	targets    map[string]*workspace
+	labels     []string
+	mu         sync.Mutex
+	sessions   map[string]session
+	batchSlots chan struct{}
 }
 
 func (c config) valid() bool {
@@ -55,7 +56,7 @@ func newPortal(c config, auth eighti.Authenticator, transport func(string) http.
 	if !c.valid() || auth == nil {
 		return nil, errors.New("invalid merchant identity or namespace")
 	}
-	p := &portal{config: c, auth: auth, targets: map[string]*workspace{}, sessions: map[string]session{},
+	p := &portal{config: c, batchSlots: make(chan struct{}, 3), auth: auth, targets: map[string]*workspace{}, sessions: map[string]session{},
 		identity: &http.Client{Timeout: 10 * time.Second, CheckRedirect: noRedirect}}
 	for _, entry := range strings.Split(c.accounts, ",") {
 		label := entry
