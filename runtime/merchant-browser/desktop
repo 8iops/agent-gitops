@@ -31,6 +31,10 @@ def check():
 def main():
     if os.getuid() != 1000 or os.getgid() != 1000:
         raise RuntimeError('expected desktop user 1000:1000')
+    # Fail before opening the persistent profile when the Chromium sandbox
+    # cannot create its unprivileged user, PID and network namespaces.
+    if subprocess.call(['unshare', '-Urnpf', 'true'], stderr=subprocess.DEVNULL):
+        raise RuntimeError('unprivileged browser namespaces unavailable')
     url = os.environ.get('START_URL')
     if url is not None:
         parsed = urlsplit(url)
