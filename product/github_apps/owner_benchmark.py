@@ -298,7 +298,10 @@ def report_claim(get, repo, claim, now):
         row["consumed"] = hex_id(claim["consumed"], 64)
         row["run"] = run_evidence(get, claim["run"], agent, multi)
         if any(j["conclusion"] not in (None, "success", "skipped") for j in row["run"]["jobs"]):
-            alerts.append("delivery_failed")
+            if "review_rejected" not in alerts:
+                alerts.append("delivery_failed")
+    if "no_progress_30m" in alerts and ({"review_rejected", "delivery_failed"} & set(alerts)):
+        alerts.remove("no_progress_30m")
     prs = []
     for pr in pages(get, "/pulls", state="all", head=repo.split("/")[0] + f":8i/repair-{n}"):
         if pr["head"]["repo"]["full_name"] != repo or pr["user"]["login"] != "github-actions[bot]":
