@@ -1083,14 +1083,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+        image: ghcr.io/8iops/agent-town-runtime@sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         volumeMounts:
         - name: owner-mask
           mountPath: /state/owner-codex
           readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+        image: ghcr.io/8iops/agent-town-runtime@sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         command:
         - python3
         - /app/native.py
@@ -1109,7 +1109,7 @@ spec:
           mountPath: /state/owner-codex
           readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+        image: ghcr.io/8iops/agent-town-runtime@sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         command:
         - python3
         - /app/native.py
@@ -1153,7 +1153,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+        image: ghcr.io/8iops/agent-town-runtime@sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -1220,7 +1220,7 @@ spec:
             cpu: '1'
             memory: 512Mi
       - name: owner-work
-        image: ghcr.io/8iops/agent-town-runtime@sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+        image: ghcr.io/8iops/agent-town-runtime@sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         command:
         - python3
         - -c
@@ -1234,6 +1234,8 @@ spec:
           os.close(fd)
           os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
         env:
+        - name: CENTURION_OWNER_RENEW_UNTIL
+          value: '2027-03-27T19:11:33+00:00'
         - name: CENTURION_OWNER_EDITS
           value: '1'
         - name: HOME
@@ -1257,7 +1259,7 @@ spec:
         - name: NO_PROXY
           value: localhost,127.0.0.1
         - name: CENTURION_IMAGE_DIGEST
-          value: sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+          value: sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         securityContext:
           runAsUser: 10001
           runAsNonRoot: true
@@ -1481,14 +1483,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+        image: ghcr.io/8iops/agent-town-runtime@sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         volumeMounts:
         - name: owner-mask
           mountPath: /state/owner-codex
           readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+        image: ghcr.io/8iops/agent-town-runtime@sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         command:
         - python3
         - /app/native.py
@@ -1503,13 +1505,13 @@ spec:
         - name: CENTURION_TOOL_SERVICE
           value: product
         - name: CENTURION_IMAGE_DIGEST
-          value: sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+          value: sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         volumeMounts:
         - name: owner-mask
           mountPath: /state/owner-codex
           readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+        image: ghcr.io/8iops/agent-town-runtime@sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         command:
         - python3
         - /app/native.py
@@ -1553,7 +1555,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+        image: ghcr.io/8iops/agent-town-runtime@sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -1620,7 +1622,7 @@ spec:
             cpu: '1'
             memory: 512Mi
       - name: owner-work
-        image: ghcr.io/8iops/agent-town-runtime@sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+        image: ghcr.io/8iops/agent-town-runtime@sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         command:
         - python3
         - -c
@@ -1634,6 +1636,8 @@ spec:
           os.close(fd)
           os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
         env:
+        - name: CENTURION_OWNER_RENEW_UNTIL
+          value: '2027-03-27T19:11:33+00:00'
         - name: CENTURION_OWNER_EDITS
           value: '1'
         - name: HOME
@@ -1657,7 +1661,7 @@ spec:
         - name: NO_PROXY
           value: localhost,127.0.0.1
         - name: CENTURION_IMAGE_DIGEST
-          value: sha256:2fc76a0b3fe54c0d98d517273f99ebd15f719fb87ba84801cdee364478fabc62
+          value: sha256:ae3a115c3175182e7d814b48412abe19d24453c19723d972bc7b8cffdcbf4ce6
         securityContext:
           runAsUser: 10001
           runAsNonRoot: true
