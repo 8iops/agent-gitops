@@ -24,8 +24,17 @@ jobs:
           ghcr.io/8iops/merchant-browser@sha256:7e99b38f702c4349aa2c03ec06fa43dac8397bb0555ba249a380d21dab042819 -ec '
           chromium --version
           unshare -Urnpf true
+          id
+          ls -ldn /home/browser /home/browser/.config /home/browser/run /app/api/user-data-dir /tmp
+          export XDG_CONFIG_HOME=/home/browser/.config XDG_CACHE_HOME=/home/browser/run/cache
+          mkdir -p "$XDG_CONFIG_HOME/chromium/Crash Reports" "$XDG_CACHE_HOME"
           sed "s/stderr=subprocess.DEVNULL/stderr=None/g" /usr/local/bin/desktop >/tmp/probe
-          timeout 12 python3 /tmp/probe
+          python3 /tmp/probe &
+          browser=$!
+          sleep 7
+          desktop check
+          kill -TERM "$browser"
+          wait "$browser"
           '
   release:
     if: github.ref == 'refs/heads/main'
