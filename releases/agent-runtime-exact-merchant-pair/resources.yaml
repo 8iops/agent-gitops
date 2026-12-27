@@ -98,6 +98,17 @@ spec:
           value: BMLh9YYY5syEDyd0JVWxl/kjmfniuF5EYC6yQi5xTW7SMfMzgvN6vgtJHvldf3cqmKBAjBHt8dl/rAWgnZ++Xrw=
         - name: OPEN_MERCHANT
           value: 'yes'
+        # The bootstrap manager co-owns these entries. Omission retains them.
+        - name: STAGEHAND_MODEL
+          value: disabled
+        - name: LITELLM_BASE_URL
+          value: disabled
+        - name: LITELLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: merchant-retired-5967-no-input
+              key: disabled
+              optional: true
         readinessProbe:
           exec:
             command:
@@ -224,6 +235,17 @@ spec:
           value: BMLh9YYY5syEDyd0JVWxl/kjmfniuF5EYC6yQi5xTW7SMfMzgvN6vgtJHvldf3cqmKBAjBHt8dl/rAWgnZ++Xrw=
         - name: OPEN_MERCHANT
           value: 'yes'
+        # The bootstrap manager co-owns these entries. Omission retains them.
+        - name: STAGEHAND_MODEL
+          value: disabled
+        - name: LITELLM_BASE_URL
+          value: disabled
+        - name: LITELLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: merchant-retired-5967-no-input
+              key: disabled
+              optional: true
         readinessProbe:
           exec:
             command:

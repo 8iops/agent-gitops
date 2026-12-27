@@ -22,5 +22,6 @@ class MerchantPair(unittest.TestCase):
             self.assertEqual([v['persistentVolumeClaim']['claimName'] for v in pod['volumes']
                               if 'persistentVolumeClaim' in v], [d['metadata']['name']])
             console = next(c for c in pod['containers'] if c['name'] == 'console')
-            self.assertFalse(any('valueFrom' in env for env in console['env']))
-            self.assertFalse(any(env['name'].startswith('LITELLM_') for env in console['env']))
+            key = next(e for e in console['env'] if e['name'] == 'LITELLM_API_KEY')
+            self.assertEqual(key['valueFrom']['secretKeyRef'], {
+                'name': 'merchant-retired-5967-no-input', 'key': 'disabled', 'optional': True})
