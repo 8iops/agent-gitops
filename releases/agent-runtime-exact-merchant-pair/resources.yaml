@@ -104,8 +104,11 @@ spec:
         - name: LITELLM_BASE_URL
           value: disabled
         - name: LITELLM_API_KEY
-          valueFrom: null
-          value: disabled
+          valueFrom:
+            secretKeyRef:
+              name: merchant-retired-5967-no-input
+              key: disabled
+              optional: true
         readinessProbe:
           exec:
             command:
@@ -238,8 +241,11 @@ spec:
         - name: LITELLM_BASE_URL
           value: disabled
         - name: LITELLM_API_KEY
-          valueFrom: null
-          value: disabled
+          valueFrom:
+            secretKeyRef:
+              name: merchant-retired-5967-no-input
+              key: disabled
+              optional: true
         readinessProbe:
           exec:
             command:
