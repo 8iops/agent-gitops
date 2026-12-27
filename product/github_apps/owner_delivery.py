@@ -36,7 +36,11 @@ def prepare(result, agent, revision):
 
 def main():
     result = json.loads(Path('result.json').read_bytes())
-    job, patch = prepare(result, sys.argv[1], os.environ['GITHUB_SHA'])
+    if 'solution' in result:
+        from .multi_delivery import prepare as build
+    else:
+        build = prepare
+    job, patch = build(result, sys.argv[1], os.environ['GITHUB_SHA'])
     if sys.argv[2] == 'stage':
         Path('repair.patch').write_bytes(patch)
         with open(os.environ['GITHUB_OUTPUT'], 'a') as out:

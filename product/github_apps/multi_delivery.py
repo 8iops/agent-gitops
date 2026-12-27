@@ -1,0 +1,76 @@
+"""Trusted orchestration only. Run candidate code on a different hosted runner."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from . import owner_queue as q
+from . import multi_queue as queue
+from . import repair_publish as pub
+from .installer import github_api
+from .owner_dispatch import consume
+from .owner_delivery import main as publish
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runtime/agent-town'))
+import owner_peer as peer
+
+
+def prepare(result, agent, revision):
+    order, solution, verdict = (result[k] for k in ('order', 'solution', 'verdict'))
+    q.require(order['agent'] == agent and order['revision'] == revision)
+    q.require(all(order[k] == verdict[k] for k in ('issue', 'agent', 'fence')))
+    peer.validate_review(order, solution, verdict)
+    paths = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
+    paths = peer.context(q.SCOPE, paths, order['task'])
+    q.require(all(Path(p).is_file() and not Path(p).is_symlink() for p in paths))
+    sources = {p: Path(p).read_bytes().decode() for p in paths}
+    changed = peer.checked(sources, solution)
+    try:
+        for path, data in changed.items():
+            Path(path).write_bytes(data.encode())
+        patch = subprocess.check_output(['git', 'diff', '--no-ext-diff', '--', *sorted(changed)])
+    finally:
+        for path in changed:
+            Path(path).write_bytes(sources[path].encode())
+    job = pub.Job(order['issue'], agent, revision, hashlib.sha256(patch).hexdigest())
+    q.require(pub.prepare(job, patch) == {k:v.encode() for k,v in changed.items()})
+    return job, patch
+
+
+def coordinate(api):
+    q.require_trusted_workflow()
+    q.require(q.SCOPE != q.REPO and not Path('result.json').exists())
+    state = queue.pending(api)
+    if not state:
+        agent = q.AGENTS[int(os.environ['GITHUB_RUN_NUMBER']) % 2]
+        from .owner_history import examples
+        state = queue.dispatch(api, agent, history=examples)
+        print('selected', state and state['issue'])
+        return
+    q.require(queue.valid(api, state))
+    rows = q.pages(api, '/issues/%d/comments' % state['issue'])
+    order, solution, verdict = peer.read(rows, state)
+    if not verdict:
+        print('awaiting peer', state['issue'])
+        return
+    result = dict(order=order, solution=solution, verdict=verdict)
+    q.require(consume(api, state, result))
+    q.require(verdict['review']['approved'] is True)
+    job, patch = prepare(result, state['agent'], os.environ['GITHUB_SHA'])
+    with Path('result.json').open('x') as stream:
+        json.dump(result, stream)
+    Path('repair.patch').write_bytes(patch)
+    with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+        print('digest=' + job.sha256, file=stream)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['coordinate']:
+        coordinate(github_api(os.environ.pop('GH_TOKEN')))
+    else:
+        q.require(sys.argv[1:] == ['publish'])
+        result = json.loads(Path('result.json').read_bytes())
+        sys.argv = ['deliver', result['order']['agent'], 'publish']
+        publish()

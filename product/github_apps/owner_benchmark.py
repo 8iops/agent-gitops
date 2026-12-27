@@ -68,7 +68,107 @@ def start_at(get, configured):
     return epoch(commits[-1]["commit"]["committer"]["date"])
 
 
+MULTI = {
+    ("github-actions[bot]", "8i-multi-v1"): "order",
+    ("8i-agent[bot]", "8i-solution-v1"): "solution",
+    ("8i-agent[bot]", "8i-review-v1"): "review",
+}
+
+
+def token_count(value):
+    require(type(value) is int and 0 <= value < 2**63)
+    return value
+
+
+def multi_event(kind, obj, claim):
+    if kind == "order":
+        require(obj["revision"] == claim["revision"])
+        task = digest(obj["task"])
+        require(task == claim.get("task_sha256", task))
+        return dict(kind=kind, task=task)
+    if kind == "solution":
+        solution = obj["solution"]
+        plan, changes = solution["plan"], solution["changes"]
+        require(isinstance(plan, list) and plan and isinstance(changes, list) and changes)
+        return dict(kind=kind, digest=digest(json.dumps(solution, sort_keys=True)),
+                    tokens=token_count(solution["tokens"]), plan=[digest(step) for step in plan],
+                    changes=[dict(path=digest(c["path"]), before=digest(c["old"]),
+                                  after=digest(c["new"])) for c in changes])
+    review = obj["review"]
+    require(obj["reviewer"] in AGENTS and obj["reviewer"] != claim["agent"]
+            and type(review["approved"]) is bool)
+    return dict(kind=kind, reviewer=obj["reviewer"], digest=hex_id(obj["digest"], 64),
+                approved=review["approved"], notes=digest(review["notes"]),
+                tokens=token_count(review["tokens"]))
+
+
+def multi_events(get, claim):
+    events = []
+    seen = set()
+    for row in pages(get, f'/issues/{number(claim["issue"])}/comments'):
+        author = row.get("user") or {}
+        body = row.get("body") or ""
+        marker, sep, payload = body.partition("\n")
+        kind = MULTI.get((author.get("login"), marker))
+        if not kind or not sep or author.get("type") != "Bot" or row["created_at"] != row["updated_at"]:
+            continue
+        event = dict(comment=number(row["id"]), time=epoch(row["created_at"]), sha256=digest(body))
+        try:
+            obj = json.loads(payload)
+            if not isinstance(obj, dict) or any(obj.get(k) != claim[k] for k in ("issue", "agent", "fence")):
+                continue
+            event.update(multi_event(kind, obj, claim))
+        except (AttributeError, TypeError, ValueError, KeyError, RecursionError):
+            # Never echo private data, including malformed reply contents.
+            event.update(kind="invalid")
+        # Pagination can repeat one comment. A new comment with identical
+        # content is a distinct delivery and must still raise an alert.
+        key = (event["comment"], event["sha256"])
+        if key not in seen:
+            seen.add(key)
+            events.append(event)
+    return sorted(events, key=lambda item: (item["time"], item["comment"]))
+
+
+def summarize_multi(row):
+    alerts = row["alerts"]
+    unique = {}
+    for event in row["events"]:
+        kind = event["kind"]
+        if kind == "invalid":
+            if "invalid_receipt" not in alerts:
+                alerts.append("invalid_receipt")
+            continue
+        if kind in unique:
+            if "duplicate_dispatch_or_reply" not in alerts:
+                alerts.append("duplicate_dispatch_or_reply")
+            continue
+        unique[kind] = event
+    # Retain every observation for audit, count at most one turn per role.
+    row["tokens"] = sum(e.get("tokens", 0) for e in unique.values())
+    order, solution, review = (unique.get(k) for k in ("order", "solution", "review"))
+    if (solution or review) and not order:
+        alerts.append("missing_order")
+    if solution:
+        if any(c["before"] == c["after"] for c in solution["changes"]):
+            alerts.append("unchanged_result")
+        if order and order["time"] <= solution["time"]:
+            row["seconds_to_solution"] = solution["time"] - order["time"]
+    if review:
+        if not solution or review["digest"] != solution["digest"]:
+            alerts.append("review_digest_mismatch")
+        elif solution["time"] <= review["time"]:
+            row["seconds_to_review"] = review["time"] - solution["time"]
+    if any(e["kind"] == "review" and not e["approved"] for e in row["events"]):
+        alerts.append("review_rejected")
+    if list(unique) != [k for k in ("order", "solution", "review") if k in unique]:
+        alerts.append("receipt_out_of_order")
+    return bool(order and solution and review and review["approved"] and not alerts)
+
+
 def collect_events(get, claim):
+    if claim.get("multi") is True:
+        return multi_events(get, claim)
     issue = number(claim["issue"])
     events = []
     for row in pages(get, f"/issues/{issue}/comments"):
@@ -96,15 +196,17 @@ def collect_events(get, claim):
     return events
 
 
-def run_evidence(get, run, agent):
+def run_evidence(get, run, agent, multi=False):
     run = number(int(run))
     info = get(f"/actions/runs/{run}")
     require(info["path"] == ".github/workflows/owner-dispatch.yml")
     jobs = get(f"/actions/runs/{run}/jobs", per_page=100)
     require(jobs["total_count"] == len(jobs["jobs"]))
     steps = []
+    expected = (("coordinator", "test", "publish") if multi else
+                (f"claim_{agent}", f"test_{agent}", f"publish_{agent}"))
     for job in jobs["jobs"]:
-        if job["name"] not in (f"claim_{agent}", f"test_{agent}", f"publish_{agent}"):
+        if job["name"] not in expected:
             continue
         conclusion = job["conclusion"]
         require(conclusion in (None, "success", "failure", "cancelled", "skipped", "timed_out",
@@ -130,17 +232,23 @@ def report_claim(get, repo, claim, now):
                revision=hex_id(claim["revision"]), status=state, claimed=start,
                events=events, alerts=[])
     alerts = row["alerts"]
-    if len(orders) > 1 or len(results) > 1:
-        alerts.append("duplicate_dispatch_or_reply")
-    if results and not orders:
-        alerts.append("missing_order")
-    if any(e["before"] == e["after"] for e in results):
-        alerts.append("unchanged_result")
+    multi = claim.get("multi") is True
+    if multi:
+        row["multi"] = True
+        delivered = summarize_multi(row)
+    else:
+        delivered = bool(orders and results)
+        if len(orders) > 1 or len(results) > 1:
+            alerts.append("duplicate_dispatch_or_reply")
+        if results and not orders:
+            alerts.append("missing_order")
+        if any(e["before"] == e["after"] for e in results):
+            alerts.append("unchanged_result")
     if state != "complete" and now - start >= PENDING:
         alerts.append("no_progress_30m")
     if "consumed" in claim:
         row["consumed"] = hex_id(claim["consumed"], 64)
-        row["run"] = run_evidence(get, claim["run"], agent)
+        row["run"] = run_evidence(get, claim["run"], agent, multi)
         if any(j["conclusion"] not in (None, "success", "skipped") for j in row["run"]["jobs"]):
             alerts.append("delivery_failed")
     prs = []
@@ -153,7 +261,7 @@ def report_claim(get, repo, claim, now):
     row["prs"] = prs
     if state == "complete":
         row["patch"] = hex_id(claim["receipt"], 64)
-        if not orders or not results or not prs:
+        if not delivered or not prs:
             alerts.append("incomplete_delivery_evidence")
         if prs:
             row["seconds_to_pr"] = min(p["created"] for p in prs) - start

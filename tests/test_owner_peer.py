@@ -1,0 +1,78 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+from product.github_apps import multi_delivery as delivery
+from owner_edits import Rejected
+
+p = delivery.peer
+meta = dict(issue=1, agent='zenith', fence='d'*32)
+order = dict(meta, revision='a'*40, task='Fix counter')
+solution = dict(tokens=10, plan=['Fix count','Test count'], changes=[
+    dict(path='scripts/counter.py', old='n=0', new='n=1'),
+    dict(path='tests/test_dataset.py', old='# Test', new=('# Test\n'+'assert True\n'*80).rstrip())])
+review = dict(meta, reviewer='solaris', digest=p.digest(solution),
+              review=dict(tokens=5, approved=True, notes='checked'))
+state = dict(order, task_sha256=hashlib.sha256(b'Fix counter').hexdigest())
+
+
+def test_replay(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(['git','init','-q'], check=True)
+    for change in solution['changes']:
+        file = Path(change['path'])
+        file.parent.mkdir()
+        file.write_text(change['old']+'\n')
+    subprocess.run(['git','add','.'], check=True)
+    subprocess.run(['git','-c','user.name=Example','-c','user.email=a@example.org',
+                    'commit','-qm','base'], check=True)
+    revision = subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip()
+    monkeypatch.setenv('OWNER_PEER','1')
+    for component in [delivery.q,delivery.pub]:
+        monkeypatch.setattr(component,'SCOPE','re8ch/id-1461281689')
+    result = dict(order=dict(order, revision=revision), solution=solution, verdict=review)
+    job, patch = delivery.prepare(result, 'zenith', revision)
+    assert patch.count(b'diff --git') == 2 and patch.count(b'+assert True') == 80
+    assert not subprocess.check_output(['git','diff'])
+    for bad in [dict(review,reviewer='zenith'),dict(review,digest='0'*64),
+                dict(review,review=dict(review['review'],approved=False))]:
+        with pytest.raises(Rejected):
+            delivery.prepare(dict(result,verdict=bad),'zenith',revision)
+
+
+def test_receipts():
+    def row(prefix, obj, login):
+        return dict(user=dict(type='Bot',login=login), body=prefix+json.dumps(obj),
+                    created_at='t', updated_at='t')
+    rows = [row(p.ORDER, order,p.ACTIONS),row(p.SOLUTION,dict(meta,solution=solution),p.APP),
+            row(p.REVIEW, review,p.APP)]
+    assert p.read(rows,state) == (order,solution,review)
+    for invalid in [rows+rows,rows[::-1], rows[1:]]:
+        with pytest.raises(Rejected):
+            p.read(invalid,state)
+
+
+def test_deny_infra():
+    for scope in p.PRODUCTS:
+        for path in ['.github/workflows/test.yml','scripts/deploy.py','../tests/test_dataset.py']:
+            assert not p.allowed(scope,path)
+
+
+def test_history_uses_only_merged_related_examples(monkeypatch):
+    from product.github_apps.owner_history import examples
+    monkeypatch.setattr(delivery.q,'SCOPE','re8ch/id-1461281689')
+    def api(method, url, data):
+        if '/files?' in url:
+            return [dict(filename='scripts/collect.py'),dict(filename='.github/workflows/publish.yml')]
+        if '/reviews?' in url:
+            return [dict(state='CHANGES_REQUESTED')]
+        return [dict(merged_at=m,user=dict(login=a),title='Improve dataset',number=i,body='## Outcome\nPreserve source facts')
+                for i,(m,a) in enumerate([(None,'Woomou'),('now','other'),('now','Woomou')])]
+    rows = examples(api,'dataset correction')
+    assert len(rows)==1 and rows[0]['pr']==2 and rows[0]['requested_changes']==1
+    assert rows[0]['outcome']=='Preserve source facts'
+    assert rows[0]['files']==['scripts/collect.py']

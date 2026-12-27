@@ -29,7 +29,10 @@ LIMIT = 512 * 1024
 def allowed(path):
     if SCOPE == REPO:
         return path in ALLOWED
-    from owner_edits import permitted
+    if os.environ.get("OWNER_PEER") == "1":
+        from owner_peer import allowed as permitted
+    else:
+        from owner_edits import permitted
     return permitted(SCOPE, path)
 
 
@@ -113,6 +116,12 @@ def publish(api, job, files):
     def ready():
         check(get('/git/ref/heads/main')['object']['sha'] == job.base, 'main has advanced')
         issue = get('/issues/' + str(job.issue))
+        if SCOPE != REPO and os.environ.get('OWNER_PEER') == '1':
+            from . import multi_queue as mq
+            state = mq.q.status(api, job.issue)
+            check(mq.valid(api, state) and state['run'] == os.environ['GITHUB_RUN_ID']
+                  and state['state'] == 'unconfirmed', 'stale owner order')
+            return
         labels = {x['name'] for x in issue['labels']}
         check(issue['state'] == 'open' and 'pull_request' not in issue and
               {'8i:ready', 'agent:working', PROJECT} <= labels and
@@ -156,7 +165,8 @@ def publish(api, job, files):
     found = get('/pulls?state=all&head=' + REPO.split('/')[0] + ':' + job.branch + '&per_page=2')
     check(len(found) <= 1, 'duplicate PRs')
     if not found:
-        body = (f'Closes #{job.issue}\n\nWorker: {job.agent}\n\n'
+        reference = 'Refs' if SCOPE != REPO and os.environ.get('OWNER_PEER') == '1' else 'Closes'
+        body = (f'{reference} #{job.issue}\n\nWorker: {job.agent}\n\n'
                 f'Base: `{job.base}`\n\nPatch SHA256: `{job.sha256}`')
         pr = api('POST', ROOT + '/pulls', dict(head=job.branch, base='main', title=job.title,
                                              body=body, draft=True))

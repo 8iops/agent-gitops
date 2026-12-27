@@ -42,7 +42,7 @@ def spec(api, item, working=False):
             or type(body["first"]) is not int or type(body["last"]) is not int
             or not 1 <= body["first"] <= body["last"] <= 1000000
             or not isinstance(body["description"], str) or not body["description"].strip()
-            or body["last"] - body["first"] >= 60 or len(body["description"].encode()) > 2048):
+            or len(body["description"].encode()) > 2048):
         return None
     return body
 

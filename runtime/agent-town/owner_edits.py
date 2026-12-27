@@ -104,7 +104,7 @@ def _window(grant, source):
     lines = text.splitlines(keepends=True)
     _require(len(lines) == text.count('\n'))
     _require(type(grant.first) is int and type(grant.last) is int)
-    _require(1 <= grant.first <= grant.last <= len(lines) and grant.last - grant.first < 60)
+    _require(1 <= grant.first <= grant.last <= len(lines))
     old = ''.join(lines[grant.first-1:grant.last])
     _plain(old)
     _require(len(old.encode()) <= 8192)
@@ -127,7 +127,7 @@ def validate(grant, source, raw):
     _plain(new)
     old = expected['old']
     _require(new != old and new.strip() and new.endswith('\n'))
-    _require(len(new.encode()) <= 8192 and new.count('\n') <= 60)
+    _require(len(new.encode()) <= 8192)
     crlf = old.count('\r\n')
     _require(crlf in (0, old.count('\n')))
     _require(new.count('\r\n') == (new.count('\n') if crlf else 0))

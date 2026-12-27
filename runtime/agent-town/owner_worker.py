@@ -151,14 +151,20 @@ def run(lock, deadline):
                 if api is None or time.monotonic() >= refresh:
                     api = connect(scope)
                     sessions[scope] = api, time.monotonic() + 1200
-                route = getattr(api, 'root', ROOT) + '/issues?state=open&labels=8i%3Aready%2Cagent%3Aworking'
+                route = getattr(api, 'root', ROOT) + '/issues?state=open&labels=agent%3Aworking'
                 for issue in pages(api, route):
-                    if not eligible(issue):
+                    multi = (scope in edits.PRODUCTS and 'pull_request' not in issue and
+                             not issue.get('locked') and '8i:ready' not in {x['name'] for x in issue['labels']})
+                    if not multi and not eligible(issue):
                         continue
                     if not lock.acquire(blocking=False):
                         break
                     try:
-                        process(api, issue['number'], agent, deadline, Path('/owner'))
+                        if multi:
+                            import owner_peer
+                            owner_peer.process(api, issue, agent, deadline)
+                        else:
+                            process(api, issue['number'], agent, deadline, Path('/owner'))
                     except Exception:
                         print('owner-edit deferred', scope, agent, issue['number'], flush=True)
                     finally:
