@@ -21,3 +21,7 @@ class MerchantPair(unittest.TestCase):
             self.assertEqual(pod['imagePullSecrets'], [{'name': 'ghcr-re8ch'}])
             self.assertEqual([v['persistentVolumeClaim']['claimName'] for v in pod['volumes']
                               if 'persistentVolumeClaim' in v], [d['metadata']['name']])
+            console = next(c for c in pod['containers'] if c['name'] == 'console')
+            key = next(e for e in console['env'] if e['name'] == 'LITELLM_API_KEY')
+            self.assertIsNone(key['valueFrom'])
+            self.assertEqual(key['value'], 'disabled')
