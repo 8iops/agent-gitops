@@ -129,7 +129,7 @@ spec:
           sizeLimit: 1Gi
       - name: ui
         configMap:
-          name: merchant-console
+          name: merchant-console-v2
       imagePullSecrets:
       - name: ghcr-re8ch
 ---
@@ -264,6 +264,6 @@ spec:
           sizeLimit: 1Gi
       - name: ui
         configMap:
-          name: merchant-console
+          name: merchant-console-v2
       imagePullSecrets:
       - name: ghcr-re8ch
