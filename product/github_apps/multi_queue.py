@@ -1,6 +1,7 @@
 """Product-only, single-flight repair queue. A claim is never reissued."""
 import hashlib
 import json
+import os
 import re
 import secrets
 import time
@@ -185,6 +186,14 @@ def dispatch(api, agent, history=None):
         candidate = review(api, number, False)
         if not candidate:
             continue
+        if os.getenv("GITHUB_EVENT_NAME") in ("push", "schedule", "workflow_dispatch"):
+            try:
+                runs = api("GET", q.ROOT + "/actions/workflows/owner-dispatch.yml/runs?event=issues&per_page=100", None)
+                missed = next((r["id"] for r in runs["workflow_runs"]
+                               if r["display_title"] == issue["title"] and r["conclusion"] == "skipped"), None)
+                print(json.dumps(dict(issue=number, skipped_title_match=missed, action="recover_unclaimed")))
+            except RuntimeError:
+                print("::warning::Wakeup history unavailable")
         fields, task = candidate
         state = dict(fields, state="unconfirmed", agent=agent, fence=secrets.token_hex(16),
                      expires=int(time.time()) + q.LEASE_SECONDS)

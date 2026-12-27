@@ -57,6 +57,12 @@ def coordinate(api):
     q.require(queue.valid(api, state))
     rows = q.pages(api, '/issues/%d/comments' % state['issue'])
     order, solution, verdict = peer.read(rows, state)
+    from .owner_doctor import diagnose
+    diagnosis = diagnose(state, order, solution, verdict)
+    print(json.dumps(diagnosis))
+    if diagnosis["action"] == "hold":
+        print("::warning::Claim held for inspection: " + diagnosis["reason"])
+        return
     if not verdict:
         print('awaiting peer', state['issue'])
         return

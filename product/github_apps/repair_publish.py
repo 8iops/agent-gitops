@@ -199,7 +199,8 @@ def main():
         check(token and os.getenv('GITHUB_ACTIONS') == 'true' and os.getenv('GITHUB_REPOSITORY') == REPO
               and os.getenv('GITHUB_REPOSITORY_ID') == str(REPO_ID) and os.getenv('GITHUB_SHA') == job.base
               and os.getenv('GITHUB_REF') == 'refs/heads/main' and os.getenv('GITHUB_REF_PROTECTED') == 'true'
-              and os.getenv('GITHUB_EVENT_NAME') in ('workflow_dispatch', 'schedule', 'issues', 'issue_comment'),
+              and (os.getenv('GITHUB_EVENT_NAME') in ('workflow_dispatch', 'schedule', 'issues', 'issue_comment') or
+                 (SCOPE != REPO and os.getenv("OWNER_PEER") == "1" and os.getenv("GITHUB_EVENT_NAME") == "push")),
               'requires a trusted main workflow and dedicated delivery token')
         receipt.update(publish(github_api(token), job, files))
     print(json.dumps(receipt))
