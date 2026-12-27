@@ -1,0 +1,112 @@
+package main
+
+import (
+	"bufio"
+	"crypto/tls"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+const host = "www.instagram.com"
+const request = "CONNECT www.instagram.com:443 HTTP/1.1\r\nHost: www.instagram.com:443\r\n"
+
+func TestPolicy(t *testing.T) {
+	for port, hosts := range platforms {
+		for _, name := range hosts {
+			s := "CONNECT " + name + ":443 HTTP/1.1\r\nHost: " + name + ":443\r\nProxy-Connection: keep-alive\r\nUser-Agent: Chrome\r\n\r\n"
+			if got, err := destination(bufio.NewReader(strings.NewReader(s)), hosts); err != nil || got != name {
+				t.Error(port, name)
+			}
+		}
+	}
+	for _, s := range []string{
+		strings.ReplaceAll(request, host, "www.youtube.com"), strings.ReplaceAll(request, host, "127.0.0.1"), strings.ReplaceAll(request, host, "[::1]"),
+		strings.ReplaceAll(request, host, "www.instagram.com.evil"), strings.ReplaceAll(request, host, "user@"+host),
+		strings.ReplaceAll(request, ":443", ":80"), strings.ReplaceAll(request, ":443", ":443:443"), strings.ReplaceAll(request, ":443", ""),
+		strings.ReplaceAll(request, "CONNECT", "GET"), strings.ReplaceAll(request, "HTTP/1.1", "HTTP/1.0"),
+		strings.ReplaceAll(request, "\r\n", "\n"), strings.Replace(request, host, "www.facebook.com", 1),
+		request + "Host: www.instagram.com:443\r\n", request + "Transfer-Encoding: chunked\r\n", request + "Content-Length: 0\r\n",
+		request + "Proxy-Authorization: secret\r\n", request + " User-Agent: smuggled\r\n", request + "User-Agent: a\rb\r\n",
+		request + "\r\n" + request, request + "User-Agent: " + strings.Repeat("x", 9000) + "\r\n",
+	} {
+		if _, err := destination(bufio.NewReaderSize(strings.NewReader(s+"\r\n"), 8192), platforms[":18083"]); err == nil {
+			t.Error("unexpected destination accepted")
+		}
+	}
+}
+
+func connect(t *testing.T, dial func() (net.Conn, error)) net.Conn {
+	t.Helper()
+	c, peer := net.Pipe()
+	t.Cleanup(func() { c.Close() })
+	c.SetDeadline(time.Now().Add(4 * time.Second))
+	go handle(peer, platforms[":18083"], dial)
+	if _, err := io.WriteString(c, request+"Proxy-Connection: keep-alive\r\nUser-Agent: browser\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	r := bufio.NewReader(c)
+	if status, _ := line(r); status != "HTTP/1.1 200 Connection Established" {
+		t.Fatal("CONNECT rejected")
+	}
+	if end, err := line(r); err != nil || end != "" {
+		t.Fatal("response headers")
+	}
+	return c
+}
+func TestNonTLSAndMismatchedSNI(t *testing.T) {
+	for _, name := range []string{"", "www.facebook.com", "plain"} {
+		c := connect(t, func() (net.Conn, error) { t.Error("unverified upstream dial"); return nil, denied })
+		if name == "plain" {
+			io.WriteString(c, "GET / HTTP/1.1\r\n\r\n")
+			if _, err := c.Read(make([]byte, 1)); err == nil {
+				t.Error("plaintext")
+			}
+		} else {
+			if tls.Client(c, &tls.Config{ServerName: name, InsecureSkipVerify: true}).Handshake() == nil {
+				t.Error("invalid SNI")
+			}
+		}
+	}
+}
+func TestTunnel(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") }))
+	defer srv.Close()
+	c := connect(t, func() (net.Conn, error) {
+		a, b := net.Pipe()
+		go func() {
+			defer b.Close()
+			b.SetDeadline(time.Now().Add(4 * time.Second))
+			r := bufio.NewReader(b)
+			for _, want := range strings.Split(request, "\r\n") {
+				if s, err := line(r); err != nil || s != want {
+					t.Error("proxy header leak")
+					return
+				}
+			}
+			dst, err := net.Dial("tcp", srv.Listener.Addr().String())
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer dst.Close()
+			io.WriteString(b, "HTTP/1.1 200 Connection established\r\n\r\n")
+			go io.Copy(dst, b)
+			io.Copy(b, dst)
+		}()
+		return a, nil
+	})
+	conn := tls.Client(c, &tls.Config{ServerName: host, InsecureSkipVerify: true})
+	if err := conn.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(conn, "GET / HTTP/1.1\r\nHost: "+host+"\r\nConnection: close\r\n\r\n")
+	b, err := io.ReadAll(conn)
+	if err != nil || !strings.HasSuffix(string(b), "ok") {
+		t.Fatal("invalid TLS roundtrip", err)
+	}
+}
