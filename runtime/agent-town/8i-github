@@ -13,7 +13,7 @@ if args != ["list"] and (len(args) < 3 or args[1] not in ("git", "gh")):
     sys.exit("Usage: 8i-github list | 8i-github [--write] OWNER/REPO git|gh ARG...")
 repo = "" if args == ["list"] else args[0]
 try:
-    conn = http.client.HTTPConnection("127.0.0.1", 8768, timeout=90)
+    conn = http.client.HTTPConnection("127.0.0.1", 8768, timeout=90 if repo else 240)
     conn.request("POST", "/", json.dumps(dict(repository=repo, write=write)), {"X-Centurion": "github"})
     response = conn.getresponse()
     if response.status != 200:

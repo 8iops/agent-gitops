@@ -182,7 +182,14 @@ fleet access to every repository selected for that installation. The enterprise
 installer and individual agent signers are separate and cannot replace this
 credential. Missing configuration leaves GitHub operations unavailable.
 
-Run 8i-github list for live installation discovery. The invocation
+Run `8i-github list` for live installation discovery. The broker scans up
+to three organizations at a time and returns repositories sorted by name.
+Missing or suspended bindings, API errors and failed token revocations fail
+the listing. A failed scan must never replace the last successful inventory.
+The client timeout is 240 seconds for listing and 90 seconds for a single
+repository. Allow 270 seconds for the daily scan's list subprocess.
+
+The invocation
 8i-github OWNER/REPO git clone https://github.com/OWNER/REPO.git or
 8i-github OWNER/REPO gh issue list requests a short-lived read token for one
 repository. Add --write before OWNER/REPO for an authorized mutation. The

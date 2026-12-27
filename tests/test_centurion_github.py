@@ -18,7 +18,11 @@ def test_broker(monkeypatch):
         assert (method, path) == ("DELETE", "/installation/token")
 
     monkeypatch.setattr(broker, "github_api", lambda token: token_api)
-    assert broker.resolve(auth, {4}, "") == []
+    assert broker.resolve(auth, set(), "") == []
+    with pytest.raises(RuntimeError, match="incomplete"):
+        broker.resolve(auth, {4}, "")
+    with pytest.raises(RuntimeError, match="incomplete"):
+        broker.resolve(auth, {3, 4}, "")
     assert not requests
     assert broker.resolve(auth, {3}, "")[0]["repository"] == "org/repo"
     assert requests == [{"permissions": {"metadata": "read"}}]
@@ -29,7 +33,12 @@ def test_broker(monkeypatch):
     with pytest.raises(PermissionError):
         broker.resolve(auth, {3}, "org/other")
     install["suspended_at"] = "now"
-    assert broker.resolve(auth, {3}, "") == []
+    before = list(requests)
+    with pytest.raises(RuntimeError, match="incomplete"):
+        broker.resolve(auth, {3}, "")
+    with pytest.raises(PermissionError):
+        broker.resolve(auth, {3}, "org/repo")
+    assert requests == before
 
 
 def test_write_token_is_refused_while_a_work_order_runs(monkeypatch):
@@ -83,3 +92,86 @@ def test_signer_is_only_in_tool_container():
                 binding = entry["valueFrom"]["secretKeyRef"]
                 assert binding["name"] == item["metadata"]["name"] + "-login"
                 assert binding["key"] == entry["name"]
+
+
+@pytest.mark.parametrize("failure", [None, "page", "owner", "revoke", "truncated", "duplicate"])
+def test_list_bounded_parallel_discovery(monkeypatch, failure):
+    import threading
+
+    lock = threading.Lock()
+    barrier = threading.Barrier(3, timeout=5)
+    active, minted, revoked = set(), [], []
+    installs = [
+        dict(id=i, app_id=6194883, suspended_at=None,
+             account=dict(type="Organization", id=i, login=f"org{i}"),
+             permissions={"issues": "write"}) for i in (4, 2, 3, 1, 5)
+    ]
+
+    def auth(method, path, body):
+        if method == "GET":
+            return installs
+        assert method == "POST" and body == {"permissions": {"metadata": "read"}}
+        token = int(path.split("/")[3])
+        with lock:
+            minted.append(token)
+            active.add(token)
+            assert len(active) <= 3
+        return {"token": token}
+
+    def github_api(token):
+        def call(method, path, body):
+            if method == "DELETE":
+                assert path == "/installation/token"
+                with lock:
+                    active.remove(token)
+                    revoked.append(token)
+                if failure == "revoke" and token == 4:
+                    raise RuntimeError("revoke")
+                return
+            assert method == "GET" and body is None
+            page = int(path.split("page=")[-1])
+            if page == 1 and token in (4, 2, 3):
+                barrier.wait()
+            if token == 4 and page == 2 and failure == "page":
+                raise RuntimeError("page")
+            owner = 99 if failure == "owner" and token == 4 else token
+            count = 100 if token == 4 and page == 1 else 1
+            if failure == "truncated" and token == 4 and page == 2:
+                count = 0
+            if failure == "duplicate" and token == 4 and page == 2:
+                page = 1
+            return {"total_count": 101 if token == 4 else 1, "repositories": [
+                {"full_name": f"org{token}/r{page}-{n}", "owner": {"id": owner}}
+                for n in reversed(range(count))
+            ]}
+        return call
+
+    monkeypatch.setattr(broker, "github_api", github_api)
+    if failure:
+        with pytest.raises(ValueError if failure == "owner" else RuntimeError):
+            broker.resolve(auth, set(range(1, 6)), "")
+    else:
+        result = broker.resolve(auth, set(range(1, 6)), "")
+        assert len(result) == 105
+        assert all(item["permissions"] == {"issues": "write"} for item in result)
+        names = [item["repository"] for item in result]
+        assert names == sorted(names)
+        assert "org4/r2-0" in names
+        assert sorted(minted) == [1, 2, 3, 4, 5]
+    assert not active and sorted(minted) == sorted(revoked)
+
+
+@pytest.mark.parametrize("args,timeout", [(["list"], 240), (["org/repo", "gh", "issue"], 90)])
+def test_github_client_deadlines(monkeypatch, args, timeout):
+    import http.client
+    import runpy
+    import sys
+    from pathlib import Path
+    from unittest.mock import Mock
+
+    connection = Mock(side_effect=TimeoutError)
+    monkeypatch.setattr(http.client, "HTTPConnection", connection)
+    monkeypatch.setattr(sys, "argv", ["8i-github", *args])
+    with pytest.raises(SystemExit, match="unavailable"):
+        runpy.run_path(str(Path(__file__).resolve().parents[1] / "runtime/agent-town/8i-github"))
+    connection.assert_called_once_with("127.0.0.1", 8768, timeout=timeout)
