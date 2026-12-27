@@ -9,7 +9,7 @@ from . import owner_queue as q
 
 def rejected(state, result):
     import owner_peer as peer
-    if (state.get('round', 1) != 1 or not state.get('multi') or
+    if ('failover' in state or state.get('round', 1) != 1 or not state.get('multi') or
             state['state'] != 'unconfirmed' or not state.get('consumed') or
             state['expires'] + 86400 < time.time() or not result.get('verdict')):
         return False
@@ -27,7 +27,7 @@ def revise(api):
     if not slot:
         return None
     old = q.status(api, slot['issue'])
-    if (not old or old['fence'] != slot['fence'] or not old.get('consumed')
+    if (not old or 'failover' in old or old['fence'] != slot['fence'] or not old.get('consumed')
             or old.get('round', 1) != 1 or old['state'] != 'unconfirmed'):
         return None
     route = '/issues/%d/comments' % old['issue']
