@@ -76,3 +76,17 @@ def test_history_uses_only_merged_related_examples(monkeypatch):
     assert len(rows)==1 and rows[0]['pr']==2 and rows[0]['requested_changes']==1
     assert rows[0]['outcome']=='Preserve source facts'
     assert rows[0]['files']==['scripts/collect.py']
+
+
+def test_one_revision_only():
+    from product.github_apps.peer_revision import rejected
+    import time
+    verdict = dict(review,review=dict(review['review'], approved=False))
+    result = dict(order=order,solution=solution,verdict=verdict)
+    claim = dict(state,state='unconfirmed',multi=True,expires=int(time.time()),consumed=p.digest(result))
+    assert rejected(claim,result)
+    assert not rejected(dict(claim,round=2),result)
+    assert not rejected(dict(claim,consumed='0'*64),result)
+    assert not rejected(dict(claim,expires=0),result)
+    with pytest.raises(Rejected):
+        p.distinct(dict(order,feedback=dict(solution=solution)),solution)

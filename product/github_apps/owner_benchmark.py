@@ -85,7 +85,15 @@ def multi_event(kind, obj, claim):
         require(obj["revision"] == claim["revision"])
         task = digest(obj["task"])
         require(task == claim.get("task_sha256", task))
-        return dict(kind=kind, task=task)
+        item = dict(kind=kind, task=task)
+        if claim.get("round") == 2 and "feedback_sha256" in claim:
+            feedback = obj["feedback"]
+            require(set(feedback) == {"solution", "notes"})
+            checksum = digest(json.dumps(feedback, sort_keys=True))
+            require(checksum == hex_id(claim["feedback_sha256"], 64))
+            item.update(feedback_sha256=checksum, notes=digest(feedback["notes"]),
+                        solution=digest(json.dumps(feedback["solution"], sort_keys=True)))
+        return item
     if kind == "solution":
         solution = obj["solution"]
         plan, changes = solution["plan"], solution["changes"]
@@ -217,6 +225,27 @@ def run_evidence(get, run, agent, multi=False):
     return dict(id=run, attempt=number(info["run_attempt"]), jobs=steps)
 
 
+def previous_attempt(get, claim):
+    """Replay exactly one earlier attempt. Never follow a chain of retries."""
+    require(claim.get("multi") is True and claim.get("round") == 2)
+    oid = hex_id(claim["previous"])
+    commit = get("/git/commits/" + oid)
+    require(commit.get("sha", oid) == oid and commit["message"].startswith(PREFIX))
+    prior = json.loads(commit["message"][len(PREFIX):])
+    require(prior.get("multi") is True and prior.get("round", 1) == 1 and "previous" not in prior
+            and number(prior["issue"]) == claim["issue"] and prior["agent"] == claim["agent"]
+            and hex_id(prior["fence"], 32) != claim["fence"])
+    start = number(prior["expires"]) - 300
+    require(start <= number(claim["expires"]) - 300)
+    attempt = dict(round=1, claim_commit=oid, claimed=start, revision=hex_id(prior["revision"]),
+                   fence=digest(prior["fence"]), events=multi_events(get, prior), alerts=[])
+    summarize_multi(attempt)
+    reviews = [e for e in attempt["events"] if e["kind"] == "review"]
+    if reviews and reviews[0]["time"] >= start:
+        attempt["seconds_to_verdict"] = reviews[0]["time"] - start
+    return attempt
+
+
 def report_claim(get, repo, claim, now):
     n = number(claim["issue"])
     agent = claim["agent"]
@@ -236,6 +265,25 @@ def report_claim(get, repo, claim, now):
     if multi:
         row["multi"] = True
         delivered = summarize_multi(row)
+        row["round"] = claim.get("round", 1)
+        require(type(row["round"]) is int and row["round"] in (1, 2))
+        if row["round"] == 2:
+            prior = previous_attempt(get, claim)
+            row["previous_attempt"] = prior
+            row["attempt_tokens"] = row["tokens"]
+            row["tokens"] += prior["tokens"]
+            row["seconds_to_retry"] = start - prior["claimed"]
+            # Preserve the first rejection as history. Only a complete,
+            # digest-bound review can explain a second attempt.
+            if prior["alerts"] == ["review_rejected"] and "seconds_to_verdict" in prior:
+                prior["outcome"] = "review_rejected"
+                prior["alerts"].clear()
+                review = next(e for e in prior["events"] if e["kind"] == "review")
+                if orders and "feedback_sha256" in claim and (
+                        orders[0]["solution"] != review["digest"] or orders[0]["notes"] != review["notes"]):
+                    alerts.append("feedback_mismatch")
+            else:
+                alerts.append("invalid_previous_attempt")
     else:
         delivered = bool(orders and results)
         if len(orders) > 1 or len(results) > 1:
@@ -265,6 +313,9 @@ def report_claim(get, repo, claim, now):
             alerts.append("incomplete_delivery_evidence")
         if prs:
             row["seconds_to_pr"] = min(p["created"] for p in prs) - start
+            if "previous_attempt" in row:
+                row["attempt_seconds_to_pr"] = row["seconds_to_pr"]
+                row["seconds_to_pr"] += row["seconds_to_retry"]
     if len(prs) > 1:
         alerts.append("duplicate_pr")
     return row

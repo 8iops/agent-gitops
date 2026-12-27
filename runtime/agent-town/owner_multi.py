@@ -13,7 +13,7 @@ from owner_edits import Rejected, Unconfirmed, _require
 
 SOURCE_BYTES = 256 * 1024
 REPLY_BYTES = 128 * 1024
-TASK_BYTES = 16 * 1024
+TASK_BYTES = 96 * 1024
 _PATH = re.compile(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*')
 _PRIVATE = re.compile(
     r'(?:^|/)(?:auth\.json|id_rsa|id_ed25519|credentials?(?:\.[^/]*)?|'
@@ -155,8 +155,8 @@ def solve(task: str, sources: dict[str, str]) -> dict:
 def review(task: str, sources: dict[str, str], solution: dict) -> dict:
     _text(task, TASK_BYTES)
     apply(sources, solution)
-    # Omit solver instructions, plan, identity and session history. The other
-    # worker sees only the task, original files and exact candidate changes.
+    # Omit worker identity, private instructions and session history. The other
+    # worker sees the public plan as untrusted evidence alongside the changes.
     verdict = _request(
         'Independently review the proposed replacements against the given task and original '
         'sources. Check correctness, regressions, safety and scope. Check that the implementation '
@@ -165,7 +165,7 @@ def review(task: str, sources: dict[str, str], solution: dict) -> dict:
         'if the entire change is acceptable. Reject uncertainty. In notes provide a short public '
         'summary of findings without claiming that any tests were run.',
         dict(approved=False, notes=''),
-        dict(task=task, sources=sources, changes=solution['changes']))
+        dict(task=task, sources=sources, plan=solution["plan"], changes=solution['changes']))
     _require(set(verdict) == {'approved', 'notes', 'tokens'} and type(verdict['approved']) is bool)
     _text(verdict['notes'], TASK_BYTES)
     return verdict
