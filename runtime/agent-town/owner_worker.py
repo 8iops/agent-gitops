@@ -18,14 +18,20 @@ RESULT = '8i-result-v1\n'
 LABELS = {'8i:ready', 'agent:working'}
 
 
-def connect():
+def connect(scope=edits.REPO):
     conn = http.client.HTTPConnection('127.0.0.1', 8768, timeout=90)
     try:
-        conn.request('POST', '/', json.dumps(dict(repository=edits.REPO, write=True)),
+        conn.request('POST', '/', json.dumps(dict(repository=scope, write=True)),
                      {'X-Centurion': 'github'})
         reply = conn.getresponse()
         _require(reply.status == 200)
-        return github_api(json.load(reply)['token'])
+        data = json.load(reply)
+        api = github_api(data['token'])
+        if scope != edits.REPO:
+            _require(scope in edits.PRODUCTS and re.fullmatch(r're8ch/[a-zA-Z0-9_.-]+', data['repository']))
+            api.root = '/repos/' + data['repository']
+            api.scope = scope
+        return api
     finally:
         conn.close()
 
@@ -47,7 +53,7 @@ def eligible(issue):
 
 
 def current(api, number, agent):
-    route = ROOT + '/issues/' + str(number)
+    route = getattr(api, 'root', ROOT) + '/issues/' + str(number)
     issue = api('GET', route, None)
     if issue['number'] != number or not eligible(issue):
         return
@@ -72,19 +78,19 @@ def current(api, number, agent):
     _require(re.fullmatch('[0-9a-f]{32}', order['fence']))
     if order['agent'] != agent or order['fence'] in done:
         return
-    _require(order['path'] in edits.PATHS and re.fullmatch('[0-9a-f]{40}', order['revision']))
+    _require(edits.permitted(getattr(api, 'scope', edits.REPO), order['path']) and re.fullmatch('[0-9a-f]{40}', order['revision']))
     edits._plain(order['description'])
     _require(order['description'].strip() and len(order['description'].encode()) <= 2048)
     return latest['id'], order
 
 
 def source_at(api, revision, path):
-    commit = api('GET', ROOT + '/git/commits/' + revision, None)
+    commit = api('GET', getattr(api, 'root', ROOT) + '/git/commits/' + revision, None)
     _require(commit['sha'] == revision)
     tree = commit['tree']['sha']
     for part in path.split('/'):
         _require(re.fullmatch('[a-f0-9]{40}', tree))
-        listing = api('GET', ROOT + '/git/trees/' + tree, None)
+        listing = api('GET', getattr(api, 'root', ROOT) + '/git/trees/' + tree, None)
         _require(not listing['truncated'] and listing['sha'] == tree)
         entry, = [x for x in listing['tree'] if x['path'] == part]
         tree = entry['sha']
@@ -92,7 +98,7 @@ def source_at(api, revision, path):
             _require(entry['type'] == 'tree' and entry['mode'] == '040000')
     _require(entry['type'] == 'blob' and entry['mode'] == '100644' and entry['size'] <= 262144)
     _require(re.fullmatch('[a-f0-9]{40}', tree))
-    blob = api('GET', ROOT + '/git/blobs/' + tree, None)
+    blob = api('GET', getattr(api, 'root', ROOT) + '/git/blobs/' + tree, None)
     _require(blob['sha'] == tree and blob['encoding'] == 'base64')
     data = base64.b64decode(blob['content'].replace('\n', ''), validate=True)
     _require(len(data) == entry['size'])
@@ -112,7 +118,7 @@ def process(api, number, agent, deadline, home):
     if marker.exists():
         return
     source = source_at(api, order['revision'], order['path'])
-    grant = edits.Grant(fence, 'centurion-' + agent, edits.REPO, order['revision'],
+    grant = edits.Grant(fence, 'centurion-' + agent, getattr(api, 'scope', edits.REPO), order['revision'],
                         order['path'], hashlib.sha256(source).hexdigest(),
                         order['first'], order['last'])
     edits.prompt_fields(grant, source)
@@ -122,12 +128,12 @@ def process(api, number, agent, deadline, home):
     proposal = edits.propose(grant, source, order['description'])
     edit = proposal['edit']
     edits.validate(grant, source, json.dumps(edit, ensure_ascii=False).encode())
-    body = RESULT + json.dumps(dict(issue=number, agent=agent, fence=fence, edit=edit),
+    body = RESULT + json.dumps(dict(issue=number, agent=agent, fence=fence, edit=edit, tokens=proposal['tokens']),
                                ensure_ascii=False, separators=(',', ':'))
     if current(api, number, agent) != request:
         return
     deadline()
-    receipt = api('POST', ROOT + '/issues/' + str(number) + '/comments', {'body': body})
+    receipt = api('POST', getattr(api, 'root', ROOT) + '/issues/' + str(number) + '/comments', {'body': body})
     _require(receipt['user']['login'] == '8i-agent[bot]' and receipt['body'] == body)
     print('owner-edit posted', agent, number, 'tokens', proposal['tokens'], flush=True)
 
@@ -136,25 +142,28 @@ def run(lock, deadline):
     ref = os.environ['AGENT_TOWN_AGENT_REF']
     _require(ref in ('centurion-zenith', 'centurion-solaris'))
     agent = ref.split('-')[1]
-    api = None
+    sessions = {}
     while True:
-        try:
-            deadline()
-            if api is None or time.monotonic() >= refresh:
-                api = connect()
-                refresh = time.monotonic() + 1200
-            for issue in pages(api, ROOT + '/issues?state=open&labels=8i%3Aready%2Cagent%3Aworking'):
-                if not eligible(issue):
-                    continue
-                if not lock.acquire(blocking=False):
-                    break
-                try:
-                    process(api, issue['number'], agent, deadline, Path('/owner'))
-                except Exception:
-                    print('owner-edit deferred', agent, issue['number'], flush=True)
-                finally:
-                    lock.release()
-        except Exception:
-            api = None
-            print('owner-edit poll unavailable', agent, flush=True)
+        for scope in (edits.REPO, *edits.PRODUCTS):
+            try:
+                deadline()
+                api, refresh = sessions.get(scope, (None, 0))
+                if api is None or time.monotonic() >= refresh:
+                    api = connect(scope)
+                    sessions[scope] = api, time.monotonic() + 1200
+                route = getattr(api, 'root', ROOT) + '/issues?state=open&labels=8i%3Aready%2Cagent%3Aworking'
+                for issue in pages(api, route):
+                    if not eligible(issue):
+                        continue
+                    if not lock.acquire(blocking=False):
+                        break
+                    try:
+                        process(api, issue['number'], agent, deadline, Path('/owner'))
+                    except Exception:
+                        print('owner-edit deferred', scope, agent, issue['number'], flush=True)
+                    finally:
+                        lock.release()
+            except Exception:
+                sessions.pop(scope, None)
+                print('owner-edit poll unavailable', scope, agent, flush=True)
         time.sleep(60)

@@ -1,0 +1,238 @@
+"""Read-only seven-day audit of this repository's R640 repair queue.
+
+No issue bodies, source, prompts, patches, logs, or bearer credentials are
+persisted here. Stable GitHub IDs and content hashes link back to the originals
+under the repository's own access policy. A hash is not a backup of a body.
+"""
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from urllib.parse import urlencode
+from urllib.request import build_opener, HTTPRedirectHandler, Request
+
+WINDOW = 7 * 86400
+PENDING = 1800
+AGENTS = ("zenith", "solaris")
+WORKFLOW = ".github/workflows/owner-benchmark.yml"
+PREFIX = "8i owner queue v1\n"
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("missing or inconsistent benchmark evidence")
+
+
+def epoch(value):
+    instant = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    require(instant.tzinfo)
+    return int(instant.timestamp())
+
+
+def stamp(seconds):
+    return dt.datetime.fromtimestamp(seconds, dt.timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def number(value):
+    require(type(value) is int and 0 < value < 2**63)
+    return value
+
+
+def hex_id(value, length=40):
+    require(isinstance(value, str) and re.fullmatch("[0-9a-f]{%d}" % length, value))
+    return value
+
+
+def pages(get, route, **params):
+    for page in range(1, 101):
+        rows = get(route, page=page, per_page=100, **params)
+        require(isinstance(rows, list))
+        yield from rows
+        if len(rows) < 100:
+            return
+    raise ValueError("incomplete benchmark pagination")
+
+
+def start_at(get, configured):
+    if configured:
+        return epoch(configured)
+    commits = list(pages(get, "/commits", path=WORKFLOW))
+    require(commits)
+    return epoch(commits[-1]["commit"]["committer"]["date"])
+
+
+def collect_events(get, claim):
+    issue = number(claim["issue"])
+    events = []
+    for row in pages(get, f"/issues/{issue}/comments"):
+        author = row.get("user") or {}
+        if author.get("type") != "Bot" or row["created_at"] != row["updated_at"]:
+            continue
+        marker = {"github-actions[bot]": "8i-order-v1", "8i-agent[bot]": "8i-result-v1"}.get(author["login"])
+        body = row.get("body") or ""
+        if not marker or not body.startswith(marker + "\n"):
+            continue
+        obj = json.loads(body.split("\n", 1)[1])
+        if any(obj.get(k) != claim[k] for k in ("issue", "agent", "fence")):
+            continue
+        item = dict(comment=number(row["id"]), time=epoch(row["created_at"]), sha256=digest(body))
+        if marker == "8i-order-v1":
+            item.update(kind="order", task=digest(obj["description"]), path=digest(obj["path"]),
+                        first=number(obj["first"]), last=number(obj["last"]))
+        else:
+            edit = obj["edit"]
+            item.update(kind="result", before=digest(edit["old"]), after=digest(edit["new"]),
+                        source=hex_id(edit["digest"], 64))
+            if obj.get("tokens") is not None:
+                item["tokens"] = number(obj["tokens"])
+        events.append(item)
+    return events
+
+
+def run_evidence(get, run, agent):
+    run = number(int(run))
+    info = get(f"/actions/runs/{run}")
+    require(info["path"] == ".github/workflows/owner-dispatch.yml")
+    jobs = get(f"/actions/runs/{run}/jobs", per_page=100)
+    require(jobs["total_count"] == len(jobs["jobs"]))
+    steps = []
+    for job in jobs["jobs"]:
+        if job["name"] not in (f"claim_{agent}", f"test_{agent}", f"publish_{agent}"):
+            continue
+        conclusion = job["conclusion"]
+        require(conclusion in (None, "success", "failure", "cancelled", "skipped", "timed_out",
+                               "action_required", "stale", "neutral", "startup_failure"))
+        steps.append(dict(job=number(job["id"]), name=job["name"], conclusion=conclusion,
+                          started=epoch(job["started_at"]) if job["started_at"] else None,
+                          finished=epoch(job["completed_at"]) if job["completed_at"] else None))
+    return dict(id=run, attempt=number(info["run_attempt"]), jobs=steps)
+
+
+def report_claim(get, repo, claim, now):
+    n = number(claim["issue"])
+    agent = claim["agent"]
+    state = claim["state"]
+    require(agent in AGENTS and state in ("leased", "unconfirmed", "complete"))
+    issue = get(f"/issues/{n}")
+    events = collect_events(get, claim)
+    orders = [e for e in events if e["kind"] == "order"]
+    results = [e for e in events if e["kind"] == "result"]
+    start = number(claim["expires"]) - 300
+    row = dict(issue=n, issue_sha256=digest(issue.get("body") or ""), agent=agent,
+               approval=number(int(claim["approval"])), fence=digest(hex_id(claim["fence"], 32)),
+               revision=hex_id(claim["revision"]), status=state, claimed=start,
+               events=events, alerts=[])
+    alerts = row["alerts"]
+    if len(orders) > 1 or len(results) > 1:
+        alerts.append("duplicate_dispatch_or_reply")
+    if results and not orders:
+        alerts.append("missing_order")
+    if any(e["before"] == e["after"] for e in results):
+        alerts.append("unchanged_result")
+    if state != "complete" and now - start >= PENDING:
+        alerts.append("no_progress_30m")
+    if "consumed" in claim:
+        row["consumed"] = hex_id(claim["consumed"], 64)
+        row["run"] = run_evidence(get, claim["run"], agent)
+        if any(j["conclusion"] not in (None, "success", "skipped") for j in row["run"]["jobs"]):
+            alerts.append("delivery_failed")
+    prs = []
+    for pr in pages(get, "/pulls", state="all", head=repo.split("/")[0] + f":8i/repair-{n}"):
+        if pr["head"]["repo"]["full_name"] != repo or pr["user"]["login"] != "github-actions[bot]":
+            continue
+        prs.append(dict(number=number(pr["number"]), created=epoch(pr["created_at"]),
+                        head=hex_id(pr["head"]["sha"]), draft=bool(pr["draft"]),
+                        merged=bool(pr["merged_at"]), closed=bool(pr["closed_at"])))
+    row["prs"] = prs
+    if state == "complete":
+        row["patch"] = hex_id(claim["receipt"], 64)
+        if not orders or not results or not prs:
+            alerts.append("incomplete_delivery_evidence")
+        if prs:
+            row["seconds_to_pr"] = min(p["created"] for p in prs) - start
+    if len(prs) > 1:
+        alerts.append("duplicate_pr")
+    return row
+
+
+def snapshot(get, repo, start, now):
+    cutoff = start + WINDOW
+    # Export a terminal snapshot for the first day after the window, then retire.
+    if now < start or now >= cutoff + 86400:
+        return None
+    report = dict(schema="8i-owner-benchmark/v1", repository=repo, start=stamp(start),
+                  until=stamp(cutoff), observed=stamp(now), terminal=now >= cutoff,
+                  tasks=[], alerts=[])
+    claimed = set()
+    for ref in pages(get, "/git/matching-refs/heads/8i-claims/"):
+        match = re.fullmatch("refs/heads/8i-claims/issue-([1-9][0-9]*)", ref["ref"])
+        if not match:
+            continue
+        oid = hex_id(ref["object"]["sha"])
+        commit = get("/git/commits/" + oid)
+        require(commit["message"].startswith(PREFIX))
+        claim = json.loads(commit["message"][len(PREFIX):])
+        require(number(claim["issue"]) == int(match[1]))
+        claimed.add(claim["issue"])
+        if not start <= number(claim["expires"]) - 300 < cutoff:
+            continue
+        row = report_claim(get, repo, claim, now)
+        row["claim_commit"] = oid
+        report["tasks"].append(row)
+        report["alerts"].extend(dict(issue=claim["issue"], reason=r) for r in row["alerts"])
+    for issue in pages(get, "/issues", state="open", labels="8i:ready"):
+        if ("pull_request" in issue or issue["number"] in claimed
+                or issue["user"]["login"] != "Woomou" or issue["assignees"]):
+            continue
+        times = [epoch(e["created_at"]) for e in pages(get, f'/issues/{number(issue["number"])}/events')
+                 if e["event"] == "labeled" and e["label"]["name"] == "8i:ready"]
+        if times and start <= max(times) < cutoff and now - max(times) >= PENDING:
+            report["alerts"].append(dict(issue=issue["number"], reason="ready_without_claim_30m"))
+    return report
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def reader(repo, token):
+    require(re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", repo))
+    opener = build_opener(NoRedirect())
+
+    def get(route, **query):
+        request = Request("https://api.github.com/repos/" + repo + route + "?" + urlencode(query),
+                          headers={"Authorization": "Bearer " + token,
+                                   "Accept": "application/vnd.github+json"})
+        with opener.open(request, timeout=20) as response:
+            return json.load(response)
+
+    return get
+
+
+def main():
+    repo = os.environ["GITHUB_REPOSITORY"]
+    get = reader(repo, os.environ.pop("GH_TOKEN"))
+    start = start_at(get, os.getenv("OWNER_BENCHMARK_START"))
+    report = snapshot(get, repo, start, int(dt.datetime.now(dt.timezone.utc).timestamp()))
+    if report is None:
+        print("Outside seven-day observation and final export window")
+        return 0
+    path = Path(os.environ["RUNNER_TEMP"]) / "benchmark.json"
+    with path.open("x", encoding="utf-8") as file:
+        json.dump(report, file, sort_keys=True)
+    print("Claims:", len(report["tasks"]), "alerts:", len(report["alerts"]))
+    for alert in report["alerts"]:
+        print(f'::error::Issue #{alert["issue"]} {alert["reason"]}')
+    return int(bool(report["alerts"]))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

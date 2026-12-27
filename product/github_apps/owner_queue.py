@@ -17,6 +17,17 @@ from urllib.parse import urlencode
 from .installer import github_api
 
 REPO = "8iops/agent-gitops"
+SCOPE = REPO
+PROJECT = 'project:runtime'
+if os.getenv('OWNER_PRODUCT') == '1':
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runtime/agent-town'))
+    from owner_edits import PRODUCTS
+    SCOPE = 're8ch/id-' + os.environ['GITHUB_REPOSITORY_ID']
+    REPO = os.environ['GITHUB_REPOSITORY']
+    if SCOPE not in PRODUCTS or not re.fullmatch('re8ch/[a-zA-Z0-9_.-]+', REPO):
+        raise ValueError('unknown product')
+    PROJECT = '8i:product'
 ROOT = "/repos/" + REPO
 AGENTS = ("zenith", "solaris")
 READY = "8i:ready"
@@ -29,6 +40,9 @@ issue(number:$number){state url lastEditedAt assignees(first:1){totalCount}
 labels(first:100){totalCount nodes{name}}
 closedByPullRequestsReferences(first:1){totalCount}}
 }}'''
+
+
+QUERY = QUERY.replace('owner:"8iops",name:"agent-gitops"', 'owner:"%s",name:"%s"' % tuple(REPO.split('/')))
 
 
 def require(ok):
@@ -53,6 +67,8 @@ def pages(api, path, **params):
 
 
 def projects():
+    if SCOPE != REPO:
+        return {PROJECT}
     policy = json.loads((Path(__file__).resolve().parents[2] / "governance/context.json").read_text())
     require(policy["repository"] == REPO)
     return {p["label"] for p in policy["requirementProjects"]}
