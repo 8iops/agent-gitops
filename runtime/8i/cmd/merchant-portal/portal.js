@@ -3,9 +3,58 @@ const el=id=>document.getElementById(id);
 const platform=el('platform'),account=el('account'),screen=el('view');
 const names={wed2c:'WED2C',ebay:'eBay',amazon:'Amazon',jd:'京东',taobao:'淘宝',metricool:'Metricool',meta:'Meta',youtube:'YouTube',tiktok:'TikTok',instagram:'Instagram',cj:'CJ',admitad:'Admitad',hypersku:'HyperSKU',wiio:'Wiio',eprolo:'EPROLO',sourcinbox:'SourcinBox',litcommerce:'LitCommerce',channable:'Channable'};
 let labels=[],epoch=0,manual=false,desktop,pending=Promise.resolve();
+let retries=0;
+const shortcuts=[
+ ['地址栏',108,'KeyL'],['新标签',116,'KeyT'],['关闭标签',119,'KeyW'],
+ ['后退',0xff51,'ArrowLeft'],['前进',0xff53,'ArrowRight'],
+ ['下载',106,'KeyJ'],['刷新',0xffc2,'F5'],
+];
+for(const [name,key,code] of shortcuts){
+ const b=document.createElement('button');
+ const modifier=code==='F5'?null:code.startsWith('Arrow')?[0xffe9,'AltLeft']:[0xffe3,'ControlLeft'];
+ b.textContent=name;
+ b.title=modifier?(modifier[1]==='AltLeft'?'Alt+':'Ctrl+')+code.replace('Key',''):code;
+ b.onclick=()=>{
+  if(!desktop)return;
+  if(modifier)desktop.sendKey(...modifier,true);
+  try{desktop.sendKey(key,code);}
+  finally{if(modifier)desktop.sendKey(...modifier,false);}
+  desktop.focus();
+ };
+ el('keys').append(b);
+}
+el('send').onclick=()=>{
+ const text=el('paste').value;
+ el('paste').value='';
+ if(!desktop||!text)return;
+ el('error').textContent='';
+ for(const ch of text){
+  const n=ch.codePointAt(0);
+  if(n>=32 && !(n>=127&&n<160))desktop.sendKey(n<=255?n:0x01000000|n,'Unidentified');
+ }
+ desktop.focus();
+};
+const desk=el('desk');
+function fullLabel(){
+ el('expand').textContent=document.fullscreenElement||document.webkitFullscreenElement||desk.classList.contains('expanded')?'退出全屏':'全屏';
+}
+document.addEventListener('fullscreenchange',fullLabel);
+document.addEventListener('webkitfullscreenchange',fullLabel);
+el('expand').onclick=async()=>{
+ try{
+  if(document.fullscreenElement)await document.exitFullscreen();
+  else if(document.webkitFullscreenElement)document.webkitExitFullscreen();
+  else if(desk.classList.contains('expanded'))desk.classList.remove('expanded');
+  else if(desk.requestFullscreen)await desk.requestFullscreen();
+  else if(desk.webkitRequestFullscreen)desk.webkitRequestFullscreen();
+  else desk.classList.add('expanded');
+ }catch{desk.classList.toggle('expanded');}
+ fullLabel();
+};
 const current=()=>platform.value+':'+account.value;
 function clear(){
- epoch++; manual=false; disconnect();
+ epoch++; manual=false; retries=0;disconnect();
+ if(el('expand').textContent==='退出全屏')el('expand').click();
  screen.removeAttribute('src'); screen.hidden=true; el('tip').hidden=false;
  el('resume').disabled=true;el('take').disabled=false;
  el('status').textContent='未接管';el('error').textContent='';
@@ -40,6 +89,7 @@ function accounts(){
 }
 platform.onchange=accounts;account.onchange=choose;
 function disconnect(){
+ el('paste').value='';el('tools').hidden=true;
  const old=desktop;
  desktop=null;
  old?.disconnect();
@@ -57,12 +107,20 @@ function connect(){
  rfb.scaleViewport=true;
  rfb.resizeSession=false;
  rfb.addEventListener('connect',()=>{
-  if(desktop===rfb)el('status').textContent='人工控制 · '+names[platform.value]+' '+account.value.toUpperCase();
+  if(desktop!==rfb)return;
+  el('tools').hidden=false;el('error').textContent='';el('take').disabled=true;
+  el('status').textContent='人工控制 · '+names[platform.value]+' '+account.value.toUpperCase();
  });
  rfb.addEventListener('credentialsrequired',()=>rfb.disconnect());
  rfb.addEventListener('disconnect',()=>{
   if(desktop!==rfb)return;
-  desktop=null;screen.hidden=true;el('tip').hidden=false;
+  desktop=null;screen.hidden=true;el('tools').hidden=true;el('paste').value='';el('tip').hidden=false;
+  if(manual&&!document.hidden&&retries<2){
+   const version=epoch;
+   el('status').textContent='正在重连…';
+   setTimeout(()=>{if(version===epoch)connect();},1000*++retries);
+   return;
+  }
   el('take').disabled=false;
   el('status').textContent='连接已断开';
   report(Error('请重新接管，或点击「交还 Agent」。'));

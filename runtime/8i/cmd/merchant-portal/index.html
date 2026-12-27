@@ -24,6 +24,11 @@
 <button id="resume" disabled>交还 Agent</button>
 </div>
 <div class="bar" id="pages"></div>
+<div id="tools" class="bar" hidden>
+<div id="keys"></div><button id="expand">全屏</button>
+<label>手动粘贴<input id="paste" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" maxlength="512" placeholder="单行文本，不自动同步"></label>
+<button id="send">发送到远程焦点</button>
+</div>
 <div id="canvas">
 <p id="tip">点击「人工接管」后显示远程画面。接管期间 Agent 暂停操作。</p>
 <div id="view" role="application" aria-label="远程浏览器桌面" hidden></div>

@@ -26,3 +26,11 @@ h1{font-size:28px;margin:12px 0}
 footer{margin-top:16px;color:#536a79}
 #error{color:#9b3827}
 @media(max-width:640px){#status{order:5;width:100%}#login{padding:24px}#view{height:60dvh}}
+
+#tools,#keys{gap:6px;display:flex;align-items:center;flex-wrap:wrap}
+#tools button,#paste{font:14px system-ui;padding:6px 9px;border-radius:6px}
+#paste{-webkit-text-security:disc;border:1px solid #b5c5cf}
+#desk.expanded{position:fixed;inset:0;z-index:2;background:white;padding:8px;overflow:auto}
+#desk.expanded,#desk:fullscreen{display:flex;flex-direction:column;background:white}
+#desk.expanded #canvas,#desk:fullscreen #canvas{flex:1}
+#desk.expanded #view,#desk:fullscreen #view{height:100%}
