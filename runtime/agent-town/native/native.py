@@ -104,7 +104,34 @@ class AcceptanceHandler(bridge.Handler):
         self.send_error(403, "credential-free acceptance only")
 
 
+def serve_owner():
+    import socketserver
+    import stat
+    if (os.getenv("CENTURION_MODEL_SOURCE") != "chatgpt-account"
+            or os.getenv("AGENT_TOWN_AGENT_REF") not in ("centurion-zenith", "centurion-solaris")
+            or os.getenv("CENTURION_NATIVE") != "1" or bridge.use_agy()
+            or os.getenv("CENTURION_TOOL_ORGANIZATION")
+            or os.getenv("AGENT_TOWN_RE8CH_MCP_URL")
+            or os.getenv("AGENT_TOWN_MODEL") in (None, "centurion-auto")):
+        raise ValueError("invalid owner worker configuration")
+    bridge.inference_deadline()
+    app_model_auth()
+    bridge.chatgpt_account_ready()
+    path = Path("/run/owner-work/dispatch.sock")
+    if path.exists():
+        if not stat.S_ISSOCK(path.lstat().st_mode):
+            raise ValueError("unexpected socket path")
+        path.unlink()
+    os.umask(0o077)
+    with socketserver.UnixStreamServer(str(path), bridge.Handler) as server:
+        path.chmod(0o660)
+        server.serve_forever()
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["owner-work"]:
+        serve_owner()
+        raise SystemExit(0)
     if sys.argv[1:] == ["check"]:
         NativeRelay().admission()
         raise SystemExit(0)

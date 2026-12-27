@@ -480,6 +480,10 @@ class AgyTurn:
 def run_event(envelope):
     global SERVER
     value = validate(envelope)
+    owner = model_auth() == "chatgpt-account" and os.getenv("CENTURION_NATIVE") == "1"
+    if owner:
+        if not work_lane(value) or value["source_repository"] not in WORK_REPOSITORIES:
+            raise ValueError("owner sign-in accepts verified work orders only")
     home = Path(os.environ.get('AGENT_TOWN_DRIVER_HOME', os.environ['CODEX_HOME']))
     records = home / 'event-checkpoints'
     records.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -501,8 +505,13 @@ def run_event(envelope):
             checkpoint.update(model=selected_model(), official_runtime="0.174.0", model_auth=model_auth())
     if checkpoint['fingerprint'] != fingerprint:
         raise ValueError('event replay changed accepted envelope')
+    if owner and checkpoint.get("model_auth") != "chatgpt-account":
+        raise ValueError("work order belongs to a different model source")
     if checkpoint.get('status') == 'completed':
         return checkpoint
+    if checkpoint.get("owner_turn_unconfirmed"):
+        # Never charge a second turn after losing the first receipt.
+        raise RuntimeError("owner turn awaiting reconciliation")
     inference_window(home)
     workspace = Path(os.environ['CODEX_HOME']) / 'workspaces' / event_hash
     work = work_lane(value)
@@ -694,7 +703,12 @@ def run_event(envelope):
             turn = {"status": "completed"}
         else:
             served = served_models()
-            server.request('turn/start', {'threadId': checkpoint['thread_id'], 'input': [{'type': 'text', 'text': prompt}], 'sandboxPolicy': {'type': 'externalSandbox', 'networkAccess': 'restricted'}})
+            if owner:
+                checkpoint["owner_turn_unconfirmed"] = True
+                atomic(record, checkpoint)
+            policy = ({'type': 'workspaceWrite', 'networkAccess': False, 'excludeTmpdirEnvVar': True,
+                       'excludeSlashTmp': True} if owner else {'type': 'externalSandbox', 'networkAccess': 'restricted'})
+            server.request('turn/start', {'threadId': checkpoint['thread_id'], 'input': [{'type': 'text', 'text': prompt}], 'sandboxPolicy': policy})
             turn_limit = 1800 if onboarding and value.get("task_ref") in (
                 "centurion-service-lifecycle", "centurion-public-lifecycle", "centurion-catalog-project") else 480
             try:
@@ -704,6 +718,8 @@ def run_event(envelope):
             turn = completed['params']['turn']
         if turn.get('error') and usage_window_error(turn['error']):
             raise SubscriptionWindowExhausted(json.dumps(turn['error'])[:2000])
+        if owner and (turn.get("status") != "completed" or turn.get("error")):
+            raise RuntimeError("owner turn did not complete")
         provider_stopped = budget_error(turn.get('error')) if turn.get('error') else False
         if provider_stopped and not direct_service():
             atomic(home / 'provider-stop.json', {'state': 'stopped', 'reason': 'upstream-credit-or-budget', 'automatic_provider_or_token_switch': False})
@@ -750,10 +766,15 @@ def run_event(envelope):
         rest = None if work else re.search(r'(?m)^REST_SECONDS: ([1-9][0-9]{0,4})\nRESULT: (?:READY|NO_ACTION)\s*\Z', report)
         if rest and turn['status'] == 'completed' and int(rest[1]) <= 86400:
             checkpoint['rest_seconds'] = int(rest[1])
-        atomic(record, checkpoint)
-        return checkpoint
+        finished = dict(checkpoint)
+        finished.pop("owner_turn_unconfirmed", None)
+        atomic(record, finished)
+        return finished
     except Exception as error:
         if isinstance(error, SubscriptionWindowExhausted):
+            if owner:
+                checkpoint.pop("owner_turn_unconfirmed", None)
+                checkpoint["attempts"] = max(0, checkpoint["attempts"] - 1)
             # Wait for the plan window to reset; never switch provider or account.
             atomic(home / 'subscription-pause.json', {'state': 'paused', 'reason': 'subscription-usage-window', 'until': pause_until(str(error)), 'automatic_provider_or_token_switch': False})
         if isinstance(error, ProviderBudgetExhausted) and not direct_service():

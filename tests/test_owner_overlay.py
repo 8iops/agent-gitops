@@ -1,0 +1,37 @@
+from operations.releases.owner_overlay import render, NAME
+from pathlib import Path
+import yaml
+import datetime as dt
+import pytest
+
+items=list(yaml.safe_load_all(Path("releases/agent-runtime-exact-centurion/resources.yaml").read_text()))
+image="ghcr.io/8iops/agent-town-runtime@sha256:"+"a"*64
+now=dt.datetime(2026,12,28,tzinfo=dt.timezone.utc)
+def test_private_mounts_and_scope():
+    docs=render(items,image,"gpt-5.6-sol","2026-12-29T00:00:00Z",now)
+    assert [a["metadata"]["name"] for a,b in zip(items,docs) if a!=b]==[NAME]
+    pod=next(o for o in docs if o["metadata"]["name"]==NAME)["spec"]["template"]["spec"]
+    containers={c["name"]:c for c in pod["containers"]}
+    assert len(containers)==4
+    owner=containers["owner-work"]
+    assert not any("valueFrom" in e for e in owner["env"])
+    assert {m["name"] for m in owner["volumeMounts"]}=={"home","owner-tmp","owner-socket"}
+    assert owner["volumeMounts"][0]["subPath"]=="owner-codex"
+    assert {c["name"] for c in pod["containers"] if any(m["name"]=="owner-socket" for m in c.get("volumeMounts",[]))}=={"owner-work","userhub-tools"}
+    for c in [containers["codex"], *pod["initContainers"]]:
+        assert any(m["mountPath"]=="/state/owner-codex" and m["readOnly"] for m in c["volumeMounts"])
+    assert all(c["image"]==image for c in pod["containers"]+pod["initContainers"])
+
+@pytest.mark.parametrize("im,model,until",[(image,"centurion-auto","2026-12-29T00:00:00Z"),(image,"gpt-5.6-sol","2026-12-27T00:00:00Z"),("latest","gpt-5.6-sol","2026-12-29T00:00:00Z")])
+def test_reject_unsafe_configuration(im,model,until):
+    with pytest.raises(ValueError):
+        render(items,im,model,until,now)
+
+def test_two_separate_workers():
+    docs = render(items, image, "gpt-6.2-sol", "2026-12-29T00:00:00Z", now, solaris=True)
+    changed = [a for a,b in zip(docs,items) if a!=b]
+    assert {a["metadata"]["name"] for a in changed} == {NAME,"centurion-solaris"}
+    for a in changed:
+        worker = a["spec"]["template"]["spec"]["containers"][-1]
+        assert worker["name"] == "owner-work"
+        assert next(e["value"] for e in worker["env"] if e["name"]=="AGENT_TOWN_AGENT_REF") == a["metadata"]["name"]

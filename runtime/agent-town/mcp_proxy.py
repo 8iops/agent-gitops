@@ -1,6 +1,7 @@
 """Identity-scoped loopback MCP transport. Credential custody remains private."""
 import base64
 import hashlib
+import http.client
 import hmac
 import datetime as dt
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -986,6 +987,36 @@ def work_order(message):
     return WORK_ORDER.fullmatch(body) or False
 
 
+OWNER_WORK_SOCKET = "/run/owner-work/dispatch.sock"
+
+
+class OwnerSocket(http.client.HTTPConnection):
+    """Shared only by the verified sender proxy and its private account worker."""
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(OWNER_WORK_SOCKET)
+
+
+def owner_request(event):
+    if (os.getenv("AGENT_TOWN_AGENT_REF") not in ("centurion-zenith", "centurion-solaris")
+            or event.get("task_ref") != "centurion-work"
+            or event.get("source_repository") != "8iops/agent-gitops"):
+        raise BoundaryError("unapproved owner work order")
+    client = OwnerSocket("localhost", timeout=900)
+    try:
+        client.request("POST", "/event", json.dumps(event).encode(), {"Content-Type": "application/json"})
+        response = client.getresponse()
+        if response.status != 200:
+            raise urllib.error.HTTPError("owner-work", response.status, "not completed", {}, None)
+        result = json.loads(response.read(1 << 18))
+        if result.get("model_auth") != "chatgpt-account":
+            raise BoundaryError("unknown work order model source")
+        return result
+    finally:
+        client.close()
+
+
 def poll_inbox(transport):
     agent = os.environ["AGENT_TOWN_AGENT_REF"]
     route = "direct:" + agent
@@ -1047,8 +1078,11 @@ def poll_inbox(transport):
         WORKING.set()
     try:
         # A work turn also fetches source and collects a patch around its 480 s limit.
-        with transport.open(req, timeout=900 if order else 500) as response:
-            result = json.loads(response.read(1 << 18))
+        if order and os.getenv("CENTURION_OWNER_WORK") == "chatgpt-account":
+            result = owner_request(event)
+        else:
+            with transport.open(req, timeout=900 if order else 500) as response:
+                result = json.loads(response.read(1 << 18))
     except urllib.error.HTTPError as exc:
         # The bridge answered, so its turn is over, unless it was busy with another.
         if exc.code != 409:
