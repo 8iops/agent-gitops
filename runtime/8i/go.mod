@@ -27,6 +27,7 @@ require (
 
 require (
 	github.com/8iops/agent-gitops/runtime/stalwart-adapter v0.0.0
+	github.com/coder/websocket v1.8.14
 	github.com/go-jose/go-jose/v4 v4.0.5
 )
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>商家工作台 · RE8CH</title>
 <link rel="stylesheet" href="/portal.css">
-<script src="/portal.js" defer></script>
+<script src="/portal.js" type="module"></script>
 </head>
 <body>
 <header><b>RE8CH</b><span>商家工作台</span><button id="logout" hidden>安全退出</button></header>
@@ -26,7 +26,7 @@
 <div class="bar" id="pages"></div>
 <div id="canvas">
 <p id="tip">点击「人工接管」后显示远程画面。接管期间 Agent 暂停操作。</p>
-<img id="view" tabindex="0" alt="远程浏览器画面" draggable="false" hidden>
+<div id="view" role="application" aria-label="远程浏览器桌面" hidden></div>
 </div>
 <footer>点击画面后可输入和滚动。切换店铺、退出或关闭窗口不会自动交还控制权。</footer>
 </section>

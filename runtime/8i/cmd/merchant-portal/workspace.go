@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
+
 	"encoding/json"
 	"errors"
 	"io"
@@ -19,7 +19,6 @@ var platforms = map[string]bool{
 	"hypersku": true, "wiio": true, "eprolo": true, "sourcinbox": true, "litcommerce": true, "channable": true,
 }
 var accountID = regexp.MustCompile("^[a-z][a-z0-9-]{0,15}$")
-var hostName = regexp.MustCompile("^[a-zA-Z0-9.-]{1,253}$")
 
 var blocked = errors.New("workspace under human control, busy or unavailable for this action")
 var failed = errors.New("workspace unavailable")
@@ -30,6 +29,7 @@ type workspace struct {
 	client                          *http.Client
 	mu, manual                      sync.Mutex
 	owner                           string
+	stream                          context.CancelFunc
 	paused, operatorBusy, agentBusy bool
 }
 
@@ -59,32 +59,18 @@ func (w *workspace) request(ctx context.Context, path string, args map[string]an
 		return nil, failed
 	}
 	limit := int64(4096)
-	if path == "/operator/view" {
-		limit = (2 << 20) - 1024
-	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || int64(len(b)) > limit {
 		return nil, failed
 	}
 	var v struct {
-		Platform, Workspace, Page, Ready, Site, Data string
-		W, H                                         int
-		Manual                                       bool
+		Platform, Workspace, Page, Ready string
 	}
 	if json.Unmarshal(b, &v) != nil {
 		return nil, failed
 	}
 	out := map[string]any{"workspace": w.platform + ":" + w.account}
-	if path == "/operator/view" {
-		if !v.Manual || v.W < 1 || v.W > 4096 || v.H < 1 || v.H > 4096 || !hostName.MatchString(v.Site) && v.Site != "" && v.Site != "起始页" {
-			return nil, failed
-		}
-		jpg, err := base64.StdEncoding.DecodeString(v.Data)
-		if err != nil || !bytes.HasPrefix(jpg, []byte{0xff, 0xd8, 0xff}) || !bytes.HasSuffix(jpg, []byte{0xff, 0xd9}) {
-			return nil, failed
-		}
-		out["data"], out["w"], out["h"], out["site"] = v.Data, v.W, v.H, v.Site
-	} else if strings.HasPrefix(path, "/agent/") {
+	if strings.HasPrefix(path, "/agent/") {
 		if v.Platform != w.platform || v.Workspace != strings.ToUpper(w.account) {
 			return nil, failed
 		}
@@ -152,6 +138,9 @@ func (w *workspace) manualCall(ctx context.Context, action, id string, args map[
 		w.mu.Unlock()
 		return nil, blocked
 	}
+	if w.stream != nil && (action == "resume" || w.owner != id) {
+		w.stream()
+	}
 	w.operatorBusy = true
 	w.mu.Unlock()
 	result, err := w.request(ctx, "/operator/"+action, args)
@@ -171,12 +160,8 @@ func (w *workspace) manualCall(ctx context.Context, action, id string, args map[
 	return result, nil
 }
 func operatorArgs(action string, raw map[string]any, w *workspace) (map[string]any, error) {
-	number := func(key string, low, high float64) bool {
-		n, ok := raw[key].(float64)
-		return ok && n >= low && n <= high
-	}
 	switch action {
-	case "view", "take", "resume":
+	case "take", "resume":
 		if len(raw) == 0 {
 			return raw, nil
 		}
@@ -186,21 +171,6 @@ func operatorArgs(action string, raw map[string]any, w *workspace) (map[string]a
 		}
 		if s, ok := raw["page"].(string); ok && len(raw) == 1 && w.allowed(s) {
 			return raw, nil
-		}
-	case "click", "scroll":
-		if number("x", 0, 4095) && number("y", 0, 4095) && (action == "click" && len(raw) == 2 || action == "scroll" && len(raw) == 3 && number("dy", -2000, 2000)) {
-			return raw, nil
-		}
-	case "text":
-		if s, ok := raw["text"].(string); len(raw) == 1 && ok && len(s) > 0 && len(s) <= 1024 {
-			return raw, nil
-		}
-	case "key":
-		if len(raw) == 1 {
-			switch raw["key"] {
-			case "Enter", "Tab", "Escape", "Backspace", "Delete", "ArrowLeft", "ArrowRight":
-				return raw, nil
-			}
 		}
 	}
 	return nil, invalid

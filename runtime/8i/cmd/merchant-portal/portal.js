@@ -1,11 +1,11 @@
-'use strict';
+import RFB from '@novnc/novnc';
 const el=id=>document.getElementById(id);
 const platform=el('platform'),account=el('account'),screen=el('view');
 const names={wed2c:'WED2C',ebay:'eBay',amazon:'Amazon',jd:'京东',taobao:'淘宝',metricool:'Metricool',meta:'Meta',youtube:'YouTube',tiktok:'TikTok',instagram:'Instagram',cj:'CJ',admitad:'Admitad',hypersku:'HyperSKU',wiio:'Wiio',eprolo:'EPROLO',sourcinbox:'SourcinBox',litcommerce:'LitCommerce',channable:'Channable'};
-let labels=[],epoch=0,manual=false,frame,pending=Promise.resolve();
+let labels=[],epoch=0,manual=false,desktop,pending=Promise.resolve();
 const current=()=>platform.value+':'+account.value;
 function clear(){
- epoch++; manual=false; frame=null;
+ epoch++; manual=false; disconnect();
  screen.removeAttribute('src'); screen.hidden=true; el('tip').hidden=false;
  el('resume').disabled=true;el('take').disabled=false;
  el('status').textContent='未接管';el('error').textContent='';
@@ -39,19 +39,34 @@ function accounts(){
  choose();
 }
 platform.onchange=accounts;account.onchange=choose;
-async function refresh(version){
- if(version!==epoch||!manual||document.hidden)return;
- try{
-  const result=await call('view',{workspace:current()});
-  if(version!==epoch||!manual||document.hidden)return;
-  if(result.workspace!==current())throw Error('工作台不匹配。');
-  frame=result;screen.src='data:image/jpeg;base64,'+result.data;screen.hidden=false;el('tip').hidden=true;
-  el('status').textContent='人工控制 · '+(result.site||'起始页');
- }catch(err){
-  if(version===epoch){clear();report(err);}
-  return;
- }
- setTimeout(()=>refresh(version),900);
+function disconnect(){
+ const old=desktop;
+ desktop=null;
+ old?.disconnect();
+ screen.replaceChildren();
+}
+function connect(){
+ if(!manual||desktop||document.hidden)return;
+ const url=new URL('/operator/desktop',location.href);
+ url.protocol='wss:';
+ url.searchParams.set('workspace',current());
+ screen.hidden=false;el('tip').hidden=true;
+ el('status').textContent='正在连接远程桌面…';
+ const rfb=new RFB(screen,url.href,{wsProtocols:['binary']});
+ desktop=rfb;
+ rfb.scaleViewport=true;
+ rfb.resizeSession=false;
+ rfb.addEventListener('connect',()=>{
+  if(desktop===rfb)el('status').textContent='人工控制 · '+names[platform.value]+' '+account.value.toUpperCase();
+ });
+ rfb.addEventListener('credentialsrequired',()=>rfb.disconnect());
+ rfb.addEventListener('disconnect',()=>{
+  if(desktop!==rfb)return;
+  desktop=null;screen.hidden=true;el('tip').hidden=false;
+  el('take').disabled=false;
+  el('status').textContent='连接已断开';
+  report(Error('请重新接管，或点击「交还 Agent」。'));
+ });
 }
 async function control(action){
  const version=epoch,workspace=current();
@@ -65,7 +80,7 @@ async function control(action){
   if(action==='take'){
    manual=true;el('take').disabled=true;el('resume').disabled=false;
    for(const b of el('pages').children)b.disabled=false;
-   refresh(epoch);
+   connect();
   }else{el('status').textContent='已交还 Agent';}
  }catch(err){clear();report(err);}
  finally{platform.disabled=account.disabled=false;}
@@ -75,30 +90,14 @@ el('resume').onclick=()=>control('resume');
 el('logout').onclick=async()=>{signedOut();try{await call('logout',{});}catch{report(Error('退出请求失败，请重新登录后再退出。'));}};
 document.addEventListener('visibilitychange',()=>{
  if(!manual)return;
- epoch++;frame=null;screen.hidden=true;screen.removeAttribute('src');
- if(!document.hidden)refresh(epoch);
+ if(document.hidden){disconnect();screen.hidden=true;}
+ else connect();
 });
 function input(action,params){
  if(!manual)return;
  const version=epoch,workspace=current();
  pending=pending.then(()=>{if(version===epoch&&manual)return call(action,{workspace,...params});}).catch(err=>{if(version===epoch)report(err);});
 }
-function at(e){
- const r=screen.getBoundingClientRect();
- return {x:Math.floor((e.clientX-r.left)*frame.w/r.width),y:Math.floor((e.clientY-r.top)*frame.h/r.height)};
-}
-screen.onclick=e=>{screen.focus();if(frame)input('click',at(e));};
-screen.onwheel=e=>{if(frame){e.preventDefault();input('scroll',{...at(e),dy:Math.max(-2000,Math.min(2000,e.deltaY))});}};
-screen.onkeydown=e=>{
- if(e.ctrlKey||e.metaKey||e.altKey||!frame)return;
- e.preventDefault();
- if(e.key.length===1)input('text',{text:e.key});
- else if(['Backspace','Enter','Tab','ArrowLeft','ArrowRight','Escape','Delete'].includes(e.key))input('key',{key:e.key});
-};
-screen.onpaste=e=>{
- if(!frame)return;
- e.preventDefault();input('text',{text:e.clipboardData.getData('text/plain')});
-};
 call('list',{}).then(items=>{
  labels=items;
  for(const name of new Set(labels.map(item=>item.split(':')[0])))platform.add(new Option(names[name]||name,name));

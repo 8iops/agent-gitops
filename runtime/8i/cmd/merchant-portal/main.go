@@ -100,6 +100,7 @@ func (p *portal) handler() http.Handler {
 	mux.HandleFunc("GET /login/start", p.login)
 	mux.HandleFunc("GET /login/callback", p.callback)
 	mux.HandleFunc("POST /operator/{action}", p.operator)
+	mux.HandleFunc("GET "+desktopPath, p.desktop)
 	mux.HandleFunc("GET "+resourcePath, func(w http.ResponseWriter, _ *http.Request) {
 		eighti.JSON(w, map[string]any{"resource": p.origin + "/mcp", "resource_name": "Merchant Portal", "authorization_servers": []string{issuer}, "bearer_methods_supported": []string{"header"}, "scopes_supported": []string{"openid", "profile"}})
 	})
@@ -109,8 +110,8 @@ func (p *portal) handler() http.Handler {
 		h.Set("Cache-Control", "private, no-store")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-		if r.URL.Path != "/login/callback" && (r.URL.RawQuery != "" || r.URL.RawPath != "") {
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' wss://"+strings.TrimPrefix(p.origin, "https://")+"; img-src data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		if r.URL.Path != "/login/callback" && (r.URL.Path != desktopPath && r.URL.RawQuery != "" || r.URL.RawPath != "") {
 			w.WriteHeader(400)
 			return
 		}

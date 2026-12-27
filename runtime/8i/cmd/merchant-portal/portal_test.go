@@ -194,10 +194,8 @@ func TestIsolation(t *testing.T) {
 			t.Fatal(r.URL.Host)
 		}
 		switch r.URL.Path {
-		case "/operator/take", "/operator/resume":
+		case "/operator/take", "/operator/resume", "/operator/open":
 			return reply(`{}`), nil
-		case "/operator/view":
-			return reply(`{"manual":true,"data":"/9j//9k=","w":1280,"h":720,"site":"merchant.example","cookie":"do-not-forward"}`), nil
 		case "/agent/open":
 			b, _ := io.ReadAll(r.Body)
 			if string(b) != `{"page":"orders"}` {
@@ -225,8 +223,8 @@ func TestIsolation(t *testing.T) {
 	if post(h, "/operator/take", "", "good", a).Code != 403 {
 		t.Fatal("agent controlled portal")
 	}
-	if post(h, "/operator/view", "owner", "", a).Code != 409 {
-		t.Fatal("view without takeover")
+	if post(h, "/operator/open", "owner", "", a).Code != 409 {
+		t.Fatal("navigation without takeover")
 	}
 	for _, args := range []string{`{"workspace":"wed2c:c"}`, `{"workspace":"jd:a","page":"orders"}`, `{"workspace":"wed2c:a","url":"https://untrusted"}`, `{"workspace":"wed2c:a","page":"https://untrusted"}`} {
 		rpc(h, "open", args)
@@ -241,7 +239,7 @@ func TestIsolation(t *testing.T) {
 	if post(h, "/operator/resume", "other", "", a).Code != 409 {
 		t.Fatal("other session unlocked")
 	}
-	if w := op("view"); w.Code != 200 || strings.Contains(w.Body.String(), "do-not-forward") {
+	if w := op("open"); w.Code != 200 || strings.Contains(w.Body.String(), "do-not-forward") {
 		t.Fatal(w.Code)
 	}
 	if w := rpc(h, "observe", a); !strings.Contains(w.Body.String(), `"isError":true`) {
