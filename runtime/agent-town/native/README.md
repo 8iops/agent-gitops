@@ -65,3 +65,26 @@ expiry. Restart the tool container after rotating its environment secret.
 The Centurion environment login workflow checks each 8i-<agent> environment
 against its own UserHub subject and the published tenant MCP endpoint. This
 read-only check neither provisions Kubernetes Secrets nor gives a model grant.
+
+### Native Agy worker
+
+Build the optional worker from runtime/agent-town with
+`docker build --platform linux/amd64 -f Dockerfile.agy -t eighti-agy:local .`.
+This image selects AGENT_TOWN_RUNTIME=agy and CENTURION_MODEL_SOURCE=agy-account.
+The ordinary native image still defaults to Codex. Use a dedicated non-root
+worker with its own persistent /state/agy (HOME) and /state/events
+(checkpoints), writable by UID 10001. Provision an authorized Antigravity CLI
+account in that home before dispatch. Set AGENT_TOWN_AGENT_REF and a finite
+AGENT_TOWN_COLLEAGUE_EXPIRES_AT (ISO 8601 with timezone). Keep the existing
+inbox forwarder on the same private loopback network. Permit the account's
+approved Google endpoints and GitHub source reads through deployment policy.
+Do not mount other accounts, relay grants, or control-plane credentials.
+The existing Codex manifests and Cube guest are unchanged.
+
+Only centurion-inbox and centurion-work are accepted. The worker runs a new
+sandboxed CLI process for each attempt using the account's default model.
+Completed receipts replay without inference. An interrupted attempt starts
+a fresh conversation in the retained workspace. There is no provider fallback.
+The health endpoint checks installation only. Verify account access with a
+real accepted inbox event before routing traffic. Codex session history, MCP
+onboarding and catalog lifecycle tasks are outside this worker's scope.

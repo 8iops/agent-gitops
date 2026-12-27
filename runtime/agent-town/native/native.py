@@ -116,11 +116,20 @@ if __name__ == "__main__":
         acceptance = sys.argv[1] == "acceptance"
         if not acceptance:
             bridge.inference_deadline()
-        app_model_auth()
+        agy = bridge.use_agy()
+        if agy:
+            import subprocess
+            version = subprocess.check_output([bridge.AGY, "--version"], env=bridge.agy_environment(), timeout=5)
+            if version.strip() != b"1.6.4":
+                raise ValueError("unexpected Agy version")
+        else:
+            app_model_auth()
         Path(os.environ["CODEX_HOME"]).mkdir(mode=0o700, exist_ok=True)
-        bridge.SERVER = bridge.AppServer()
+        if not agy:
+            bridge.SERVER = bridge.AppServer()
         server = ThreadingHTTPServer(("127.0.0.1", 8765), AcceptanceHandler if acceptance else bridge.Handler)
-        server.service_actions = bridge.recover_idle_server
+        if not agy:
+            server.service_actions = bridge.recover_idle_server
     else:
         raise SystemExit("expected app or relay")
     server.serve_forever()

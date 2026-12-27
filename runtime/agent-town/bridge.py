@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import queue
+import signal
 import selectors
 import shutil
 import subprocess
@@ -417,6 +418,65 @@ def work_reply(reply, patch, error):
     return reply.encode()[:room].decode(errors='ignore') + '\n\n' + note
 
 
+AGY = "/opt/agy/agy"
+
+
+def use_agy():
+    runtime = os.getenv("AGENT_TOWN_RUNTIME", "codex")
+    if runtime == "codex":
+        return False
+    if (runtime != "agy" or os.getenv("CENTURION_NATIVE") != "1"
+            or os.getenv("CENTURION_MODEL_SOURCE") != "agy-account"
+            or os.getenv("AGENT_TOWN_ISOLATED_GUEST") == "1"):
+        raise ValueError("expected a native Agy account deployment")
+    return True
+
+
+def agy_environment():
+    env = {k: os.environ[k] for k in ("HOME", "HTTPS_PROXY", "https_proxy", "NO_PROXY") if k in os.environ}
+    return dict(env, PATH="/opt/agent-checks/bin:/usr/bin:/bin")
+
+
+class AgyTurn:
+    """One embedded CLI per accepted event. Never attach to a shared daemon."""
+    def __init__(self, workspace):
+        self.workspace = workspace
+        self.tool_names = []
+
+    def run(self, prompt, work, timeout):
+        command = [AGY, "--no-server", "--sandbox", "--disable-slash-commands",
+                   "--mode", "accept-edits" if work else "plan",
+                   "--output-format", "json", "--print", prompt]
+        with subprocess.Popen(command, cwd=self.workspace, env=agy_environment(),
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, start_new_session=True) as child:
+            try:
+                raw, _ = child.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                child.wait()
+                raise RuntimeError("Agy deadline exceeded") from None
+        try:
+            result = json.loads(raw)
+        except ValueError:
+            raise RuntimeError("invalid Agy output") from None
+        if (child.returncode or not isinstance(result, dict) or result.get("status") != "SUCCESS"
+                or not isinstance(result.get("response"), str) or not result["response"].strip()
+                or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", result.get("conversation_id") or "")):
+            if isinstance(result, dict) and budget_error(result.get("error")):
+                raise ProviderBudgetExhausted("Agy budget exhausted")
+            raise RuntimeError("Agy turn failed")
+        self.public_reply = result["response"]
+        self.messages = [self.public_reply]
+        usage = result.get("usage")
+        self.token_usage = {k: usage[k] for k in ("input_tokens", "output_tokens", "total_tokens")
+                            if isinstance(usage, dict) and type(usage.get(k)) is int and usage[k] >= 0}
+        return result["conversation_id"]
+
+
 def run_event(envelope):
     global SERVER
     value = validate(envelope)
@@ -426,7 +486,19 @@ def run_event(envelope):
     event_hash = hashlib.sha256(value['event_id'].encode()).hexdigest()
     record = records / (event_hash + '.json')
     fingerprint = hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
-    checkpoint = json.loads(record.read_text()) if record.exists() else {'event_id': value['event_id'], 'task_ref': value.get('task_ref') or value['event_id'], 'source_repository': value['source_repository'], 'source_revision': value['source_revision'], 'source_url': value['source_url'], 'model': selected_model(), 'official_runtime': '0.174.0', 'model_auth': model_auth(), 'fingerprint': fingerprint}
+    agy = use_agy()
+    if agy and not (work_lane(value) or (native_onboarding(value) and value["task_ref"] == "centurion-inbox")):
+        raise ValueError("Agy supports inbox and owner work orders only")
+    if record.exists():
+        checkpoint = json.loads(record.read_text())
+        if checkpoint.get("runtime", "codex") != ("agy" if agy else "codex"):
+            raise ValueError("event belongs to a different runtime")
+    else:
+        checkpoint = {'event_id': value['event_id'], 'task_ref': value.get('task_ref') or value['event_id'], 'source_repository': value['source_repository'], 'source_revision': value['source_revision'], 'source_url': value['source_url'], 'fingerprint': fingerprint}
+        if agy:
+            checkpoint.update(runtime="agy", model="agy-default", official_runtime="agy-1.6.4", model_auth="agy-account")
+        else:
+            checkpoint.update(model=selected_model(), official_runtime="0.174.0", model_auth=model_auth())
     if checkpoint['fingerprint'] != fingerprint:
         raise ValueError('event replay changed accepted envelope')
     if checkpoint.get('status') == 'completed':
@@ -461,19 +533,23 @@ def run_event(envelope):
             staged.rename(workspace)
     if not onboarding and fixed_git(workspace, ['rev-parse', 'HEAD']).strip() != value['source_revision']:
         raise ValueError('workspace source revision differs')
-    if SERVER is None or SERVER.process.poll() is not None:
-        SERVER = AppServer()
-    server = SERVER
+    if agy:
+        server = AgyTurn(workspace)
+    else:
+        if SERVER is None or SERVER.process.poll() is not None:
+            SERVER = AppServer()
+        server = SERVER
     try:
-        if checkpoint.get('thread_id'):
-            server.request('thread/resume', {'threadId': checkpoint['thread_id']})
-        else:
-            started = server.request('thread/start', {'model': selected_model(), 'modelProvider': 'openai' if model_auth() == 'chatgpt-account' else 'ruiqi', 'cwd': str(workspace), 'approvalPolicy': 'never', 'sandbox': 'workspace-write', 'ephemeral': False})
-            checkpoint['thread_id'] = started['thread']['id']
-        server.messages = []
-        server.public_reply = ''
-        server.tool_names = []
-        server.token_usage = None
+        if not agy:
+            if checkpoint.get('thread_id'):
+                server.request('thread/resume', {'threadId': checkpoint['thread_id']})
+            else:
+                started = server.request('thread/start', {'model': selected_model(), 'modelProvider': 'openai' if model_auth() == 'chatgpt-account' else 'ruiqi', 'cwd': str(workspace), 'approvalPolicy': 'never', 'sandbox': 'workspace-write', 'ephemeral': False})
+                checkpoint['thread_id'] = started['thread']['id']
+            server.messages = []
+            server.public_reply = ''
+            server.tool_names = []
+            server.token_usage = None
         checkpoint['status'] = 'running'
         atomic(record, checkpoint)
         tenant_scope = (' First discover this agent own published Re8ch tools. The fixed re8ch_admin server selects admin for authorized platform work; re8ch_tenant selects re8ch for ordinary tenant services and peer/report mail. Neither changes runtime ownership. Use only this identity own reviewed read/test/service capabilities; its authorized organization-admin membership can permit platform reads but never bypasses operation approval. Use an already-approved reviewed delivery plan only through its published tool path. Never borrow another identity or bypass approval. Report unavailable permissions honestly.' if os.getenv('AGENT_TOWN_RE8CH_MCP_URL') else ' No Re8ch tenant tool session is configured; runtime tests and delivery remain unavailable.')
@@ -613,15 +689,19 @@ def run_event(envelope):
         inference_window(home)
         remaining = inference_deadline() - time.time()
         if remaining <= 0: raise ProviderBudgetExhausted('inference cutoff reached')
-        served = served_models()
-        server.request('turn/start', {'threadId': checkpoint['thread_id'], 'input': [{'type': 'text', 'text': prompt}], 'sandboxPolicy': {'type': 'externalSandbox', 'networkAccess': 'restricted'}})
-        turn_limit = 1800 if onboarding and value.get("task_ref") in (
-            "centurion-service-lifecycle", "centurion-public-lifecycle", "centurion-catalog-project") else 480
-        try:
-            completed = server.receive(lambda event: event.get('method') == 'turn/completed', timeout=min(turn_limit, remaining))
-        finally:
-            record_provenance(checkpoint, served)
-        turn = completed['params']['turn']
+        if agy:
+            checkpoint["thread_id"] = server.run(prompt, work, min(480, remaining))
+            turn = {"status": "completed"}
+        else:
+            served = served_models()
+            server.request('turn/start', {'threadId': checkpoint['thread_id'], 'input': [{'type': 'text', 'text': prompt}], 'sandboxPolicy': {'type': 'externalSandbox', 'networkAccess': 'restricted'}})
+            turn_limit = 1800 if onboarding and value.get("task_ref") in (
+                "centurion-service-lifecycle", "centurion-public-lifecycle", "centurion-catalog-project") else 480
+            try:
+                completed = server.receive(lambda event: event.get('method') == 'turn/completed', timeout=min(turn_limit, remaining))
+            finally:
+                record_provenance(checkpoint, served)
+            turn = completed['params']['turn']
         if turn.get('error') and usage_window_error(turn['error']):
             raise SubscriptionWindowExhausted(json.dumps(turn['error'])[:2000])
         provider_stopped = budget_error(turn.get('error')) if turn.get('error') else False
@@ -680,8 +760,9 @@ def run_event(envelope):
             atomic(home / 'provider-stop.json', {'state': 'stopped', 'reason': 'upstream-credit-or-budget', 'automatic_provider_or_token_switch': False})
         checkpoint['status'] = 'interrupted'
         atomic(record, checkpoint)
-        server.close()
-        SERVER = None
+        if not agy:
+            server.close()
+            SERVER = None
         raise
 
 def recover_idle_server():
@@ -751,7 +832,7 @@ def probe_rpc(deadline):
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == '/history' and os.getenv('CENTURION_NATIVE') == '1':
+        if self.path == "/history" and os.getenv("CENTURION_NATIVE") == "1" and not use_agy():
             from history import events
             self.send_response(200)
             self.send_header('Content-Type','application/x-ndjson')
@@ -762,6 +843,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path != '/healthz':
             self.send_error(404)
+            return
+        if use_agy():
+            if not os.access(AGY, os.X_OK):
+                self.send_error(503)
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"agy-cli-installed-v1\n")
             return
         if not app_responding():
             self.send_error(503, 'official app server response unverified')
@@ -799,6 +888,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 if __name__ == '__main__':
+    if use_agy():
+        raise SystemExit("use native.py app for Agy")
     if os.getenv('AGENT_TOWN_EVENT_SOCKET_FD'):
         from private_relay import event_server
         event_http = event_server(Handler)
