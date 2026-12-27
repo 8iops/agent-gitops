@@ -114,7 +114,12 @@ def serve_owner():
             or os.getenv("AGENT_TOWN_RE8CH_MCP_URL")
             or os.getenv("AGENT_TOWN_MODEL") in (None, "centurion-auto")):
         raise ValueError("invalid owner worker configuration")
-    bridge.inference_deadline()
+    if "CENTURION_OWNER_RENEW_UNTIL" in os.environ:
+        import owner_lease
+        edit_window = owner_lease.Lease(bridge)
+    else:
+        bridge.inference_deadline()
+        edit_window = lambda: bridge.inference_window(Path("/owner"))
     app_model_auth()
     bridge.chatgpt_account_ready()
     path = Path("/run/owner-work/dispatch.sock")
@@ -127,7 +132,7 @@ def serve_owner():
         path.chmod(0o660)
         if os.getenv("CENTURION_OWNER_EDITS") == "1":
             import owner_worker
-            threading.Thread(target=owner_worker.run, args=(bridge.LOCK, lambda: bridge.inference_window(Path("/owner"))),
+            threading.Thread(target=owner_worker.run, args=(bridge.LOCK, edit_window),
                              daemon=True, name="owner-edits").start()
         server.serve_forever()
 

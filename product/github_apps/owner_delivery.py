@@ -10,17 +10,17 @@ from . import owner_queue as queue
 from . import repair_publish as publisher
 from .installer import github_api
 
-sys.path.insert(0, str(Path('runtime/agent-town').resolve()))
-from owner_edits import Grant, PATHS, validate
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runtime/agent-town'))
+from owner_edits import Grant, permitted, validate
 
 
 def prepare(result, agent, revision):
     order = result['order']
     path = order['path']
-    queue.require(path in PATHS and order['agent'] == agent and order['revision'] == revision)
+    queue.require(permitted(queue.SCOPE, path) and order['agent'] == agent and order['revision'] == revision)
     file = Path(path)
     source = file.read_bytes()
-    grant = Grant(order['fence'], 'centurion-' + agent, queue.REPO, revision, path,
+    grant = Grant(order['fence'], 'centurion-' + agent, queue.SCOPE, revision, path,
                   hashlib.sha256(source).hexdigest(), order['first'], order['last'])
     content = validate(grant, source, json.dumps(result['edit'], ensure_ascii=False).encode())
     try:
@@ -46,6 +46,8 @@ def main():
     api = github_api(os.environ['DELIVERY_TOKEN'])
     state = queue.status(api, job.issue)
     order = result['order']
+    queue.require(state.get('consumed') == hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
+                  and state.get('run') == os.environ['GITHUB_RUN_ID'])
     queue.require(state['state'] == 'unconfirmed' and all(
         state[k] == order[k] for k in ('agent', 'revision', 'fence', 'issue')))
     Path('repair.patch').write_bytes(patch)

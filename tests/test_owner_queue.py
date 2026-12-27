@@ -208,3 +208,33 @@ def test_dispatch_denied(tmp_path, monkeypatch, change):
     change(api)
     assert not d.dispatch(api, "zenith")["sent"]
     assert not api.tip and not api.comments
+
+
+def test_single_consumption_even_on_failed_validation(monkeypatch, tmp_path):
+    from product.github_apps import owner_dispatch as d
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_RUN_ID", "772")
+    api = Bridge()
+    assert d.dispatch(api, "zenith")["sent"]
+    state = q.status(api, 1)
+    result = dict(edit={"private": "should not appear"}, order={})
+    race(api, lambda _: {"consumed": d.consume(api, state, result)}, "consumed")
+    current = q.status(api, 1)
+    assert current["run"] == "772" and len(current["consumed"]) == 64
+    assert "private" not in api.objects[current["oid"]]["message"]
+    assert not d.consume(api, current, result)
+    assert not d.pending(api, "zenith")
+    assert not d.dispatch(api, "zenith")["sent"]
+    assert not d.OUTPUT.exists()
+
+
+def test_stale_fences_do_not_block_other_work(monkeypatch, tmp_path):
+    from product.github_apps import owner_dispatch as d
+    monkeypatch.chdir(tmp_path)
+    api = Bridge()
+    assert d.dispatch(api, "zenith")["sent"]
+    state = q.status(api, 1)
+    monkeypatch.setattr(q.time, "time", lambda: state["expires"] + 1500)
+    assert not d.pending(api, "zenith")
+    assert not d.consume(api, state, {})
+    assert not q.claim(api, "solaris", 1)["claimed"]

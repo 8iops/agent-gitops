@@ -41,12 +41,16 @@ def resolve(auth, orgs, target, write=False):
                 require(repo["owner"]["id"] == owner["id"])
                 if not target:
                     result.append(dict(repository=repo["full_name"], permissions=permissions))
-                elif target.lower() == repo["full_name"].lower():
+                elif (target.lower() == repo["full_name"].lower() or
+                      target == f"re8ch/id-{repo['id']}" and owner["login"].lower() == "re8ch"):
                     allowed = {k: "write" if write and v == "write" and k != "actions" else "read"
                                for k, v in permissions.items() if v in ("read", "write")
                                and k in ("contents", "issues", "pull_requests", "actions", "discussions")}
                     require(allowed and (not write or "write" in allowed.values()))
                     scoped = auth("POST", path, {"repository_ids": [repo["id"]], "permissions": allowed})
+                    if target.startswith("re8ch/id-"):
+                        require(target == f"re8ch/id-{repo['id']}")
+                        return {"token": scoped["token"], "repository": repo["full_name"]}
                     return {"token": scoped["token"]}
         finally:
             api("DELETE", "/installation/token", None)

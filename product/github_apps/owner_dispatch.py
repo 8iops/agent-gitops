@@ -1,5 +1,7 @@
 """Trusted Actions bridge. Write result.json only for a matched bot receipt."""
 import argparse
+import hashlib
+import time
 import json
 import os
 from pathlib import Path
@@ -24,21 +26,23 @@ def parse(text):
 
 
 def spec(api, item, working=False):
-    if item["project"] != "project:runtime":
+    if q.SCOPE != q.REPO:
+        from owner_edits import permitted
+    if item["project"] != q.PROJECT:
         return None
     issue = api("GET", f'{q.ROOT}/issues/{item["issue"]}', None)
     labels = {x["name"] for x in issue["labels"]}
     if ("pull_request" in issue or issue["state"] != "open" or issue["html_url"] != item["url"]
             or issue["user"]["login"] != "Woomou" or issue["user"]["type"] != "User"
-            or issue["assignees"] or q.READY not in labels or labels & q.projects() != {"project:runtime"}
+            or issue["assignees"] or q.READY not in labels or labels & q.projects() != {q.PROJECT}
             or ("agent:working" in labels) != working):
         return None
     body = parse(issue["body"])
-    if (not body or set(body) != {"path", "first", "last", "description"} or body["path"] not in PATHS
+    if (not body or set(body) != {"path", "first", "last", "description"} or (body["path"] not in PATHS if q.SCOPE == q.REPO else not permitted(q.SCOPE, body["path"]))
             or type(body["first"]) is not int or type(body["last"]) is not int
             or not 1 <= body["first"] <= body["last"] <= 1000000
             or not isinstance(body["description"], str) or not body["description"].strip()
-            or len(body["description"]) > 4000):
+            or body["last"] - body["first"] >= 60 or len(body["description"].encode()) > 2048):
         return None
     return body
 
@@ -54,9 +58,22 @@ def pending(api, agent):
         match = re.fullmatch("refs/heads/8i-claims/issue-([1-9][0-9]*)", row["ref"])
         if match:
             state = q.status(api, int(match[1]))
-            if state and state["agent"] == agent and state["state"] == "unconfirmed":
+            if (state and state["agent"] == agent and state["state"] == "unconfirmed"
+                    and "consumed" not in state and state["expires"] + 1500 > int(time.time())):
                 return state
     return None
+
+
+def consume(api, state, result):
+    """A result can enter testing once, even after a timeout or a failed run."""
+    if (state["state"] != "unconfirmed" or "consumed" in state
+            or state["expires"] + 1500 <= int(time.time())):
+        return False
+    digest = hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
+    run = os.environ.get("GITHUB_RUN_ID", "0")
+    q.require(re.fullmatch(r"[0-9]{1,24}", run))
+    return bool(q.advance(api, state, dict(state, consumed=digest, run=run,
+                                           consumed_at=int(time.time()))))
 
 
 def collect(api, state):
@@ -79,12 +96,15 @@ def collect(api, state):
                 sent = True
         elif sent and user["login"] == "8i-agent[bot]" and body.startswith(RESULT):
             reply = parse(body[len(RESULT):])
-            if (reply and set(reply) == {"issue", "agent", "fence", "edit"}
+            if (reply and (set(reply) - {"tokens"}) == {"issue", "agent", "fence", "edit"}
                     and type(reply["issue"]) is int and isinstance(reply["edit"], dict)
                     and reply["edit"].get("agent") == "centurion-" + order["agent"]
                     and all(reply[k] == order[k] for k in ("issue", "agent", "fence"))):
+                result = dict(order=order, edit=reply["edit"])
+                if not consume(api, state, result):
+                    return {"blocked": True, "issue": number}
                 with OUTPUT.open("x", encoding="utf-8") as file:
-                    json.dump(dict(order=order, edit=reply["edit"]), file)
+                    json.dump(result, file)
                 return {"received": True, "issue": number}
     return {"waiting": sent, "issue": number}
 

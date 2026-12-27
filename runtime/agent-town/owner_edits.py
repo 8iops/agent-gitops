@@ -18,6 +18,24 @@ import time
 
 REPO = '8iops/agent-gitops'
 PATHS = frozenset({'runtime/agent-town/bridge.py', 'tests/test_centurion_native.py'})
+PRODUCTS = {
+    're8ch/id-1386797500': ('scripts/', ('.cjs', '.py')),
+    're8ch/id-1461281689': ('scripts/', ('.py',)),
+    're8ch/id-1427102412': ('internal/cloud/', ('.go',)),
+}
+
+
+def permitted(repo, path):
+    if repo == REPO:
+        return path in PATHS
+    if repo not in PRODUCTS or type(path) is not str:
+        return False
+    prefix, extensions = PRODUCTS[repo]
+    return (path.startswith(prefix) and path.endswith(extensions)
+            and bool(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,96}\.[a-z]+', path[len(prefix):]))
+            and not re.search(r'publish|upload|deploy|credential|secret|auth|catalog\.go|_test\.', path, re.I))
+
+
 SENSITIVE = re.compile(
     r'-----BEGIN [^-]*PRIVATE KEY|\bsk-[\w-]{16,}|Bearer\s+[\w.-]{10,}|'
     r'eyJ[\w-]+\.eyJ|\bgh[pousr]_[\w-]{12,}|github_pat_|'
@@ -71,7 +89,7 @@ def _parse(raw):
 
 
 def _window(grant, source):
-    _require(type(grant) is Grant and grant.repo == REPO and grant.path in PATHS)
+    _require(type(grant) is Grant and permitted(grant.repo, grant.path))
     _require(grant.agent in ('centurion-zenith', 'centurion-solaris'))
     _require(re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', grant.order))
     _require(re.fullmatch('[a-f0-9]{40}', grant.revision))

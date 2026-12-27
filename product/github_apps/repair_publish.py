@@ -18,12 +18,19 @@ import tempfile
 
 from .installer import github_api
 
-REPO = '8iops/agent-gitops'
+from .owner_queue import REPO, SCOPE, PROJECT
 ROOT = '/repos/' + REPO
-REPO_ID = 1435935941
+REPO_ID = 1435935941 if SCOPE == REPO else int(SCOPE.split('-')[-1])
 BOT = 'github-actions[bot]'
 ALLOWED = frozenset(('runtime/agent-town/bridge.py', 'tests/test_centurion_native.py'))
 LIMIT = 512 * 1024
+
+
+def allowed(path):
+    if SCOPE == REPO:
+        return path in ALLOWED
+    from owner_edits import permitted
+    return permitted(SCOPE, path)
 
 
 def check(condition, reason):
@@ -61,7 +68,7 @@ def prepare(job, patch):
     text = patch.decode('utf-8')
     check(text.startswith('diff --git ') and '\x00' not in text, 'expected a Git text diff')
     headers = [line for line in text.splitlines() if line.startswith('diff --git ')]
-    paths = {name for name in ALLOWED if f'diff --git a/{name} b/{name}' in headers}
+    paths = {m[1] for line in headers if (m := re.fullmatch(r'diff --git a/(\S+) b/\1', line)) and allowed(m[1])}
     check(len(paths) == len(headers) and paths, 'invalid, duplicate or unapproved path')
     check(not re.search(r'(?m)^(?:old mode|new mode|new file mode|deleted file mode|GIT binary patch|rename |copy )',
                         text), 'metadata changes are not accepted')
@@ -92,7 +99,7 @@ def prepare(job, patch):
 
 def publish(api, job, files):
     """Only accept files produced by prepare() in the same trusted process."""
-    check(files and set(files) <= ALLOWED, 'unexpected paths')
+    check(files and all(allowed(name) for name in files), 'unexpected paths')
     def get(path):
         return api('GET', ROOT + path, None)
 
@@ -108,7 +115,7 @@ def publish(api, job, files):
         issue = get('/issues/' + str(job.issue))
         labels = {x['name'] for x in issue['labels']}
         check(issue['state'] == 'open' and 'pull_request' not in issue and
-              {'8i:ready', 'agent:working', 'project:runtime'} <= labels and
+              {'8i:ready', 'agent:working', PROJECT} <= labels and
               not labels.intersection({'project:governance', 'project:other'}), 'issue not eligible')
 
     ready()
@@ -146,7 +153,7 @@ def publish(api, job, files):
           'published files differ from tested files')
     ready()
     check(branch_sha() == head, 'branch drift')
-    found = get('/pulls?state=all&head=8iops:' + job.branch + '&per_page=2')
+    found = get('/pulls?state=all&head=' + REPO.split('/')[0] + ':' + job.branch + '&per_page=2')
     check(len(found) <= 1, 'duplicate PRs')
     if not found:
         body = (f'Closes #{job.issue}\n\nWorker: {job.agent}\n\n'
