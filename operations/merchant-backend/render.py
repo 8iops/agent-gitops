@@ -13,7 +13,7 @@ OIDC = 'https://db-rw.re8ch.com'
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def render(subject, public_key, image):
+def render(subject, public_key, image, stagehand):
     if not uuid.UUID(subject).int or str(uuid.UUID(subject)) != subject:
         raise ValueError('missing PG Identity subject')
     key = base64.b64decode(public_key, validate=True)
@@ -21,6 +21,8 @@ def render(subject, public_key, image):
         raise ValueError('invalid operator public key')
     if not re.fullmatch(r'ghcr\.io/8iops/merchant-mcp@sha256:[a-f0-9]{64}', image):
         raise ValueError('expected immutable merchant provider')
+    if not re.fullmatch(r'ghcr\.io/8iops/merchant-stagehand@sha256:[a-f0-9]{64}', stagehand):
+        raise ValueError('expected immutable Stagehand runtime')
     # Reuse reviewed browser settings, never the admin workspace spec or bindings.
     template = ROOT/'releases/agent-runtime-exact-merchant-pair/resources.yaml'
     for slot, doc in zip(('a','b'), yaml.safe_load_all(template.read_text()), strict=True):
@@ -31,6 +33,7 @@ def render(subject, public_key, image):
         pod = doc['spec']['template']['spec']
         pod.pop('imagePullSecrets', None)
         steel, console = pod['containers']
+        console['image'] = stagehand
         console['env'] = [{'name': k, 'value': v} for k,v in {
             'WORKSPACE': slot.upper(), 'LOCAL_PORT': '18761' if slot=='a' else '18762',
             'OPERATOR_PUBLIC_KEY': public_key, 'OPEN_MERCHANT':'yes'}.items()]

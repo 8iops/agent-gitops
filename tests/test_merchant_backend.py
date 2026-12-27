@@ -11,7 +11,8 @@ class MerchantBackends(unittest.TestCase):
     def test_isolation(self):
         pair = list(render('00000000-0000-0000-0000-000000000001',
                            base64.b64encode(bytes([4])+bytes(64)).decode(),
-                           'ghcr.io/8iops/merchant-mcp@sha256:'+'1'*64))
+                           'ghcr.io/8iops/merchant-mcp@sha256:'+'1'*64,
+                           'ghcr.io/8iops/merchant-stagehand@sha256:'+'2'*64))
         self.assertEqual(len(pair), 2)
         for doc, slot, entry in zip(pair, 'ab', ['70a230eea603701676e42dd8','b0541a1dc6585839077440df']):
             self.assertEqual(doc['metadata']['namespace'], 're8ch-default')
@@ -25,4 +26,5 @@ class MerchantBackends(unittest.TestCase):
             self.assertEqual(volumes['tls']['secret']['secretName'], 'merchant-mcp-'+slot+'-tls')
             self.assertNotIn('LITELLM', str(pod))
             self.assertNotIn('ghcr-re8ch', str(pod))
+            self.assertNotIn('ghcr.io/re8ch/', str(pod))
             self.assertIn('https://re8ch-catalog-'+entry+'.apps.re8ch.com', str(pod))
