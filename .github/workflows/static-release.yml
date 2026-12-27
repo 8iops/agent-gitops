@@ -101,6 +101,8 @@ jobs:
         run: |
           python - <<'PYINSPECT'
           import os
+          if os.environ["DRY_RUN"] == "true" and os.environ["EXECUTE"] == "true":
+              raise SystemExit("dry_run and execute are mutually exclusive")
           if os.environ["INSPECT"] == "true":
               if os.environ["CONTRACT"] != "contracts/agent-runtime-domain-toolhive-system.yaml" or any(os.environ[k] == "true" for k in ["EXECUTE", "DRY_RUN", "FORCE"]):
                   raise SystemExit("native inspection is fixed-scope and read-only")
