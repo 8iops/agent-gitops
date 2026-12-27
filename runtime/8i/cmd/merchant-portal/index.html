@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>商家工作台 · RE8CH</title>
+<link rel="stylesheet" href="/portal.css">
+<script src="/portal.js" defer></script>
+</head>
+<body>
+<header><b>RE8CH</b><span>商家工作台</span><button id="logout" hidden>安全退出</button></header>
+<main>
+<section id="login" hidden>
+<small>RE8CH · 云端浏览器</small><h1>登录商家工作台</h1>
+<p>选择店铺后，接管它的浏览器。登录与验证由你完成，其他账号不受影响。</p>
+<a href="/login/start">使用 PG Identity 登录</a>
+</section>
+<section id="desk" hidden>
+<div class="bar">
+<label>平台<select id="platform"></select></label>
+<label>账号<select id="account"></select></label>
+<span id="status" role="status"></span>
+<button id="take" class="primary">人工接管</button>
+<button id="resume" disabled>交还 Agent</button>
+</div>
+<div class="bar" id="pages"></div>
+<div id="canvas">
+<p id="tip">点击「人工接管」后显示远程画面。接管期间 Agent 暂停操作。</p>
+<img id="view" tabindex="0" alt="远程浏览器画面" draggable="false" hidden>
+</div>
+<footer>点击画面后可输入和滚动。切换店铺、退出或关闭窗口不会自动交还控制权。</footer>
+</section>
+<p id="error" role="alert"></p>
+</main>
+</body>
+</html>
