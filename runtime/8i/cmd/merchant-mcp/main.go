@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"log"
@@ -107,8 +108,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Addr: ":8787", Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	transport, err := serverTLS(os.Getenv("TLS_CERT_FILE"), os.Getenv("TLS_KEY_FILE"))
+	if err != nil {
+		log.Fatal("valid TLS certificate and key mounts required")
+	}
+	server := &http.Server{TLSConfig: transport, Addr: ":8787", Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
+	if err := server.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
 		log.Fatal("merchant MCP stopped")
 	}
 }
@@ -117,4 +122,20 @@ var actions = map[string]string{
 	"observe": "Read the page category and available launcher actions without page content.",
 	"home":    "Return from the merchant login screen to the workspace launcher.",
 	"open":    "Click the verified launcher button to reach the merchant login screen.",
+}
+
+// Reload projected files at handshake time to follow certificate rotation.
+// Invalid or missing mounts never fall back to cleartext.
+func serverTLS(certPath, keyPath string) (*tls.Config, error) {
+	load := func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		pair, err := tls.LoadX509KeyPair(certPath, keyPath)
+		if err != nil {
+			return nil, err
+		}
+		return &pair, nil
+	}
+	if _, err := load(nil); err != nil {
+		return nil, err
+	}
+	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: load}, nil
 }

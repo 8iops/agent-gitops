@@ -2,7 +2,10 @@
 
 Publish the main revision via `merchant-mcp-release.yml`. Use the attested
 `ghcr.io/8iops/merchant-mcp@sha256:…` image with its default entrypoint, UID
-65532. It listens on port 8787. Only this process and the corresponding
+65532. It listens on HTTPS port 8787. Set TLS_CERT_FILE and TLS_KEY_FILE to
+the projected certificate chain and private key paths. Use HTTPS probes.
+The process reloads these files at handshake time and fails closed.
+Only this process and the corresponding
 controller may share the writable Unix socket directory at `/run/merchant`.
 The provider sends empty POSTs to the controller's `stagehand.sock` at
 `/agent/observe`, `/agent/home` and `/agent/open`. The controller owns takeover
