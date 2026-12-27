@@ -7,6 +7,6 @@ FROM node:24.18.0-bookworm-slim@sha256:6f7b03f7c2c8e2e784dcf9295400527b9b1270fd3
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
-COPY desktop.mjs bridge.mjs ./
+COPY desktop.mjs bridge.mjs health.mjs ./
 USER node
 CMD ["node", "/app/merchant/controller.mjs"]
