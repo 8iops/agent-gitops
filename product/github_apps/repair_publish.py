@@ -164,6 +164,9 @@ def publish(api, job, files):
     check(branch_sha() == head, 'branch drift')
     found = get('/pulls?state=all&head=' + REPO.split('/')[0] + ':' + job.branch + '&per_page=2')
     check(len(found) <= 1, 'duplicate PRs')
+    if os.getenv("OWNER_CENTRAL") == "1":
+        check(SCOPE != REPO and os.getenv("OWNER_PEER") == "1" and not found, "invalid central handoff")
+        return dict(head=head)
     if not found:
         reference = 'Refs' if SCOPE != REPO and os.environ.get('OWNER_PEER') == '1' else 'Closes'
         body = (f'{reference} #{job.issue}\n\nWorker: {job.agent}\n\n'
@@ -204,6 +207,7 @@ def main():
               'requires a trusted main workflow and dedicated delivery token')
         receipt.update(publish(github_api(token), job, files))
     print(json.dumps(receipt))
+    return receipt
 
 
 if __name__ == '__main__':

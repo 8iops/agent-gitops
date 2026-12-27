@@ -58,7 +58,11 @@ def main():
     sys.argv = ['publish', '--issue', str(job.issue), '--agent', job.agent,
                 '--base', job.base, '--patch', 'repair.patch', '--sha256', job.sha256]
     # Publisher checks the signed commit and exact PR before releasing the fence.
-    publisher.main()
+    published = publisher.main()
+    if os.getenv("OWNER_CENTRAL") == "1":
+        from .owner_handoff import record
+        record(api, state, job, published["head"])
+        return
     queue.require(queue.finish(api, job.agent, job.issue, order['fence'], job.sha256)['finished'])
 
 
