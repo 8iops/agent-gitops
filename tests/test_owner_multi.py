@@ -1,0 +1,147 @@
+from pathlib import Path
+import json
+import sys
+from unittest.mock import Mock
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'runtime/agent-town'))
+try:
+    import owner_multi as multi
+finally:
+    sys.path.pop(0)
+
+
+@pytest.fixture
+def invoke(monkeypatch):
+    monkeypatch.setenv('AGENT_TOWN_AGENT_REF', 'centurion-zenith')
+    monkeypatch.setenv('CENTURION_MODEL_SOURCE', 'chatgpt-account')
+    monkeypatch.setenv('CODEX_HOME', '/owner')
+    mock = Mock()
+    monkeypatch.setattr(multi.edits, '_invoke', mock)
+    return mock
+
+
+def turn(value, tokens=123):
+    return json.dumps({'new': json.dumps(value) + '\n'}), tokens
+
+
+def change(old='1', new='2', path='a.py'):
+    return dict(path=path, old=old, new=new)
+
+
+def patch(*changes):
+    return dict(plan=['Fix the count and verify the boundary.'], changes=list(changes), tokens=123)
+
+
+def test_distinct_turns_and_unmodified_snapshot(invoke, monkeypatch):
+    sources = {'a.py': 'n = 1\n', 'tests/test_a.py': 'assert n\n', 'untouched.js': 'q()\n'}
+    changes = [change(), change('assert n', 'assert n == 2', 'tests/test_a.py')]
+    invoke.side_effect = [turn(dict(plan=['Solver only text'], changes=changes)),
+                          turn(dict(approved=True, notes='Boundary covered'), 34)]
+    task = '处理边界条件'
+    solution = multi.solve(task, sources)
+    assert solution['tokens'] == 123
+    assert multi.apply(sources, solution) == {'a.py':'n = 2\n','tests/test_a.py':'assert n == 2\n'}
+    assert sources['a.py'] == 'n = 1\n'
+    monkeypatch.setenv('AGENT_TOWN_AGENT_REF', 'centurion-solaris')
+    assert multi.review(task, sources, solution) == dict(approved=True, notes='Boundary covered', tokens=34)
+    solve, review = [json.loads(c.args[0]) for c in invoke.call_args_list]
+    assert solve['data'] == dict(task=task, sources=sources)
+    assert review['data'] == dict(task=task, sources=sources, changes=changes)
+    assert 'Solver only text' not in json.dumps(review)
+    assert 'regression test' in solve['task'] and 'regression test' in review['task']
+
+
+def test_arbitrary_lines_and_order():
+    old = 'x\n' * 300
+    new = 'y\n' * 650
+    edits = patch(change('tail', 'end'), change(old, new), change('first', 'start'))
+    assert multi.apply({'a.py':'first\n' + old + 'tail'}, edits) == {'a.py':'start\n' + new + 'end'}
+
+
+@pytest.mark.parametrize('name', ['internal/cloud/io.go', 'internal/cloud/io_test.go',
+                                   'scripts/lib.cjs', 'tests/workspaces.test.cjs',
+                                   'pkg/sub/file.js', 'tests/test_one.py'])
+def test_language_agnostic_and_crlf(name):
+    assert multi.apply({name:'a\r\n1\r\n'}, patch(change(path=name))) == {name:'a\r\n2\r\n'}
+
+
+@pytest.mark.parametrize('path', ['/tmp/a.py','../../a.py','d/../a.py','d/./a.py','d//a.py',
+                                  'd/.git/hooks/post-checkout','a.py\x00','a.py\n','d\\f.py',
+                                  'C:/a.py','.github/workflows/deploy.yml','a.pem','d/.env',
+                                  'ssh/id_rsa','a/credentials.json','x%2fa','foo./x'])
+def test_unsafe_sources_never_sent(invoke, path):
+    with pytest.raises(multi.Rejected):
+        multi.solve('fix', {path:'body'})
+    invoke.assert_not_called()
+
+
+@pytest.mark.parametrize('value', ['token := "dummy"', "const fakeToken = 'not-real'",
+                                   '{"token":"test"}', 'TEST_TOKEN = "ok"', 'secret: "fake"',
+                                   'Bearer ' + 'a'*18, 'ghp_' + 'x'*40, 'data\x00', 'a\u202eb'])
+def test_secret_rejection_before_or_after_invoke(invoke, value):
+    with pytest.raises(multi.Rejected) as err:
+        multi.solve('fix', {'a.py':value})
+    assert value not in str(err.value)
+    invoke.assert_not_called()
+    with pytest.raises(multi.Rejected):
+        multi.apply({'a.py':'1'}, patch(change(new=value)))
+
+
+def test_sensitive_boundary():
+    with pytest.raises(multi.Rejected):
+        multi.apply({'a.py':'tok1'}, patch(change(new='en = "bad"')))
+
+
+@pytest.mark.parametrize('source,changes', [
+    ('111', [change('11')]), ('aaa', [change()]), ('1', [change('', '2')]),
+    ('1', [change(new='1')]), ('1', [change(path='other.py')]),
+    ('10', [change('10'),change()]), ('1', [change(),change('2','3')]),
+    ('1\n', [change('1\n','2\r\n')]), ('1\r\n', [change('1\r\n','2\n')]),
+    ('1', [change(new='')]), ('1', [dict(change(), command='run')]),
+    ('1', []), ('11', [change()])])
+def test_bad_replacements(source, changes):
+    with pytest.raises(multi.Rejected):
+        multi.apply({'a.py':source}, patch(*changes))
+
+
+@pytest.mark.parametrize('raw', [
+    ('{"new":"{}","new":"{}"}', 1), ('{"new":"invalid"}', 1),
+    (json.dumps({'new':'{"changes":[],"changes":[]}'}), 1),
+    turn(dict(changes=[change()], plan=['fix'], tokens=100)),
+    turn(dict(changes=[change()], plan=['fix'], command='exec')),
+    turn(dict(changes=[change()], plan=['fix']), None),
+    turn(dict(changes=[change()], plan=['fix']), True)])
+def test_no_model_metadata_or_retries(invoke, raw):
+    invoke.return_value = raw
+    with pytest.raises(multi.Rejected):
+        multi.solve('fix', {'a.py':'1'})
+    invoke.assert_called_once()
+
+
+@pytest.mark.parametrize('verdict', [
+    dict(approved='true', notes='n'), dict(approved=1, notes='n'), dict(approved=True, notes=''),
+    dict(approved=True, notes='auth.json'), dict(approved=True, notes='ok', command='approve')])
+def test_reviewer_cannot_override_protocol(invoke, verdict):
+    invoke.return_value = turn(verdict)
+    with pytest.raises(multi.Rejected):
+        multi.review('fix', {'a.py':'1'}, patch(change()))
+
+
+def test_negative_approval_and_no_duplicate_after_timeout(invoke):
+    invoke.side_effect = [turn(dict(approved=False, notes='Regression missing')), TimeoutError('private')]
+    assert multi.review('fix', {'a.py':'1'}, patch(change()))['approved'] is False
+    with pytest.raises(multi.Unconfirmed) as err:
+        multi.solve('fix', {'a.py':'1'})
+    assert 'private' not in str(err.value)
+    assert invoke.call_count == 2
+
+
+def test_account_and_size_checks(invoke, monkeypatch):
+    with pytest.raises(multi.Rejected):
+        multi.solve('fix', {'a.py':'x'*multi.SOURCE_BYTES})
+    monkeypatch.setenv('CENTURION_MODEL_SOURCE', 'litellm')
+    with pytest.raises(multi.Rejected):
+        multi.solve('fix', {'a.py':'1'})
+    invoke.assert_not_called()

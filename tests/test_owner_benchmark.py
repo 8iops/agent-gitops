@@ -125,3 +125,106 @@ def test_read_only_workflow():
     assert steps[0]["with"]["ref"] == "${{ github.sha }}"
     assert steps[2]["if"] == "always()"
     assert steps[2]["with"]["retention-days"] >= 7
+
+
+def multi_records(approved=True, reviewer="solaris", mismatch=False):
+    records = Records()
+    records.claim.update(multi=True, task_sha256=b.digest(SECRET))
+    meta = {key: records.claim[key] for key in ("issue", "agent", "fence")}
+    solution = dict(plan=[SECRET, SECRET+" next"], tokens=100,
+                    changes=[dict(path=SECRET, old=SECRET, new=SECRET+" fixed")])
+    hashed = b.digest(json.dumps(solution, sort_keys=True))
+    rows = [("8i-multi-v1", dict(revision=SHA, task=SECRET)),
+            ("8i-solution-v1", dict(solution=solution)),
+            ("8i-review-v1", dict(reviewer=reviewer, digest="f"*64 if mismatch else hashed,
+                                  review=dict(approved=approved, notes=SECRET, tokens=51)))]
+    records.events = []
+    for i, (marker, data) in enumerate(rows):
+        when = b.stamp(T+10+i*30)
+        records.events.append(dict(id=i+1, created_at=when, updated_at=when,
+                                   user=dict(login="8i-agent[bot]" if i else "github-actions[bot]", type="Bot"),
+                                   body=marker+"\n"+json.dumps(dict(meta, **data))))
+    records.jobs = [dict(records.jobs[0], id=91+i, name=name)
+                    for i, name in enumerate(("coordinator", "test", "publish", "publish_zenith"))]
+    return records
+
+
+def multi_snapshot(records):
+    snap = b.snapshot(records, REPO, T, T+150)
+    assert SECRET not in json.dumps(snap) and "a"*32 not in json.dumps(snap)
+    return snap["tasks"][0]
+
+
+def test_multi_redaction_and_ordering():
+    records = multi_records()
+    records.events.reverse()
+    row = multi_snapshot(records)
+    assert row["multi"] and not row["alerts"]
+    assert row["seconds_to_solution"] == row["seconds_to_review"] == 30
+    assert row["tokens"] == 151
+    assert [j["name"] for j in row["run"]["jobs"]] == ["coordinator", "test", "publish"]
+    order, solution, review = row["events"]
+    assert order["task"] == solution["plan"][0] == review["notes"] == b.digest(SECRET)
+    assert solution["changes"][0]["before"] == b.digest(SECRET)
+    assert solution["digest"] == review["digest"]
+    assert review["reviewer"] == "solaris" and review["approved"]
+
+
+@pytest.mark.parametrize("opts, reason", [
+    (dict(approved=False), "review_rejected"),
+    (dict(mismatch=True), "review_digest_mismatch"),
+    (dict(reviewer="zenith"), "invalid_receipt"),
+    (dict(reviewer=SECRET), "invalid_receipt"),
+    (dict(approved="false"), "invalid_receipt"),
+])
+def test_multi_rejected_or_mismatched(opts, reason):
+    row = multi_snapshot(multi_records(**opts))
+    assert reason in row["alerts"]
+    assert "incomplete_delivery_evidence" in row["alerts"]
+
+
+def test_multi_duplicate_does_not_count_tokens_twice():
+    records = multi_records()
+    records.events.append(dict(records.events[1], id=4))
+    records.events.append(dict(records.events[2], id=5))
+    records.jobs[1]["conclusion"] = "failure"
+    row = multi_snapshot(records)
+    assert row["tokens"] == 151
+    assert len(row["events"]) == 5
+    assert row["alerts"].count("duplicate_dispatch_or_reply") == 1
+    assert "delivery_failed" in row["alerts"]
+
+
+def test_multi_stale_edited_and_spoofed_reviews():
+    records = multi_records()
+    review = records.events.pop()
+    records.events.extend([dict(review, user={"login": "other[bot]", "type": "Bot"}),
+                           dict(review, updated_at=b.stamp(T+71)),
+                           dict(review, body=review["body"].replace("a"*32, "b"*32))])
+    row = multi_snapshot(records)
+    assert len(row["events"]) == 2
+    assert row["alerts"] == ["incomplete_delivery_evidence"]
+
+
+def test_multi_rejected_before_consumption():
+    records = multi_records(approved=False)
+    records.claim["state"] = "unconfirmed"
+    del records.claim["consumed"]
+    records.prs = []
+    assert multi_snapshot(records)["alerts"] == ["review_rejected"]
+
+
+def test_multi_repeated_pagination_is_not_an_extra_delivery():
+    records = multi_records()
+    records.events += records.events[:]
+    row = multi_snapshot(records)
+    assert row["tokens"] == 151 and not row["alerts"]
+    assert len(row["events"]) == 3
+
+
+def test_multi_unordered_receipts_cannot_create_negative_duration():
+    records = multi_records()
+    records.events[-1].update(created_at=b.stamp(T+1), updated_at=b.stamp(T+1))
+    row = multi_snapshot(records)
+    assert "receipt_out_of_order" in row["alerts"]
+    assert "seconds_to_review" not in row
