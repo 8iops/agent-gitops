@@ -187,21 +187,8 @@ func (r *Runtime) WithDirectoryInvocation(native http.Handler, config string) (h
 		return native, nil
 	}
 	var a directoryAuthority
-	if json.Unmarshal([]byte(config), &a) != nil || !tenantName.MatchString(a.Tenant) || !tenantName.MatchString(a.Owner) ||
-		!bindingName.MatchString(a.Binding) || len(a.JWKS.Keys) == 0 || !a.validConsumers() {
+	if json.Unmarshal([]byte(config), &a) != nil || a.validatePins() != nil {
 		return nil, denyDirectory
-	}
-	for _, k := range a.JWKS.Keys {
-		key, ok := k.Key.(*rsa.PublicKey)
-		if !ok || key.N.BitLen() < 2048 || k.KeyID == "" || len(a.JWKS.Key(k.KeyID)) != 1 || (k.Algorithm != "" && k.Algorithm != "RS256") || (k.Use != "" && k.Use != "sig") {
-			return nil, denyDirectory
-		}
-	}
-	for _, v := range []string{a.Issuer, a.Audience} {
-		u, err := url.Parse(v)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (v == a.Audience && v != "https://"+u.Host) {
-			return nil, denyDirectory
-		}
 	}
 	read := r.endpoint(a, func(ctx context.Context, _ *http.Request, p Principal) (any, error) { return r.agents(ctx, p) })
 	var meta http.Handler
@@ -219,4 +206,24 @@ func (r *Runtime) WithDirectoryInvocation(native http.Handler, config string) (h
 		catalog = r.endpoint(catalogReadAuthority{a}, r.readCatalog)
 	}
 	return directoryDispatch(native, read, meta, catalog), nil
+}
+
+func (a directoryAuthority) validatePins() error {
+	if !tenantName.MatchString(a.Tenant) || !tenantName.MatchString(a.Owner) ||
+		!bindingName.MatchString(a.Binding) || len(a.JWKS.Keys) == 0 || !a.validConsumers() {
+		return denyDirectory
+	}
+	for _, k := range a.JWKS.Keys {
+		key, ok := k.Key.(*rsa.PublicKey)
+		if !ok || key.N.BitLen() < 2048 || k.KeyID == "" || len(a.JWKS.Key(k.KeyID)) != 1 || (k.Algorithm != "" && k.Algorithm != "RS256") || (k.Use != "" && k.Use != "sig") {
+			return denyDirectory
+		}
+	}
+	for _, v := range []string{a.Issuer, a.Audience} {
+		u, err := url.Parse(v)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (v == a.Audience && v != "https://"+u.Host) {
+			return denyDirectory
+		}
+	}
+	return nil
 }
