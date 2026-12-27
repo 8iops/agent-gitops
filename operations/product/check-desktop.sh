@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+container=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges \
+  --shm-size 512m --security-opt seccomp=unconfined "$1")
+trap 'docker rm -f "$container" >/dev/null' EXIT
+for _ in {1..60}; do
+  if docker exec "$container" desktop check 2>/dev/null; then
+    docker exec "$container" sh -ec '
+      test "$(id -u):$(id -g)" = 1000:1000
+      test -d /app/api/user-data-dir/Default
+      fc-match :lang=zh-cn | grep -i noto
+      chromium --version
+    '
+    docker stop --time 30 "$container" >/dev/null
+    test "$(docker inspect -f '{{.State.ExitCode}}' "$container")" = "0"
+    exit 0
+  fi
+  [[ $(docker inspect -f '{{.State.Running}}' "$container") == true ]] || break
+  sleep 1
+done
+docker logs "$container"
+exit 1
