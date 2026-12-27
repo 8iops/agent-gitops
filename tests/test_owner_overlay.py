@@ -11,6 +11,18 @@ for item in items:
     if item["metadata"]["name"] not in ("centurion-zenith", "centurion-solaris"):
         continue
     item["spec"]["replicas"] = 1
+    # The daily census is a separate Zenith overlay, not an owner worker.
+    if item["metadata"]["name"] == NAME:
+        census = pod["containers"].pop()
+        assert census["name"] == "census"
+        assert census["workingDir"] == "/tmp"
+        env = {e["name"]: e["value"] for e in census["env"]}
+        assert env["AGENT_TOWN_AGENT_REF"] == NAME
+        assert env["CENTURION_DAILY_CENSUS"] == "1"
+        assert set(env) == {"AGENT_TOWN_AGENT_REF", "CENTURION_DAILY_CENSUS", "HTTPS_PROXY", "NO_PROXY"}
+        assert pod["volumes"].pop() == dict(name="census-tmp", emptyDir=dict(sizeLimit="64Mi"))
+        for c in [pod["containers"][0], *pod["initContainers"]]:
+            assert c["volumeMounts"].pop() == dict(name="owner-mask", mountPath="/state/portfolio-census", readOnly=True)
     assert pod["containers"].pop()["name"] == "owner-work"
     tools = pod["containers"][-1]
     tools["volumeMounts"].pop()

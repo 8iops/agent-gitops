@@ -41,7 +41,24 @@ def test_isolated_production_credentials():
         assert pod["volumes"][0]["secret"]["items"] == [{"key": "model.json", "path": "model.json"}]
         assert all("valueFrom" not in e for c in (app, relay) for e in c["env"])
         enabled = item["metadata"]["name"] in {"centurion-zenith", "centurion-solaris"}
-        assert len(workers) == int(enabled)
+        zenith = item["metadata"]["name"] == "centurion-zenith"
+        assert len(workers) == int(enabled) + int(zenith)
+        masks = [dict(name="owner-mask", mountPath="/state/owner-codex", readOnly=True)]
+        if zenith:
+            census = workers[1]
+            assert census["name"] == "census"
+            assert census["image"] == workers[0]["image"]
+            assert census["command"][:3] == ["/usr/bin/python3", "-I", "-c"]
+            assert census["command"][3].endswith(
+                'os.execv("/usr/bin/python3", ["/usr/bin/python3", "-I", "/app/scan_runtime.py", "--daily"])')
+            assert not any("valueFrom" in e for e in census["env"])
+            assert census["securityContext"]["readOnlyRootFilesystem"]
+            assert census["securityContext"]["runAsUser"] == 10001
+            assert census["volumeMounts"] == [
+                dict(name="home", subPath="portfolio-census", mountPath="/var/lib/8i-scan"),
+                dict(name="census-tmp", mountPath="/tmp")]
+            masks.append(dict(name="owner-mask", mountPath="/state/portfolio-census", readOnly=True))
+            assert pod["initContainers"][0]["volumeMounts"] == masks
         if enabled:
             worker = workers[0]
             assert worker["name"] == "owner-work"
@@ -49,7 +66,7 @@ def test_isolated_production_credentials():
             assert worker["volumeMounts"][0] == dict(name="home", subPath="owner-codex", mountPath="/owner")
             assert worker["securityContext"]["readOnlyRootFilesystem"]
             assert worker["securityContext"]["runAsUser"] == 10001
-            assert app["volumeMounts"] == [dict(name="owner-mask", mountPath="/state/owner-codex", readOnly=True)]
+            assert app["volumeMounts"] == masks
             assert tools["volumeMounts"][1:] == [dict(name="owner-socket", mountPath="/run/owner-work")]
             assert tools["env"][-1] == dict(name="CENTURION_OWNER_WORK", value="chatgpt-account")
         else:
@@ -71,3 +88,35 @@ def test_no_calendar_cutoff_and_staggered_polling():
             assert "AGENT_TOWN_COLLEAGUE_EXPIRES_AT" not in env
         rev = next(e["value"] for e in tools["env"] if e["name"] == "CENTURION_SOURCE_REVISION")
         assert len(rev) == 40 and int(rev, 16)
+
+
+def test_census_start_repairs_only_its_own_directory(tmp_path):
+    import subprocess
+    import sys
+    path = Path(__file__).resolve().parents[1] / "releases/agent-runtime-exact-centurion/resources.yaml"
+    census, = [c for item in yaml.safe_load_all(path.read_text())
+               for c in item["spec"]["template"]["spec"]["containers"] if c["name"] == "census"]
+    state = tmp_path / "state"
+    setup = census["command"][3].split("os.execv(")[0].replace("/var/lib/8i-scan/state", str(state))
+
+    def run(code=setup):
+        return subprocess.run([sys.executable, "-I", "-c", code], capture_output=True).returncode
+
+    assert run() == 0
+    assert state.stat().st_mode & 0o7777 == 0o700
+    state.chmod(0o2770)
+    assert run(setup.replace("os.getuid()", "-1")) != 0
+    assert state.stat().st_mode & 0o777 == 0o770
+    assert run() == 0
+    assert state.stat().st_mode & 0o7777 == 0o700
+    target = tmp_path / "other"
+    state.rename(target)
+    target.chmod(0o750)
+    state.symlink_to(target, target_is_directory=True)
+    assert run() != 0
+    assert target.stat().st_mode & 0o777 == 0o750
+    state.unlink()
+    state.write_text("fixture")
+    state.chmod(0o640)
+    assert run() != 0
+    assert state.stat().st_mode & 0o777 == 0o640
