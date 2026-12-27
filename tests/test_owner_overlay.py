@@ -5,6 +5,20 @@ import datetime as dt
 import pytest
 
 items=list(yaml.safe_load_all(Path("releases/agent-runtime-exact-centurion/resources.yaml").read_text()))
+# Rebuild the original inputs for the renderer from the deployed pilot.
+for item in items:
+    pod = item["spec"]["template"]["spec"]
+    if item["metadata"]["name"] not in ("centurion-zenith", "centurion-solaris"):
+        continue
+    assert pod["containers"].pop()["name"] == "owner-work"
+    tools = pod["containers"][-1]
+    tools["volumeMounts"].pop()
+    tools["env"].pop()
+    if item["metadata"]["name"] == "centurion-solaris":
+        tools["env"] = [e for e in tools["env"] if e["name"] != "CENTURION_WORK_SENDER_SHA256"]
+    for c in [pod["containers"][0], *pod["initContainers"]]:
+        c.pop("volumeMounts")
+    del pod["volumes"][-3:]
 image="ghcr.io/8iops/agent-town-runtime@sha256:"+"a"*64
 now=dt.datetime(2026,12,28,tzinfo=dt.timezone.utc)
 def test_private_mounts_and_scope():

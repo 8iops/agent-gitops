@@ -34,23 +34,37 @@ def test_isolated_production_credentials():
     path = Path(__file__).resolve().parents[1] / "releases/agent-runtime-exact-centurion/resources.yaml"
     for item in yaml.safe_load_all(path.read_text()):
         pod = item["spec"]["template"]["spec"]
-        app, relay, tools = pod["containers"]
+        app, relay, tools, *workers = pod["containers"]
         assert app["command"][-1] == "app"
         assert relay["name"] == "litellm" and tools["name"] == "userhub-tools"
         assert len({c["image"] for c in pod["containers"] + pod["initContainers"]}) == 1
         assert pod["volumes"][0]["secret"]["items"] == [{"key": "model.json", "path": "model.json"}]
         assert all("valueFrom" not in e for c in (app, relay) for e in c["env"])
-        assert not app.get("volumeMounts")
-        assert tools["volumeMounts"] == [{"name": "home", "mountPath": "/device", "subPath": ".userhub-device"}]
+        enabled = item["metadata"]["name"] in {"centurion-zenith", "centurion-solaris"}
+        assert len(workers) == int(enabled)
+        if enabled:
+            worker = workers[0]
+            assert worker["name"] == "owner-work"
+            assert not any("valueFrom" in e for e in worker["env"])
+            assert worker["volumeMounts"][0] == dict(name="home", subPath="owner-codex", mountPath="/owner")
+            assert worker["securityContext"]["readOnlyRootFilesystem"]
+            assert worker["securityContext"]["runAsUser"] == 10001
+            assert app["volumeMounts"] == [dict(name="owner-mask", mountPath="/state/owner-codex", readOnly=True)]
+            assert tools["volumeMounts"][1:] == [dict(name="owner-socket", mountPath="/run/owner-work")]
+            assert tools["env"][-1] == dict(name="CENTURION_OWNER_WORK", value="chatgpt-account")
+        else:
+            assert not app.get("volumeMounts")
+            assert len(tools["volumeMounts"]) == 1
+        assert tools["volumeMounts"][:1] == [{"name": "home", "mountPath": "/device", "subPath": ".userhub-device"}]
         secret = item["metadata"]["name"] + "-login"
         assert pod["volumes"][0]["secret"]["secretName"] == secret
-        assert tools["env"][-1]["valueFrom"]["secretKeyRef"]["name"] == secret
+        assert next(e for e in tools["env"] if e["name"] == "USERHUB_PASSWORD")["valueFrom"]["secretKeyRef"]["name"] == secret
 
 
 def test_no_calendar_cutoff_and_staggered_polling():
     path = Path(__file__).resolve().parents[1] / "releases/agent-runtime-exact-centurion/resources.yaml"
     for item in yaml.safe_load_all(path.read_text()):
-        app, relay, tools = item["spec"]["template"]["spec"]["containers"]
+        app, relay, tools, *_ = item["spec"]["template"]["spec"]["containers"]
         for c in (app, relay):
             env = {e["name"]: e.get("value") for e in c["env"]}
             assert env["CENTURION_MODEL_SOURCE"] == "litellm"

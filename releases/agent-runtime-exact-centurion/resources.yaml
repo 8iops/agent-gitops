@@ -1083,10 +1083,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
         command:
         - python3
         - /app/native.py
@@ -1100,8 +1104,12 @@ spec:
           value: re8ch
         - name: CENTURION_TOOL_SERVICE
           value: product
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
         command:
         - python3
         - /app/native.py
@@ -1145,7 +1153,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -1153,6 +1161,8 @@ spec:
         - name: home
           mountPath: /device
           subPath: .userhub-device
+        - name: owner-socket
+          mountPath: /run/owner-work
         env:
         - name: CENTURION_NATIVE
           value: '1'
@@ -1190,6 +1200,10 @@ spec:
               name: centurion-solaris-login
               key: USERHUB_PASSWORD
               optional: true
+        - name: CENTURION_WORK_SENDER_SHA256
+          value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
+        - name: CENTURION_OWNER_WORK
+          value: chatgpt-account
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -1205,6 +1219,67 @@ spec:
           limits:
             cpu: '1'
             memory: 512Mi
+      - name: owner-work
+        image: ghcr.io/8iops/agent-town-runtime@sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
+        command:
+        - python3
+        - /app/native.py
+        - owner-work
+        env:
+        - name: HOME
+          value: /owner
+        - name: CODEX_HOME
+          value: /owner
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-solaris
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.2-sol
+        - name: CENTURION_MODEL_SOURCE
+          value: chatgpt-account
+        - name: AGENT_TOWN_COLLEAGUE_EXPIRES_AT
+          value: '2027-01-26T19:11:33+00:00'
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: https_proxy
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: owner-codex
+          mountPath: /owner
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: owner-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        readinessProbe:
+          exec:
+            command:
+            - python3
+            - -c
+            - import socket;s=socket.socket(socket.AF_UNIX);s.settimeout(2);s.connect("/run/owner-work/dispatch.sock");s.close()
+          periodSeconds: 30
+          timeoutSeconds: 4
+          failureThreshold: 4
       volumes:
       - name: grant
         secret:
@@ -1213,6 +1288,15 @@ spec:
           items:
           - key: model.json
             path: model.json
+      - name: owner-mask
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-socket
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-tmp
+        emptyDir:
+          sizeLimit: 512Mi
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -1387,10 +1471,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
         command:
         - python3
         - /app/native.py
@@ -1405,9 +1493,13 @@ spec:
         - name: CENTURION_TOOL_SERVICE
           value: product
         - name: CENTURION_IMAGE_DIGEST
-          value: sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
+          value: sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
         command:
         - python3
         - /app/native.py
@@ -1451,7 +1543,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -1459,6 +1551,8 @@ spec:
         - name: home
           mountPath: /device
           subPath: .userhub-device
+        - name: owner-socket
+          mountPath: /run/owner-work
         env:
         - name: CENTURION_NATIVE
           value: '1'
@@ -1478,7 +1572,6 @@ spec:
           value: userhub
         - name: CENTURION_SOURCE_REVISION
           value: e961a16b6b90edc19ff078168c32c6e7314e7126
-        # SHA-256 of the one 8i principal whose work orders this agent runs.
         - name: CENTURION_WORK_SENDER_SHA256
           value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
         - name: GITHUB_APP_SIGNING_PEM
@@ -1499,6 +1592,8 @@ spec:
               name: centurion-zenith-login
               key: USERHUB_PASSWORD
               optional: true
+        - name: CENTURION_OWNER_WORK
+          value: chatgpt-account
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -1514,6 +1609,67 @@ spec:
           limits:
             cpu: '1'
             memory: 512Mi
+      - name: owner-work
+        image: ghcr.io/8iops/agent-town-runtime@sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
+        command:
+        - python3
+        - /app/native.py
+        - owner-work
+        env:
+        - name: HOME
+          value: /owner
+        - name: CODEX_HOME
+          value: /owner
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-zenith
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.2-sol
+        - name: CENTURION_MODEL_SOURCE
+          value: chatgpt-account
+        - name: AGENT_TOWN_COLLEAGUE_EXPIRES_AT
+          value: '2027-01-26T19:11:33+00:00'
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: https_proxy
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:6246f12521adead714146ac6a0e8b3536f437b1162341a0d08b2b41a24a037fe
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: owner-codex
+          mountPath: /owner
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: owner-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        readinessProbe:
+          exec:
+            command:
+            - python3
+            - -c
+            - import socket;s=socket.socket(socket.AF_UNIX);s.settimeout(2);s.connect("/run/owner-work/dispatch.sock");s.close()
+          periodSeconds: 30
+          timeoutSeconds: 4
+          failureThreshold: 4
       volumes:
       - name: grant
         secret:
@@ -1522,3 +1678,12 @@ spec:
           items:
           - key: model.json
             path: model.json
+      - name: owner-mask
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-socket
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-tmp
+        emptyDir:
+          sizeLimit: 512Mi
