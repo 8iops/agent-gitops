@@ -61,11 +61,17 @@ def reconcile(api, apply):
         if complete(old):
             continue
         require(current(api, path) == old)
-        result = api("POST", path, {"client_id": CLIENT, "repository_selection": "all"})
-        require(result["account"]["id"] == org_id and result["app_id"] == APP_ID)
-        require(not old or old["id"] == result["id"])
+        if old:
+            require(old["permissions"] == PERMS and old["repository_selection"] == "selected")
+            require(type(old["id"]) is int and old["id"] > 0)
+            expected = old["id"]
+            api("PATCH", f"{path}/{expected}/repositories", {"repository_selection": "all"})
+        else:
+            result = api("POST", path, {"client_id": CLIENT, "repository_selection": "all"})
+            require(result["account"]["id"] == org_id and result["app_id"] == APP_ID)
+            expected = result["id"]
         check = current(api, path)
-        if complete(check) and check["id"] == result["id"]:
+        if complete(check) and check["id"] == expected:
             updated += 1
     print("verified changes", updated, flush=True)
     require(all(complete(current(api, path)) for _, path, _ in plan))

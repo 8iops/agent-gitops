@@ -17,6 +17,12 @@ def test_fleet_scope(monkeypatch):
         n = int(path.split("org-")[1].split("/")[0])
         if method == "GET":
             return [dict(value=state[n])] if n in state else []
+        if method == "PATCH":
+            assert path.endswith(f"/installations/{n}/repositories")
+            assert data == {"repository_selection": "all"}
+            state[n]["repository_selection"] = "all"
+            writes.append(n)
+            return None
         assert method == "POST" and data == dict(client_id=f.CLIENT, repository_selection="all")
         writes.append(n)
         state[n] = dict(app_id=f.APP_ID, id=n, account=dict(id=n), app_slug=f.APP,
@@ -32,6 +38,15 @@ def test_fleet_scope(monkeypatch):
     with pytest.raises(ValueError):
         f.reconcile(api, True)
     assert len(writes) == 25
+    state[25].pop("suspended_at")
+    state[1]["permissions"] = dict(f.PERMS, issues="read")
+    with pytest.raises(ValueError):
+        f.reconcile(api, True)
+    assert len(writes) == 25
+    state[1]["permissions"] = f.PERMS
+    f.reconcile(api, True)
+    f.reconcile(api, True)
+    assert writes[25:] == [1]
     orgs.pop()
     with pytest.raises(ValueError):
         f.reconcile(api, True)
