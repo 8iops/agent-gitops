@@ -43,6 +43,9 @@ def prepare(result, agent, revision):
 def coordinate(api):
     q.require_trusted_workflow()
     q.require(q.SCOPE != q.REPO and not Path('result.json').exists())
+    if os.getenv("OWNER_CENTRAL") == "1":
+        from .owner_handoff import collect
+        collect(api)
     state = queue.pending(api)
     if not state:
         from .peer_revision import revise

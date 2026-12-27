@@ -21,7 +21,13 @@ def delivery(api, claim):
         return None
     pr = rows[0]
     sha = pr["head"]["sha"]
-    if (pr["user"]["login"] != BOT or pr["head"]["ref"] != branch
+    if "handoff" in claim:
+        from .owner_handoff import matches
+        if not matches(claim, pr):
+            return None
+    elif pr["user"]["login"] != BOT:
+        return None
+    if (pr["head"]["ref"] != branch
             or (pr["head"].get("repo") or {}).get("full_name") != q.REPO
             or pr["base"]["ref"] != "main" or not re.fullmatch(q.HEX40, sha)):
         return None

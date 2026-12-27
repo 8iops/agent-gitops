@@ -34,6 +34,7 @@ class Records:
                           started_at=b.stamp(T+75), completed_at=b.stamp(T+111))]
         self.refs = [dict(ref="refs/heads/8i-claims/issue-17", object=dict(sha=SHA))]
         self.ready = []
+        self.runs = []
 
     def __call__(self, route, **params):
         if route == "/commits":
@@ -54,6 +55,11 @@ class Records:
             return self.ready
         if route == "/issues/18/events":
             return [dict(event="labeled", label=dict(name="8i:ready"), created_at=b.stamp(T))]
+        if route == "/actions/runs":
+            assert params["event"] == "pull_request" and params["head_sha"] == SHA
+            assert params["status"] == "action_required" and params["per_page"] == 100
+            start = (params["page"] - 1) * 100
+            return dict(workflow_runs=self.runs[start:start + 100], total_count=len(self.runs))
         if route == "/actions/runs/355":
             return dict(path=".github/workflows/owner-dispatch.yml", run_attempt=1)
         if route == "/actions/runs/355/jobs":
@@ -309,3 +315,22 @@ def test_only_prior_solution_and_review_notes_may_be_replayed(notes, expected):
     assert SECRET not in json.dumps(report)
     assert report["tasks"][0]["alerts"] == expected
     assert report["tasks"][0]["events"][0]["feedback_sha256"] == current.claim["feedback_sha256"]
+
+
+def test_waiting_approval_grouped_by_open_pr_without_failure():
+    records = Records()
+    run = dict(id=111, head_sha=SHA, event="pull_request", conclusion="action_required",
+               pull_requests=[dict(number=20)], name=SECRET)
+    records.runs = [run] * 100 + [dict(run, id=108), dict(run, id=109, event="push"),
+                                 dict(run, id=110, head_sha="d"*40),
+                                 dict(run, id=112, pull_requests=[dict(number=22)]),
+                                 dict(run, id=113, conclusion="success")]
+    report = b.snapshot(records, REPO, T, T+200)
+    assert report["waiting"] == [dict(issue=17, pr=20, head=SHA, reason="ci_approval_required",
+                                      runs=[108, 111])]
+    assert not report["alerts"] and SECRET not in json.dumps(report)
+    records.prs[0]["closed_at"] = b.stamp(T+201)
+    assert not b.snapshot(records, REPO, T, T+205)["waiting"]
+    records.prs[0]["closed_at"] = None
+    records.runs = []
+    assert not b.snapshot(records, REPO, T, T+210)["waiting"]
