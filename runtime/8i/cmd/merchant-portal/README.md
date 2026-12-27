@@ -36,3 +36,10 @@ Pillars must preserve HTTP/1.1 WebSocket upgrades and the binary subprotocol
 on GET /operator/desktop?workspace=PLATFORM:ACCOUNT. The controller must
 reject upgrades unless paused, close the desktop before resuming the agent
 and expose only binary RFB to the portal over the existing mTLS connection.
+
+`merchant_batch_status` observes all configured workspaces by default. Pass
+`workspaces` to select a non-empty unique subset. At most three batch probes
+run across the portal, with three seconds per probe and 24 seconds per batch.
+Each workspace reports observed, skipped (manual or busy), unavailable or
+timeout. Health describes page conditions only. Missing or unsupported health
+returns unknown. Neither ready nor complete establishes an authenticated login.

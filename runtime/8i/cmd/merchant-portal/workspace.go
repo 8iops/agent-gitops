@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-
 	"encoding/json"
 	"errors"
 	"io"
@@ -64,7 +63,7 @@ func (w *workspace) request(ctx context.Context, path string, args map[string]an
 		return nil, failed
 	}
 	var v struct {
-		Platform, Workspace, Page, Ready string
+		Platform, Workspace, Page, Ready, Health string
 	}
 	if json.Unmarshal(b, &v) != nil {
 		return nil, failed
@@ -81,6 +80,14 @@ func (w *workspace) request(ctx context.Context, path string, args map[string]an
 			return nil, failed
 		}
 		out["page"], out["ready"] = v.Page, v.Ready
+		if path == "/agent/observe" {
+			switch v.Health {
+			case "network_error", "challenge", "login", "loading", "unknown", "ready":
+				out["health"] = v.Health
+			default:
+				out["health"] = "unknown"
+			}
+		}
 	}
 	return out, nil
 }
