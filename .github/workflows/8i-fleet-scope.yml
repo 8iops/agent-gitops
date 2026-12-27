@@ -1,0 +1,29 @@
+name: 8i fleet repository coverage
+on:
+  workflow_dispatch:
+    inputs:
+      apply_scope:
+        type: boolean
+        description: Install the reviewed fleet App on all repositories in the pinned enterprise inventory
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: eighti-hosted-apps
+  cancel-in-progress: false
+jobs:
+  scope:
+    if: github.actor == 'Woomou' && github.ref == 'refs/heads/main' && github.repository == '8iops/agent-gitops'
+    environment: 8i-installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check pinned enterprise inventory and verify repository selection
+        env:
+          APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
+          APP_BINDING: ${{ secrets.APP_BINDING }}
+          APPLY_SCOPE: ${{ inputs.apply_scope }}
+        run: python3 -m product.github_apps.fleet_scope
