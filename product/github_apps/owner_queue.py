@@ -222,7 +222,7 @@ def finish(api, agent, issue, fence, receipt):
 def require_trusted_workflow():
     require(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("GITHUB_REPOSITORY") == REPO
             and os.getenv("GITHUB_REF") == "refs/heads/main"
-            and os.getenv("GITHUB_EVENT_NAME") in ("schedule", "workflow_dispatch"))
+            and os.getenv("GITHUB_EVENT_NAME") in ("schedule", "workflow_dispatch", "issues", "issue_comment"))
 
 
 def main():
