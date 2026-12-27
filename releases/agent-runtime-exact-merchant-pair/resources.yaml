@@ -1,0 +1,269 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: merchant-a
+  namespace: ai-operations
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: merchant-browser
+      account: a
+  template:
+    metadata:
+      labels:
+        app: merchant-browser
+        account: a
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 75
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      initContainers:
+      - name: clear-stale-lock
+        image: ghcr.io/steel-dev/steel-browser-api@sha256:21142907c6f9c4eb671defc9c722ee68e2be48a3490a30f12405f181f61ca0f4
+        command:
+        - /bin/sh
+        - -ec
+        - rm -f /profile/SingletonLock /profile/SingletonCookie /profile/SingletonSocket
+        securityContext:
+          allowPrivilegeEscalation: false
+        volumeMounts:
+        - name: profile
+          mountPath: /profile
+      containers:
+      - name: steel
+        image: ghcr.io/steel-dev/steel-browser-api@sha256:21142907c6f9c4eb671defc9c722ee68e2be48a3490a30f12405f181f61ca0f4
+        securityContext:
+          allowPrivilegeEscalation: false
+        env:
+        - name: SKIP_FINGERPRINT_INJECTION
+          value: 'true'
+        - name: LOG_STORAGE_ENABLED
+          value: 'false'
+        - name: DEFAULT_TIMEZONE
+          value: Asia/Shanghai
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: '3'
+            memory: 4Gi
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - sleep
+              - '40'
+        readinessProbe:
+          httpGet:
+            path: /v1/health
+            port: 3000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        volumeMounts:
+        - name: profile
+          mountPath: /app/api/user-data-dir
+        - name: shm
+          mountPath: /dev/shm
+      - name: console
+        image: ghcr.io/re8ch/stagehand-service@sha256:3e7a39dc30d4286e6c9795a04f76bc2c793bd4117b9cf96f83dc8f9a0c6765bb
+        command:
+        - node
+        - /app/merchant/controller.mjs
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 1000
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        env:
+        - name: WORKSPACE
+          value: A
+        - name: LOCAL_PORT
+          value: '18761'
+        - name: OPERATOR_PUBLIC_KEY
+          value: BMLh9YYY5syEDyd0JVWxl/kjmfniuF5EYC6yQi5xTW7SMfMzgvN6vgtJHvldf3cqmKBAjBHt8dl/rAWgnZ++Xrw=
+        - name: OPEN_MERCHANT
+          value: 'yes'
+        - name: STAGEHAND_MODEL
+          value: openai/kimi-k2-5
+        - name: LITELLM_BASE_URL
+          value: http://litellm.llm-gateway.svc.cluster.local:4000/v1
+        - name: LITELLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: cluster-infra-litellm
+              key: LITELLM_API_TOKEN
+        readinessProbe:
+          exec:
+            command:
+            - node
+            - -e
+            - fetch('http://127.0.0.1:8765/').then(r=>process.exit(r.status===403?0:1))
+          timeoutSeconds: 5
+          periodSeconds: 15
+        volumeMounts:
+        - name: ui
+          mountPath: /app/merchant
+          readOnly: true
+      volumes:
+      - name: profile
+        persistentVolumeClaim:
+          claimName: merchant-a
+      - name: shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 1Gi
+      - name: ui
+        configMap:
+          name: merchant-console
+      imagePullSecrets:
+      - name: ghcr-re8ch
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: merchant-b
+  namespace: ai-operations
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: merchant-browser
+      account: b
+  template:
+    metadata:
+      labels:
+        app: merchant-browser
+        account: b
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 75
+      nodeSelector:
+        kubernetes.io/hostname: r640
+      initContainers:
+      - name: clear-stale-lock
+        image: ghcr.io/steel-dev/steel-browser-api@sha256:21142907c6f9c4eb671defc9c722ee68e2be48a3490a30f12405f181f61ca0f4
+        command:
+        - /bin/sh
+        - -ec
+        - rm -f /profile/SingletonLock /profile/SingletonCookie /profile/SingletonSocket
+        securityContext:
+          allowPrivilegeEscalation: false
+        volumeMounts:
+        - name: profile
+          mountPath: /profile
+      containers:
+      - name: steel
+        image: ghcr.io/steel-dev/steel-browser-api@sha256:21142907c6f9c4eb671defc9c722ee68e2be48a3490a30f12405f181f61ca0f4
+        securityContext:
+          allowPrivilegeEscalation: false
+        env:
+        - name: SKIP_FINGERPRINT_INJECTION
+          value: 'true'
+        - name: LOG_STORAGE_ENABLED
+          value: 'false'
+        - name: DEFAULT_TIMEZONE
+          value: Asia/Shanghai
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: '3'
+            memory: 4Gi
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - sleep
+              - '40'
+        readinessProbe:
+          httpGet:
+            path: /v1/health
+            port: 3000
+          periodSeconds: 10
+          timeoutSeconds: 4
+        volumeMounts:
+        - name: profile
+          mountPath: /app/api/user-data-dir
+        - name: shm
+          mountPath: /dev/shm
+      - name: console
+        image: ghcr.io/re8ch/stagehand-service@sha256:3e7a39dc30d4286e6c9795a04f76bc2c793bd4117b9cf96f83dc8f9a0c6765bb
+        command:
+        - node
+        - /app/merchant/controller.mjs
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 1000
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 500m
+            memory: 512Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        env:
+        - name: WORKSPACE
+          value: B
+        - name: LOCAL_PORT
+          value: '18762'
+        - name: OPERATOR_PUBLIC_KEY
+          value: BMLh9YYY5syEDyd0JVWxl/kjmfniuF5EYC6yQi5xTW7SMfMzgvN6vgtJHvldf3cqmKBAjBHt8dl/rAWgnZ++Xrw=
+        - name: OPEN_MERCHANT
+          value: 'yes'
+        - name: STAGEHAND_MODEL
+          value: openai/kimi-k2-5
+        - name: LITELLM_BASE_URL
+          value: http://litellm.llm-gateway.svc.cluster.local:4000/v1
+        - name: LITELLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: cluster-infra-litellm
+              key: LITELLM_API_TOKEN
+        readinessProbe:
+          exec:
+            command:
+            - node
+            - -e
+            - fetch('http://127.0.0.1:8765/').then(r=>process.exit(r.status===403?0:1))
+          timeoutSeconds: 5
+          periodSeconds: 15
+        volumeMounts:
+        - name: ui
+          mountPath: /app/merchant
+          readOnly: true
+      volumes:
+      - name: profile
+        persistentVolumeClaim:
+          claimName: merchant-b
+      - name: shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 1Gi
+      - name: ui
+        configMap:
+          name: merchant-console
+      imagePullSecrets:
+      - name: ghcr-re8ch
