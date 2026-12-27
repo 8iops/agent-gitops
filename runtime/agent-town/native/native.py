@@ -125,6 +125,10 @@ def serve_owner():
     os.umask(0o077)
     with socketserver.UnixStreamServer(str(path), bridge.Handler) as server:
         path.chmod(0o660)
+        if os.getenv("CENTURION_OWNER_EDITS") == "1":
+            import owner_worker
+            threading.Thread(target=owner_worker.run, args=(bridge.LOCK, lambda: bridge.inference_window(Path("/owner"))),
+                             daemon=True, name="owner-edits").start()
         server.serve_forever()
 
 

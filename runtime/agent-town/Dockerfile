@@ -31,6 +31,7 @@ COPY product/github_apps/centurion.py product/github_apps/hosted.py product/gith
 COPY runtime/agent-town/8i-github /usr/bin/8i-github
 COPY runtime/agent-town/history.py /app/history.py
 COPY runtime/agent-town/bridge.py /app/bridge.py
+COPY runtime/agent-town/owner_edits.py runtime/agent-town/owner_worker.py /app/
 COPY runtime/agent-town/native/native.py runtime/agent-town/native/verify.py /app/
 COPY runtime/agent-town/event_pump.py /app/event_pump.py
 COPY runtime/agent-town/guest_launcher.py /app/guest_launcher.py
