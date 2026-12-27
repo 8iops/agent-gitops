@@ -26,8 +26,9 @@ jobs:
           unshare -Urnpf true
           id
           ls -ldn /home/browser /home/browser/.config /home/browser/run /app/api/user-data-dir /tmp
-          export XDG_CONFIG_HOME=/home/browser/.config XDG_CACHE_HOME=/home/browser/run/cache
-          mkdir -p "$XDG_CONFIG_HOME/chromium/Crash Reports" "$XDG_CACHE_HOME"
+          export XDG_CONFIG_HOME=/home/browser/run/config XDG_CACHE_HOME=/home/browser/run/cache
+          mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          cp -r /home/browser/.config/fcitx5 "$XDG_CONFIG_HOME/"
           sed "s/stderr=subprocess.DEVNULL/stderr=None/g" /usr/local/bin/desktop >/tmp/probe
           python3 /tmp/probe &
           browser=$!
