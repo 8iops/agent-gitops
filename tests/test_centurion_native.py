@@ -136,6 +136,13 @@ def test_tenant_only_native_has_no_guest_tools(monkeypatch):
         native.bridge.AppServer()
 
 
+def test_work_reply_bounds_multibyte_error():
+    bridge = native.bridge
+    result = bridge.work_reply("summary", "", "错误" * 20000)
+    assert "补丁被拒绝" in result
+    assert len(result.encode()) <= bridge.WORK_REPLY_BYTES
+
+
 def test_native_git_uses_node_local_global_route():
     endpoint = "http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891"
     for args in (dict(bindings={}, acceptance=True), dict(bindings={A: binding(), B: binding()})):
@@ -475,10 +482,3 @@ def test_released_image_digest_matches_the_image():
             for item in container.get("env", []):
                 if item["name"] == "CENTURION_IMAGE_DIGEST":
                     assert container["image"].endswith("@" + item["value"])
-
-
-def test_work_reply_bounds_multibyte_error():
-    bridge = native.bridge
-    result = bridge.work_reply("summary", "", "错误" * 20000)
-    assert "补丁被拒绝" in result
-    assert len(result.encode()) <= bridge.WORK_REPLY_BYTES
