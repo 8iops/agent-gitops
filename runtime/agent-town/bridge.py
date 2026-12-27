@@ -414,7 +414,8 @@ def work_reply(reply, patch, error):
         if len(full.encode()) <= WORK_REPLY_BYTES and '\0' not in patch and not re.search(SECRET_REPLY, patch):
             return full
         note += '（内容较长或含敏感字样，未附在回复里）'
-    room = WORK_REPLY_BYTES - len(note.encode()) - 2
+    note = note.encode()[:max(0, WORK_REPLY_BYTES - 2)].decode(errors='ignore')
+    room = max(0, WORK_REPLY_BYTES - len(note.encode()) - 2)
     return reply.encode()[:room].decode(errors='ignore') + '\n\n' + note
 
 

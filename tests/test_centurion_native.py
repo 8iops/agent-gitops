@@ -475,3 +475,10 @@ def test_released_image_digest_matches_the_image():
             for item in container.get("env", []):
                 if item["name"] == "CENTURION_IMAGE_DIGEST":
                     assert container["image"].endswith("@" + item["value"])
+
+
+def test_work_reply_bounds_multibyte_error():
+    bridge = native.bridge
+    result = bridge.work_reply("summary", "", "错误" * 20000)
+    assert "补丁被拒绝" in result
+    assert len(result.encode()) <= bridge.WORK_REPLY_BYTES
