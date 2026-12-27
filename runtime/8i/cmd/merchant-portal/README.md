@@ -28,5 +28,11 @@ Only the web session can take control, access frames, type, click and resume.
 Logout, browser closure and session expiry do not give control back to the
 agent. A new session can reclaim an abandoned workspace after logout or expiry.
 Agent calls require a bearer and can only list workspaces, observe their
-page category, return to the launcher or select a predefined destination.
+page category, open the platform homepage or select a predefined destination.
 No browser storage, screenshots or page content enter MCP responses.
+
+The image bundles noVNC locally via npm ci --ignore-scripts and npm run build.
+Pillars must preserve HTTP/1.1 WebSocket upgrades and the binary subprotocol
+on GET /operator/desktop?workspace=PLATFORM:ACCOUNT. The controller must
+reject upgrades unless paused, close the desktop before resuming the agent
+and expose only binary RFB to the portal over the existing mTLS connection.

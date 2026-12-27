@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild portal.js --bundle --minify --format=esm --outfile=dist/portal.js && node notices.mjs"
+  },
+  "dependencies": {
+    "@novnc/novnc": "1.7.0",
+    "esbuild": "0.28.2"
+  }
+}

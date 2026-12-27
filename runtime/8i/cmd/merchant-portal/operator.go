@@ -31,6 +31,13 @@ func (p *portal) operator(w http.ResponseWriter, r *http.Request) {
 	}
 	p.mu.Unlock()
 	if action == "logout" {
+		for _, target := range p.targets {
+			target.mu.Lock()
+			if target.owner == id && target.stream != nil {
+				target.stream()
+			}
+			target.mu.Unlock()
+		}
 		http.SetCookie(w, cookie(sessionCookie, "", -1))
 		w.WriteHeader(204)
 		return

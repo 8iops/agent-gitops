@@ -32,7 +32,7 @@ func (p *portal) agent() http.Handler {
 	for action, description := range map[string]string{
 		"observe": "Read the page category and loading state. No page content.",
 		"open":    "Open a fixed workspace destination. Orders, store and share are only available on Wed2C.",
-		"home":    "Return to the workspace launcher.",
+		"home":    "Open the selected platform homepage.",
 	} {
 		properties := map[string]any{"workspace": map[string]any{"type": "string", "enum": p.labels}}
 		if action == "open" {
