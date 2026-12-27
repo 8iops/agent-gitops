@@ -48,8 +48,8 @@ def test_distinct_turns_and_unmodified_snapshot(invoke, monkeypatch):
     assert multi.review(task, sources, solution) == dict(approved=True, notes='Boundary covered', tokens=34)
     solve, review = [json.loads(c.args[0]) for c in invoke.call_args_list]
     assert solve['data'] == dict(task=task, sources=sources)
-    assert review['data'] == dict(task=task, sources=sources, changes=changes)
-    assert 'Solver only text' not in json.dumps(review)
+    assert review['data'] == dict(task=task, sources=sources, plan=['Solver only text'], changes=changes)
+    assert 'Solver only text' in json.dumps(review)
     assert 'regression test' in solve['task'] and 'regression test' in review['task']
 
 

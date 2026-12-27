@@ -22,6 +22,7 @@ def prepare(result, agent, revision):
     q.require(order['agent'] == agent and order['revision'] == revision)
     q.require(all(order[k] == verdict[k] for k in ('issue', 'agent', 'fence')))
     peer.validate_review(order, solution, verdict)
+    peer.distinct(order, solution)
     paths = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
     paths = peer.context(q.SCOPE, paths, order['task'])
     q.require(all(Path(p).is_file() and not Path(p).is_symlink() for p in paths))
@@ -44,6 +45,10 @@ def coordinate(api):
     q.require(q.SCOPE != q.REPO and not Path('result.json').exists())
     state = queue.pending(api)
     if not state:
+        from .peer_revision import revise
+        if revise(api):
+            print('One corrective attempt dispatched')
+            return
         agent = q.AGENTS[int(os.environ['GITHUB_RUN_NUMBER']) % 2]
         from .owner_history import examples
         state = queue.dispatch(api, agent, history=examples)
@@ -57,6 +62,11 @@ def coordinate(api):
         return
     result = dict(order=order, solution=solution, verdict=verdict)
     q.require(consume(api, state, result))
+    if verdict['review']['approved'] is False and state.get('round', 1) == 1:
+        from .peer_revision import revise
+        q.require(revise(api))
+        print('Peer requested changes, one corrective attempt dispatched')
+        return
     q.require(verdict['review']['approved'] is True)
     job, patch = prepare(result, state['agent'], os.environ['GITHUB_SHA'])
     with Path('result.json').open('x') as stream:

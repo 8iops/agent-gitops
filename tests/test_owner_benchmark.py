@@ -228,3 +228,84 @@ def test_multi_unordered_receipts_cannot_create_negative_duration():
     row = multi_snapshot(records)
     assert "receipt_out_of_order" in row["alerts"]
     assert "seconds_to_review" not in row
+
+
+PREVIOUS = "7"*40
+
+
+def second_attempt(approved=True):
+    first = multi_records(approved=False)
+    current = multi_records(approved=approved)
+    first.claim.update(state="unconfirmed", round=1)
+    for field in ("receipt", "consumed", "run"):
+        del first.claim[field]
+    current.claim.update(round=2, previous=PREVIOUS, fence="8"*32, expires=T+380)
+    for event in current.events:
+        when = b.stamp(b.epoch(event["created_at"]) + 80)
+        event.update(id=event["id"]+10, created_at=when, updated_at=when,
+                     body=event["body"].replace("a"*32, "8"*32))
+    current.events = first.events + current.events
+    current.prs[0]["created_at"] = b.stamp(T+210)
+
+    def get(route, **params):
+        if route == "/git/commits/" + PREVIOUS:
+            return dict(sha=PREVIOUS, message=b.PREFIX + json.dumps(first.claim))
+        return current(route, **params)
+    return first, current, get
+
+
+def test_second_attempt_resolves_first_rejection_and_sums_cost():
+    first, _, get = second_attempt()
+    del first.claim["round"]  # Existing first-round claims predate the new field.
+    report = b.snapshot(get, REPO, T, T+220)
+    assert not report["alerts"]
+    row, = report["tasks"]
+    prior = row["previous_attempt"]
+    assert row["round"] == 2 and prior["round"] == 1
+    assert prior["claim_commit"] == PREVIOUS and prior["outcome"] == "review_rejected"
+    assert prior["events"][-1]["approved"] is False and row["events"][-1]["approved"] is True
+    assert prior["seconds_to_verdict"] == 70 and row["seconds_to_retry"] == 80
+    assert row["seconds_to_pr"] == 210 and row["attempt_seconds_to_pr"] == 130
+    assert row["tokens"] == 302 and row["attempt_tokens"] == prior["tokens"] == 151
+    assert SECRET not in json.dumps(report) and "8"*32 not in json.dumps(report)
+
+
+def test_second_rejection_still_alerts():
+    _, current, get = second_attempt(approved=False)
+    current.claim["state"] = "unconfirmed"
+    current.prs.clear()
+    report = b.snapshot(get, REPO, T, T+220)
+    assert report["alerts"] == [dict(issue=17, reason="review_rejected")]
+
+
+@pytest.mark.parametrize("unsafe", [
+    {"issue": 18}, {"agent": "solaris"}, {"fence": "8"*32}, {"round": 2},
+    {"previous": PREVIOUS}, {"multi": False}, {"expires": T+550},
+])
+def test_invalid_prior_claim_cannot_be_linked(unsafe):
+    first, _, get = second_attempt()
+    first.claim.update(unsafe)
+    with pytest.raises(ValueError, match="inconsistent"):
+        b.snapshot(get, REPO, T, T+220)
+
+
+def test_missing_prior_review_surfaces_evidence_gap():
+    _, current, get = second_attempt()
+    del current.events[2]
+    assert b.snapshot(get, REPO, T, T+220)["alerts"] == [
+        dict(issue=17, reason="invalid_previous_attempt")]
+
+
+@pytest.mark.parametrize("notes, expected", [(SECRET, []), ("different", ["feedback_mismatch"])])
+def test_only_prior_solution_and_review_notes_may_be_replayed(notes, expected):
+    _, current, get = second_attempt()
+    solution = json.loads(current.events[1]["body"].split("\n", 1)[1])["solution"]
+    feedback = dict(solution=solution, notes=notes)
+    current.claim["feedback_sha256"] = b.digest(json.dumps(feedback, sort_keys=True))
+    order = current.events[3]
+    marker, payload = order["body"].split("\n", 1)
+    order["body"] = marker + "\n" + json.dumps(dict(json.loads(payload), feedback=feedback))
+    report = b.snapshot(get, REPO, T, T+220)
+    assert SECRET not in json.dumps(report)
+    assert report["tasks"][0]["alerts"] == expected
+    assert report["tasks"][0]["events"][0]["feedback_sha256"] == current.claim["feedback_sha256"]
