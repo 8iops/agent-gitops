@@ -1,4 +1,4 @@
-"""Check the dependency-only payload before publishing a merchant runtime."""
+"""Check the dependency and desktop payload before publishing a merchant runtime."""
 import json
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -20,11 +20,13 @@ for key, item in packages.items():
         raise ValueError("only integrity-pinned public npm archives are permitted")
 
 if (root / ".dockerignore").read_text().splitlines() != [
-    "*", "!Dockerfile", "!package.json", "!package-lock.json"
+    "*", "!Dockerfile", "!package.json", "!package-lock.json",
+    "!desktop.mjs", "!bridge.mjs"
 ]:
     raise ValueError("unexpected build context")
 copies = [line for line in (root / "Dockerfile").read_text().splitlines()
           if line.upper().startswith(("COPY ", "ADD "))]
 if copies != ["COPY package.json package-lock.json ./",
-              "COPY --from=dependencies /app/node_modules ./node_modules"]:
-    raise ValueError("only dependencies may enter the runtime image")
+              "COPY --from=dependencies /app/node_modules ./node_modules",
+              "COPY desktop.mjs bridge.mjs ./"]:
+    raise ValueError("unexpected runtime image inputs")

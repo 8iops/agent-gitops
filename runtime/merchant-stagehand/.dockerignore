@@ -2,6 +2,5 @@
 !Dockerfile
 !package.json
 !package-lock.json
-
 !desktop.mjs
 !bridge.mjs
