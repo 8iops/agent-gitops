@@ -2,6 +2,7 @@ import https from 'node:https';
 import {readFileSync} from 'node:fs';
 import {Stagehand} from '@browserbasehq/stagehand';
 import {profile,gate} from './merchant/profile.mjs';
+import {observe} from './health.mjs';
 import {bridge} from './bridge.mjs';
 
 const {platform,workspace,address,classify}=profile(process.env.PLATFORM,process.env.ACCOUNT);
@@ -25,8 +26,7 @@ const gated=gate();
 async function task(action,q){
   const page=agent.context.activePage();
   if(action==='observe'){
-    const {href,ready}=await page.evaluate(()=>({href:location.href,ready:document.readyState}));
-    return {platform,workspace,page:classify(href),ready};
+    return {platform,workspace,...await observe(page,classify)};
   }
   const url=address(action==='home'?'home':q.page);
   const result=await page.sendCDP('Page.navigate',{url});
