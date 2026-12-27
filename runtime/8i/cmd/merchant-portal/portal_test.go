@@ -61,16 +61,67 @@ func fixture(t *testing.T, rt route) *portal {
 	}
 	return p
 }
+
+const signIn = "https://auth.re8ch.com/?authorization_id=abc-123_DEF"
+
+func TestRejectAuthorizationRedirect(t *testing.T) {
+	for _, tc := range []struct {
+		status    int
+		locations []string
+	}{
+		{0, nil}, {200, []string{signIn}}, {301, []string{signIn}}, {307, []string{signIn}},
+		{302, nil}, {302, []string{signIn, signIn}},
+		{302, []string{"https://auth.re8ch.com.evil.example/?authorization_id=abc"}},
+		{302, []string{"https://evil@auth.re8ch.com/?authorization_id=abc"}},
+		{302, []string{"http://auth.re8ch.com/?authorization_id=abc"}},
+		{302, []string{"/?authorization_id=abc"}},
+		{302, []string{"https://auth.re8ch.com/?authorization_id="}},
+		{302, []string{signIn + "#fragment"}}, {302, []string{signIn + "&next=elsewhere"}},
+		{302, []string{signIn + "%26next=elsewhere"}},
+	} {
+		p := fixture(t, nil)
+		calls := 0
+		p.identity.Transport = route(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if calls > 1 || tc.status == 0 {
+				return nil, errors.New("private query")
+			}
+			w := httptest.NewRecorder()
+			w.Header()["Location"] = tc.locations
+			w.WriteHeader(tc.status)
+			w.WriteString("private body")
+			return w.Result(), nil
+		})
+		w := httptest.NewRecorder()
+		p.handler().ServeHTTP(w, httptest.NewRequest("GET", origin+"/login/start", nil))
+		if calls != 1 || w.Code != 502 || len(w.Result().Cookies()) != 0 || w.Header().Get("Location") != "" || w.Body.Len() != 0 {
+			t.Fatalf("unsafe response for %+v", tc)
+		}
+	}
+}
+
 func TestPKCE(t *testing.T) {
 	p := fixture(t, nil)
 	h := p.handler()
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", origin+"/login/start", nil)
 	r.Host = "other.invalid"
+	r.Header.Set("Authorization", "Bearer private")
+	r.Header.Set("Cookie", "private=secret")
+	var q url.Values
+	p.identity.Transport = route(func(req *http.Request) (*http.Response, error) {
+		if req.Method != "GET" || strings.Split(req.URL.String(), "?")[0] != issuer+"/oauth/authorize" || req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" {
+			t.Fatal("invalid authorization request")
+		}
+		q = req.URL.Query()
+		resp := httptest.NewRecorder()
+		resp.Header().Set("Location", signIn)
+		resp.Header().Set("Set-Cookie", "upstream=hidden")
+		resp.WriteHeader(302)
+		return resp.Result(), nil
+	})
 	h.ServeHTTP(w, r)
-	redirect, _ := url.Parse(w.Header().Get("Location"))
-	q := redirect.Query()
-	if redirect.String()[:len(issuer)] != issuer || q.Get("redirect_uri") != origin+loginRedirect || q.Get("code_challenge_method") != "S256" {
+	if w.Code != 302 || w.Header().Get("Location") != signIn || len(w.Result().Cookies()) != 1 || w.Body.Len() != 0 || q.Get("redirect_uri") != origin+loginRedirect || q.Get("code_challenge_method") != "S256" {
 		t.Fatal("wrong redirect")
 	}
 	proof := w.Result().Cookies()[0]
