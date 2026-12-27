@@ -17,3 +17,12 @@ if order["path"] == "runtime/agent-town/bridge.py" and order["first"] == 67:
     assert check({'status_code': 402})
     assert check({'message': 'HTTP status 402 Payment Required'})
     assert check({'code': 'budget_exceeded'})
+if order["path"] == "runtime/agent-town/bridge.py" and order["first"] == 62:
+    import runpy
+    from unittest.mock import patch
+    check = runpy.run_path('runtime/agent-town/bridge.py')['pause_until']
+    with patch("time.time", return_value=1000):
+        assert check({"resetsInSeconds": 120}) == 1120
+        assert check('{ "resets_in_seconds":   120 }') == 1120
+        assert check({"resets_after_seconds": 20}) == 1020
+        assert check({}) == 4600
