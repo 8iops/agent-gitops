@@ -5,6 +5,28 @@ concurrency:
   group: merchant-browser-release-${{ github.sha }}
   cancel-in-progress: false
 jobs:
+  inspect-browser:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      packages: read
+    steps:
+    - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    - name: Diagnose offline Chromium with an empty test profile
+      run: |
+        docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+          --shm-size 512m --security-opt seccomp=unconfined --entrypoint /bin/sh \
+          ghcr.io/8iops/merchant-browser@sha256:7e99b38f702c4349aa2c03ec06fa43dac8397bb0555ba249a380d21dab042819 -ec '
+          chromium --version
+          unshare -Urnpf true
+          sed "s/stderr=subprocess.DEVNULL/stderr=None/g" /usr/local/bin/desktop >/tmp/probe
+          timeout 12 python3 /tmp/probe
+          '
   release:
     if: github.ref == 'refs/heads/main'
     # This isolated runner must support unprivileged Chromium user namespaces.
@@ -70,3 +92,6 @@ jobs:
         if-no-files-found: error
 'on':
   workflow_dispatch: null
+  pull_request:
+    paths:
+      - .github/workflows/merchant-browser-release.yml
