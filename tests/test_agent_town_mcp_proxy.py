@@ -1003,3 +1003,23 @@ def test_owner_socket_uses_private_transport(tmp_path, monkeypatch, mode):
             assert not worker.is_alive()
     with pytest.raises(proxy.BoundaryError):
         proxy.owner_request(dict(event, task_ref="centurion-inbox"))
+
+
+@pytest.mark.parametrize('method,code,count', [
+    ('initialize',401,2), ('tools/list',401,2), ('tools/call',401,1), ('tools/list',403,1)])
+def test_userhub_refresh_once(monkeypatch, method, code, count):
+    from unittest.mock import Mock
+    for key, value in [('NATIVE','1'), ('TOOL_SERVICE','product'), ('LOGIN_SOURCE','userhub')]:
+        monkeypatch.setenv('CENTURION_'+key, value)
+    monkeypatch.setattr(proxy, '_password_lease', ('agent',USER,0,'old'))
+    monkeypatch.setattr(proxy, '_password_refresh_after', 0)
+    monkeypatch.setattr(proxy, 'sealed_session', Mock(side_effect=[('old','','re8ch'), ('fresh','','re8ch')]))
+    instance = proxy.Proxy()
+    instance.transport.open = Mock(side_effect=urllib.error.HTTPError('local',code,'',{},None))
+    data = json.dumps(dict(jsonrpc='2.0', id=1, method=method, params=dict(name='oas_example'))).encode()
+    with pytest.raises(urllib.error.HTTPError):
+        instance.request('POST',data,{},'catalog')
+    assert instance.transport.open.call_count == count
+    assert (proxy._password_lease is None) == (code == 401)
+    if count == 2:
+        assert instance.transport.open.call_args.args[0].get_header('Authorization') == 'Bearer fresh'

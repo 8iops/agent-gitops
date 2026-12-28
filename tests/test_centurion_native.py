@@ -542,3 +542,18 @@ def test_owner_interrupted_turn_is_not_reported_as_done(subscribed):
     with pytest.raises(RuntimeError, match="awaiting reconciliation"):
         bridge.run_event(subscribed["event"])
     assert server.receive.call_count == 1
+
+
+def test_product_reload_between_turns(monkeypatch):
+    from unittest.mock import Mock
+    bridge = native.bridge
+    server = Mock(next_discovery=0)
+    monkeypatch.setenv('CENTURION_NATIVE', '1')
+    monkeypatch.setenv('CENTURION_TOOL_ORGANIZATION', 're8ch')
+    monkeypatch.setenv('CENTURION_TOOL_SERVICE', 'tenant')
+    bridge.AppServer.refresh_tools(server)
+    server.request.assert_not_called()
+    monkeypatch.setenv('CENTURION_TOOL_SERVICE', 'product')
+    bridge.AppServer.refresh_tools(server)
+    bridge.AppServer.refresh_tools(server)
+    server.request.assert_called_once_with('config/mcpServer/reload', {})
