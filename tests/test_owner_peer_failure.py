@@ -116,3 +116,25 @@ def test_success_retains_empty_fence(fixture, tmp_path, capsys):
     marker, = tmp_path.iterdir()
     assert not marker.read_bytes()
     assert 'owner-peer 8i-solution-v1' in capsys.readouterr().out
+
+
+def test_correction_keeps_original_reproduction_scope(fixture, tmp_path, monkeypatch):
+    report = 'Collector accepts --collected-at not-a-date. Reject it in CLI and direct collect() calls.'
+    feedback = dict(solution=dict(SOLUTION, changes=SOLUTION['changes'][:1]),
+                    notes='Preserve valid timezone offsets.')
+    order = dict(ORDER, task=report, feedback=feedback)
+    peer.live.return_value = order, None
+    peer.process(fixture, ISSUE, 'zenith', lambda: None, tmp_path)
+    correction = peer.model.solve.call_args.args[0]
+    assert 'Prove the query requests' not in correction
+    assert 'GraphQL' not in correction
+    assert json.loads(correction.splitlines()[-1]) == feedback
+
+    peer.live.return_value = order, SOLUTION
+    monkeypatch.setattr(peer.model, 'review', Mock(return_value=dict(tokens=1, approved=False,
+                                                                    notes='Needs CLI coverage')))
+    peer.process(fixture, ISSUE, 'solaris', lambda: None, tmp_path)
+    for task in (correction, peer.model.review.call_args.args[0]):
+        assert report in task
+        assert 'original reproduction entry point' in task
+        assert 'unrelated assertions' in task
