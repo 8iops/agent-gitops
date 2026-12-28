@@ -7,9 +7,16 @@ AGENT_BOTS = {
     'redshift': 368608369, 'solaris': 368899376, 'supernova': 368899378,
     'zenith': 368899384,
 }
-# Only these two agents currently receive owner orders.
-WORKERS = ('zenith', 'solaris')
-APP_IDS = {'zenith': 6208614, 'solaris': 6208612}
+APP_IDS = {'zenith': 6208614, 'solaris': 6208612, 'aurora': 6208601, 'eclipse': 6208605}
+WORKERS = tuple(APP_IDS)
+REFS = tuple('centurion-' + name for name in WORKERS)
+
+
+def peer_for(agent):
+    # During rolling updates only members of the same deployed cohort can verify one another.
+    return WORKERS[WORKERS.index(agent) ^ 1]
+
+
 ACTIONS = ('github-actions[bot]', 41898282)
 
 

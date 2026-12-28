@@ -18,7 +18,7 @@ import tempfile
 
 from .installer import github_api
 
-from .owner_queue import REPO, SCOPE, PROJECT
+from .owner_queue import REPO, SCOPE, PROJECT, AGENTS
 ROOT = '/repos/' + REPO
 REPO_ID = 1435935941 if SCOPE == REPO else int(SCOPE.split('-')[-1])
 BOT = 'github-actions[bot]'
@@ -50,7 +50,7 @@ class Job:
 
     def __post_init__(self):
         check(type(self.issue) is int and 0 < self.issue < 2**31, 'invalid issue')
-        check(self.agent in ('zenith', 'solaris'), 'unknown worker')
+        check(self.agent in AGENTS, 'unknown worker')
         check(re.fullmatch('[0-9a-f]{40}', self.base), 'invalid base')
         check(re.fullmatch('[0-9a-f]{64}', self.sha256), 'invalid digest')
 

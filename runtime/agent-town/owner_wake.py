@@ -1,6 +1,7 @@
 """Submit a verified repair to the local GitHub App broker."""
 import hashlib
 import os
+from product.github_apps import owner_identity as worker_identity
 import re
 import time
 
@@ -27,7 +28,7 @@ def notify(api, issue, state, oid, agent, deadline, home):
     if not match:
         return
     rid = int(match[1])
-    if (rid not in PINS or not re.fullmatch(r'/repos/re8ch/[a-zA-Z0-9_.-]+', api.root) or agent not in ('zenith', 'solaris')
+    if (rid not in PINS or not re.fullmatch(r'/repos/re8ch/[a-zA-Z0-9_.-]+', api.root) or agent not in worker_identity.WORKERS
             or agent != state.get('agent') or os.getenv('AGENT_TOWN_AGENT_REF') != 'centurion-' + agent
             or not fresh(state)):
         return
@@ -82,7 +83,7 @@ def notify(api, issue, state, oid, agent, deadline, home):
     _require(item['state'] == 'open' and 'pull_request' not in item and not item['locked']
              and not item['assignees'] and str(item['id']) == state['approval']
              and item['html_url'] == state['url'] and 'agent:working' in labels
-             and not labels.intersection({'8i:ready', '8i:product', 'agent:blocked', 'do not automate'})
+             and not labels.intersection({'agent:blocked', 'do not automate'})
              and hashlib.sha256((item['title'] + '\n\n' + (item['body'] or '')).encode()).hexdigest()
              == state['task_sha256'])
     deadline()

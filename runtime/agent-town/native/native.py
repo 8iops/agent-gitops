@@ -3,6 +3,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+from product.github_apps import owner_identity as worker_identity
 from pathlib import Path
 import threading
 import time
@@ -108,7 +109,7 @@ def serve_owner():
     import socketserver
     import stat
     if (os.getenv("CENTURION_MODEL_SOURCE") != "chatgpt-account"
-            or os.getenv("AGENT_TOWN_AGENT_REF") not in ("centurion-zenith", "centurion-solaris")
+            or os.getenv("AGENT_TOWN_AGENT_REF") not in worker_identity.REFS
             or os.getenv("CENTURION_NATIVE") != "1" or bridge.use_agy()
             or os.getenv("CENTURION_TOOL_ORGANIZATION")
             or os.getenv("AGENT_TOWN_RE8CH_MCP_URL")

@@ -29,7 +29,8 @@ if os.getenv('OWNER_PRODUCT') == '1':
         raise ValueError('unknown product')
     PROJECT = '8i:product'
 ROOT = "/repos/" + REPO
-AGENTS = ("zenith", "solaris")
+from .owner_identity import WORKERS
+AGENTS = WORKERS
 READY = "8i:ready"
 LEASE_SECONDS = 300
 PREFIX = "8i owner queue v1\n"

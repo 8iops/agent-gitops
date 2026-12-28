@@ -8,6 +8,7 @@ import datetime as dt
 import json
 import math
 import os
+from product.github_apps import owner_identity as worker_identity
 from pathlib import Path
 import subprocess
 import tempfile
@@ -77,7 +78,7 @@ class Lease:
         self.ref = os.environ["AGENT_TOWN_AGENT_REF"]
         self.cutoff = timestamp(os.environ["AGENT_TOWN_COLLEAGUE_EXPIRES_AT"])
         self.ceiling = timestamp(os.environ["CENTURION_OWNER_RENEW_UNTIL"])
-        require(self.ref in ("centurion-zenith", "centurion-solaris")
+        require(self.ref in worker_identity.REFS
                 and os.getenv("CENTURION_NATIVE") == "1"
                 and os.getenv("CENTURION_OWNER_EDITS") == "1"
                 and os.getenv("CODEX_HOME") == "/owner"

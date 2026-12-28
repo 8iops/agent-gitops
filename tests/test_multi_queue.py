@@ -648,3 +648,14 @@ def test_discovery_reads_unmentioned_messages_and_does_not_rebill(monkeypatch, t
     messages[0]["body"] = "Changed my mind"
     w.discover(api, "zenith", Lock(), lambda: None, tmp_path)
     assert turn.call_count == 2
+
+
+@pytest.mark.parametrize("name", ["aurora", "eclipse", "zenith", "solaris"])
+def test_distinct_named_app_workers(name):
+    from product.github_apps import owner_identity as identity
+    catalog = json.loads(Path('product/github_apps/catalog.json').read_text())['apps']
+    login, uid = identity.account(name)
+    assert identity.APP_IDS[name] == catalog[name+'-of-8i']['id']
+    assert identity.peer_for(name) != name and identity.peer_for(identity.peer_for(name)) == name
+    assert identity.worker(dict(login=login, id=uid, type="Bot"), name)
+    assert not identity.worker(dict(login=login, id=uid, type="Bot"), identity.peer_for(name))

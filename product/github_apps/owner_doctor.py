@@ -9,7 +9,8 @@ import json
 import re
 import time
 
-AGENTS = {"zenith", "solaris"}
+from .owner_identity import WORKERS
+AGENTS = set(WORKERS)
 
 
 def _digest(value):

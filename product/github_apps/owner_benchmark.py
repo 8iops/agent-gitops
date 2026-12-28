@@ -19,7 +19,7 @@ import owner_identity as identity
 
 WINDOW = 7 * 86400
 PENDING = 1800
-AGENTS = ("zenith", "solaris")
+AGENTS = identity.WORKERS
 WORKFLOW = ".github/workflows/owner-benchmark.yml"
 PREFIX = "8i owner queue v1\n"
 

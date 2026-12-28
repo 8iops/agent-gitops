@@ -86,7 +86,8 @@ def transfer(api):
     if (any(old.get(k) != v for k, v in fields.items() if k != "revision")
             or not allowed_base(api, old["revision"], fields["revision"])):
         return None
-    agent, = (a for a in q.AGENTS if a != old["agent"])
+    from .owner_identity import peer_for
+    agent = peer_for(old["agent"])
     saved = dict(fields, state="unconfirmed", agent=agent, previous=old["oid"],
                  failover="solver_timeout", fence=secrets.token_hex(16),
                  expires=now + q.LEASE_SECONDS)
