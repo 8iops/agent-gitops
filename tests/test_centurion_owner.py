@@ -40,7 +40,14 @@ def test_isolated_production_credentials():
         assert len({c["image"] for c in pod["containers"] + pod["initContainers"]}) == 1
         assert pod["volumes"][0]["secret"]["items"] == [{"key": "model.json", "path": "model.json"}]
         assert all("valueFrom" not in e for c in (app, relay) for e in c["env"])
-        enabled = item["metadata"]["name"] in {"centurion-zenith", "centurion-solaris"}
+        from product.github_apps.owner_identity import REFS
+        enabled = any(e["name"] == "CENTURION_OWNER_WORK" and e.get("value") == "chatgpt-account"
+                      for e in tools["env"])
+        if enabled:
+            assert item["metadata"]["name"] in REFS
+            assert workers and next(e["value"] for e in workers[0]["env"] if e["name"] == "AGENT_TOWN_AGENT_REF") == item["metadata"]["name"]
+        if item["metadata"]["name"] in {"centurion-zenith", "centurion-solaris"}:
+            assert enabled
         zenith = item["metadata"]["name"] == "centurion-zenith"
         assert len(workers) == int(enabled) + int(zenith)
         masks = [dict(name="owner-mask", mountPath="/state/owner-codex", readOnly=True)]
