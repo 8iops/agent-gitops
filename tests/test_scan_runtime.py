@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+from threading import Lock
 import unittest
 from unittest.mock import patch
 
@@ -150,7 +151,12 @@ class TestScan(unittest.TestCase):
 
     def test_fleet_scale(self):
         names = [f'org{n%25}/repo-{n}' for n in range(212)]
+        # Mock.call_count is a read-modify-write shared by both fetch workers.
+        calls = []
+        lock = Lock()
         def broker(*args, payload=None):
+            with lock:
+                calls.append((args[0], payload['variables']['i'] if payload else None))
             if args == ('list',):
                 return [row for name in names for row in listing(name)]
             slug = args[0]
@@ -162,13 +168,18 @@ class TestScan(unittest.TestCase):
             page_items = page(*(issue(i+1) for i in range(start,min(start+50,total))),
                               total=total, cursor=str(start+50) if start+50<total else None)
             return data(page_items, page(discussion(1)),slug=slug,rid=idx+1)
-        with patch.object(s,'call',side_effect=broker) as mock:
+        expected = [('list', None)] + [(name, None) for name in names]
+        expected.extend((name, '50') for name in names[:5])
+        expected.extend([(names[0], '100'), (names[0], '150')])
+        with patch.object(s, 'call', new=broker):
             first = s.reconcile({},DAY,212)
             self.assertTrue(s.summary(first)['complete'])
-            self.assertEqual(mock.call_count, 220)
+            self.assertEqual(len(calls), 220)
+            self.assertCountEqual(calls, expected)
             self.assertEqual(s.summary(first)['stats']['items'],1410)
             self.assertEqual(s.reconcile(first,DAY,212),first)
-            self.assertEqual(mock.call_count, 221)
+            self.assertEqual(len(calls), 221)
+            self.assertEqual(calls[-1], ('list', None))
 
     def test_broker_only(self):
         with patch.dict(s.os.environ, {'GH_TOKEN':'fixture','OTHER':'fixture'}), patch.object(
