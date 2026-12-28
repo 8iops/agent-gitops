@@ -1,0 +1,74 @@
+name: 8i control repository access
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      apply_scope:
+        type: boolean
+        description: Bind Zenith and Solaris only to 8iops/agent-gitops
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: eighti-hosted-apps
+  cancel-in-progress: false
+jobs:
+  scope:
+    if: github.actor == 'Woomou' && github.ref == 'refs/heads/main' && github.repository == '8iops/agent-gitops'
+    environment: 8i-installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reconcile approved control selection
+        env:
+          APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
+          APP_BINDING: ${{ secrets.APP_BINDING }}
+          APPLY_SCOPE: ${{ github.event_name == 'schedule' || inputs.apply_scope }}
+        run: python3 -c 'from product.github_apps import fleet_scope, control_scope; fleet_scope.main(control_scope.reconcile)'
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error
+  poll:
+    needs: scope
+    if: github.event_name == 'schedule' || inputs.apply_scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: [zenith, solaris]
+    environment: 8i-${{ matrix.agent }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify the worker broker can poll open control claims
+        env:
+          APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
+          AGENT: ${{ matrix.agent }}
+        run: python3 -c 'import os; from product.github_apps.control_scope import probe; probe(os.environ["AGENT"])'
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error
