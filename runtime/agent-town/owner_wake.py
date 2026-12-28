@@ -7,10 +7,13 @@ import time
 from owner_edits import _require
 import owner_worker as worker
 
-RID = 1427102412
 FLOW = '.github/workflows/owner-dispatch.yml'
 # This workflow checks github.ref_protected before signing the handoff.
-PIN = '8a45e652bd68d0939469a8ba67730916eefc2f6f'
+PINS = {
+    1427102412: '8a45e652bd68d0939469a8ba67730916eefc2f6f',
+    1386797500: 'a31cd23e41f06e638ad7ce1054776b9bf031bd62',
+    1461281689: '5c3e6aea12dc2235fc6578d8e0e584d40d93cd2d',
+}
 DEST = '/repos/re8ch/service-backend/issues/6019'
 MESSAGE = '8i-delivery-wake-v1'
 
@@ -20,7 +23,11 @@ def fresh(state):
 
 
 def notify(api, issue, state, oid, agent, deadline, home):
-    if (api.scope != f're8ch/id-{RID}' or not re.fullmatch(r'/repos/re8ch/[a-zA-Z0-9_.-]+', api.root) or agent not in ('zenith', 'solaris')
+    match = re.fullmatch(r're8ch/id-([1-9][0-9]{0,18})', api.scope)
+    if not match:
+        return
+    rid = int(match[1])
+    if (rid not in PINS or not re.fullmatch(r'/repos/re8ch/[a-zA-Z0-9_.-]+', api.root) or agent not in ('zenith', 'solaris')
             or agent != state.get('agent') or os.getenv('AGENT_TOWN_AGENT_REF') != 'centurion-' + agent
             or not fresh(state)):
         return
@@ -37,7 +44,7 @@ def notify(api, issue, state, oid, agent, deadline, home):
              and re.fullmatch('[a-f0-9]{40}', base) and re.fullmatch('[a-f0-9]{40}', head)
              and re.fullmatch('[a-f0-9]{64}', digest)
              and re.fullmatch('[1-9][0-9]{0,19}', run) and re.fullmatch('[1-9][0-9]{0,8}', attempt))
-    marker = home / f'.delivery-wake-{RID}-{run}-{attempt}'
+    marker = home / f'.delivery-wake-{rid}-{run}-{attempt}'
     if marker.exists():
         return
 
@@ -49,13 +56,13 @@ def notify(api, issue, state, oid, agent, deadline, home):
     if record['status'] != 'completed' or record['conclusion'] != 'success':
         return
     _require(record['id'] == int(run) and record['run_attempt'] == int(attempt)
-             and record['repository']['id'] == record['head_repository']['id'] == RID
+             and record['repository']['id'] == record['head_repository']['id'] == rid
              and record['head_sha'] == base and record['head_branch'] == 'main'
              and record['path'] == FLOW
              and record['event'] in ('schedule', 'issues', 'issue_comment', 'push', 'workflow_dispatch'))
     branch = get('/branches/main')
     _require(branch['protected'] is True and branch['commit']['sha'] == base
-             and get('/contents/' + FLOW + '?ref=' + base)['sha'] == PIN)
+             and get('/contents/' + FLOW + '?ref=' + base)['sha'] == PINS[rid])
     jobs = get(route + '/attempts/' + attempt + '/jobs?per_page=100')
     _require(len(jobs['jobs']) == jobs['total_count'])
     marks = [job for job in jobs['jobs'] if job['name'].startswith('8i-receipt-v1 ')]
@@ -88,7 +95,7 @@ def notify(api, issue, state, oid, agent, deadline, home):
                  and get(f'/git/ref/heads/8i/repair-{n}')['object']['sha'] == head)
         latest = get(route)
         _require(all(latest[k] == record[k] for k in ('id', 'run_attempt', 'status', 'conclusion', 'head_sha'))
-                 and latest['repository']['id'] == RID)
+                 and latest['repository']['id'] == rid)
         deadline()
         _require(fresh(state))
         # Reserve before the only externally visible write, including on timeout.
