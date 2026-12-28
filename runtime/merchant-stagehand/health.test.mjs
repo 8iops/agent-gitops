@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
-import {observe} from './health.mjs';
+import {observe,browserHealth} from './health.mjs';
 
 async function read({path='/',uri='',text='',ready='complete',button='',hidden=false,selector=''}={}){
   const location=new URL(path,'https://shop.test/');
@@ -35,4 +35,24 @@ test('login, loading and indeterminate pages are not authenticated',async()=>{
 test('only a visible signed-in control on a known page yields ready, content stays private',async()=>{
   const result=await read({path:'/?token=secret#account',text:'customer details',button:'退出登录'});
   assert.deepEqual(result,{page:'home',ready:'complete',health:'ready'});
+});
+
+test('transient misses pause actions and only the same browser restores availability',()=>{
+  const health=browserHealth('original');
+  assert.equal(health.available(),true);
+  for(let i=0;i<2;i++){
+    assert.equal(health.update(null),'paused');
+    assert.equal(health.available(),false);
+  }
+  assert.equal(health.update('original'),'online');
+  assert.equal(health.available(),true);
+  assert.equal(health.update(null),'paused');
+});
+test('identity change or three consecutive failures requires a fresh paused controller',()=>{
+  for(const events of [['other'],[null,'other'],[null,null,null]]){
+    const health=browserHealth('original');
+    assert.equal(events.map(value=>health.update(value)).at(-1),'restart');
+    assert.equal(health.available(),false);
+    assert.equal(health.update('original'),'restart');
+  }
 });

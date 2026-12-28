@@ -2,15 +2,16 @@ import https from 'node:https';
 import {readFileSync} from 'node:fs';
 import {Stagehand} from '@browserbasehq/stagehand';
 import {profile,gate} from './merchant/profile.mjs';
-import {observe} from './health.mjs';
+import {observe,browserHealth} from './health.mjs';
 import {bridge} from './bridge.mjs';
 
 const {platform,workspace,address,classify}=profile(process.env.PLATFORM,process.env.ACCOUNT);
 const endpoint='http://127.0.0.1:9222/json/version';
+class InvalidEndpoint extends Error {}
 async function browser(){
   const res=await fetch(endpoint,{redirect:'error',signal:AbortSignal.timeout(2500)});
   const url=(await res.json()).webSocketDebuggerUrl;
-  if(!/^ws:\/\/127\.0\.0\.1:9222\/devtools\/browser\/[a-f0-9-]+$/.test(url))throw Error('Invalid local endpoint');
+  if(!/^ws:\/\/127\.0\.0\.1:9222\/devtools\/browser\/[a-f0-9-]+$/.test(url))throw new InvalidEndpoint('Invalid local endpoint');
   return url;
 }
 let cdpUrl;
@@ -21,7 +22,21 @@ if(!cdpUrl)process.exit(1);
 const agent=new Stagehand({env:'LOCAL',disableAPI:true,verbose:0,disablePino:true,
   localBrowserLaunchOptions:{cdpUrl,connectTimeoutMs:10000}});
 await agent.init();
-setInterval(async()=>{if(await browser().catch(()=>null)!==cdpUrl)process.exit(1)},10000).unref();
+const health=browserHealth(cdpUrl);
+async function probe(){
+  let endpoint;
+  try{endpoint=await browser()}
+  catch(error){endpoint=error instanceof InvalidEndpoint?'invalid':null}
+  const wasOnline=health.available();
+  const state=health.update(endpoint);
+  if(state==='restart'){
+    console.error(endpoint===null?'browser discovery unavailable':'browser identity changed');
+    process.exit(1);
+  }
+  if(wasOnline!==health.available())console.warn('browser discovery',state);
+  setTimeout(probe,10000).unref();
+}
+setTimeout(probe,10000).unref();
 const gated=gate();
 async function task(action,q){
   const page=agent.context.activePage();
@@ -46,6 +61,7 @@ const server=https.createServer({...credentials(),requestCert:true,rejectUnautho
     if(!q||typeof q!=='object'||Array.isArray(q))return reply(400);
     if(role==='agent'&&Object.keys(q).some(k=>action!=='open'||k!=='page'))return reply(400);
     if(action==='open')address(q.page);
+    if(!health.available() && action!=='take')return reply(503);
     if(action==='resume')disconnect();
     const result=await gated(['take','resume'].includes(action)?action:m[1],()=>task(action,q));
     return result===409?reply(409):reply(200,result);
