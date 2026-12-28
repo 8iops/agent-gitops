@@ -76,6 +76,33 @@ def task_for(issue, working=False, reasons=None):
     return task
 
 
+def merged_mention(api, related, number, url):
+    """An incidental mention in a merged PR is not an active or closing repair."""
+    pr = related.get("number")
+    if (type(pr) is not int or pr <= 0 or related.get("state") != "closed"
+            or not (related.get("pull_request") or {}).get("merged_at")
+            or related.get("html_url") != f"https://github.com/{q.REPO}/pull/{pr}"):
+        return False
+    owner, repo = q.REPO.split("/")
+    result = api("POST", "/graphql", {"query": """
+        query($owner:String!, $repo:String!, $number:Int!) {
+          repository(owner:$owner, name:$repo) {
+            pullRequest(number:$number) {
+              url state headRefName closingIssuesReferences(first:100) { totalCount nodes { url } }
+            }
+          }
+        }""", "variables": dict(owner=owner, repo=repo, number=pr)})
+    if result.get("errors"):
+        return False
+    candidate = result["data"]["repository"]["pullRequest"]
+    if (not candidate or candidate["state"] != "MERGED" or candidate["url"] != related["html_url"]
+            or not candidate["headRefName"] or candidate["headRefName"] == f"8i/repair-{number}"):
+        return False
+    refs = candidate["closingIssuesReferences"]
+    return len(refs["nodes"]) == refs["totalCount"] and all(
+        link and link["url"] and link["url"] != url for link in refs["nodes"])
+
+
 def review(api, number, working):
     """Resolve the exact current Issue, approved author and absence of linked PRs."""
     if q.SCOPE == q.REPO:
@@ -125,7 +152,7 @@ def review(api, number, working):
             return None
         if event["event"] == "cross-referenced" and not working:
             related = (event.get("source") or {}).get("issue") or {}
-            if not related or "pull_request" in related:
+            if not related or ("pull_request" in related and not merged_mention(api, related, number, url)):
                 return None
         if event["event"] == "commented" and (event.get("body") or "").startswith(
                 ("8i-order-v1\n", ORDER)) and not working:

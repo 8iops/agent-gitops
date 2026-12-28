@@ -1,21 +1,24 @@
-"""Reconcile only the three product repositories served by the 8i workers."""
+"""Reconcile only the authorized product repositories served by the 8i workers."""
 from dataclasses import replace
 from .fleet_scope import ROOT, rows
 from .installer import CATALOG, Grant, require, transition
 
 AGENTS = "zenith solaris aurora eclipse magnetar nebula pulsar quasar redshift supernova".split()
 ORG = 283958313
-PRODUCTS = {1386797500, 1427102412, 1461281689}
+MOBILE = 1482162258
+PRODUCTS = {1386797500, 1427102412, 1461281689, MOBILE}
 INSTALLS = ROOT + "/organizations/re8ch/installations"
 
 
 def reconcile(api, apply):
     available = ROOT + "/installable_organizations/re8ch/accessible_repositories"
-    products = {r["full_name"].split("/")[1]: r["id"] for r in rows(api, available)
+    available_products = {r["full_name"].split("/")[1]: r["id"] for r in rows(api, available)
                 if r["id"] in PRODUCTS and r["full_name"].split("/")[0].lower() == "re8ch"}
-    require(set(products.values()) == PRODUCTS and len(products) == len(PRODUCTS))
+    require(set(available_products.values()) == PRODUCTS and len(available_products) == len(PRODUCTS))
     installed = {r["app_slug"].split("/")[-1]: r for r in rows(api, INSTALLS)}
     for agent in AGENTS:
+        products = {name: rid for name, rid in available_products.items()
+                    if rid != MOBILE or agent in ("zenith", "solaris")}
         slug = agent + "-of-8i"
         app = api("GET", "/apps/" + slug, None)
         spec = CATALOG["apps"][slug]
