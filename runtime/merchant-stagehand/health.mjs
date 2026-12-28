@@ -41,3 +41,25 @@ export async function observe(browserPage,classify){
   const trusted=page!=='launcher'&&page!=='private'&&page!=='login';
   return {page,ready,health:known&&(health!=='ready'||trusted)?health:'unknown'};
 }
+
+// Keep the existing ownership gate through brief discovery failures. Only
+// the original browser instance can make the controller available again.
+export function browserHealth(expected) {
+  let misses = 0;
+  let stopped = false;
+  return {
+    available: () => !stopped && misses === 0,
+    update(endpoint) {
+      if (stopped) return 'restart';
+      if (endpoint === expected) {
+        misses = 0;
+        return 'online';
+      }
+      if (endpoint !== null || ++misses >= 3) {
+        stopped = true;
+        return 'restart';
+      }
+      return 'paused';
+    },
+  };
+}
