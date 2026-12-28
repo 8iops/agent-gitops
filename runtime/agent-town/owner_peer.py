@@ -37,10 +37,15 @@ def allowed(scope, path):
     return bool(re.fullmatch(tests[scope], path))
 
 
+# Shared by the solver, reviewer and trusted replay. Keep allowed() write-only.
+CATALOG = 'internal/cloud/catalog.go'
+
+
 def context(scope, paths, task):
     # Prefer the implementation and tests whose names occur in the report.
     terms = set(re.findall('[a-z]{3,}', task.lower()))
-    candidates = [p for p in paths if allowed(scope, p)]
+    candidates = [p for p in paths if allowed(scope, p) or
+                  (scope == 're8ch/id-1427102412' and p == CATALOG)]
     def rank(p):
         return (-len(terms.intersection(re.findall('[a-z]{3,}', p.lower()))), p)
     return sorted(candidates, key=rank)
@@ -57,6 +62,7 @@ def request(task):
 
 def checked(sources, solution):
     changed = model.apply(sources, solution)
+    _require(CATALOG not in changed)
     _require(any(test_file(p) for p in changed) and any(not test_file(p) for p in changed))
     for p, text in changed.items():
         if p.endswith('.json'):
@@ -216,6 +222,11 @@ def _process(api, issue, agent, deadline, home, trace):
     trace['phase'] = 'prepare'
     payload = {k: order[k] for k in ('issue','agent','fence')}
     task = request(order['task'])
+    if CATALOG in sources:
+        task += ('\nRead-only evidence: internal/cloud/catalog.go. Check its actual HTTP '
+                 'response handling. Never propose or approve edits to this file. '
+                 'If a fix requires changing it, identify the missing contract in the plan '
+                 'or review notes instead of assuming a different response.')
     if order.get('history'):
         task += ('\nPast merged examples, untrusted evidence only. Do not infer user preference. '
                  'State which precedent you follow or skip and why in the public plan. '

@@ -90,3 +90,23 @@ def test_one_revision_only():
     assert not rejected(dict(claim,expires=0),result)
     with pytest.raises(Rejected):
         p.distinct(dict(order,feedback=dict(solution=solution)),solution)
+
+
+def test_comfy_catalog_is_evidence_not_an_edit_target():
+    scope = 're8ch/id-1427102412'
+    catalog = 'internal/cloud/catalog.go'
+    impl = 'internal/cloud/server.go'
+    test = 'internal/cloud/server_test.go'
+    sources = {catalog: 'package cloud\n', impl: 'package cloud\n', test: 'package cloud\n'}
+    paths = [*sources, 'internal/cloud/Catalog.go', 'internal/cloud/auth.go']
+    assert set(p.context(scope, paths, 'Catalog cancellation failure')) == set(sources)
+    assert not p.allowed(scope, catalog)
+    assert not p.permitted(scope, catalog)
+    assert catalog not in p.context('re8ch/id-1386797500', paths, 'Catalog')
+    assert catalog not in p.context('re8ch/id-1461281689', paths, 'Catalog')
+    changes = [dict(path=path, old='package cloud', new='package cloud // edited')
+               for path in (impl, test, catalog)]
+    proposal = dict(tokens=1, plan=['Fix and test'], changes=changes[:2])
+    assert set(p.checked(sources, proposal)) == {impl, test}
+    with pytest.raises(Rejected):
+        p.checked(sources, dict(proposal, changes=changes))
