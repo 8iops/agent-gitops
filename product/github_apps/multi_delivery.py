@@ -48,6 +48,10 @@ def coordinate(api):
         collect(api)
     state = queue.pending(api)
     if not state:
+        from .solver_failover import transfer
+        if transfer(api):
+            print('One solver timeout transferred')
+            return
         from .peer_revision import revise
         if revise(api):
             print('One corrective attempt dispatched')
@@ -71,7 +75,7 @@ def coordinate(api):
         return
     result = dict(order=order, solution=solution, verdict=verdict)
     q.require(consume(api, state, result))
-    if verdict['review']['approved'] is False and state.get('round', 1) == 1:
+    if verdict['review']['approved'] is False and state.get('round', 1) == 1 and 'failover' not in state:
         from .peer_revision import revise
         q.require(revise(api))
         print('Peer requested changes, one corrective attempt dispatched')

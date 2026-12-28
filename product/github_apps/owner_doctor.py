@@ -88,7 +88,7 @@ def diagnose(state, order=None, solution=None, verdict=None, *, run=None,
         if not consumed:
             if expired:
                 return result("receipt_expired")
-            if not approved and attempt == 2:
+            if not approved and (attempt == 2 or "failover" in state):
                 return result("revision_rejected")
             return result("review_ready" if approved else "review_rejected", "collect")
 
@@ -97,7 +97,7 @@ def diagnose(state, order=None, solution=None, verdict=None, *, run=None,
         status = _run(state, run)
         # A failed coordinator job after a rejection is one event, not two.
         if not approved:
-            if attempt == 2:
+            if attempt == 2 or "failover" in state:
                 return result("revision_rejected")
             if now >= state["expires"] + 86400:
                 return result("revision_expired")

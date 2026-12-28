@@ -110,3 +110,11 @@ def test_no_double_counting_or_unverified_cleanup():
     assert diagnose(claim,labels=labels,verified_pr=1)["action"] == "hold"
     claim.pop("multi")
     assert diagnose(claim,labels=labels,verified_pr=True)["action"] == "remove_working"
+
+
+@pytest.mark.parametrize("consumed", [True, False])
+def test_transfer_has_no_additional_revision(consumed):
+    args = sample(approved=False, consumed=consumed)
+    args[0].update(failover="solver_timeout", previous="c"*40)
+    result = diagnose(*args, now=1100)
+    assert result["reason"] == "revision_rejected" and result["action"] == "hold"

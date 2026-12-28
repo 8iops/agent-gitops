@@ -184,3 +184,155 @@ def test_cas_across_different_issues():
 
     with ThreadPoolExecutor(2) as pool:
         assert sum(pool.map(acquire, [1, 2])) == 1
+
+
+class TimeoutRepo(Repo):
+    def __init__(self):
+        super().__init__()
+        self.extra = []
+        self.files = [dict(filename=".github/workflows/owner-dispatch.yml", status="modified")]
+        self.bot = dict(login="github-actions[bot]", id=41898282, type="Bot")
+        self.edited = False
+
+    def __call__(self, method, path, body):
+        if method == "GET" and "/comments" in path:
+            return [dict(id=1000+i, user=self.bot, body=b, created_at="original",
+                         updated_at="edited" if self.edited else "original")
+                    for i, b in enumerate(self.comments)] + self.extra
+        if method == "GET" and "/compare/" in path:
+            return dict(status="ahead", files=self.files)
+        return super().__call__(method, path, body)
+
+
+@pytest.fixture
+def stalled(monkeypatch):
+    from product.github_apps import solver_failover as f
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_REPOSITORY", q.REPO)
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("GITHUB_REF_PROTECTED", "true")
+    monkeypatch.setenv("GITHUB_SHA", REV)
+    monkeypatch.setenv("OWNER_PEER", "1")
+    monkeypatch.setattr(f.time, "time", lambda: 10000)
+    api = TimeoutRepo()
+    old = m.dispatch(api, "zenith", history=lambda *a: [dict(pr=3)])
+    api.timeline = [dict(event="labeled", actor=api.bot, label=dict(name=m.WORKING)),
+                    dict(event="commented", actor=api.bot, id=1000, body=api.comments[0])]
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    monkeypatch.setattr(f.time, "time", lambda: old["expires"] + 1500)
+    return f, api, old
+
+
+def test_solver_timeout_transfer_once(stalled, monkeypatch):
+    from product.github_apps import multi_delivery, peer_revision
+    import owner_peer as peer
+    f, api, old = stalled
+    multi_delivery.coordinate(api)
+    saved = m.pending(api)
+    assert saved["previous"] == old["oid"] and saved["failover"] == "solver_timeout"
+    assert saved["agent"] == "solaris" and saved["fence"] != old["fence"]
+    assert saved.get("round", 1) == 1 and "feedback_sha256" not in saved
+    assert api.objects[saved["oid"]]["parents"] == [old["oid"]]
+    assert m.slot(api)["fence"] == saved["fence"]
+    order, solution, verdict = peer.read(q.pages(api, "/issues/1/comments"), saved)
+    assert order["agent"] == "solaris" and order["history"] == [dict(pr=3)]
+    assert not solution and not verdict
+    monkeypatch.setattr(f.time, "time", lambda: saved["expires"] + 1501)
+    assert not f.transfer(api) and not peer_revision.revise(api)
+    assert len(api.comments) == 2
+
+
+def test_transfer_accepts_dispatch_only_change(stalled, monkeypatch):
+    f, api, old = stalled
+    api.rev = "e"*40
+    monkeypatch.setenv("GITHUB_SHA", api.rev)
+    saved = f.transfer(api)
+    assert saved["revision"] == api.rev and saved["previous"] == old["oid"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda a: a.extra.append(dict(body="8i-solution-v1\n{}")),
+    lambda a: a.extra.append(dict(body="8i-review-v1\n{}")),
+    lambda a: a.extra.append(dict(body="please wait")),
+    lambda a: a.timeline.append(dict(event="unassigned")),
+    lambda a: a.timeline.append(dict(event="comment_deleted")),
+    lambda a: a.timeline[0].update(actor=dict(id=1)),
+    lambda a: a.comments.clear(),
+    lambda a: setattr(a, "edited", True),
+    lambda a: setattr(a, "role", "read"),
+    lambda a: setattr(a, "prs", 1),
+    lambda a: a.items[1].update(locked=True),
+    lambda a: a.items[1].update(assignees=[dict(id=12)]),
+    lambda a: a.items[1].update(body="Fails with changed task"),
+    lambda a: a.items[1].update(id=102),
+    lambda a: a.items[1]["labels"].append(dict(name="agent:blocked")),
+])
+def test_no_transfer_after_intervention(stalled, change):
+    f, api, old = stalled
+    change(api)
+    initial = list(api.comments)
+    assert not f.transfer(api)
+    assert q.head(api, 1) == old["oid"] and api.comments == initial
+
+
+@pytest.mark.parametrize("age", [1499, 86400, 100000])
+def test_timeout_bounds(stalled, monkeypatch, age):
+    f, api, old = stalled
+    monkeypatch.setattr(f.time, "time", lambda: old["expires"] + age)
+    assert not f.transfer(api) and len(api.comments) == 1
+
+
+@pytest.mark.parametrize("field", ["consumed", "run", "handoff", "previous", "failover", "feedback_sha256"])
+def test_refuse_prior_execution(stalled, field):
+    f, api, old = stalled
+    q.advance(api, old, dict(old, **{field: "x"}))
+    assert not f.transfer(api) and len(api.comments) == 1
+
+
+@pytest.mark.parametrize("change", [
+    dict(filename="internal/cloud/a.go", status="modified"),
+    dict(filename=".github/workflows/other.yml", status="modified"),
+    dict(filename=".github/workflows/owner-dispatch.yml", status="renamed"),
+])
+def test_reject_non_dispatch_changes(stalled, monkeypatch, change):
+    f, api, old = stalled
+    api.files = [change]
+    api.rev = "e"*40
+    monkeypatch.setenv("GITHUB_SHA", api.rev)
+    assert not f.transfer(api) and len(api.comments) == 1
+
+
+def test_transfer_cas_race(stalled):
+    f, api, old = stalled
+    api.barrier = Barrier(2)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(f.transfer, [api, api]))
+    assert sum(bool(x) for x in results) == 1 and len(api.comments) == 2
+
+
+def test_transfer_post_unknown_is_not_repeated(stalled):
+    f, api, old = stalled
+    api.timeout = True
+    with pytest.raises(TimeoutError):
+        f.transfer(api)
+    assert not f.transfer(api) and len(api.comments) == 2
+
+
+def test_malformed_order_blocks_only_this_transfer(stalled):
+    f, api, old = stalled
+    api.comments[0] = m.ORDER + "{"
+    api.timeline[1]["body"] = api.comments[0]
+    assert not f.transfer(api) and q.head(api, 1) == old["oid"]
+
+
+def test_late_solution_after_slot_takeover_never_redispatches(stalled, monkeypatch):
+    f, api, old = stalled
+    acquire = m.acquire
+    def late(*args):
+        obtained = acquire(*args)
+        api.extra.append(dict(body="8i-solution-v1\n{}"))
+        return obtained
+    monkeypatch.setattr(m, "acquire", late)
+    with pytest.raises(ValueError):
+        f.transfer(api)
+    assert not f.transfer(api) and len(api.comments) == 1
