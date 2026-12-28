@@ -2,6 +2,10 @@ name: 8i fleet repository coverage
 on:
   workflow_dispatch:
     inputs:
+      worker_scope:
+        type: boolean
+        description: Select the ten named worker Apps on the three product repositories
+        default: false
       apply_scope:
         type: boolean
         description: Install the reviewed fleet App on all repositories in the pinned enterprise inventory
@@ -25,6 +29,7 @@ jobs:
         env:
           APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
           APP_BINDING: ${{ secrets.APP_BINDING }}
+          WORKER_SCOPE: ${{ inputs.worker_scope }}
           APPLY_SCOPE: ${{ inputs.apply_scope }}
         run: python3 -m product.github_apps.fleet_scope
       - name: Preserve workflow failure evidence

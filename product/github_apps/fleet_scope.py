@@ -88,7 +88,10 @@ def main():
     require(install["account"].get("slug", install["account"].get("login")) == "re8ch" and not install["suspended_at"])
     api = github_api(auth("POST", path + "/access_tokens", {})["token"])
     try:
-        reconcile(api, os.environ.get("APPLY_SCOPE") == "true")
+        run = reconcile
+        if os.getenv("WORKER_SCOPE") == "true":
+            from .worker_scope import reconcile as run
+        run(api, os.environ.get("APPLY_SCOPE") == "true")
     finally:
         api("DELETE", "/installation/token", None)
 
