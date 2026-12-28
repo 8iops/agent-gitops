@@ -55,10 +55,13 @@ def test_isolated_production_credentials():
             assert census["securityContext"]["readOnlyRootFilesystem"]
             assert census["securityContext"]["runAsUser"] == 10001
             assert census["volumeMounts"] == [
-                dict(name="home", subPath="portfolio-census", mountPath="/var/lib/8i-scan"),
+                dict(name="home", subPath="portfolio-ledger", mountPath="/var/lib/8i-scan"),
                 dict(name="census-tmp", mountPath="/tmp")]
-            masks.append(dict(name="owner-mask", mountPath="/state/portfolio-census", readOnly=True))
-            assert pod["initContainers"][0]["volumeMounts"] == masks
+            masks.append(dict(name="owner-mask", mountPath="/state/portfolio-ledger", readOnly=True))
+            init = pod["initContainers"][0]
+            assert init["volumeMounts"] == masks[:1]
+            assert init["command"][:3] == ["python3", "-I", "-c"]
+            assert init["command"][3].strip().endswith('os.execvp("python3", ["python3", "/app/verify.py", "/state", "--local"])')
         if enabled:
             worker = workers[0]
             assert worker["name"] == "owner-work"
@@ -90,7 +93,10 @@ def test_no_calendar_cutoff_and_staggered_polling():
         assert len(rev) == 40 and int(rev, 16)
 
 
-def test_census_start_repairs_only_its_own_directory(tmp_path):
+import pytest
+
+@pytest.mark.parametrize("parent", [True, False])
+def test_census_start_repairs_only_its_own_directory(tmp_path, parent):
     import subprocess
     import sys
     path = Path(__file__).resolve().parents[1] / "releases/agent-runtime-exact-centurion/resources.yaml"
@@ -98,6 +104,11 @@ def test_census_start_repairs_only_its_own_directory(tmp_path):
                for c in item["spec"]["template"]["spec"]["containers"] if c["name"] == "census"]
     state = tmp_path / "state"
     setup = census["command"][3].split("os.execv(")[0].replace("/var/lib/8i-scan/state", str(state))
+
+    if parent:
+        init, = [item["spec"]["template"]["spec"]["initContainers"][0]
+                 for item in yaml.safe_load_all(path.read_text()) if item["metadata"]["name"] == "centurion-zenith"]
+        setup = init["command"][3].split("os.execvp(")[0].replace("/state/portfolio-ledger", str(state))
 
     def run(code=setup):
         return subprocess.run([sys.executable, "-I", "-c", code], capture_output=True).returncode

@@ -21,8 +21,9 @@ for item in items:
         assert env["CENTURION_DAILY_CENSUS"] == "1"
         assert set(env) == {"AGENT_TOWN_AGENT_REF", "CENTURION_DAILY_CENSUS", "HTTPS_PROXY", "NO_PROXY"}
         assert pod["volumes"].pop() == dict(name="census-tmp", emptyDir=dict(sizeLimit="64Mi"))
-        for c in [pod["containers"][0], *pod["initContainers"]]:
-            assert c["volumeMounts"].pop() == dict(name="owner-mask", mountPath="/state/portfolio-census", readOnly=True)
+        assert pod["initContainers"][0].pop("command")[:3] == ["python3", "-I", "-c"]
+        for c in [pod["containers"][0]]:
+            assert c["volumeMounts"].pop() == dict(name="owner-mask", mountPath="/state/portfolio-ledger", readOnly=True)
     assert pod["containers"].pop()["name"] == "owner-work"
     tools = pod["containers"][-1]
     tools["volumeMounts"].pop()
