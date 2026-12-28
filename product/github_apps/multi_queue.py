@@ -24,6 +24,7 @@ EXCLUDE = re.compile(
     r"安全|漏洞|鉴权|认证|授权|权限|密钥|密码|支付|部署|集群|基建|治理|工作流|规划|"
     r"讨论|路线图|提案|调研|研究|任务池|需求池|已解决|已修复|已关闭|暂缓|重复工单", re.I)
 # Ignore only operational uses in prose. Labels and other occurrences still veto.
+RFC3339_REFERENCE = re.compile(r"\brfc[ \t]+3339\b", re.I)
 DUPLICATE_BEHAVIOR = re.compile(
     r"\bduplicate(?=[ \t]+(?:submissions?|jobs?|requests?)\b)|"
     r"\bretry[ \t]+on[ \t]+(?:a[ \t]+)?duplicate\b"
@@ -37,17 +38,21 @@ REPAIR = re.compile(
     r"修复|报错|错误|异常|崩溃|失效|丢失|无法|失败|误判|误报|不生效|未生效|不正确|缺陷|回归", re.I)
 
 
-def task_for(issue, working=False):
+def task_for(issue, working=False, reasons=None):
+    def skip(reason):
+        if reasons is not None:
+            reasons.append(reason)
+
     """Short untrusted natural-language bug reports only, without credentials."""
     title = issue.get("title")
     body = issue.get("body") or ""
     if not isinstance(title, str) or not isinstance(body, str) or not title.strip() or not body.strip():
-        return None
+        return skip("missing_text")
     labels = {x["name"].lower() for x in issue["labels"]}
     if (issue["state"] != "open" or issue.get("locked") or "pull_request" in issue
             or issue["assignees"] or (WORKING in labels) != working
             or q.READY in labels or labels & {"8i:product", "do not automate", "agent:blocked"}):
-        return None
+        return skip("state_or_assignment")
     task = title + "\n\n" + body
     # A dataset schema correction may explicitly exclude secrets and mention
     # deployment *evidence*. Neither phrase authorizes deployment or data export.
@@ -55,16 +60,19 @@ def task_for(issue, working=False):
                    and re.search(r"\bschemas?\b", body, re.I)
                    and re.search(r"immutable (identifiers|ids)", body, re.I)
                    and re.search(r"\[ \]", body))
-    checked = DUPLICATE_BEHAVIOR.sub(" ", task)
+    checked = DUPLICATE_BEHAVIOR.sub(" ", title + "\n\n" + RFC3339_REFERENCE.sub("RFC3339", body))
     if dataset:
         checked = re.sub(r"(?im)^[-*] (?:secrets?|credentials?)(?:,? (?:credentials?|private topology|"
                          r"and|raw telemetry))* (?:are|must be) excluded\.?$", "", checked)
         checked = re.sub(r"(?i)\b(?:deployment evidence references|[0-9,]+ discussions)\b", "", checked)
-    if (len(task.encode()) > 12288 or EXCLUDE.search(checked + "\n" + "\n".join(labels))
-            or not (dataset or REPAIR.search(task) or "bug" in labels)):
-        return None
+    if len(task.encode()) > 12288:
+        return skip("oversize")
+    if EXCLUDE.search(checked + "\n" + "\n".join(labels)):
+        return skip("restricted_scope")
+    if not (dataset or REPAIR.search(task) or "bug" in labels):
+        return skip("no_defect_signal")
     if any(not c.isprintable() and c not in "\n\t\r" for c in task):
-        return None
+        return skip("non_printable")
     return task
 
 
@@ -90,9 +98,26 @@ def review(api, number, working):
     repo = response["data"]["repository"]
     branch, item = repo["defaultBranchRef"], repo["issue"]
     if (not item or item["url"] != url or item["state"] != "OPEN"
-            or item["lastEditedAt"] is not None or item["assignees"]["totalCount"]
+            or item["assignees"]["totalCount"]
             or item["closedByPullRequestsReferences"]["totalCount"] or branch["name"] != "main"):
         return None
+    if item["lastEditedAt"] is not None:
+        # A maintainer correcting their own report is still the sole author.
+        # Refuse incomplete history, other editors and inconsistent snapshots.
+        query = q.QUERY.replace("lastEditedAt", "lastEditedAt title body "
+            "userContentEdits(first:10){totalCount nodes{editor{... on User{databaseId}}}}")
+        result = api("POST", "/graphql", {"query": query, "variables": {"number": number}})
+        if result.get("errors"):
+            return None
+        latest = result["data"]["repository"]["issue"] or {}
+        edits = latest.get("userContentEdits") or {}
+        nodes = edits.get("nodes") or []
+        if (latest.get("lastEditedAt") != item["lastEditedAt"]
+                or latest.get("title") != issue["title"] or latest.get("body") != issue["body"]
+                or not 1 <= len(nodes) == edits.get("totalCount") or len(nodes) > 10
+                or any(((row or {}).get("editor") or {}).get("databaseId") != user["id"]
+                       for row in nodes)):
+            return None
     revision = branch["target"]["oid"]
     q.require(re.fullmatch(q.HEX40, revision))
     for event in q.pages(api, f"/issues/{number}/timeline"):
@@ -184,13 +209,19 @@ def dispatch(api, agent, history=None):
         if not previous or previous["state"] != "complete":
             return None
     for issue in q.pages(api, "/issues", state="open", sort="created", direction="asc"):
-        if "pull_request" in issue or not task_for(issue):
+        if "pull_request" in issue:
+            continue
+        reasons = []
+        if not task_for(issue, reasons=reasons):
+            print(json.dumps(dict(issue=issue["number"], skipped=reasons[0])))
             continue
         number = issue["number"]
         if q.head(api, number):
+            print(json.dumps(dict(issue=number, skipped="existing_claim")))
             continue
         candidate = review(api, number, False)
         if not candidate:
+            print(json.dumps(dict(issue=number, skipped="review_gate")))
             continue
         if os.getenv("GITHUB_EVENT_NAME") in ("push", "schedule", "workflow_dispatch"):
             try:

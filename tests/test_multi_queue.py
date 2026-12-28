@@ -450,3 +450,62 @@ def test_reconcile_known_unposted_only(stalled, monkeypatch, block):
         assert saved["resumed_from"] == current["oid"] and saved["previous"] == old["oid"]
         assert saved["fence"] == current["fence"] and saved["revision"] == api.rev
         assert not f.resume_unposted(api) and len(api.comments) == 2
+
+
+@pytest.mark.parametrize("reference", ["RFC 3339", "rFc\t3339", "`RFC 3339`"])
+def test_rfc3339_body_preserves_dispatched_task(reference):
+    api = Repo()
+    item = api.items[1]
+    item.update(body=f"Parser rejects valid {reference} timestamps.")
+    original = item["title"] + "\n\n" + item["body"]
+    assert m.task_for(item) == original
+    saved = m.dispatch(api, "zenith")
+    assert saved and m.valid(api, saved)
+    assert m.task_for(item, working=True) == original
+    assert json.loads(api.comments[0].removeprefix(m.ORDER))["task"] == original
+
+
+@pytest.mark.parametrize("title,body,label", [
+    ("Fix RFC 3339", "Parse dates.", ""),
+    ("Fix dates", "Use RFC 3339.", "RFC 3339"),
+    ("Fix dates", "Use RFC 3339.", "RFC"),
+    ("Fix dates", "RFC: change the RFC 3339 parser.", ""),
+    ("Fix dates", "RFC 3339 proposal", ""),
+    ("Fix dates", "RFC 3339 讨论", ""),
+    ("Fix dates", "RFC 33390", ""),
+    ("Fix dates", "RFC\n3339", ""),
+    ("Fix dates", "RFC 3339 and billing", ""),
+    ("Date format", "Use RFC 3339.", ""),
+])
+def test_rfc3339_does_not_override_triage(title, body, label):
+    api = Repo()
+    api.items[1].update(title=title, body=body, labels=[dict(name=label)] if label else [])
+    assert m.task_for(api.items[1]) is None
+    assert not m.dispatch(api, "zenith") and not api.refs and not api.comments
+
+
+@pytest.mark.parametrize("ids,count,body_ok,expected", [
+    ([4, 4], 2, True, True), ([5, 4], 2, True, False), ([4], 2, True, False),
+    ([4], 1, False, False), ([], 0, True, False), ([None], 1, True, False)])
+def test_edited_report(ids, count, body_ok, expected):
+    repo = Repo()
+
+    def api(method, path, data):
+        response = repo(method, path, data)
+        if path == "/graphql":
+            item = response["data"]["repository"]["issue"]
+            item.update(lastEditedAt="2026-12-28T01:00:00Z")
+            if "userContentEdits" in data["query"]:
+                item.update(title=repo.items[1]["title"], body=repo.items[1]["body"] if body_ok else "other",
+                            userContentEdits=dict(totalCount=count, nodes=[
+                                dict(editor=dict(databaseId=i)) for i in ids]))
+        return response
+
+    assert bool(m.review(api, 1, False)) is expected
+
+
+def test_rejected_report_diagnosis(capsys):
+    repo = Repo()
+    repo.items[1]["body"] = "auth failure hidden-report-detail"
+    assert not m.dispatch(repo, "zenith")
+    assert json.loads(capsys.readouterr().out) == {"issue": 1, "skipped": "restricted_scope"}
