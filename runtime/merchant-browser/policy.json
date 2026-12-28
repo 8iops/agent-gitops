@@ -4,5 +4,9 @@
   "AudioCaptureAllowed": false,
   "VideoCaptureAllowed": false,
   "ScreenCaptureAllowed": false,
+  "LocalNetworkBlockedForUrls": ["*"],
+  "LoopbackNetworkBlockedForUrls": ["*"],
+  "LocalNetworkAccessBlockedForUrls": ["*"],
+  "URLBlocklist": ["localhost", "127.0.0.1", "[::1]", "0.0.0.0", "169.254.169.254"],
   "MetricsReportingEnabled": false
 }
