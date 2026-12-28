@@ -1,0 +1,110 @@
+from unittest.mock import Mock
+import pytest
+from product.github_apps import owner_integrate as m
+
+
+def checks(repo):
+    rows = [dict(name=n, head_sha='abc', status='completed', conclusion='success',
+                 app=dict(id=57789 if n == 'CodeQL' else 15368)) for n in m.PRODUCTS[repo][1]]
+    return dict(check_runs=rows, total_count=len(rows))
+
+
+@pytest.mark.parametrize('repo', m.PRODUCTS)
+def test_checks(repo):
+    data = checks(repo)
+    assert m.green(repo, data, 'abc')
+    assert not m.green(repo, data, 'xyz')
+    assert not m.green(repo, dict(data, total_count=1000), 'abc')
+    for change in [dict(app={'id': 99}), dict(status='queued'), dict(conclusion='cancelled'),
+                   dict(conclusion='failure'), dict(conclusion='skipped')]:
+        bad = checks(repo)
+        bad['check_runs'][0].update(change)
+        assert not m.green(repo, bad, 'abc')
+
+
+def test_skip_only_non_pr_publication():
+    repo = 're8ch/user-hub'
+    data = checks(repo)
+    row = dict(data['check_runs'][0], name='publish', conclusion='skipped')
+    data['check_runs'].append(row)
+    data['total_count'] += 1
+    assert m.green(repo, data, 'abc')
+    row['name'] = 'security-compliance'
+    assert not m.green(repo, data, 'abc')
+
+
+def test_user_hold():
+    item = dict(state='open', title='Fix sorting', body='', locked=False, user={'id':61690719},
+                assignees=[], labels=[], milestone=None, reactions={'-1':0,'confused':0},
+                sub_issues_summary={'total':0})
+    assert m.leaf(item)
+    for change in [dict(body='Keep open'),dict(body='phase 2'),dict(body='[ ] remaining'),
+                   dict(state='closed'),dict(user={'id':1}),dict(labels=[dict(name='agent:blocked')]),
+                   dict(sub_issues_summary={'total':1}), dict(assignees=['user'])]:
+        assert not m.leaf(dict(item,**change))
+
+
+@pytest.fixture
+def case(monkeypatch):
+    repo = 're8ch/comfy-cloud'
+    monkeypatch.setattr(m.q, 'REPO', repo)
+    monkeypatch.setattr(m.q, 'ROOT', '/repos/' + repo)
+    monkeypatch.setenv('GITHUB_SHA', 'base')
+    state = dict(state='complete',multi=True,revision='base',receipt='proof',agent='zenith',
+                 handoff=dict(head='abc',digest='proof'),oid='claim')
+    user = dict(type='Bot',login='zenith-of-8i[bot]',id=368899384)
+    data = dict(id=m.PRODUCTS[repo][0])
+    pr = dict(number=7,state='open',user=user,commits=1,body='original',title='verified',
+              base=dict(repo=data,ref='main',sha='base'),head=dict(repo=data,ref='8i/repair-5',sha='abc'),
+              mergeable=True,mergeable_state='clean',draft=True,node_id='PR')
+    for name in 'comments review_comments assignees labels milestone requested_reviewers requested_teams locked auto_merge'.split():
+        pr[name] = None
+    monkeypatch.setattr(m.q,'status',lambda *_: state)
+    monkeypatch.setattr(m.q,'pages',lambda *_: [])
+    monkeypatch.setattr(m.q,'head',lambda *_: 'claim')
+    monkeypatch.setattr(m,'receipt',lambda *_: dict(pr,body='original'))
+    monkeypatch.setattr(m,'reviewed',lambda *_: True)
+    monkeypatch.setattr(m.time,'sleep',lambda _: None)
+    writes = []
+    def api(method,path,body):
+        if method!='GET':
+            writes.append(method)
+        if method=='POST':
+            pr['draft']=False
+            return dict(data=dict(markPullRequestReadyForReview=dict(pullRequest=dict(
+                id='PR',isDraft=False,headRefOid='abc',baseRefOid='base'))))
+        if method=='PUT':
+            assert body==dict(sha='abc',merge_method='squash')
+            pr.update(merged=True,merge_commit_sha='done')
+            return dict(merged=True,sha='done')
+        if '/check-runs' in path:
+            return checks(repo)
+        if '/git/ref/' in path:
+            return dict(object=dict(sha='base'))
+        return pr
+    return locals()
+
+
+def test_gate(case):
+    assert m.integrate(case['api'],case['pr']) == 'merged'
+    assert case['writes']==['POST','PUT']
+
+
+@pytest.mark.parametrize('change',[dict(labels=['hold']),dict(comments=1),dict(commits=2),
+                          dict(body='modified'),dict(state='closed'),dict(user={})])
+def test_touched(case,change):
+    case['pr'].update(change)
+    m.integrate(case['api'],case['pr'])
+    assert not case['writes']
+
+
+def test_recheck(case,monkeypatch):
+    monkeypatch.setattr(m,'reviewed',Mock(side_effect=[True,False]))
+    m.integrate(case['api'],case['pr'])
+    assert case['writes']==['POST']
+
+
+def test_pending(case):
+    case['state']['state']='unconfirmed'
+    m.integrate(case['api'],case['pr'])
+    assert not case['writes']
