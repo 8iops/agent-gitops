@@ -11,9 +11,9 @@ import json
 FLOW = '.github/workflows/owner-dispatch.yml'
 # This workflow checks github.ref_protected before signing the handoff.
 PINS = {
-    1427102412: 'ae97535935f879c8bd4d6182177560aa2e852022',
-    1386797500: 'c511cec4718ab5ff5bb80c74c6cdd54e8b8de11e',
-    1461281689: '778d3bfe554b5fcb6a01aa9b0d20622c741c1718',
+    1427102412: 'b67d1cc925c49a82b2b35e06e66a6dde42578345',
+    1386797500: '2e4b9ccdfe7a309baefdc0055b208fc67fba476a',
+    1461281689: '23cc2b056c97aa0900395b2568f27954ba59d1ca',
 }
 
 

@@ -2,6 +2,7 @@
 import re
 
 import owner_edits as edits
+from product.github_apps import owner_identity as identity
 
 _IDS = {
     edits.REPO: 1435935941,
@@ -34,6 +35,9 @@ def send(client, target, body, request_key):
     """
     _check(callable(client) and type(target) is dict
            and set(target) == {"repository", "number", "kind"})
+    agent = getattr(client, "agent", None)
+    _check(type(agent) is str and agent in identity.AGENT_BOTS)
+    expected = identity.account(agent)
     scope = scope_for(target["repository"])
     slug = target["repository"].lower()
     number, kind = target["number"], target["kind"]
@@ -61,8 +65,7 @@ def send(client, target, body, request_key):
     def verify(row):
         _check(isinstance(row, dict) and type(row.get("id")) is int and row["id"] > 0)
         actor = row.get("user")
-        _check(isinstance(actor, dict) and actor.get("id") == 368531144
-               and actor.get("login") == "8i-agent[bot]" and actor.get("type") == "Bot"
+        _check(identity.matches(actor, expected)
                and row.get("body") == message and row.get("issue_url") == "https://api.github.com" + path
                and row.get("html_url") == f"{web}#issuecomment-{row['id']}")
         return row["id"]
