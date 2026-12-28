@@ -90,9 +90,27 @@ def image_of(item):
     return image
 
 
-def normalized(item):
+SIGNER = 'GITHUB_AGENT_SIGNING_PEM'
+
+
+def signer_entries(item):
+    pod = item['spec']['template']['spec']
+    return [(c, entry) for c in pod['containers'] + pod.get('initContainers', [])
+            for entry in c.get('env', []) if entry['name'] == SIGNER]
+
+
+def normalized(item, added_signer=False):
     image = image_of(item)
     result = copy.deepcopy(item)
+    if added_signer:
+        entries = signer_entries(result)
+        require(len(entries) == 1)
+        container, entry = entries[0]
+        require(container['name'] == 'userhub-tools' and
+                any(container is c for c in result['spec']['template']['spec']['containers']) and
+                entry == dict(name=SIGNER, valueFrom=dict(secretKeyRef=dict(
+                    name=item['metadata']['name'] + '-login', key=SIGNER))))
+        container['env'].remove(entry)
     pod = result['spec']['template']['spec']
     for container in pod['containers'] + pod.get('initContainers', []):
         container['image'] = '<runtime>'
@@ -142,6 +160,7 @@ class Restore(Executor):
     def __init__(self, name, baseline, op_id, **kwargs):
         super().__init__(**kwargs)
         self.name, self.baseline, self.op_id = name, baseline, op_id
+        self.added_signer = False
 
     def failed_object(self):
         current = read(self, 'StatefulSet', self.name)
@@ -149,7 +168,7 @@ class Restore(Executor):
         require(meta['uid'] == self.baseline['uid'] and meta['generation'] == self.baseline['generation'] + 1
                 and meta['annotations']['delivery.re8ch.com/operation-id'] == self.op_id
                 and image_of(current) == self.baseline['image']
-                and digest(canonical(normalized(current)['spec'])) == self.baseline['specHash'],
+                and digest(canonical(normalized(current, self.added_signer)['spec'])) == self.baseline['specHash'],
                 'worker changed outside this image promotion')
         return current
 
@@ -195,8 +214,11 @@ def restore(root, contract):
     _, new_objects = load_archive(current)
     old_map = {o['metadata']['name']: o for o in old_objects}
     new_map = {o['metadata']['name']: o for o in new_objects}
+    require(name in old_map and name in new_map and image_of(old_map[name]) != image_of(new_map[name]))
+    ex.added_signer = not signer_entries(old_map[name]) and bool(signer_entries(new_map[name]))
     require(old_map.keys() == new_map.keys() and {k for k in old_map if old_map[k] != new_map[k]} == {name}
-            and normalized(old_map[name]) == normalized(new_map[name]), 'rollback is limited to an image change')
+            and normalized(old_map[name]) == normalized(new_map[name], ex.added_signer),
+            'rollback requires an image change with at most one worker signer addition')
     live = ex.failed_object()
     if ready(live):
         print('Worker already recovered')

@@ -1083,14 +1083,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:6ce2424329c160eecf8ed5ee040193a6622e8babea411580eea912abbc51ef3a
+        image: ghcr.io/8iops/agent-town-runtime@sha256:0959bedfef16b58114848ae3bed1d184d3c0c57821c222ce84927002197f69c6
         volumeMounts:
         - name: owner-mask
           mountPath: /state/owner-codex
           readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:6ce2424329c160eecf8ed5ee040193a6622e8babea411580eea912abbc51ef3a
+        image: ghcr.io/8iops/agent-town-runtime@sha256:0959bedfef16b58114848ae3bed1d184d3c0c57821c222ce84927002197f69c6
         command:
         - python3
         - /app/native.py
@@ -1109,7 +1109,7 @@ spec:
           mountPath: /state/owner-codex
           readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:6ce2424329c160eecf8ed5ee040193a6622e8babea411580eea912abbc51ef3a
+        image: ghcr.io/8iops/agent-town-runtime@sha256:0959bedfef16b58114848ae3bed1d184d3c0c57821c222ce84927002197f69c6
         command:
         - python3
         - /app/native.py
@@ -1153,7 +1153,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:6ce2424329c160eecf8ed5ee040193a6622e8babea411580eea912abbc51ef3a
+        image: ghcr.io/8iops/agent-town-runtime@sha256:0959bedfef16b58114848ae3bed1d184d3c0c57821c222ce84927002197f69c6
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -1188,6 +1188,11 @@ spec:
               name: centurion-solaris-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
+        - name: GITHUB_AGENT_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-solaris-login
+              key: GITHUB_AGENT_SIGNING_PEM
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
@@ -1220,7 +1225,7 @@ spec:
             cpu: '1'
             memory: 512Mi
       - name: owner-work
-        image: ghcr.io/8iops/agent-town-runtime@sha256:6ce2424329c160eecf8ed5ee040193a6622e8babea411580eea912abbc51ef3a
+        image: ghcr.io/8iops/agent-town-runtime@sha256:0959bedfef16b58114848ae3bed1d184d3c0c57821c222ce84927002197f69c6
         command:
         - python3
         - -c
@@ -1259,7 +1264,7 @@ spec:
         - name: NO_PROXY
           value: localhost,127.0.0.1
         - name: CENTURION_IMAGE_DIGEST
-          value: sha256:6ce2424329c160eecf8ed5ee040193a6622e8babea411580eea912abbc51ef3a
+          value: sha256:0959bedfef16b58114848ae3bed1d184d3c0c57821c222ce84927002197f69c6
         securityContext:
           runAsUser: 10001
           runAsNonRoot: true
