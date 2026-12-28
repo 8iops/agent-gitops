@@ -8,8 +8,8 @@ import yaml
 ROOT = Path(__file__).parents[1]
 RID = "agent-runtime-exact-tenant-control-controller"
 IDENTITY = "apps/Deployment/tenant-infrastructure/tenant-control-controller"
-SOURCE = "940c057fb71375319dc3baf78cd7e5fdd44451dd"
-IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:33114429461904cd07d2e3a4e3f59b2dd7192a3193e25faa8f0aaa6bf99c8706"
+SOURCE = "323b191b14fc22e418a3b715bd8781c9d34f5f98"
+IMAGE = "registry.re8ch.com/image/re8ch-ai-operations@sha256:7f28adf7fc8b1895ee2368b4e1e069c5b0729026ff01ea5bec3709225f1ad51b"
 
 
 def docs(path):
@@ -28,7 +28,10 @@ def test_exact_controller_limits_changes_to_approved_image_env_and_scoped_tls_li
               if e["name"].startswith("SENTRY_")]
     assert {e["name"] for e in sentry} == {"SENTRY_ENVIRONMENT", "SENTRY_RELEASE"}
     assert next(e for e in sentry if e["name"] == "SENTRY_RELEASE")["value"] == "tenant-control@" + SOURCE
-    container["env"][:0] = sentry
+    provisioners = {"admin": ["tenant-infrastructure"], "artchais": ["artchais"], "re8ch": ["ledger"]}
+    container["env"][:0] = sentry + [
+        {"name": "PROVISIONER_BINDINGS", "value": json.dumps(provisioners, separators=(",", ":"))}
+    ]
     container["env"] = [
         {"name": "KUBERNETES_SERVICE_HOST", "valueFrom": {"fieldRef": {"apiVersion": "v1", "fieldPath": "status.hostIP"}}},
         {"name": "KUBERNETES_SERVICE_PORT", "value": "6443"},
