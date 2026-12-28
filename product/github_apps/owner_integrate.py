@@ -155,8 +155,11 @@ def integrate(api, candidate):
     if api('GET', q.ROOT + '/git/ref/heads/main', None)['object']['sha'] != state['revision']:
         return 'base changed'
     result = api('PUT', path + '/merge', dict(sha=head, merge_method='squash'))
-    saved = api('GET', path, None)
-    q.require(result['merged'] is True and saved['merged'] is True and saved['merge_commit_sha'] == result['sha'])
+    q.require(result['merged'] is True and re.fullmatch(q.HEX40, result['sha']))
+    query = 'query($id:ID!){node(id:$id){... on PullRequest{merged headRefOid mergeCommit{oid}}}}'
+    saved = api('POST', '/graphql', dict(query=query, variables=dict(id=pr['node_id'])))
+    q.require(not saved.get('errors') and saved['data']['node'] ==
+              dict(merged=True, headRefOid=head, mergeCommit=dict(oid=result['sha'])))
     return 'merged'
 
 

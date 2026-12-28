@@ -66,7 +66,13 @@ def case(monkeypatch):
     monkeypatch.setattr(m,'reviewed',lambda *_: True)
     monkeypatch.setattr(m.time,'sleep',lambda _: None)
     writes = []
+    response = dict(data=dict(node=dict(merged=True, headRefOid='abc', mergeCommit=dict(oid='d'*40))))
     def api(method,path,body):
+        if method == 'POST' and body['query'].startswith('query('):
+            assert path == '/graphql' and body['variables'] == {'id': 'PR'}
+            assert 'mergeCommit{oid}' in body['query']
+            assert writes[-1] == 'PUT'
+            return response
         if method!='GET':
             writes.append(method)
         if method=='POST':
@@ -75,8 +81,7 @@ def case(monkeypatch):
                 id='PR',isDraft=False,headRefOid='abc',baseRefOid='base'))))
         if method=='PUT':
             assert body==dict(sha='abc',merge_method='squash')
-            pr.update(merged=True,merge_commit_sha='done')
-            return dict(merged=True,sha='done')
+            return dict(merged=True,sha='d'*40)
         if '/check-runs' in path:
             return checks(repo)
         if '/git/ref/' in path:
@@ -131,3 +136,19 @@ def test_hardware_acceptance_stays_open(monkeypatch):
     assert m.leaf(issue)
     for text in ['Verify on POCO F4', 'Run on-device', 'manual verification', 'check real devices', '需要真机验收']:
         assert not m.leaf(dict(issue, body=text))
+
+
+@pytest.mark.parametrize('patch', [dict(merged=False), dict(headRefOid='other'),
+                                  dict(mergeCommit=None), dict(mergeCommit=dict(oid='f'*40))])
+def test_merge_readback_requires_exact_signed_head_and_result(case, patch):
+    case['response']['data']['node'].update(patch)
+    with pytest.raises(ValueError):
+        m.integrate(case['api'], case['pr'])
+    assert case['writes'] == ['POST', 'PUT']
+
+
+def test_partial_graphql_response_is_not_a_merge_receipt(case):
+    case['response']['errors'] = [{}]
+    with pytest.raises(ValueError):
+        m.integrate(case['api'], case['pr'])
+    assert case['writes'] == ['POST', 'PUT']
