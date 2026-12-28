@@ -38,6 +38,7 @@ COPY runtime/agent-town/bridge.py /app/bridge.py
 COPY runtime/agent-town/owner_peer.py runtime/agent-town/owner_multi.py /app/
 COPY runtime/agent-town/owner_lease.py runtime/agent-town/owner_wake.py /app/
 COPY runtime/agent-town/repair_web.py /app/
+COPY runtime/agent-town/peer_reply.py /app/
 COPY runtime/agent-town/owner_edits.py runtime/agent-town/owner_worker.py /app/
 COPY runtime/agent-town/native/native.py runtime/agent-town/native/verify.py /app/
 COPY runtime/agent-town/event_pump.py /app/event_pump.py

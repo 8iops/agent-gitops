@@ -128,7 +128,8 @@ def serve_owner():
             raise ValueError("unexpected socket path")
         path.unlink()
     os.umask(0o077)
-    with socketserver.UnixStreamServer(str(path), bridge.Handler) as server:
+    import peer_reply
+    with socketserver.UnixStreamServer(str(path), peer_reply.handler(bridge, edit_window)) as server:
         path.chmod(0o660)
         if os.getenv("CENTURION_OWNER_EDITS") == "1":
             import owner_worker
