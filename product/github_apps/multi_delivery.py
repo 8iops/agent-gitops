@@ -40,6 +40,19 @@ def prepare(result, agent, revision):
     return job, patch
 
 
+def defer(api, state, solution):
+    """Retain the claim fence without reporting a delivery or retrying the same work."""
+    q.require(peer.model.deferred(solution) and queue.valid(api, state))
+    old = queue.slot(api)
+    q.require(old and old["issue"] == state["issue"] and old["fence"] == state["fence"])
+    record = dict(state, decision="deferred", expires=0, consumed=peer.digest(solution))
+    saved = q.advance(api, state, record)
+    q.require(saved and queue.acquire(api, old, saved))
+    q.require(q.head(api, state["issue"]) == saved["oid"])
+    api("DELETE", f'{q.ROOT}/issues/{state["issue"]}/labels/agent%3Aworking', None)
+    print(json.dumps(dict(issue=state["issue"], decision="deferred", tokens=solution["tokens"])))
+
+
 def coordinate(api):
     q.require_trusted_workflow()
     q.require(q.SCOPE != q.REPO and not Path('result.json').exists())
@@ -68,6 +81,8 @@ def coordinate(api):
     q.require(queue.valid(api, state))
     rows = q.pages(api, '/issues/%d/comments' % state['issue'])
     order, solution, verdict = peer.read(rows, state)
+    if order and not verdict and peer.model.deferred(solution):
+        return defer(api, state, solution)
     from .owner_doctor import diagnose
     diagnosis = diagnose(state, order, solution, verdict)
     print(json.dumps(diagnosis))

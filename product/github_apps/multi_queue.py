@@ -12,24 +12,7 @@ from .owner_links import SLOT_PREFIX as PREFIX, inactive
 ORDER = "8i-multi-v1\n"
 SLOT = "heads/8i-multi-slot"
 WORKING = "agent:working"
-EXCLUDE = re.compile(
-    r"\b(?:security|cve|exploit|vulnerabilit\w*|auth(?:z|n|entication|orization|enticate|orize|enticated|orized)?|oauth\w*|permission\w*|"
-    r"passwords?|secrets?|credentials?|tokens?|encryption|billing|payments?|"
-    r"deploy\w*|infra(?:structure)?|kubernetes|k8s|terraform|gitops|docker\w*|"
-    r"workflows?|pipelines?|ci/cd|governance|guidelines?|policy|policies|"
-    r"discussion\w*|planning|roadmap|proposals?|rfc|brainstorm\w*|"
-    r"feature request|enhancement|epic|wontfix|duplicate|blocked|on hold|"
-    r"invalid issue|already (?:fixed|resolved)|no longer reproducible)\b|"
-    r"\.github/|agents\.md|agenttown|depends on|blocked by|prerequisites?:|明确前置|前置任务|"
-    r"安全|漏洞|鉴权|认证|授权|权限|密钥|密码|支付|部署|集群|基建|治理|工作流|规划|"
-    r"讨论|路线图|提案|调研|研究|任务池|需求池|已解决|已修复|已关闭|暂缓|重复工单", re.I)
-# Ignore only operational uses in prose. Labels and other occurrences still veto.
-RFC3339_REFERENCE = re.compile(r"\brfc[ \t]+3339\b", re.I)
-DUPLICATE_BEHAVIOR = re.compile(
-    r"\bduplicate(?=[ \t]+(?:submissions?|jobs?|requests?)\b)|"
-    r"\bretry[ \t]+on[ \t]+(?:a[ \t]+)?duplicate\b"
-    r"(?=[ \t]*(?:$|[.,;!?)]|(?:incorrectly|fails?|returns?|causes?|must|should)\b))",
-    re.I | re.M)
+# Used by existing product finalizers only, never for dispatch.
 REPAIR = re.compile(
     r"\b(?:bug|defect|regression|fix(?:es|ed)?|incorrect(?:ly)?|wrong|unexpected(?:ly)?|"
     r"fails?|failed|failure|error|crash(?:es)?|broken|missing|mismatch|cannot|"
@@ -43,7 +26,6 @@ def task_for(issue, working=False, reasons=None):
         if reasons is not None:
             reasons.append(reason)
 
-    """Short untrusted natural-language bug reports only, without credentials."""
     title = issue.get("title")
     body = issue.get("body") or ""
     if not isinstance(title, str) or not isinstance(body, str) or not title.strip() or not body.strip():
@@ -54,23 +36,8 @@ def task_for(issue, working=False, reasons=None):
             or q.READY in labels or labels & {"8i:product", "do not automate", "agent:blocked"}):
         return skip("state_or_assignment")
     task = title + "\n\n" + body
-    # A dataset schema correction may explicitly exclude secrets and mention
-    # deployment *evidence*. Neither phrase authorizes deployment or data export.
-    dataset = bool(re.search(r"\b(dataset|corpus)\b", title, re.I)
-                   and re.search(r"\bschemas?\b", body, re.I)
-                   and re.search(r"immutable (identifiers|ids)", body, re.I)
-                   and re.search(r"\[ \]", body))
-    checked = DUPLICATE_BEHAVIOR.sub(" ", title + "\n\n" + RFC3339_REFERENCE.sub("RFC3339", body))
-    if dataset:
-        checked = re.sub(r"(?im)^[-*] (?:secrets?|credentials?)(?:,? (?:credentials?|private topology|"
-                         r"and|raw telemetry))* (?:are|must be) excluded\.?$", "", checked)
-        checked = re.sub(r"(?i)\b(?:deployment evidence references|[0-9,]+ discussions)\b", "", checked)
     if len(task.encode()) > 12288:
         return skip("oversize")
-    if EXCLUDE.search(checked + "\n" + "\n".join(labels)):
-        return skip("restricted_scope")
-    if not (dataset or REPAIR.search(task) or "bug" in labels):
-        return skip("no_defect_signal")
     if any(not c.isprintable() and c not in "\n\t\r" for c in task):
         return skip("non_printable")
     return task

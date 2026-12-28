@@ -119,12 +119,6 @@ def test_order_claim_recheck_and_complete():
     lambda a: a.items[1].update(assignees=[{}]),
     lambda a: a.items[1].update(state="closed"),
     lambda a: a.items[1].update(locked=True),
-    lambda a: a.items[1].update(title="Fix security permissions"),
-    lambda a: a.items[1].update(body="明确前置：another task"),
-    lambda a: a.items[1].update(body="Fix a GPU deployment"),
-    lambda a: a.items[1].update(body="Fix a planning proposal"),
-    lambda a: a.items[1].update(body="Fix a password dialog"),
-    lambda a: a.items[1].update(body="Already fixed by a newer release"),
     lambda a: a.items[1].update(body="ghp_"+"Z"*20),
     lambda a: a.items[1].update(labels=[dict(name="agent:working")]),
     lambda a: a.items[1].update(labels=[dict(name="8i:ready")]),
@@ -139,6 +133,22 @@ def test_denied(change):
     api = Repo()
     change(api)
     assert not m.dispatch(api, "zenith") and not api.refs and not api.comments
+
+
+@pytest.mark.parametrize("change", [
+    lambda a: a.items[1].update(title="Fix security permissions"),
+    lambda a: a.items[1].update(body="明确前置：another task"),
+    lambda a: a.items[1].update(body="Fix a GPU deployment"),
+    lambda a: a.items[1].update(body="Fix a planning proposal"),
+    lambda a: a.items[1].update(body="Fix a password dialog"),
+    lambda a: a.items[1].update(body="Already fixed by a newer release"),
+])
+def test_topics_go_to_agent_unchanged(change):
+    api = Repo()
+    change(api)
+    assert m.dispatch(api, "zenith")
+    item = api.items[1]
+    assert json.loads(api.comments[0].removeprefix(m.ORDER))["task"] == item["title"] + "\n\n" + item["body"]
 
 
 def test_undelivered_dataset_slice():
@@ -413,18 +423,18 @@ def test_duplicate_behavior_is_not_issue_triage(phrase):
     ("Duplicate requests fail", "duplicate job"),
     ("Duplicate job fails", "agent:blocked"),
 ])
-def test_duplicate_triage_and_other_exclusions_still_win(body, label):
+def test_only_explicit_block_stops_dispatch(body, label):
     api = Repo()
     api.items[1].update(title="Incorrect result for duplicate jobs", body=body,
                         labels=[dict(name=label)] if label else [])
-    assert m.task_for(api.items[1]) is None
-    assert not m.dispatch(api, "zenith") and not api.refs and not api.comments
+    assert bool(m.task_for(api.items[1])) == (label != "agent:blocked")
+    assert bool(m.dispatch(api, "zenith")) == (label != "agent:blocked")
 
 
-def test_duplicate_behavior_alone_does_not_authorize_work():
+def test_no_defect_keyword_needed():
     item = issue(1)
     item.update(title="Duplicate job submissions", body="Record a retry on a duplicate.")
-    assert m.task_for(item) is None
+    assert m.task_for(item)
 
 
 @pytest.mark.parametrize("block", [None, "extra", "unknown", "published", "source"])
@@ -478,11 +488,11 @@ def test_rfc3339_body_preserves_dispatched_task(reference):
     ("Fix dates", "RFC 3339 and billing", ""),
     ("Date format", "Use RFC 3339.", ""),
 ])
-def test_rfc3339_does_not_override_triage(title, body, label):
+def test_no_rfc_wording_rules(title, body, label):
     api = Repo()
     api.items[1].update(title=title, body=body, labels=[dict(name=label)] if label else [])
-    assert m.task_for(api.items[1]) is None
-    assert not m.dispatch(api, "zenith") and not api.refs and not api.comments
+    assert bool(m.task_for(api.items[1])) == (label != "agent:blocked")
+    assert bool(m.dispatch(api, "zenith")) == (label != "agent:blocked")
 
 
 @pytest.mark.parametrize("ids,count,body_ok,expected", [
@@ -507,9 +517,9 @@ def test_edited_report(ids, count, body_ok, expected):
 
 def test_rejected_report_diagnosis(capsys):
     repo = Repo()
-    repo.items[1]["body"] = "auth failure hidden-report-detail"
+    repo.items[1]["locked"] = True
     assert not m.dispatch(repo, "zenith")
-    assert json.loads(capsys.readouterr().out) == {"issue": 1, "skipped": "restricted_scope"}
+    assert json.loads(capsys.readouterr().out) == {"issue": 1, "skipped": "state_or_assignment"}
 
 
 @pytest.mark.parametrize("closed", [True, False])
@@ -564,3 +574,21 @@ def test_only_incidental_merged_mentions_allow_dispatch(case):
             return dict(errors=[{}]) if case == "errors" else dict(data=dict(repository=dict(pullRequest=pr)))
         return api(method, path, body)
     assert bool(m.review(request, 1, False)) == (case == "mention")
+
+
+def test_defer_is_not_completion_and_never_requeues_same_request():
+    from product.github_apps import multi_delivery as delivery
+    api = Repo()
+    state = m.dispatch(api, "zenith")
+    def call(method, path, body):
+        if method == "DELETE":
+            assert path == q.ROOT + "/issues/1/labels/agent%3Aworking"
+            api.items[1]["labels"].clear()
+            return
+        return api(method, path, body)
+    delivery.defer(call, state, dict(plan=["Already addressed in the current source."], changes=[], tokens=123))
+    assert api.items[1]["state"] == "open" and not api.items[1]["labels"]
+    assert q.status(api, 1)["decision"] == "deferred"
+    assert not m.pending(api) and not m.dispatch(api, "solaris")
+    api.items[2] = issue(2)
+    assert m.dispatch(api, "solaris")["issue"] == 2
