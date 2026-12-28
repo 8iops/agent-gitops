@@ -327,6 +327,11 @@ class AppServer:
                 line, self.buffer = self.buffer.split(b'\n', 1)
                 value = json.loads(line)
                 if 'id' in value and 'method' in value:
+                    docs = getattr(self, 'repair_docs', None)
+                    if docs and value['method'] == 'item/tool/call':
+                        self.write(docs.reply(value))
+                        self.tool_names.append('repair_public_docs')
+                        continue
                     # Managed human checkpoints remain denied; never auto-approve.
                     self.write({'id': value['id'], 'error': {'code': -32601, 'message': 'No human approval delegated'}})
                     continue
@@ -580,10 +585,12 @@ def run_event(envelope):
         server = SERVER
     try:
         if not agy:
+            docs = runpy.run_path(str(Path(__file__).with_name('repair_web.py'))) if work else None
             if checkpoint.get('thread_id'):
                 server.request('thread/resume', {'threadId': checkpoint['thread_id']})
             else:
-                started = server.request('thread/start', {'model': selected_model(), 'modelProvider': 'openai' if model_auth() == 'chatgpt-account' else 'ruiqi', 'cwd': str(workspace), 'approvalPolicy': 'never', 'sandbox': 'workspace-write', 'ephemeral': False})
+                extra = {'dynamicTools': [docs['SPEC']]} if docs else {}
+                started = server.request('thread/start', {'model': selected_model(), 'modelProvider': 'openai' if model_auth() == 'chatgpt-account' else 'ruiqi', 'cwd': str(workspace), 'approvalPolicy': 'never', 'sandbox': 'workspace-write', 'ephemeral': False, **extra})
                 checkpoint['thread_id'] = started['thread']['id']
             server.messages = []
             server.public_reply = ''
@@ -739,12 +746,18 @@ def run_event(envelope):
                 atomic(record, checkpoint)
             policy = ({'type': 'workspaceWrite', 'networkAccess': False, 'excludeTmpdirEnvVar': True,
                        'excludeSlashTmp': True} if owner else {'type': 'externalSandbox', 'networkAccess': 'restricted'})
-            server.request('turn/start', {'threadId': checkpoint['thread_id'], 'input': [{'type': 'text', 'text': prompt}], 'sandboxPolicy': policy})
+            if docs:
+                prompt = docs['GUIDE'] + prompt
+            start_result = server.request('turn/start', {'threadId': checkpoint['thread_id'], 'input': [{'type': 'text', 'text': prompt}], 'sandboxPolicy': policy})
+            if docs and start_result and start_result.get('turn'):
+                server.repair_docs = docs['Session'](checkpoint['thread_id'], start_result['turn']['id'])
             turn_limit = 1800 if onboarding and value.get("task_ref") in (
                 "centurion-service-lifecycle", "centurion-public-lifecycle", "centurion-catalog-project") else 480
             try:
                 completed = server.receive(lambda event: event.get('method') == 'turn/completed', timeout=min(turn_limit, remaining))
             finally:
+                if docs:
+                    server.repair_docs = None
                 record_provenance(checkpoint, served)
             turn = completed['params']['turn']
         if turn.get('error') and usage_window_error(turn['error']):
