@@ -127,3 +127,14 @@ def test_late_link_stops_peer_before_work(status, count):
         dict(data=dict(repository=dict(issue=item)))])
     assert p.live(api, issue) is None
     assert api.call_args.args[:2] == ("POST", "/graphql")
+
+
+def test_mobile_operations_scope():
+    scope = 're8ch/id-1482162258'
+    assert p.allowed(scope, 'agent/operations.js')
+    assert not p.test_file('agent/operations.js')
+    assert p.allowed(scope, 'test/agent-client.test.js')
+    assert p.test_file('test/agent-client.test.js')
+    for path in ('agent/client.js', 'test/agent-clientXtest.js', 'gateway/oidc.js',
+                 'gateway/server.js', 'test/../agent/operations.js', 'scripts/resolve-workload.mjs'):
+        assert not p.allowed(scope, path)

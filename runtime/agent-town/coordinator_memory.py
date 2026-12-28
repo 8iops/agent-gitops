@@ -9,7 +9,8 @@ ROUTES = dict(network="pillars-infra", identity="biziops", storage="strata-silic
               automation="8iops", compute="compute", observability="siren")
 LINES = {"operations":"运营渠道、内容发布和效果反馈", "commerce":"订单、履约和交易一致性",
          "software":"版本兼容、用户操作和回归", "creative":"配方、算力和结果可复现性"}
-PRODUCTS = {"re8ch/user-hub":"software", "re8ch/emprico":"software",
+PRODUCTS = {"re8ch/mobile-device-remote-operations": "software",
+         "re8ch/user-hub":"software", "re8ch/emprico":"software",
             "re8ch/comfy-cloud":"creative", "re8ch/content-publishing-ops":"operations",
             "re8ch/payment-audit-worker":"commerce"}
 FOCUS = {

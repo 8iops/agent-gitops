@@ -9,7 +9,8 @@ def test_worker_scope(monkeypatch):
     def api(method, path, data):
         if method == "POST":
             assert data["repository_selection"] == "selected"
-            assert len(data["repositories"]) == 3 and "r12" not in data["repositories"]
+            expected = w.PRODUCTS if data["client_id"] in ("zenith-of-8i", "solaris-of-8i") else w.PRODUCTS - {w.MOBILE}
+            assert set(data["repositories"]) == {"r" + str(i) for i in expected}
             created.append(data["client_id"])
             slug = created[-1]
             obj = dict(w.CATALOG["apps"][slug], app_slug=slug, app_id=w.CATALOG["apps"][slug]["id"],

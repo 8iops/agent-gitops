@@ -21,6 +21,7 @@ import repair_web
 REPO = '8iops/agent-gitops'
 PATHS = frozenset({'runtime/agent-town/bridge.py', 'tests/test_centurion_native.py'})
 PRODUCTS = {
+    're8ch/id-1482162258': ('agent/', ('.js',)),
     're8ch/id-1386797500': ('scripts/', ('.cjs', '.py')),
     're8ch/id-1461281689': ('scripts/', ('.py',)),
     're8ch/id-1427102412': ('internal/cloud/', ('.go',)),
@@ -32,6 +33,8 @@ def permitted(repo, path):
         return path in PATHS
     if repo not in PRODUCTS or type(path) is not str:
         return False
+    if repo == 're8ch/id-1482162258':
+        return path == 'agent/operations.js'
     prefix, extensions = PRODUCTS[repo]
     return (path.startswith(prefix) and path.endswith(extensions)
             and bool(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,96}\.[a-z]+', path[len(prefix):]))

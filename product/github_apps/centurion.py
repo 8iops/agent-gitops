@@ -95,7 +95,7 @@ def writer_api(agent_ref, agent_pem):
 @contextmanager
 def draft_client(agent_ref, agent_pem, orgs, target):
     # Server-side only. Never serialize this client or its credential to loopback callers.
-    require(target in {"re8ch/id-1386797500", "re8ch/id-1461281689", "re8ch/id-1427102412"})
+    require(target in {"re8ch/id-1386797500", "re8ch/id-1461281689", "re8ch/id-1427102412", "re8ch/id-1482162258"})
     slug, auth = writer_api(agent_ref, agent_pem)
     scoped = resolve(auth, orgs, target, True, slug=slug, draft=True)
     api = github_api(scoped["token"])

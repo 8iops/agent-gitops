@@ -4,7 +4,7 @@ on:
     inputs:
       worker_scope:
         type: boolean
-        description: Select the ten named worker Apps on the three product repositories
+        description: Select the ten named worker Apps on assigned product repositories
         default: false
       apply_scope:
         type: boolean

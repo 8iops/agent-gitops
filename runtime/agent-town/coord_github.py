@@ -6,6 +6,7 @@ from product.github_apps import owner_identity as identity
 
 _IDS = {
     edits.REPO: 1435935941,
+    "re8ch/mobile-device-remote-operations": 1482162258,
     "re8ch/user-hub": 1386797500,
     "re8ch/emprico": 1461281689,
     "re8ch/comfy-cloud": 1427102412,

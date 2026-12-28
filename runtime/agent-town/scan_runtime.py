@@ -46,7 +46,8 @@ CATEGORIES = ("merged_pending_acceptance", "pending_review", "discussion_pool",
 # Fixed routing hints only. Neither a label nor a repository name grants authority.
 ROUTES = {"pillars-infra": "pillars-infra", "biziops": "biziops",
           "strata-silica": "strata-silica", "8iops": "8iops", "siren-observer": "siren"}
-LINES = {"re8ch/user-hub": "software", "re8ch/emprico": "software",
+LINES = {"re8ch/mobile-device-remote-operations": "software",
+         "re8ch/user-hub": "software", "re8ch/emprico": "software",
          "re8ch/comfy-cloud": "creative", "re8ch/content-publishing-ops": "operations",
          "re8ch/payment-audit-worker": "commerce"}
 RESOURCE_LABELS = {

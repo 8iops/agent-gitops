@@ -5,6 +5,7 @@ import pytest
 
 
 @pytest.mark.parametrize("rid,path", [
+    (1482162258, "agent/operations.js"),
     (1386797500, "scripts/example.cjs"),
     (1461281689, "scripts/sample.py"),
     (1427102412, "internal/cloud/server.go"),
