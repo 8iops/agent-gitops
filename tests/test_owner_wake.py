@@ -8,8 +8,9 @@ import owner_worker as worker
 import owner_wake as w
 
 
-@pytest.fixture
-def case(monkeypatch, tmp_path):
+@pytest.fixture(params=sorted(w.PINS))
+def case(monkeypatch, tmp_path, request):
+    rid = request.param
     monkeypatch.setenv('AGENT_TOWN_AGENT_REF', 'centurion-zenith')
     monkeypatch.setattr(w.time, 'time', lambda: 9000)
     root = '/repos/re8ch/example'
@@ -22,7 +23,7 @@ def case(monkeypatch, tmp_path):
                  fence=fence, task_sha256=hashlib.sha256(b'task\n\n').hexdigest(),
                  handoff=dict(head=head, digest=digest, attempt='1'))
     run = dict(id=123, status='completed', conclusion='success', run_attempt=1,
-               repository=dict(id=w.RID), head_repository=dict(id=w.RID), head_sha=base,
+               repository=dict(id=rid), head_repository=dict(id=rid), head_sha=base,
                head_branch='main', path=w.FLOW, event='issue_comment')
     job = dict(name=f'8i-receipt-v1 46 {head} {digest} {fence}', conclusion='success',
                run_id=123, run_attempt=1)
@@ -32,7 +33,7 @@ def case(monkeypatch, tmp_path):
         '/git/ref/heads/8i-claims/issue-46': dict(object=dict(sha=oid)),
         '/git/ref/heads/8i/repair-46': dict(object=dict(sha=head)),
         '/branches/main': dict(protected=True, commit=dict(sha=base)),
-        '/contents/' + w.FLOW + '?ref=' + base: dict(sha=w.PIN),
+        '/contents/' + w.FLOW + '?ref=' + base: dict(sha=w.PINS[rid]),
         '/actions/runs/123/attempts/1/jobs?per_page=100': dict(total_count=1, jobs=[job]),
         '/commits/' + head: dict(sha=head, author=dict(id=41898282, login='github-actions[bot]'),
                                 commit=commit, parents=[dict(sha=base)]),
@@ -50,7 +51,7 @@ def case(monkeypatch, tmp_path):
             latest.update(updated_at='new')
             return result
         return responses[path]
-    api = Mock(root=root, scope=f're8ch/id-{w.RID}', side_effect=get)
+    api = Mock(root=root, scope=f're8ch/id-{rid}', side_effect=get)
     target = dict(id=7320394400, state='open', locked=False)
     central = Mock(side_effect=[target, dict(body=w.MESSAGE, user=dict(id=368531144, login='8i-agent[bot]')), None])
     connect = Mock(return_value=central)
@@ -96,3 +97,17 @@ def test_timeout_no_repost(case):
         case['process']()
     case['process']()
     assert [c.args[0] for c in case['central'].call_args_list] == ['GET', 'POST', 'DELETE']
+
+
+def test_reject_other_product_pin(case):
+    pin = next(v for k, v in w.PINS.items() if k != case['rid'])
+    case['responses']['/contents/' + w.FLOW + '?ref=' + case['base']]['sha'] = pin
+    with pytest.raises(worker.edits.Rejected):
+        case['process']()
+    case['connect'].assert_not_called()
+
+
+def test_unknown_scope_never_notifies(case):
+    case['api'].scope = 're8ch/id-999'
+    case['process']()
+    case['connect'].assert_not_called()
