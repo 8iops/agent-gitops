@@ -68,7 +68,7 @@ def test_workflow():
     assert 'shared_writer.py' in recover['run']
 
 
-@pytest.mark.parametrize('case', ['restore', 'race', 'recovered', 'unknown', 'unrelated', 'signature'])
+@pytest.mark.parametrize('case', ['restore', 'signer', 'race', 'recovered', 'unknown', 'unrelated', 'signature'])
 def test_rollback_transaction(tmp_path, monkeypatch, case):
     monkeypatch.chdir(ROOT)
     for key, value in dict(GITHUB_REPOSITORY='8iops/agent-gitops', GITHUB_REF='refs/heads/main',
@@ -79,6 +79,10 @@ def test_rollback_transaction(tmp_path, monkeypatch, case):
     image = guard.image_of(target)
     old = json.loads(json.dumps(target).replace(image.split('@')[1], OLD.split('@')[1]))
     new = json.loads(json.dumps(target).replace(image.split('@')[1], NEW.split('@')[1]))
+    if case == 'signer':
+        tools = next(c for c in new['spec']['template']['spec']['containers'] if c['name'] == 'userhub-tools')
+        tools['env'].append(dict(name=guard.SIGNER, valueFrom=dict(secretKeyRef=dict(
+            name=NAME + '-login', key=guard.SIGNER))))
     cm = dict(kind='ConfigMap', metadata=dict(namespace=guard.NS, uid='cm-uid', resourceVersion='77',
               name=guard.state_configmap_name(guard.RELEASE)), data={})
     state = tmp_path / 'executor-state'
@@ -162,10 +166,32 @@ def test_rollback_transaction(tmp_path, monkeypatch, case):
             guard.restore(tmp_path, CONTRACT)
     else:
         guard.restore(tmp_path, CONTRACT)
-    if case == 'restore':
+    if case in ('restore', 'signer'):
         assert len(signatures) == 2
         assert applied == [NAME]
         assert guard.image_of(live[NAME]) == OLD
         assert json.loads(cm['data']['last-result.json'])['outcome'] == 'rolled-back'
     else:
         assert not applied
+
+
+@pytest.mark.parametrize('case', ['duplicate', 'wrong-secret', 'literal', 'wrong-container', 'optional', 'wrong-key'])
+def test_reject_other_signer_changes(case):
+    entry = dict(name=guard.SIGNER, valueFrom=dict(secretKeyRef=dict(name=NAME + '-login', key=guard.SIGNER)))
+    tools = dict(name='userhub-tools', env=[entry], image=NEW)
+    item = dict(kind='StatefulSet', metadata=dict(name=NAME, namespace=guard.NS),
+                spec=dict(template=dict(spec=dict(containers=[tools], nodeSelector={'kubernetes.io/hostname': 'r640'}))))
+    if case == 'duplicate':
+        tools['env'].append(entry)
+    elif case == 'wrong-secret':
+        entry['valueFrom']['secretKeyRef']['name'] = 'centurion-solaris-login'
+    elif case == 'wrong-key':
+        entry['valueFrom']['secretKeyRef']['key'] = 'GITHUB_APP_SIGNING_PEM'
+    elif case == 'optional':
+        entry['valueFrom']['secretKeyRef']['optional'] = True
+    elif case == 'literal':
+        entry['value'] = 'invalid'
+    else:
+        tools['name'] = 'other'
+    with pytest.raises(guard.Rejected):
+        guard.normalized(item, True)
