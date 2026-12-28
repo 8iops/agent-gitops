@@ -10,6 +10,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -77,7 +78,13 @@ def directory_authority(pins):
                 Audience='https://'+CUSTOMER['hostname'], Tenant='8iops', Owner='8iops')
 
 
-def render(image, revision, directory=None):
+# SHA-256 of sorted [filename, credentialRef, tenant, identityUserRef,
+# accountId, username, origin] rows for the two approved mailbox instances.
+# Neither opaque references nor mailbox addresses need appear in Git.
+MAIL_BINDING_HASH = '0b779946f7e72f4467853deee1f1da2283ab8b7b4479782f60cbd13371323e32'
+
+
+def render(image, revision, directory=None, *, mail_generation=None):
     if not re.fullmatch(r'ghcr\.io/8iops/8i-runtime@sha256:[a-f0-9]{64}', image) or image.endswith('0'*64):
         raise ValueError('independent immutable 8i runtime image required')
     if not re.fullmatch(r'[a-f0-9]{40}', revision) or revision == '0'*40:
@@ -109,6 +116,18 @@ def render(image, revision, directory=None):
         {'serviceAccountToken':{'audience':audience,'expirationSeconds':3600,'path':'token'}}]}}]
     pod['containers'][0]['volumeMounts'] = [
         {'name':'installation-identity','mountPath':'/var/run/eighti/identity','readOnly':True}]
+    if mail_generation is not None:
+        # A fresh name for each immutable provider snapshot also rolls the pod.
+        if not isinstance(mail_generation, str) or not re.fullmatch('[1-9][0-9]{0,8}', mail_generation):
+            raise ValueError('expected approved mail projection generation')
+        integration = {
+            'custodySecretRef': {'name': 'eighti-centurion-mail-v' + mail_generation},
+            'fileKeys': ['credential-files.json', 'solaris.json', 'zenith.json'],
+            'stalwartOrigin': 'https://id.re8ch.com',
+        }
+        prepare = runpy.run_path(str(ROOT / 'operations/modules/render_installation.py'))
+        prepare['configure_integration'](pod, image, integration)
+        pod['initContainers'][0]['args'].extend(['--mail-binding-hash', MAIL_BINDING_HASH])
     c=yaml.safe_load((ROOT/'contracts/agent-runtime-exact-tenant-control-controller.yaml').read_text())
     c['metadata']['name']=RID;s=c['spec'];s['source']['path']='releases/'+RID
     s['authorization']={'fieldManager':'re8ch-release/'+RID,'resources':['apps/Deployment','core/Service','core/ServiceAccount','gateway.networking.k8s.io/HTTPRoute'],'objectNames':[NAME],'allowClusterScoped':False,'requireExisting':False}
@@ -118,9 +137,9 @@ def render(image, revision, directory=None):
     return objects,c
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--image',required=True);p.add_argument('--source-revision',required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--image',required=True);p.add_argument('--source-revision',required=True);p.add_argument('--mail-generation');a=p.parse_args()
     pins=ROOT/'operations/catalog-directory/re8ch-bindings.json'
-    objects,c=render(a.image,a.source_revision,json.loads(pins.read_text()) if pins.exists() else None)
+    objects,c=render(a.image,a.source_revision,json.loads(pins.read_text()) if pins.exists() else None,mail_generation=a.mail_generation)
     folder=ROOT/'releases'/RID;folder.mkdir(parents=True,exist_ok=True)
     (folder/'resources.yaml').write_text(yaml.safe_dump_all(objects,sort_keys=False))
     (folder/'kustomization.yaml').write_text('apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- resources.yaml\n')

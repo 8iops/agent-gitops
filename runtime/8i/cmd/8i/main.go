@@ -38,6 +38,7 @@ func main() {
 		source := flags.String("source", "", "customer Secret projection")
 		destination := flags.String("destination", "", "private emptyDir")
 		files := flags.String("files", "", "exact comma-separated Secret file keys")
+		mailPin := flags.String("mail-binding-hash", "", "expected mail-only custody binding digest")
 		flags.Parse(os.Args[2:])
 		if flags.NArg() != 0 {
 			log.Fatal("unexpected custody arguments")
@@ -45,6 +46,11 @@ func main() {
 		count, err := custody.Prepare(*source, *destination, strings.Split(*files, ","))
 		if err != nil {
 			log.Fatal(err)
+		}
+		if *mailPin != "" {
+			if err = eighti.VerifyMailSnapshot(*destination, *mailPin); err != nil {
+				log.Fatal(err)
+			}
 		}
 		fmt.Printf("custody snapshot prepared: %d files\n", count)
 		return

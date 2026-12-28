@@ -131,3 +131,30 @@ def test_local_nodes_use_only_the_public_identity_endpoints():
  env=objects[1]['spec']['template']['spec']['containers'][0]['env']
  value,=[e['value'] for e in env if e['name']=='EIGHTI_NODE_AUTHORITY']
  assert json.loads(value)=={'endpoint':'https://api.re8ch.com/auth/v2/node','rpc':'https://db-rw.re8ch.com/identity/rest/v1/rpc'}
+
+
+def test_verified_private_mail_projection():
+ import yaml
+ from operations.releases import unified_bundle
+ m=module()
+ args=('ghcr.io/8iops/8i-runtime@sha256:'+'a'*64,'b'*40)
+ for bad in ('../shared','0','',-1,'1/secret','0001'):
+  with pytest.raises(ValueError):m.render(*args,mail_generation=bad)
+ objects,c=m.render(*args,mail_generation='1')
+ pod=objects[1]['spec']['template']['spec']
+ init,=pod['initContainers']
+ main,=pod['containers']
+ assert init['image']==main['image']
+ assert init['args'][-2:]==['--mail-binding-hash',m.MAIL_BINDING_HASH]
+ assert len(m.MAIL_BINDING_HASH)==64
+ vols={v['name']:v for v in pod['volumes']}
+ assert vols['custody-input']['secret']['secretName']=='eighti-centurion-mail-v1'
+ assert [v['key'] for v in vols['custody-input']['secret']['items']]==['credential-files.json','solaris.json','zenith.json']
+ assert vols['custody-output']['emptyDir']['medium']=='Memory'
+ assert {v['name'] for v in main['volumeMounts']}=={'installation-identity','custody-output'}
+ assert all(v['readOnly'] for v in main['volumeMounts'])
+ assert not pod['automountServiceAccountToken'] and pod['securityContext']['runAsUser']==65532
+ assert not any(v['name']=='installation-identity' for v in init['volumeMounts'])
+ assert {i['name']:i.get('value') for i in main['env']}['EIGHTI_STALWART_ORIGIN']=='https://id.re8ch.com'
+ archive,meta=unified_bundle.compile_bundle(c,yaml.safe_dump_all(objects).encode())
+ assert archive and len(meta['inventory'])==4
