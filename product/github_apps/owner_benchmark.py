@@ -14,6 +14,9 @@ import sys
 from urllib.parse import urlencode
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import owner_identity as identity
+
 WINDOW = 7 * 86400
 PENDING = 1800
 AGENTS = ("zenith", "solaris")
@@ -61,17 +64,16 @@ def pages(get, route, **params):
 
 
 def start_at(get, configured):
-    if configured:
-        return epoch(configured)
-    commits = list(pages(get, "/commits", path=WORKFLOW))
+    commits = list(pages(get, "/commits", path="product/github_apps/owner_identity.py"))
     require(commits)
-    return epoch(commits[-1]["commit"]["committer"]["date"])
+    cutover = epoch(commits[-1]["commit"]["committer"]["date"])
+    return max(cutover, epoch(configured)) if configured else cutover
 
 
 MULTI = {
-    ("github-actions[bot]", "8i-multi-v1"): "order",
-    ("8i-agent[bot]", "8i-solution-v1"): "solution",
-    ("8i-agent[bot]", "8i-review-v1"): "review",
+    "8i-multi-v1": "order",
+    "8i-solution-v1": "solution",
+    "8i-review-v1": "review",
 }
 
 
@@ -117,10 +119,18 @@ def multi_events(get, claim):
         author = row.get("user") or {}
         body = row.get("body") or ""
         marker, sep, payload = body.partition("\n")
-        kind = MULTI.get((author.get("login"), marker))
+        kind = MULTI.get(marker)
+        if kind == "order":
+            if not identity.matches(author, identity.ACTIONS):
+                continue
+        elif kind == "solution":
+            if not identity.worker(author, claim["agent"]):
+                continue
+        elif not identity.event_actor(author) or identity.worker(author, claim["agent"]):
+            continue
         if not kind or not sep or author.get("type") != "Bot" or row["created_at"] != row["updated_at"]:
             continue
-        event = dict(comment=number(row["id"]), time=epoch(row["created_at"]), sha256=digest(body))
+        event = dict(actor=author["login"], actor_id=author["id"], comment=number(row["id"]), time=epoch(row["created_at"]), sha256=digest(body))
         try:
             obj = json.loads(payload)
             if not isinstance(obj, dict) or any(obj.get(k) != claim[k] for k in ("issue", "agent", "fence")):
@@ -183,7 +193,8 @@ def collect_events(get, claim):
         author = row.get("user") or {}
         if author.get("type") != "Bot" or row["created_at"] != row["updated_at"]:
             continue
-        marker = {"github-actions[bot]": "8i-order-v1", "8i-agent[bot]": "8i-result-v1"}.get(author["login"])
+        marker = ("8i-order-v1" if identity.matches(author, identity.ACTIONS)
+                  else "8i-result-v1" if identity.worker(author, claim["agent"]) else None)
         body = row.get("body") or ""
         if not marker or not body.startswith(marker + "\n"):
             continue
@@ -306,7 +317,7 @@ def report_claim(get, repo, claim, now):
     for pr in pages(get, "/pulls", state="all", head=repo.split("/")[0] + f":8i/repair-{n}"):
         central = claim.get("handoff")
         if central:
-            if (pr["user"]["login"] != "re8ch-enterprise-delivery[bot]" or pr["user"]["id"] != 354557845
+            if (not identity.worker(pr["user"], agent)
                     or pr["head"]["sha"] != central["head"] or pr["head"]["ref"] != f"8i/repair-{n}"):
                 continue
         elif pr["user"]["login"] != "github-actions[bot]":

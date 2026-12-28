@@ -20,11 +20,11 @@ class Records:
         meta = {key: self.claim[key] for key in ("issue", "agent", "fence")}
         self.events = [
             dict(id=1, created_at=b.stamp(T+5), updated_at=b.stamp(T+5),
-                 user=dict(login="github-actions[bot]", type="Bot"),
+                 user=dict(login="github-actions[bot]", id=41898282, type="Bot"),
                  body="8i-order-v1\n"+json.dumps(dict(meta, description=SECRET,
                                                        path=SECRET, first=1, last=5))),
             dict(id=2, created_at=b.stamp(T+70), updated_at=b.stamp(T+70),
-                 user=dict(login="8i-agent[bot]", type="Bot"),
+                 user=dict(login="zenith-of-8i[bot]", id=368899384, type="Bot"),
                  body="8i-result-v1\n"+json.dumps(dict(meta, edit=dict(
                      old=SECRET, new=SECRET+" changed", digest="2"*64))))]
         self.prs = [dict(number=20, created_at=b.stamp(T+130), head=dict(repo=dict(full_name=REPO),
@@ -38,7 +38,7 @@ class Records:
 
     def __call__(self, route, **params):
         if route == "/commits":
-            assert params["path"] == b.WORKFLOW
+            assert params["path"] == "product/github_apps/owner_identity.py"
             return [dict(commit=dict(committer=dict(date=b.stamp(t)))) for t in (T+1, T)]
         if route == "/git/matching-refs/heads/8i-claims/":
             return self.refs
@@ -70,6 +70,7 @@ class Records:
 def test_redacted_end_to_end():
     records = Records()
     assert b.start_at(records, "") == T
+    assert b.start_at(records, b.stamp(T-3)) == T
     assert b.start_at(records, b.stamp(T+3)) == T+3
     snap = b.snapshot(records, REPO, T, T+131)
     assert SECRET not in json.dumps(snap)
@@ -148,7 +149,8 @@ def multi_records(approved=True, reviewer="solaris", mismatch=False):
     for i, (marker, data) in enumerate(rows):
         when = b.stamp(T+10+i*30)
         records.events.append(dict(id=i+1, created_at=when, updated_at=when,
-                                   user=dict(login="8i-agent[bot]" if i else "github-actions[bot]", type="Bot"),
+                                   user=dict(login=["github-actions[bot]", "zenith-of-8i[bot]", "solaris-of-8i[bot]"][i],
+                                             id=[41898282, 368899384, 368899376][i], type="Bot"),
                                    body=marker+"\n"+json.dumps(dict(meta, **data))))
     records.jobs = [dict(records.jobs[0], id=91+i, name=name)
                     for i, name in enumerate(("coordinator", "test", "publish", "publish_zenith"))]

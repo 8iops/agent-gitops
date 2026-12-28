@@ -46,11 +46,15 @@ def test_replay(tmp_path, monkeypatch):
 
 def test_receipts():
     def row(prefix, obj, login):
-        return dict(user=dict(type='Bot',login=login), body=prefix+json.dumps(obj),
+        return dict(user=dict(type='Bot',login=login[0],id=login[1]), body=prefix+json.dumps(obj),
                     created_at='t', updated_at='t')
-    rows = [row(p.ORDER, order,p.ACTIONS),row(p.SOLUTION,dict(meta,solution=solution),p.APP),
-            row(p.REVIEW, review,p.APP)]
+    rows = [row(p.ORDER, order,p.identity.ACTIONS),row(p.SOLUTION,dict(meta,solution=solution),p.identity.account('zenith')),
+            row(p.REVIEW, review,p.identity.account('solaris'))]
     assert p.read(rows,state) == (order,solution,review)
+    for actor in [dict(login='solaris-of-8i[bot]', id=368899384, type='Bot'),
+                  dict(login='zenith-of-8i[bot]', id=368899384, type='Bot'),
+                  dict(login='8i-agent[bot]', id=368531144, type='Bot')]:
+        assert p.read(rows[:2]+[dict(rows[2], user=actor)], state)[2] is None
     for invalid in [rows+rows,rows[::-1], rows[1:]]:
         with pytest.raises(Rejected):
             p.read(invalid,state)

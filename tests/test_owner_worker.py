@@ -33,7 +33,7 @@ class WorkerTest(unittest.TestCase):
         self.assertTrue(route.startswith(worker.ROOT + '/'))
         if method == 'POST':
             self.assertEqual(route, worker.ROOT + '/issues/1/comments')
-            receipt = dict(user=dict(login='8i-agent[bot]', type='Bot'), body=data['body'])
+            receipt = dict(user=dict(login='zenith-of-8i[bot]', type='Bot', id=368899384), body=data['body'])
             self.posts.append(receipt)
             return receipt
         if route.endswith('/issues/1'):
@@ -116,8 +116,9 @@ class WorkerTest(unittest.TestCase):
         with patch.object(worker.http.client, 'HTTPConnection') as conn:
             reply = conn.return_value.getresponse.return_value
             reply.status = 200
-            reply.read.return_value = b'{"token":"fixture"}'
-            worker.connect()
+            reply.read.return_value = b'{"token":"fixture","actor":"zenith-of-8i[bot]"}'
+            with patch.dict(worker.os.environ, AGENT_TOWN_AGENT_REF="centurion-zenith"):
+                worker.connect()
             conn.assert_called_once_with('127.0.0.1', 8768, timeout=90)
             self.assertEqual(json.loads(conn.return_value.request.call_args.args[2]),
                              dict(repository='8iops/agent-gitops', write=True))

@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 
 from . import owner_queue as q
+from . import owner_identity as identity
 
 ORDER = "8i-order-v1\n"
 RESULT = "8i-result-v1\n"
@@ -94,7 +95,7 @@ def collect(api, state):
         if user["login"] == "github-actions[bot]" and body.startswith(ORDER):
             if parse(body[len(ORDER):]) == order:
                 sent = True
-        elif sent and user["login"] == "8i-agent[bot]" and body.startswith(RESULT):
+        elif sent and identity.worker(user, state["agent"]) and body.startswith(RESULT):
             reply = parse(body[len(RESULT):])
             if (reply and (set(reply) - {"tokens"}) == {"issue", "agent", "fence", "edit"}
                     and type(reply["issue"]) is int and isinstance(reply["edit"], dict)

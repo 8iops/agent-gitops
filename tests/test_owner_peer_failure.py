@@ -23,7 +23,9 @@ def fixture(monkeypatch):
         if method == 'GET':
             return dict(truncated=False, tree=[
                 dict(path=path, mode='100644', size=9) for path in (SOURCE, TEST)])
-        return dict(user=dict(login=peer.APP), body=data['body'])
+        actor = 'solaris' if data['body'].startswith(peer.REVIEW) else 'zenith'
+        login, uid = peer.identity.account(actor)
+        return dict(user=dict(login=login, id=uid, type='Bot'), body=data['body'])
     api = Mock(scope=SCOPE, root='/repos/' + PRIVATE, side_effect=request)
     monkeypatch.setattr(peer, 'live', Mock(return_value=(ORDER, None)))
     monkeypatch.setattr(owner_worker, 'source_at', lambda *_: b'original\n')
@@ -102,7 +104,7 @@ def test_ambiguous_delivery_is_not_reposted(fixture, tmp_path, capsys, phase):
             return read(method, route, payload)
         if phase == 'publish':
             raise TimeoutError(PRIVATE)
-        return dict(user=dict(login=peer.APP), body=PRIVATE)
+        return dict(user=dict(login='zenith-of-8i[bot]',id=368899384,type='Bot'), body=PRIVATE)
     fixture.side_effect = post
     with pytest.raises((TimeoutError, peer.model.Rejected)):
         peer.process(fixture, ISSUE, 'zenith', lambda: None, tmp_path)

@@ -78,7 +78,7 @@ def central(repo, monkeypatch):
                  task_sha256=hashlib.sha256(b"Title\n\nTest").hexdigest(),
                  handoff=dict(head=SHA, digest=DIGEST, attempt="1"))
     issue.update(title="Title", body="Test", locked=False)
-    pr.update(title='8i solaris repair for #7', user=dict(login=h.APP, id=h.APP_USER),
+    pr.update(title='8i solaris repair for #7', user=dict(login='solaris-of-8i[bot]', id=368899376, type='Bot'),
               draft=True, state='open',
               body=f"Refs #7\n\nWorker: solaris\n\nBase: `{REV}`\n\nPatch SHA256: `{DIGEST}`\n\nReceipt: 123/1")
     pr["base"].update(repo=dict(full_name=q.REPO))

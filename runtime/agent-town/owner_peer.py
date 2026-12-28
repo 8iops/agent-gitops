@@ -8,11 +8,11 @@ import time
 
 from owner_edits import _require, _unique, permitted, PRODUCTS
 import owner_multi as model
+from product.github_apps import owner_identity as identity
 
 ORDER = '8i-multi-v1\n'
 SOLUTION = '8i-solution-v1\n'
 REVIEW = '8i-review-v1\n'
-APP = '8i-agent[bot]'
 ACTIONS = 'github-actions[bot]'
 
 
@@ -92,11 +92,21 @@ def read(rows, state):
         if user.get('type') != 'Bot' or row['created_at'] != row['updated_at']:
             continue
         for prefix in (ORDER, SOLUTION, REVIEW):
-            if not body.startswith(prefix) or user['login'] != (ACTIONS if prefix == ORDER else APP):
+            if not body.startswith(prefix):
+                continue
+            actor = state['agent']
+            if prefix == REVIEW:
+                if actor not in identity.WORKERS:
+                    continue
+                actor = next(a for a in identity.WORKERS if a != actor)
+            if not (identity.matches(user, identity.ACTIONS) if prefix == ORDER
+                    else identity.worker(user, actor)):
                 continue
             value = json.loads(body[len(prefix):], object_pairs_hook=_unique)
             if any(value.get(k) != v for k, v in meta.items()):
                 continue
+            if prefix == REVIEW:
+                _require(value.get('reviewer') == actor)
             _require(prefix not in found and prefix == (ORDER, SOLUTION, REVIEW)[len(found)])
             found[prefix] = value
     order = found.get(ORDER)
@@ -274,5 +284,5 @@ def _process(api, issue, agent, deadline, home, trace):
     trace['phase'] = 'publish'
     reply = api('POST', route, {'body': body})
     trace['phase'] = 'verify_reply'
-    _require(reply['user']['login'] == APP and reply['body'] == body)
+    _require(identity.matches(reply['user'], identity.account(agent)) and reply['body'] == body)
     print('owner-peer', prefix.strip(), agent, issue['number'], flush=True)
