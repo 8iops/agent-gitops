@@ -24,6 +24,7 @@ ROOT = "runtime/agent-town/"
 DOCKERFILE = ROOT + "Dockerfile"
 WORKFLOW = ".github/workflows/agent-town-runtime-release.yml"
 PYTHON = r"runtime/agent-town/(?:native/)?[a-z][a-z0-9_]*\.py"
+APPS = "product/github_apps/"
 STATIC_INPUTS = (
     "product/github_apps/centurion.py", "product/github_apps/hosted.py",
     "product/github_apps/installer.py", "product/github_apps/inspect_consumer.py",
@@ -45,7 +46,9 @@ def run(*args):
 
 
 def inputs(revision):
-    tree = run("git", "ls-tree", "-rz", revision, "--", ROOT, *STATIC_INPUTS)
+    recipe = run("git", "show", revision + ":" + DOCKERFILE).decode()
+    extra = re.findall(r"product/github_apps/[a-z][a-z0-9_]*\.py", recipe)
+    tree = run("git", "ls-tree", "-rz", revision, "--", ROOT, *STATIC_INPUTS, *extra)
     result = {}
     for line in tree.decode().split("\0"):
         if line:
@@ -57,12 +60,35 @@ def inputs(revision):
 
 
 def layout(files):
-    """Only simple, independent Python COPY additions after the last RUN are eligible."""
+    """Keep the validation RUN and all non-Python inputs frozen."""
     lines = files[DOCKERFILE][1].decode().splitlines(keepends=True)
     start = max(i for i, line in enumerate(lines) if line.startswith("RUN ")) + 1
+    start = next((i for i,line in enumerate(lines) if line.startswith("COPY " + APPS)), start)
     targets, frozen = {}, lines[:start]
     end = next(i for i, line in enumerate(lines) if i >= start and line.startswith("COPY --from="))
     for line in lines[start:end]:
+        if line.startswith("COPY " + APPS):
+            parts = line.rstrip("\n").split(" ")
+            check(parts[-1] == "/app/" + APPS and len(parts) >= 3, "invalid App destination")
+            for source in parts[1:-1]:
+                if source == APPS + "catalog.json":
+                    frozen.append(line)
+                    continue
+                target = "app/" + source
+                check(re.fullmatch(APPS + r"[a-z][a-z0-9_]*\.py", source)
+                      and source in files and files[source][0] == "100644" and target not in targets,
+                      "invalid App COPY")
+                targets[target] = source
+            continue
+        if line == "COPY runtime/agent-town/coord_*.py /app/\n":
+            frozen.append(line)
+            for source in files:
+                if source.startswith(ROOT + "coord_") and source.endswith(".py") and "/" not in source[len(ROOT):]:
+                    target = "app/" + Path(source).name
+                    check(re.fullmatch(PYTHON, source) and files[source][0] == "100644"
+                          and target not in targets, "invalid wildcard input")
+                    targets[target] = source
+            continue
         if not line.startswith("COPY " + ROOT):
             frozen.append(line)
             continue
@@ -83,13 +109,16 @@ def layout(files):
     return targets, frozen + lines[end:]
 
 
-def imports(blob):
+def imports(blob, package=None):
     names = set()
     for node in ast.walk(ast.parse(blob)):
         if isinstance(node, ast.Import):
             names.update(item.name.split(".")[0] for item in node.names)
         elif isinstance(node, ast.ImportFrom):
-            check(not node.level, "relative import")
+            if node.level:
+                check(package is not None and node.level == 1 and node.module
+                      and (not package or APPS + node.module + ".py" in package), "relative import")
+                continue
             names.add(node.module.split(".")[0])
     return names
 
@@ -103,9 +132,9 @@ def layer(old, new):
     changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)} - {DOCKERFILE}
     check(changed and changed <= set(after.values()), "empty delta or build dependency changed")
     check((set(after.values()) - set(before.values())) <= changed, "new COPY of unchanged input")
-    check(not any(s.startswith(ROOT + "coord_") for s in changed), "earlier wildcard COPY")
-    known = {Path(name).stem for name in after} | sys.stdlib_module_names
-    known |= {mod for source in before.values() for mod in imports(old[source][1])}
+
+    known = {Path(name).stem for name in after if name.count("/") == 1} | sys.stdlib_module_names
+    known |= {mod for source in before.values() for mod in imports(old[source][1], set() if source.startswith(APPS) else None)}
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w", format=tarfile.USTAR_FORMAT) as tar:
         for target, source in sorted(after.items()):
@@ -115,7 +144,7 @@ def layer(old, new):
                   "collision with earlier build input")
             check(Path(source).stem not in sys.stdlib_module_names, "standard library shadow")
             data = new[source][1]
-            check(imports(data) <= known, "new Python dependency")
+            check(imports(data, set(after.values()) if source.startswith(APPS) else None) <= known, "new Python dependency")
             info = tarfile.TarInfo(target)
             info.size, info.mode = len(data), 0o644
             tar.addfile(info, io.BytesIO(data))

@@ -84,3 +84,25 @@ def test_inheritance():
         p.verify(original, result, config, child, b"extra")
     with pytest.raises(ValueError):
         p.verify(original, result, config, dict(child, config={}), b"tar")
+
+
+def test_app_and_coord_delta(monkeypatch):
+    github = p.APPS + "centurion.py"
+    peer = p.APPS + "owner_links.py"
+    coord = p.ROOT + "coord_github.py"
+    prefix = f"COPY {github} {p.APPS}catalog.json /app/{p.APPS}\nCOPY {p.ROOT}coord_*.py /app/\nRUN check\n"
+    recipe = BASE.replace(COPY, prefix + COPY)
+    old = {p.DOCKERFILE: blob(recipe), BRIDGE: blob("pass"), github: blob("pass"),
+           coord: blob("pass"), p.APPS + "catalog.json": blob("{}")}
+    monkeypatch.setattr(p, "RECIPE", p.sha(old[p.DOCKERFILE][1])[7:])
+    updated = recipe.replace(prefix, f"COPY {peer} /app/{p.APPS}\n" + prefix)
+    new = {**old, p.DOCKERFILE: blob(updated), github: blob("from .owner_links import x"),
+           peer: blob("x=1"), coord: blob("import json")}
+    payload, _ = p.layer(old, new)
+    with tarfile.open(fileobj=io.BytesIO(payload)) as tar:
+        assert set(tar.getnames()) == {"app/" + github,"app/" + peer,"app/coord_github.py"}
+    for key, change in [(github,"from .missing import x"), (p.APPS+"catalog.json","other"),
+                        (p.DOCKERFILE,updated.replace("/app/product/", "/else/product/")),
+                        (p.DOCKERFILE,updated.replace("RUN check", "RUN unsafe"))]:
+        with pytest.raises(ValueError):
+            p.layer(old,{**new,key:blob(change)})
