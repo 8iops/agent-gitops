@@ -1488,9 +1488,25 @@ spec:
         - name: owner-mask
           mountPath: /state/owner-codex
           readOnly: true
-        - name: owner-mask
-          mountPath: /state/portfolio-census
-          readOnly: true
+        command:
+        - python3
+        - -I
+        - -c
+        - |
+          import os
+          path = "/state/portfolio-ledger"
+          try:
+              os.mkdir(path, 0o700)
+          except FileExistsError:
+              pass
+          fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+          try:
+              if os.fstat(fd).st_uid != os.getuid():
+                  raise SystemExit("unexpected ledger directory owner")
+              os.fchmod(fd, 0o700)
+          finally:
+              os.close(fd)
+          os.execvp("python3", ["python3", "/app/verify.py", "/state", "--local"])
       containers:
       - name: codex
         image: ghcr.io/8iops/agent-town-runtime@sha256:f4577457c501738c0daeda7dc3a86387a85e0296b0c132b985ce46a7e738e2e7
@@ -1514,7 +1530,7 @@ spec:
           mountPath: /state/owner-codex
           readOnly: true
         - name: owner-mask
-          mountPath: /state/portfolio-census
+          mountPath: /state/portfolio-ledger
           readOnly: true
       - name: litellm
         image: ghcr.io/8iops/agent-town-runtime@sha256:f4577457c501738c0daeda7dc3a86387a85e0296b0c132b985ce46a7e738e2e7
@@ -1741,7 +1757,7 @@ spec:
             - ALL
         volumeMounts:
         - name: home
-          subPath: portfolio-census
+          subPath: portfolio-ledger
           mountPath: /var/lib/8i-scan
         - name: census-tmp
           mountPath: /tmp
