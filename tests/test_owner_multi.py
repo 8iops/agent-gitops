@@ -23,7 +23,7 @@ def invoke(monkeypatch):
 
 
 def turn(value, tokens=123):
-    return json.dumps({'new': json.dumps(value) + '\n'}), tokens
+    return json.dumps(value), tokens
 
 
 def change(old='1', new='2', path='a.py'):
@@ -47,10 +47,27 @@ def test_distinct_turns_and_unmodified_snapshot(invoke, monkeypatch):
     monkeypatch.setenv('AGENT_TOWN_AGENT_REF', 'centurion-solaris')
     assert multi.review(task, sources, solution) == dict(approved=True, notes='Boundary covered', tokens=34)
     solve, review = [json.loads(c.args[0]) for c in invoke.call_args_list]
+    assert 'original' not in solve and 'original' not in review
+    proposal, verdict = [c.kwargs['schema'] for c in invoke.call_args_list]
+    fragment = proposal['properties']['changes']['items']
+    for schema, fields in [(proposal, ['plan', 'changes']), (fragment, ['path', 'old', 'new']),
+                           (verdict, ['approved', 'notes'])]:
+        assert schema['type'] == 'object' and schema['additionalProperties'] is False
+        assert schema['required'] == fields == list(schema['properties'])
+    assert verdict['properties']['approved'] == dict(type='boolean')
     assert solve['data'] == dict(task=task, sources=sources)
     assert review['data'] == dict(task=task, sources=sources, plan=['Solver only text'], changes=changes)
     assert 'Solver only text' in json.dumps(review)
     assert 'regression test' in solve['task'] and 'regression test' in review['task']
+
+
+def test_nested_source_text_needs_one_json_encoding(invoke):
+    old = 'query = """query { nodes { id } }"""\n'
+    new = 'query = """query { nodes { id } pageInfo { endCursor } }"""\n' + r'return "\\n"' + '\n'
+    invoke.return_value = turn(dict(plan=['Follow the cursor'], changes=[change(old, new)]))
+    sources = {'a.py': old}
+    assert multi.apply(sources, multi.solve('fix', sources)) == {'a.py': new}
+    invoke.assert_called_once()
 
 
 def test_arbitrary_lines_and_order():
@@ -107,6 +124,8 @@ def test_bad_replacements(source, changes):
 
 
 @pytest.mark.parametrize('raw', [
+    ('{"plan":', 1), ('{"plan":["a"],"plan":["b"],"changes":[{"path":"a.py","old":"1","new":"2"}]}', 1),
+    turn(dict(new=json.dumps(dict(plan=['fix'], changes=[change()])))),
     ('{"new":"{}","new":"{}"}', 1), ('{"new":"invalid"}', 1),
     (json.dumps({'new':'{"changes":[],"changes":[]}'}), 1),
     turn(dict(changes=[change()], plan=['fix'], tokens=100)),

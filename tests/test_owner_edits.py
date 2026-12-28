@@ -124,6 +124,17 @@ class TestOwner(unittest.TestCase):
         self.assertFalse(ch.calls['turn/start']['outputSchema']['additionalProperties'])
         self.assertEqual(json.loads(ch.calls['turn/start']['input'][0]['text']),
                          dict(task='increment value',original='value = 1\n'))
+        self.assertEqual(ch.calls['turn/start']['outputSchema']['required'], ['new'])
+
+    def test_native_structured_turn(self):
+        schema = dict(type='object', properties=dict(approved=dict(type='boolean')),
+                      required=['approved'], additionalProperties=False)
+        raw = '{"approved":false}'
+        ch = FakeChannel([self.started, self.usage, message(text=raw), receipt()])
+        self.assertEqual(owner._turn(ch, '/tmp/clean', 'review', schema=schema), (raw, 42))
+        self.assertEqual(ch.calls['turn/start']['outputSchema'], schema)
+        self.assertNotIn('replacement lines', ch.calls['thread/start']['developerInstructions'])
+        self.assertEqual(ch.calls['turn/start']['sandboxPolicy'], dict(type='readOnly',networkAccess=False))
 
     def test_missing_or_untrusted_receipt(self):
         wrong_thread = message()
