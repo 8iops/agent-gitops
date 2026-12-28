@@ -30,6 +30,7 @@ jobs:
           reject 'FluxDomainContract|flux-self-service-|/api/platform/status/v1/flux|flux(gitrepositories|kustomizations|helmreleases)' .
           reject 'fluxcd/flux2/action|flux (push|pull) artifact' .github/workflows
           reject 'runtimeNamespaceRef|businessNamespaces' .
+          reject '8i-agent\[bot\]|368531144|8i-delivery-wake-v1|WAKE_SCOPE' runtime/agent-town product/github_apps/named_draft.py
       - name: Preserve workflow failure evidence
         if: failure()
         run: |

@@ -18,6 +18,8 @@ TARGET = dict(repository="re8ch/Emprico", kind="pr", number=48)
 
 class App:
     def __init__(self, target=TARGET, rid=1461281689):
+        self.agent = "zenith"
+        self.user = dict(id=368899384, type="Bot", login="zenith-of-8i[bot]")
         self.repo = dict(full_name=target["repository"], id=rid)
         root = "/repos/" + target["repository"]
         if rid != 1435935941:
@@ -42,7 +44,7 @@ class App:
             assert path == self.path + "/comments" and set(data) == {"body"}
             row = dict(id=17, body=data["body"], issue_url="https://api.github.com" + self.path,
                        html_url=self.web + "#issuecomment-17",
-                       user=dict(id=368531144, type="Bot", login="8i-agent[bot]"))
+                       user=dict(self.user))
             self.rows.append(row)
             return row
         assert method == "GET" and data is None
@@ -111,7 +113,8 @@ def test_unverified_thread(adapter, failure):
 
 
 @pytest.mark.parametrize("change", [
-    dict(user=dict(id=1, login="8i-agent[bot]", type="Bot")), dict(issue_url="wrong"),
+    dict(user=dict(id=1, login="zenith-of-8i[bot]", type="Bot")),
+    dict(user=dict(id=368899376, login="solaris-of-8i[bot]", type="Bot")), dict(issue_url="wrong"),
     dict(html_url="wrong"), dict(body="edited"), dict(id=True),
 ])
 def test_untrusted_readback_and_reconciliation(adapter, change):
@@ -137,3 +140,22 @@ def test_marker_conflict(adapter, collision):
     with pytest.raises(ValueError):
         adapter.send(app, TARGET, BODY, KEY)
     assert app.posts == 1
+
+
+def test_cross_agent_replay_is_not_a_receipt(adapter):
+    app = App()
+    app.agent = "solaris"
+    app.user = dict(id=368899376, type="Bot", login="solaris-of-8i[bot]")
+    adapter.send(app, TARGET, BODY, KEY)
+    app.agent = "zenith"
+    with pytest.raises(ValueError):
+        adapter.send(app, TARGET, BODY, KEY)
+    assert app.posts == 1
+
+
+def test_missing_agent_never_posts(adapter):
+    app = App()
+    del app.agent
+    with pytest.raises(ValueError):
+        adapter.send(app, TARGET, BODY, KEY)
+    assert app.posts == 0

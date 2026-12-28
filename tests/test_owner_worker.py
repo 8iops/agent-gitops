@@ -118,7 +118,16 @@ class WorkerTest(unittest.TestCase):
             reply.status = 200
             reply.read.return_value = b'{"token":"fixture","actor":"zenith-of-8i[bot]"}'
             with patch.dict(worker.os.environ, AGENT_TOWN_AGENT_REF="centurion-zenith"):
-                worker.connect()
+                self.assertEqual(worker.connect().agent, 'zenith')
             conn.assert_called_once_with('127.0.0.1', 8768, timeout=90)
             self.assertEqual(json.loads(conn.return_value.request.call_args.args[2]),
                              dict(repository='8iops/agent-gitops', write=True))
+
+    def test_broker_wrong_worker(self):
+        with patch.object(worker.http.client, 'HTTPConnection') as conn:
+            reply = conn.return_value.getresponse.return_value
+            reply.status = 200
+            reply.read.return_value = b'{"token":"fixture","actor":"zenith-of-8i[bot]"}'
+            with patch.dict(worker.os.environ, AGENT_TOWN_AGENT_REF="centurion-solaris"):
+                with self.assertRaises(worker.edits.Rejected):
+                    worker.connect()

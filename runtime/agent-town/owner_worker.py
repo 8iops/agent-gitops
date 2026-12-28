@@ -28,9 +28,12 @@ def connect(scope=edits.REPO):
         reply = conn.getresponse()
         _require(reply.status == 200)
         data = json.load(reply)
-        worker = os.environ['AGENT_TOWN_AGENT_REF'].removeprefix('centurion-')
-        _require(worker in identity.WORKERS and data.get('actor') == identity.account(worker)[0])
+        ref = os.environ['AGENT_TOWN_AGENT_REF']
+        worker = ref.removeprefix('centurion-')
+        _require(ref == 'centurion-' + worker and worker in identity.AGENT_BOTS
+                 and data.get('actor') == identity.account(worker)[0])
         api = github_api(data['token'])
+        api.agent = worker
         if scope != edits.REPO:
             _require(re.fullmatch(r're8ch/[a-zA-Z0-9_.-]+', data['repository']))
             api.root = '/repos/' + data['repository']
