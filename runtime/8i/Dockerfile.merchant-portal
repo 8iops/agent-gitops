@@ -2,8 +2,8 @@ FROM --platform=$BUILDPLATFORM node:24.18.0-bookworm-slim@sha256:6f7b03f7c2c8e2e
 WORKDIR /desktop
 COPY runtime/8i/cmd/merchant-portal/package*.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
-COPY runtime/8i/cmd/merchant-portal/portal.js runtime/8i/cmd/merchant-portal/notices.mjs runtime/8i/cmd/merchant-portal/mouse*.js ./
-RUN node --test mouse.test.js && npm run build
+COPY runtime/8i/cmd/merchant-portal/portal.js runtime/8i/cmd/merchant-portal/notices.mjs runtime/8i/cmd/merchant-portal/mouse*.js runtime/8i/cmd/merchant-portal/shortcuts*.js ./
+RUN node --test mouse.test.js shortcuts.test.js && npm run build
 FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/golang:1.25.0-alpine@sha256:f18a072054848d87a8077455f0ac8a25886f2397f88bfdd222d6fafbb5bba440 AS build
 WORKDIR /src
 COPY runtime/stalwart-adapter/ /stalwart-adapter/
