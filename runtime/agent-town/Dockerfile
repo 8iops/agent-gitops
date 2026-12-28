@@ -27,7 +27,7 @@ RUN set -eu; \
     cd "$scratch"; \
     printf '%s\n' '*** Begin Patch' '*** Add File: probe.txt' '+patched' '*** End Patch' | apply_patch; \
     test "$(cat probe.txt)" = patched
-COPY product/github_apps/owner_identity.py /app/product/github_apps/
+COPY product/github_apps/owner_identity.py product/github_apps/owner_links.py /app/product/github_apps/
 COPY product/github_apps/centurion.py product/github_apps/hosted.py product/github_apps/installer.py product/github_apps/inspect_consumer.py product/github_apps/catalog.json /app/product/github_apps/
 COPY product/github_apps/named_draft.py /app/product/github_apps/
 COPY runtime/agent-town/8i-github /usr/bin/8i-github

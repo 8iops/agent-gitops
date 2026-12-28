@@ -7,10 +7,10 @@ import secrets
 import time
 
 from . import owner_queue as q
+from .owner_links import SLOT_PREFIX as PREFIX, inactive
 
 ORDER = "8i-multi-v1\n"
 SLOT = "heads/8i-multi-slot"
-PREFIX = "8i product slot v1\n"
 WORKING = "agent:working"
 EXCLUDE = re.compile(
     r"\b(?:security|cve|exploit|vulnerabilit\w*|auth(?:z|n|entication|orization|enticate|orize|enticated|orized)?|oauth\w*|permission\w*|"
@@ -123,7 +123,7 @@ def review(api, number, working):
     for event in q.pages(api, f"/issues/{number}/timeline"):
         if event["event"] in ("closed", "merged", "connected"):
             return None
-        if event["event"] == "cross-referenced":
+        if event["event"] == "cross-referenced" and not working:
             related = (event.get("source") or {}).get("issue") or {}
             if not related or "pull_request" in related:
                 return None
@@ -142,6 +142,13 @@ def valid(api, state):
     return bool(fresh and all(state.get(k) == v for k, v in fresh[0].items()))
 
 
+def superseded(api, state):
+    # Keep the claim ref as the permanent deduplication key. An in-flight
+    # handoff still needs its signed receipt reconciled.
+    return (state.get("multi") is True and "consumed" not in state
+            and inactive(api, q.REPO, state))
+
+
 def active(api):
     """A failed/unknown task stays fenced, but releases capacity after 30 minutes."""
     for row in q.pages(api, "/git/matching-refs/heads/8i-claims/"):
@@ -149,6 +156,8 @@ def active(api):
         if match:
             state = q.status(api, int(match[1]))
             if state and state["state"] != "complete" and state["expires"] + 1500 > time.time():
+                if superseded(api, state):
+                    continue
                 return state
     return None
 
@@ -206,7 +215,8 @@ def dispatch(api, agent, history=None):
         return current if current.get("multi") and "consumed" not in current else None
     if old and old["expires"] > time.time():
         previous = q.status(api, old["issue"])
-        if not previous or previous["state"] != "complete":
+        if not previous or (previous["state"] != "complete" and
+                            (previous["fence"] != old["fence"] or not superseded(api, previous))):
             return None
     for issue in q.pages(api, "/issues", state="open", sort="created", direction="asc"):
         if "pull_request" in issue:

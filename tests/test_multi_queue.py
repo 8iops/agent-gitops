@@ -44,10 +44,11 @@ class Repo:
     def __call__(self, method, path, body):
         if path == "/graphql":
             n = body["variables"]["number"]
-            return dict(data=dict(repository=dict(defaultBranchRef=dict(
+            slot = self.objects.get(self.refs.get(m.SLOT))
+            return dict(data=dict(repository=dict(ref=dict(target=slot), defaultBranchRef=dict(
                 name="main", target=dict(oid=self.rev)), issue=dict(
-                    state="OPEN", url=q.valid_issue(n), lastEditedAt=None,
-                    assignees=dict(totalCount=0), closedByPullRequestsReferences=dict(totalCount=self.prs)))))
+                    state=self.items[n]["state"].upper(), url=q.valid_issue(n), lastEditedAt=None,
+                    assignees=dict(totalCount=0), closedByPullRequestsReferences=dict(totalCount=self.prs if n == 1 else 0)))))
         assert path.startswith(q.ROOT)
         route = path.split("?")[0][len(q.ROOT):]
         if route == "/issues":
@@ -509,3 +510,29 @@ def test_rejected_report_diagnosis(capsys):
     repo.items[1]["body"] = "auth failure hidden-report-detail"
     assert not m.dispatch(repo, "zenith")
     assert json.loads(capsys.readouterr().out) == {"issue": 1, "skipped": "restricted_scope"}
+
+
+@pytest.mark.parametrize("closed", [True, False])
+def test_late_closure_releases_slot_without_reissuing(closed):
+    api = Repo()
+    first = m.dispatch(api, "zenith")
+    api.items[2] = issue(2)
+    if closed:
+        api.items[1]["state"] = "closed"
+    else:
+        api.prs = 1
+    assert m.pending(api) is None
+    assert m.dispatch(api, "solaris")["issue"] == 2
+    assert q.head(api, 1) == first["oid"]
+    api.prs = 0
+    api.items[1]["state"] = "open"
+    assert m.pending(api)["issue"] == 2
+    assert [json.loads(c.removeprefix(m.ORDER))["issue"] for c in api.comments] == [1, 2]
+
+
+def test_unrelated_mention_does_not_supersede_active_order():
+    api = Repo()
+    first = m.dispatch(api, "zenith")
+    api.timeline.append(dict(event="cross-referenced", source=dict(issue=dict(pull_request={}))))
+    assert m.valid(api, first)
+    assert m.dispatch(api, "solaris") == first and len(api.comments) == 1

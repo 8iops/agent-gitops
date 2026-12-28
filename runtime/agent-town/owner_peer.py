@@ -9,6 +9,7 @@ import time
 from owner_edits import _require, _unique, permitted, PRODUCTS
 import owner_multi as model
 from product.github_apps import owner_identity as identity
+from product.github_apps.owner_links import inactive
 
 ORDER = '8i-multi-v1\n'
 SOLUTION = '8i-solution-v1\n'
@@ -138,6 +139,8 @@ def live(api, issue, wake=None):
     if state['expires'] + 1500 <= time.time():
         return None
     _require(state['issue'] == n and state['url'] == issue['html_url'])
+    if inactive(api, api.root.removeprefix('/repos/'), state):
+        return None
     item = api('GET', route, None)
     _require(item['state'] == 'open' and not item['assignees'] and not item['locked']
              and 'agent:working' in {x['name'] for x in item['labels']})
