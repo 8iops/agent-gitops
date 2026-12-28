@@ -46,6 +46,10 @@ def coordinate(api):
     if os.getenv("OWNER_CENTRAL") == "1":
         from .owner_handoff import collect
         collect(api)
+    from .solver_failover import resume_unposted
+    if resume_unposted(api):
+        print("Reconciled one verified pre-publication interruption")
+        return
     state = queue.pending(api)
     if not state:
         from .solver_failover import transfer
