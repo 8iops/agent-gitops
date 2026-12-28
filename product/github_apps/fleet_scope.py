@@ -77,7 +77,7 @@ def reconcile(api, apply):
     require(all(complete(current(api, path)) for _, path, _ in plan))
 
 
-def main():
+def main(handler=None):
     require(os.environ["GITHUB_REPOSITORY"] == "8iops/agent-gitops" and os.environ["GITHUB_REF"] == "refs/heads/main")
     binding = json.loads(os.environ.pop("APP_BINDING"))
     require(binding["enterprise"] == "re8ch" and binding["slug"] == "8i-installer")
@@ -88,8 +88,8 @@ def main():
     require(install["account"].get("slug", install["account"].get("login")) == "re8ch" and not install["suspended_at"])
     api = github_api(auth("POST", path + "/access_tokens", {})["token"])
     try:
-        run = reconcile
-        if os.getenv("WORKER_SCOPE") == "true":
+        run = handler or reconcile
+        if handler is None and os.getenv("WORKER_SCOPE") == "true":
             from .worker_scope import reconcile as run
         run(api, os.environ.get("APPLY_SCOPE") == "true")
     finally:
