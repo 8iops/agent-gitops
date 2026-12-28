@@ -20,6 +20,7 @@ var platforms = map[string][]string{
 	":18082": {"accounts.google.com", "accounts.gstatic.com", "accounts.youtube.com", "i.ytimg.com", "studio.youtube.com", "www.gstatic.com", "www.youtube.com"},
 	":18083": {"static.cdninstagram.com", "www.facebook.com", "www.instagram.com"},
 	":18084": {"lf16-tiktok-web.ttwstatic.com", "sf16-website-login.neutral.ttwstatic.com", "www.tiktok.com"},
+	":18085": {"accounts.google.com", "app.metricool.com", "metricool.com", "static.metricool.com", "www.gstatic.com"},
 }
 
 var denied = errors.New("denied")

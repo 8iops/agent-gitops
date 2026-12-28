@@ -30,6 +30,30 @@ func TestYouTubeAccountRedirect(t *testing.T) {
 	}
 }
 
+func TestMetricoolScope(t *testing.T) {
+	for _, name := range []string{"metricool.com", "app.metricool.com", "static.metricool.com", "accounts.google.com", "www.gstatic.com", "accounts.youtube.com", "studio.youtube.com", "unlisted.metricool.com", "example.invalid"} {
+		raw := strings.ReplaceAll(request, host, name) + "\r\n"
+		for port, hosts := range platforms {
+			var allowed bool
+			switch name {
+			case "metricool.com", "app.metricool.com", "static.metricool.com":
+				allowed = port == ":18085"
+			case "accounts.google.com", "www.gstatic.com":
+				allowed = port == ":18085" || port == ":18082"
+			case "accounts.youtube.com", "studio.youtube.com":
+				allowed = port == ":18082"
+			}
+			_, err := destination(bufio.NewReader(strings.NewReader(raw)), hosts)
+			if (err == nil) != allowed {
+				t.Errorf("%s %s: want allowed=%t, got %v", port, name, allowed, err)
+			}
+		}
+	}
+	if len(platforms[":18085"]) != 5 {
+		t.Fatal("Metricool listener requires exactly five hosts")
+	}
+}
+
 func TestPolicy(t *testing.T) {
 	for port, hosts := range platforms {
 		for _, name := range hosts {
