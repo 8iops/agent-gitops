@@ -364,11 +364,12 @@ jobs:
       - env:
           AGENT: ${{ matrix.agent }}
           CENTURION_MODEL: ${{ secrets.CENTURION_MODEL }}
+          AGENT_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
           USERHUB_PASSWORD: ${{ secrets.USERHUB_PASSWORD }}
         run: |
           set -euo pipefail
           test -n "$USERHUB_PASSWORD"
-          python -c 'import json,os; print(json.dumps(dict(agent=os.environ["AGENT"],model=json.loads(os.environ["CENTURION_MODEL"]),password=os.environ["USERHUB_PASSWORD"],run=os.environ["GITHUB_RUN_ID"])))' | \
+          python -c 'import json,os; print(json.dumps(dict(agent=os.environ["AGENT"],agentPem=os.environ["AGENT_SIGNING_PEM"],model=json.loads(os.environ["CENTURION_MODEL"]),password=os.environ["USERHUB_PASSWORD"],run=os.environ["GITHUB_RUN_ID"])))' | \
             "$RUNNER_TEMP/sops" encrypt --age age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj --input-type json --output-type json /dev/stdin > "$RUNNER_TEMP/$AGENT.enc.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:

@@ -4,9 +4,11 @@ import os
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .hosted import assertion
+from .inspect_consumer import public_slug
 from .installer import CATALOG, github_api, require
 
 
@@ -34,8 +36,18 @@ _LIST_WORKERS = 3
 _list_slots = threading.BoundedSemaphore(_LIST_WORKERS)
 
 
-def _installations(auth, orgs):
-    app = CATALOG["apps"]["8i-agent"]["id"]
+_DISCOVERY = "8i-agent"
+
+
+def writer_slug(agent_ref):
+    require(isinstance(agent_ref, str) and re.fullmatch(r"centurion-[a-z]+", agent_ref))
+    slug = public_slug(agent_ref.replace("centurion-", "8i-", 1))
+    require(slug.endswith("-of-8i") and slug in CATALOG["apps"])
+    return slug
+
+
+def _installations(auth, orgs, slug=_DISCOVERY):
+    app = CATALOG["apps"][slug]["id"]
     for install in pages(auth, "/app/installations"):
         owner = install["account"]
         if (install["app_id"] != app or install["suspended_at"] is not None
@@ -74,11 +86,32 @@ def _discover(auth, orgs):
     return sorted(rows, key=lambda row: row["repository"].casefold())
 
 
-def resolve(auth, orgs, target, write=False):
+def writer_api(agent_ref, agent_pem):
+    require(agent_pem)
+    slug = writer_slug(agent_ref)
+    return slug, github_api(assertion(agent_pem, CATALOG["apps"][slug]["id"]))
+
+
+@contextmanager
+def draft_client(agent_ref, agent_pem, orgs, target):
+    # Server-side only. Never serialize this client or its credential to loopback callers.
+    require(target in {"re8ch/id-1386797500", "re8ch/id-1461281689", "re8ch/id-1427102412"})
+    slug, auth = writer_api(agent_ref, agent_pem)
+    scoped = resolve(auth, orgs, target, True, slug=slug, draft=True)
+    api = github_api(scoped["token"])
+    try:
+        yield slug, api, scoped["repository"]
+    finally:
+        api("DELETE", "/installation/token", None)
+
+
+def resolve(auth, orgs, target, write=False, *, slug=_DISCOVERY, draft=False):
+    require(not write or slug != _DISCOVERY)
     if not target:
+        require(not write and slug == _DISCOVERY)
         return _discover(auth, orgs)
     require(re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", target))
-    for install in _installations(auth, orgs):
+    for install in _installations(auth, orgs, slug):
         owner = install["account"]
         if target.split("/")[0].lower() != owner["login"].lower():
             continue
@@ -91,15 +124,24 @@ def resolve(auth, orgs, target, write=False):
                 require(repo["owner"]["id"] == owner["id"])
                 if (target.lower() == repo["full_name"].lower() or
                         target == f"re8ch/id-{repo['id']}" and owner["login"].lower() == "re8ch"):
-                    allowed = {k: "write" if write and v == "write" and k != "actions" else "read"
+                    # Only the internal draft publisher can obtain PR write access.
+                    allowed = {k: "write" if write and v == "write" and k == "issues" else "read"
                                for k, v in permissions.items() if v in ("read", "write")
                                and k in ("contents", "issues", "pull_requests", "actions", "discussions")}
+                    if draft:
+                        require(write and slug != _DISCOVERY and permissions.get("pull_requests") == "write")
+                        allowed = dict(actions="read", contents="read", issues="read", pull_requests="write")
+                        require(all(permissions.get(k) in ("read", "write") for k in allowed))
                     require(allowed and (not write or "write" in allowed.values()))
-                    scoped = auth("POST", path, {"repository_ids": [repo["id"]], "permissions": allowed})
                     if target.startswith("re8ch/id-"):
                         require(target == f"re8ch/id-{repo['id']}")
-                        return {"token": scoped["token"], "repository": repo["full_name"]}
-                    return {"token": scoped["token"]}
+                    scoped = auth("POST", path, {"repository_ids": [repo["id"]], "permissions": allowed})
+                    result = {"token": scoped["token"]}
+                    if target.startswith("re8ch/id-"):
+                        result["repository"] = repo["full_name"]
+                    if write:
+                        result["actor"] = slug + "[bot]"
+                    return result
         finally:
             api("DELETE", "/installation/token", None)
     raise PermissionError()
@@ -107,6 +149,8 @@ def resolve(auth, orgs, target, write=False):
 
 def start(writable=lambda: True):
     pem = os.environ.pop("GITHUB_APP_SIGNING_PEM", "")
+    agent_pem = os.environ.pop("GITHUB_AGENT_SIGNING_PEM", "")
+    agent_ref = os.getenv("AGENT_TOWN_AGENT_REF")
     ids = os.getenv("GITHUB_APP_ORG_IDS", "")
     if not pem or not re.fullmatch(r"[1-9]\d*(,[1-9]\d*)*", ids):
         return
@@ -118,18 +162,31 @@ def start(writable=lambda: True):
 
         def do_POST(self):
             if (self.headers.get("Host") != "127.0.0.1:8768" or self.headers.get("Origin")
-                    or self.headers.get("X-Centurion") != "github" or self.path != "/"):
+                    or self.headers.get("X-Centurion") != "github" or self.path not in ("/", "/draft")):
                 self.send_error(403)
                 return
             try:
                 size = int(self.headers["Content-Length"])
                 require(0 < size < 512)
                 request = json.loads(self.rfile.read(size))
-                write = request.get("write") is True
-                require(not write or writable())
-                app = CATALOG["apps"]["8i-agent"]["id"]
-                auth = github_api(assertion(pem, app))
-                value = resolve(auth, orgs, request["repository"], write)
+                require(isinstance(request, dict) and isinstance(request.get("repository"), str))
+                target = request["repository"]
+                if self.path == "/draft":
+                    require(writable() and set(request) == {"repository", "issue"}
+                            and type(request["issue"]) is int and 0 < request["issue"] < 2**31)
+                    with draft_client(agent_ref, agent_pem, orgs, target) as (slug, api, repository):
+                        from product.github_apps.named_draft import publish
+                        value = publish(slug, api, repository, target, request["issue"])
+                else:
+                    write = request.get("write", False)
+                    require(set(request) <= {"repository", "write"} and type(write) is bool)
+                    require(not write or writable())
+                    if write:
+                        slug, auth = writer_api(agent_ref, agent_pem)
+                    else:
+                        slug = _DISCOVERY
+                        auth = github_api(assertion(pem, CATALOG["apps"][slug]["id"]))
+                    value = resolve(auth, orgs, target, write, slug=slug)
             except (ValueError, PermissionError):
                 self.send_error(403)
                 return
