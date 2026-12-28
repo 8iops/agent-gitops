@@ -10,9 +10,9 @@ import owner_worker as worker
 FLOW = '.github/workflows/owner-dispatch.yml'
 # This workflow checks github.ref_protected before signing the handoff.
 PINS = {
-    1427102412: '8a45e652bd68d0939469a8ba67730916eefc2f6f',
-    1386797500: 'a31cd23e41f06e638ad7ce1054776b9bf031bd62',
-    1461281689: '5c3e6aea12dc2235fc6578d8e0e584d40d93cd2d',
+    1427102412: 'd5fb3ae7675f130a7e3646c221379f9d6488d8bc',
+    1386797500: '2588fecd573c903a4668cca4200a2f2397df7e60',
+    1461281689: '392ed9b44511f7f61f98b5d20347236e710e098f',
 }
 DEST = '/repos/re8ch/service-backend/issues/6019'
 MESSAGE = '8i-delivery-wake-v1'
