@@ -242,6 +242,45 @@ def test_solver_timeout_transfer_once(stalled, monkeypatch):
     assert len(api.comments) == 2
 
 
+@pytest.mark.parametrize("change", [
+    None, {"actor": {"id": 1}}, {"actor": None}, {"commit_id": "d"*40},
+    {"commit_id": None}, {"event": "cross-referenced"}, {"event": "unassigned"},
+    "duplicate",
+])
+def test_post_cas_reference_must_be_this_actions_claim(stalled, monkeypatch, change):
+    f, api, old = stalled
+    advance = q.advance
+
+    def with_reference(*args):
+        state = advance(*args)
+        event = dict(event="referenced", actor=api.bot, commit_id=state["oid"])
+        if change == "duplicate":
+            api.timeline.append(event)
+        elif change:
+            event.update(change)
+        api.timeline.append(event)
+        return state
+
+    monkeypatch.setattr(q, "advance", with_reference)
+    if change is None:
+        saved = f.transfer(api)
+        assert saved["agent"] == "solaris" and saved["previous"] == old["oid"]
+        assert len(api.comments) == 2
+    else:
+        with pytest.raises(ValueError):
+            f.transfer(api)
+        assert len(api.comments) == 1
+    before = list(api.comments)
+    assert not f.transfer(api) and api.comments == before
+
+
+def test_preexisting_actions_reference_is_not_a_transfer_receipt(stalled):
+    f, api, old = stalled
+    api.timeline.append(dict(event="referenced", actor=api.bot, commit_id=old["oid"]))
+    assert not f.transfer(api) and q.head(api, 1) == old["oid"]
+    assert len(api.comments) == 1
+
+
 def test_transfer_accepts_dispatch_only_change(stalled, monkeypatch):
     f, api, old = stalled
     api.rev = "e"*40
@@ -385,3 +424,29 @@ def test_duplicate_behavior_alone_does_not_authorize_work():
     item = issue(1)
     item.update(title="Duplicate job submissions", body="Record a retry on a duplicate.")
     assert m.task_for(item) is None
+
+
+@pytest.mark.parametrize("block", [None, "extra", "unknown", "published", "source"])
+def test_reconcile_known_unposted_only(stalled, monkeypatch, block):
+    f, api, old = stalled
+    current = f.transfer(api)
+    if block != "published":
+        api.comments.pop()
+    api.timeline.append(dict(event="referenced", actor=api.bot, commit_id=current["oid"]))
+    if block == "extra":
+        api.timeline.append(dict(event="unassigned"))
+    if block == "source":
+        api.files[0]["filename"] = "scripts/main.py"
+    if block != "unknown":
+        monkeypatch.setattr(f, "UNPOSTED", {(q.SCOPE, 1): current["oid"]})
+    api.rev = "c"*40
+    monkeypatch.setenv("GITHUB_SHA", api.rev)
+    monkeypatch.setattr(f.time, "time", lambda: current["expires"] + 60)
+    before = len(api.comments)
+    saved = f.resume_unposted(api)
+    if block:
+        assert not saved and len(api.comments) == before
+    else:
+        assert saved["resumed_from"] == current["oid"] and saved["previous"] == old["oid"]
+        assert saved["fence"] == current["fence"] and saved["revision"] == api.rev
+        assert not f.resume_unposted(api) and len(api.comments) == 2
