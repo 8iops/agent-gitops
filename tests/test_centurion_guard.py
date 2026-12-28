@@ -80,6 +80,9 @@ def test_rollback_transaction(tmp_path, monkeypatch, case):
     old = json.loads(json.dumps(target).replace(image.split('@')[1], OLD.split('@')[1]))
     new = json.loads(json.dumps(target).replace(image.split('@')[1], NEW.split('@')[1]))
     if case == 'signer':
+        for manifest in (old, new):
+            for container, entry in guard.signer_entries(manifest):
+                container['env'].remove(entry)
         tools = next(c for c in new['spec']['template']['spec']['containers'] if c['name'] == 'userhub-tools')
         tools['env'].append(dict(name=guard.SIGNER, valueFrom=dict(secretKeyRef=dict(
             name=NAME + '-login', key=guard.SIGNER))))

@@ -1488,7 +1488,7 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:7704ea497e1ac42f2d87f09a1c437c476af8fa05b8c289ee5e536128dec4d745
+        image: ghcr.io/8iops/agent-town-runtime@sha256:3f0fec164503f5fa9bae69bfd7a32332fd220333f82b77898630ad12f5021f1f
         volumeMounts:
         - name: owner-mask
           mountPath: /state/owner-codex
@@ -1514,7 +1514,7 @@ spec:
           os.execvp("python3", ["python3", "/app/verify.py", "/state", "--local"])
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:7704ea497e1ac42f2d87f09a1c437c476af8fa05b8c289ee5e536128dec4d745
+        image: ghcr.io/8iops/agent-town-runtime@sha256:3f0fec164503f5fa9bae69bfd7a32332fd220333f82b77898630ad12f5021f1f
         command:
         - python3
         - /app/native.py
@@ -1529,7 +1529,7 @@ spec:
         - name: CENTURION_TOOL_SERVICE
           value: product
         - name: CENTURION_IMAGE_DIGEST
-          value: sha256:7704ea497e1ac42f2d87f09a1c437c476af8fa05b8c289ee5e536128dec4d745
+          value: sha256:3f0fec164503f5fa9bae69bfd7a32332fd220333f82b77898630ad12f5021f1f
         volumeMounts:
         - name: owner-mask
           mountPath: /state/owner-codex
@@ -1538,7 +1538,7 @@ spec:
           mountPath: /state/portfolio-ledger
           readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:7704ea497e1ac42f2d87f09a1c437c476af8fa05b8c289ee5e536128dec4d745
+        image: ghcr.io/8iops/agent-town-runtime@sha256:3f0fec164503f5fa9bae69bfd7a32332fd220333f82b77898630ad12f5021f1f
         command:
         - python3
         - /app/native.py
@@ -1582,7 +1582,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:7704ea497e1ac42f2d87f09a1c437c476af8fa05b8c289ee5e536128dec4d745
+        image: ghcr.io/8iops/agent-town-runtime@sha256:3f0fec164503f5fa9bae69bfd7a32332fd220333f82b77898630ad12f5021f1f
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -1619,6 +1619,11 @@ spec:
               name: centurion-zenith-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
+        - name: GITHUB_AGENT_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-zenith-login
+              key: GITHUB_AGENT_SIGNING_PEM
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
@@ -1649,7 +1654,7 @@ spec:
             cpu: '1'
             memory: 512Mi
       - name: owner-work
-        image: ghcr.io/8iops/agent-town-runtime@sha256:7704ea497e1ac42f2d87f09a1c437c476af8fa05b8c289ee5e536128dec4d745
+        image: ghcr.io/8iops/agent-town-runtime@sha256:3f0fec164503f5fa9bae69bfd7a32332fd220333f82b77898630ad12f5021f1f
         command:
         - python3
         - -c
@@ -1688,7 +1693,7 @@ spec:
         - name: NO_PROXY
           value: localhost,127.0.0.1
         - name: CENTURION_IMAGE_DIGEST
-          value: sha256:7704ea497e1ac42f2d87f09a1c437c476af8fa05b8c289ee5e536128dec4d745
+          value: sha256:3f0fec164503f5fa9bae69bfd7a32332fd220333f82b77898630ad12f5021f1f
         securityContext:
           runAsUser: 10001
           runAsNonRoot: true
@@ -1722,7 +1727,7 @@ spec:
           timeoutSeconds: 4
           failureThreshold: 4
       - name: census
-        image: ghcr.io/8iops/agent-town-runtime@sha256:7704ea497e1ac42f2d87f09a1c437c476af8fa05b8c289ee5e536128dec4d745
+        image: ghcr.io/8iops/agent-town-runtime@sha256:3f0fec164503f5fa9bae69bfd7a32332fd220333f82b77898630ad12f5021f1f
         workingDir: /tmp
         command:
         - /usr/bin/python3
