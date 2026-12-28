@@ -63,7 +63,7 @@ def pause_until(value):
     text = value if isinstance(value, str) else json.dumps(value)
     match = re.search(
         r'resets?(?:_(?:in|after)_seconds|(?:In|After)Seconds)'
-        r'(?:"?\s*:\s*"?|\D{0,4})(\d{1,7})',
+        r'(?:"?\s*:\s*"?|\D{0,4})(\d{1,7})(?!\d)',
         text,
     )
     return time.time() + (int(match.group(1)) if match else 3600)
