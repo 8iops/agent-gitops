@@ -11,13 +11,22 @@ import time
 from urllib.parse import urlsplit
 
 
+SELKIES = Path('/usr/bin/selkies').is_file()
+
+
 def check():
     for table in ('tcp', 'tcp6'):
         for row in Path('/proc/net/' + table).read_text().splitlines()[1:]:
             _, addr, _, state, *_ = row.split()
             ip, port = addr.split(':')
-            if state == '0A' and int(port, 16) in (5900, 9222) and ip != '0100007F':
+            if state == '0A' and int(port, 16) in (3000, 5900, 9222) and ip != '0100007F':
                 raise RuntimeError('desktop listener outside IPv4 loopback')
+    if SELKIES:
+        stream = http.client.HTTPConnection('127.0.0.1', 3000, timeout=2)
+        stream.request('GET', '/')
+        if stream.getresponse().status != 200:
+            raise RuntimeError('Selkies unavailable')
+        stream.close()
     conn = http.client.HTTPConnection('127.0.0.1', 9222, timeout=2)
     conn.request('GET', '/json/version')
     version = json.load(conn.getresponse())
@@ -83,7 +92,12 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
-        start('Xvfb', ':99', '-screen', '0', '1440x900x24', '-nolisten', 'tcp')
+        if SELKIES:
+            start('selkies', 'session', '--addr=127.0.0.1', '--port=3000',
+                  '--web-root=/usr/share/selkies/web', '--runtime-dir=' + os.environ['XDG_RUNTIME_DIR'],
+                  '--session=bash /defaults/startwm.sh')
+        else:
+            start('Xvfb', ':99', '-screen', '0', '1440x900x24', '-nolisten', 'tcp')
         for _ in range(100):
             if subprocess.call(['xdpyinfo'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
                 break
@@ -92,18 +106,21 @@ def main():
             raise RuntimeError('X display unavailable')
         bus = subprocess.check_output(['dbus-daemon', '--session', '--fork', '--print-address=1'])
         os.environ['DBUS_SESSION_BUS_ADDRESS'] = bus.decode().strip()
-        start('openbox', '--config-file', '/etc/xdg/openbox/merchant.xml')
+        if not SELKIES:
+            start('openbox', '--config-file', '/etc/xdg/openbox/merchant.xml')
         for _ in range(100):
             if subprocess.call(['wmctrl', '-m'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
                 break
             time.sleep(.1)
         else:
             raise RuntimeError('window manager unavailable')
-        start('/usr/local/bin/desktop', 'surface')
+        if not SELKIES:
+            start('/usr/local/bin/desktop', 'surface')
         start('fcitx5', '--replace')
-        start('x11vnc', '-display', ':99', '-listen', '127.0.0.1', '-no6', '-noipv6', '-rfbport', '5900', '-rfbportv6', '0',
+        start('x11vnc', '-display', os.environ['DISPLAY'], '-listen', '127.0.0.1', '-no6', '-noipv6', '-rfbport', '5900', '-rfbportv6', '0',
               '-forever', '-shared', '-nopw', '-noxdamage', '-nosel')
-        start('chromium', '--user-data-dir=/app/api/user-data-dir', '--remote-debugging-address=127.0.0.1',
+        start('/usr/lib/chromium/chromium' if SELKIES else 'chromium',
+              '--user-data-dir=/app/api/user-data-dir', '--remote-debugging-address=127.0.0.1',
               '--remote-debugging-port=9222', '--no-first-run', '--no-default-browser-check',
               '--disable-breakpad', '--disable-crash-reporter', '--start-maximized', '--lang=zh-CN', url or 'about:blank')
         while True:
@@ -116,7 +133,7 @@ def main():
         for child in reversed(children):
             child.terminate()
             try:
-                child.wait(timeout=15 if child.args[0] == 'chromium' else 2)
+                child.wait(timeout=15 if Path(child.args[0]).name == 'chromium' else 2)
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait()

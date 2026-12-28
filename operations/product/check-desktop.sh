@@ -12,6 +12,9 @@ for _ in {1..60}; do
       fc-match :lang=zh-cn | grep -i noto
       chromium --version
     '
+    if [[ "$1" == ghcr.io/8iops/merchant-selkies@* ]]; then
+      docker exec -i "$container" python3 - < operations/product/check-selkies.py
+    fi
     docker exec -i "$container" python3 - < operations/product/check-desktop-input.py
     docker exec "$container" desktop check
     docker stop --time 30 "$container" >/dev/null
