@@ -33,8 +33,6 @@ def keypress(*keys):
     assert all(codes)
     for code in codes:
         xt.XTestFakeKeyEvent(display, code, 1, 0)
-    x.XSync(display, 0)
-    time.sleep(.12)
     for code in reversed(codes):
         xt.XTestFakeKeyEvent(display, code, 0, 0)
     x.XSync(display, 0)
