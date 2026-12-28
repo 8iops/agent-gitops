@@ -23,6 +23,12 @@ EXCLUDE = re.compile(
     r"\.github/|agents\.md|agenttown|depends on|blocked by|prerequisites?:|明确前置|前置任务|"
     r"安全|漏洞|鉴权|认证|授权|权限|密钥|密码|支付|部署|集群|基建|治理|工作流|规划|"
     r"讨论|路线图|提案|调研|研究|任务池|需求池|已解决|已修复|已关闭|暂缓|重复工单", re.I)
+# Ignore only operational uses in prose. Labels and other occurrences still veto.
+DUPLICATE_BEHAVIOR = re.compile(
+    r"\bduplicate(?=[ \t]+(?:submissions?|jobs?|requests?)\b)|"
+    r"\bretry[ \t]+on[ \t]+(?:a[ \t]+)?duplicate\b"
+    r"(?=[ \t]*(?:$|[.,;!?)]|(?:incorrectly|fails?|returns?|causes?|must|should)\b))",
+    re.I | re.M)
 REPAIR = re.compile(
     r"\b(?:bug|defect|regression|fix(?:es|ed)?|incorrect(?:ly)?|wrong|unexpected(?:ly)?|"
     r"fails?|failed|failure|error|crash(?:es)?|broken|missing|mismatch|cannot|"
@@ -49,7 +55,7 @@ def task_for(issue, working=False):
                    and re.search(r"\bschemas?\b", body, re.I)
                    and re.search(r"immutable (identifiers|ids)", body, re.I)
                    and re.search(r"\[ \]", body))
-    checked = task
+    checked = DUPLICATE_BEHAVIOR.sub(" ", task)
     if dataset:
         checked = re.sub(r"(?im)^[-*] (?:secrets?|credentials?)(?:,? (?:credentials?|private topology|"
                          r"and|raw telemetry))* (?:are|must be) excluded\.?$", "", checked)

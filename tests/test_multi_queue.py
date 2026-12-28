@@ -336,3 +336,52 @@ def test_late_solution_after_slot_takeover_never_redispatches(stalled, monkeypat
     with pytest.raises(ValueError):
         f.transfer(api)
     assert not f.transfer(api) and len(api.comments) == 1
+
+
+@pytest.mark.parametrize("phrase", [
+    "Duplicate submissions incorrectly release an existing job",
+    "A duplicate job fails on the second request",
+    "The client fails when handling a DUPLICATE REQUEST",
+    "A duplicate submission returns an unexpected result",
+    "Do not drop the original job during a retry on a duplicate.",
+    "Retry on a duplicate incorrectly cancels pending work",
+])
+def test_duplicate_behavior_is_not_issue_triage(phrase):
+    api = Repo()
+    item = api.items[1]
+    item.update(title=phrase, body="A retry incorrectly removes the original job.")
+    original = item["title"] + "\n\n" + item["body"]
+    assert m.task_for(item) == original
+    saved = m.dispatch(api, "zenith")
+    assert saved and m.valid(api, saved)
+    assert m.task_for(item, working=True) == original
+    assert json.loads(api.comments[0].removeprefix(m.ORDER))["task"] == original
+
+
+@pytest.mark.parametrize("body,label", [
+    ("Duplicate of #123", ""),
+    ("Duplicate #123", ""),
+    ("Duplicate issue, see #123.", ""),
+    ("Marked as duplicate", ""),
+    ("Duplicate submissions fail. Duplicate of #12.", ""),
+    ("Retry on a duplicate of #123", ""),
+    ("Retry on a duplicate issue", ""),
+    ("duplicate\njob", ""),
+    ("Duplicate job requires billing changes", ""),
+    ("Duplicate submissions fail", "duplicate"),
+    ("Retry on a duplicate.", "Status: DUPLICATE"),
+    ("Duplicate requests fail", "duplicate job"),
+    ("Duplicate job fails", "agent:blocked"),
+])
+def test_duplicate_triage_and_other_exclusions_still_win(body, label):
+    api = Repo()
+    api.items[1].update(title="Incorrect result for duplicate jobs", body=body,
+                        labels=[dict(name=label)] if label else [])
+    assert m.task_for(api.items[1]) is None
+    assert not m.dispatch(api, "zenith") and not api.refs and not api.comments
+
+
+def test_duplicate_behavior_alone_does_not_authorize_work():
+    item = issue(1)
+    item.update(title="Duplicate job submissions", body="Record a retry on a duplicate.")
+    assert m.task_for(item) is None
