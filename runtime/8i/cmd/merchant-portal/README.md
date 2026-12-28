@@ -27,8 +27,7 @@ The controller in each browser pod is the final arbiter and starts paused.
 Only the web session can take control, access frames, type, click and resume.
 Logout, browser closure and session expiry do not give control back to the
 agent. A new session can reclaim an abandoned workspace after logout or expiry.
-Agent calls require a bearer and can only list workspaces, observe their
-page category, open the platform homepage or select a predefined destination.
+Agent calls require a bearer. Discover the supported operations with `tools/list`.
 No browser storage, screenshots or page content enter MCP responses.
 
 The image bundles noVNC locally via npm ci --ignore-scripts and npm run build.
@@ -37,9 +36,22 @@ on GET /operator/desktop?workspace=PLATFORM:ACCOUNT. The controller must
 reject upgrades unless paused, close the desktop before resuming the agent
 and expose only binary RFB to the portal over the existing mTLS connection.
 
-`merchant_batch_status` observes all configured workspaces by default. Pass
-`workspaces` to select a non-empty unique subset. At most three batch probes
-run across the portal, with three seconds per probe and 24 seconds per batch.
-Each workspace reports observed, skipped (manual or busy), unavailable or
-timeout. Health describes page conditions only. Missing or unsupported health
-returns unknown. Neither ready nor complete establishes an authenticated login.
+## Agent tools
+
+[Operator examples](https://github.com/8iops/agent-gitops/wiki/Merchant-MCP) · [Discussion](https://github.com/orgs/8iops/discussions/1707) · [Deployment guide](https://github.com/re8ch/service-backend/wiki/Merchant-Workspaces)
+
+| Tool | Inputs | Effect |
+| --- | --- | --- |
+| `merchant_list` | None | Lists configured workspace IDs. Use these exact IDs for subsequent calls. |
+| `merchant_batch_status` | Optional `workspaces` | Observes all configured workspaces when omitted. An explicit list must be nonempty and unique. |
+| `merchant_observe` | `workspace` | Reads the active page category, DOM readiness and health. |
+| `merchant_home` | `workspace` | Navigates the active tab to the platform homepage. |
+| `merchant_open` | `workspace`, optional `page` | Opens a fixed destination. All platforms support `home`. WED2C also supports `orders`, `share` and `store`. |
+
+[Batch results](batch.go) preserve request order under `structuredContent.workspaces`. The Portal shares three concurrent batch slots across callers, with a three-second probe deadline and a 24-second batch deadline. Each row describes one workspace, regardless of tab count. Check `status` first.
+
+- `observed` includes page signals. Recheck after navigation because a destination may redirect.
+- `skipped` means operator control or a busy controller. Preserve the lock.
+- `timeout` and `unavailable` isolate failures. Continue with the remaining rows.
+
+The [Stagehand classifier](../../../merchant-stagehand/health.mjs) returns `health` values of `network_error`, `challenge`, `login`, `loading`, `ready` or `unknown`. Missing or unsupported values fall back to `unknown`. Route login and verification to the operator. The DOM field `ready` can be `complete` even on an error page. A health value of `ready` is a page signal and cannot verify store identity or business permissions.

@@ -1,5 +1,7 @@
 # Merchant Stagehand provider
 
+For multi-account inspection with `merchant_batch_status`, use the [Merchant Portal MCP](../merchant-portal/README.md#agent-tools). This provider serves a single workspace.
+
 Publish the main revision via `merchant-mcp-release.yml`. Use the attested
 `ghcr.io/8iops/merchant-mcp@sha256:…` image with its default entrypoint, UID
 65532. It listens on HTTPS port 8787. Set TLS_CERT_FILE and TLS_KEY_FILE to
