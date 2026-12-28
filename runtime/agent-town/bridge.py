@@ -71,7 +71,7 @@ def pause_until(value):
 
 def budget_error(value):
     text = json.dumps(value).lower()
-    return bool(re.search(r'(?:http|status(?:_code)?)[^0-9]{0,12}402|402 payment required|insufficient_quota|budget(?:_?(?:exceeded|exhausted)| has been exceeded)|max[_ ]?budget|payment[_ ]required|insufficient (?:credits|balance)', text))
+    return bool(re.search(r'(?:http|status(?:_code)?)[^0-9]{0,12}402(?![0-9])|402 payment required|insufficient_quota|budget(?:_?(?:exceeded|exhausted)| has been exceeded)|max[_ ]?budget|payment[_ ]required|insufficient (?:credits|balance)', text))
 
 def direct_service():
     return os.getenv("CENTURION_NATIVE") == "1" and os.getenv("CENTURION_MODEL_SOURCE") == "litellm"

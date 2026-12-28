@@ -84,6 +84,13 @@ def test_new_inference_requires_reviewed_live_cutoff_and_honors_credit_stop(tmp_
     bridge.atomic(tmp_path/'provider-stop.json',{'reason':'upstream-credit-or-budget'})
     with pytest.raises(bridge.ProviderBudgetExhausted):bridge.inference_window(tmp_path)
 
+def test_payment_status_requires_a_complete_code():
+    assert not bridge.budget_error({"status_code": 4020, "message": "invalid request"})
+    assert not bridge.budget_error({"message": "HTTP status 4021"})
+    assert bridge.budget_error({"status_code": 402})
+    assert bridge.budget_error({"code": "budget_exceeded"})
+
+
 def test_payment_budget_errors_stop_but_tpm_is_not_misclassified():
     assert bridge.budget_error({'message':'HTTP status 402 Payment Required'})
     assert bridge.budget_error({'code':'budget_exceeded'})
