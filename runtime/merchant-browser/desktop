@@ -14,6 +14,16 @@ from urllib.parse import urlsplit
 SELKIES = Path('/usr/bin/selkies').is_file()
 
 
+def xfce_ready():
+    try:
+        windows = subprocess.check_output(['wmctrl', '-lx'], timeout=2, stderr=subprocess.DEVNULL)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return False
+    classes = {fields[2] for line in windows.splitlines()
+               if len(fields := line.split(maxsplit=3)) >= 3}
+    return {b'xfce4-panel.Xfce4-panel', b'xfdesktop.Xfdesktop'} <= classes
+
+
 def check():
     for table in ('tcp', 'tcp6'):
         for row in Path('/proc/net/' + table).read_text().splitlines()[1:]:
@@ -22,6 +32,8 @@ def check():
             if state == '0A' and int(port, 16) in (3000, 5900, 9222) and ip != '0100007F':
                 raise RuntimeError('desktop listener outside IPv4 loopback')
     if SELKIES:
+        if not xfce_ready():
+            raise RuntimeError('XFCE shell unavailable')
         stream = http.client.HTTPConnection('127.0.0.1', 3000, timeout=2)
         stream.request('GET', '/')
         if stream.getresponse().status != 200:
@@ -93,9 +105,19 @@ def main():
     signal.signal(signal.SIGINT, stop)
     try:
         if SELKIES:
+            address = 'unix:path=' + os.environ['XDG_RUNTIME_DIR'] + '/bus'
+            os.environ['DBUS_SESSION_BUS_ADDRESS'] = address
+            os.environ['XDG_CURRENT_DESKTOP'] = 'XFCE'
+            Path(os.environ['HOME'], 'Desktop').mkdir(mode=0o700, exist_ok=True)
+            conf = Path(os.environ['HOME'], '.config/xfce4/xfconf/xfce-perchannel-xml')
+            conf.mkdir(mode=0o700, exist_ok=True, parents=True)
+            for src in Path('/defaults/xfce').glob('*.xml'):
+                dest = conf / src.name
+                if not dest.exists():
+                    dest.write_bytes(src.read_bytes())
             start('selkies', 'session', '--addr=127.0.0.1', '--port=3000',
                   '--web-root=/usr/share/selkies/web', '--runtime-dir=' + os.environ['XDG_RUNTIME_DIR'],
-                  '--session=bash /defaults/startwm.sh')
+                  '--session=/usr/local/bin/merchant-wm')
         else:
             start('Xvfb', ':99', '-screen', '0', '1440x900x24', '-nolisten', 'tcp')
         for _ in range(100):
@@ -104,9 +126,9 @@ def main():
             time.sleep(.1)
         else:
             raise RuntimeError('X display unavailable')
-        bus = subprocess.check_output(['dbus-daemon', '--session', '--fork', '--print-address=1'])
-        os.environ['DBUS_SESSION_BUS_ADDRESS'] = bus.decode().strip()
         if not SELKIES:
+            bus = subprocess.check_output(['dbus-daemon', '--session', '--fork', '--print-address=1'])
+            os.environ['DBUS_SESSION_BUS_ADDRESS'] = bus.decode().strip()
             start('openbox', '--config-file', '/etc/xdg/openbox/merchant.xml')
         for _ in range(100):
             if subprocess.call(['wmctrl', '-m'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
@@ -114,7 +136,17 @@ def main():
             time.sleep(.1)
         else:
             raise RuntimeError('window manager unavailable')
-        if not SELKIES:
+        if SELKIES:
+            start('xfsettingsd')
+            start('xfce4-panel')
+            start('xfdesktop')
+            for _ in range(150):
+                if xfce_ready():
+                    break
+                time.sleep(.1)
+            else:
+                raise RuntimeError('XFCE shell did not become ready')
+        else:
             start('/usr/local/bin/desktop', 'surface')
         start('fcitx5', '--replace')
         start('x11vnc', '-display', os.environ['DISPLAY'], '-listen', '127.0.0.1', '-no6', '-noipv6', '-rfbport', '5900', '-rfbportv6', '0',
