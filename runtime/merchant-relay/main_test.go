@@ -15,6 +15,21 @@ import (
 const host = "www.instagram.com"
 const request = "CONNECT www.instagram.com:443 HTTP/1.1\r\nHost: www.instagram.com:443\r\n"
 
+func TestYouTubeAccountRedirect(t *testing.T) {
+	const redirect = "accounts.youtube.com"
+	s := strings.ReplaceAll(request, host, redirect) + "\r\n"
+	for port, hosts := range platforms {
+		got, err := destination(bufio.NewReader(strings.NewReader(s)), hosts)
+		if port == ":18082" {
+			if err != nil || got != redirect {
+				t.Errorf("YouTube redirect denied: %v", err)
+			}
+		} else if err == nil {
+			t.Errorf("%s allowed YouTube account redirect", port)
+		}
+	}
+}
+
 func TestPolicy(t *testing.T) {
 	for port, hosts := range platforms {
 		for _, name := range hosts {
