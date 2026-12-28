@@ -5,9 +5,7 @@ import re
 import time
 
 from . import owner_queue as q
-
-APP = "re8ch-enterprise-delivery[bot]"
-APP_USER = 354557845
+from . import owner_identity as identity
 
 
 def record(api, state, job, head):
@@ -37,7 +35,7 @@ def matches(state, pr):
     n, agent = state["issue"], state["agent"]
     body = (f"Refs #{n}\n\nWorker: {agent}\n\nBase: `{state['revision']}`\n\n"
             f"Patch SHA256: `{h['digest']}`\n\nReceipt: {state['run']}/{h['attempt']}")
-    return (pr["user"]["login"] == APP and pr["user"]["id"] == APP_USER
+    return (identity.worker(pr["user"], agent)
             and pr["head"]["sha"] == h["head"] and pr["base"]["repo"]["full_name"] == q.REPO
             and pr["title"] == f"8i {agent} repair for #{n}" and pr["body"] == body
             and state["receipt"] == h["digest"])

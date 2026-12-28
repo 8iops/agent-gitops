@@ -52,10 +52,8 @@ def case(monkeypatch, tmp_path, request):
             return result
         return responses[path]
     api = Mock(root=root, scope=f're8ch/id-{rid}', side_effect=get)
-    target = dict(id=7320394400, state='open', locked=False)
-    central = Mock(side_effect=[target, dict(body=w.MESSAGE, user=dict(id=368531144, login='8i-agent[bot]')), None])
-    connect = Mock(return_value=central)
-    monkeypatch.setattr(worker, 'connect', connect)
+    submit = Mock(return_value=dict(actor='zenith-of-8i[bot]', number=77))
+    monkeypatch.setattr(w, 'submit', submit)
     def process():
         delivery.peer.process(api, item, 'zenith', Mock(), tmp_path)
     return locals()
@@ -64,12 +62,13 @@ def case(monkeypatch, tmp_path, request):
 def test_once(case):
     case['process']()
     case['process']()
-    case['connect'].assert_called_once_with('re8ch/id-1367237854')
-    dest = '/repos/re8ch/service-backend/issues/6019'
-    assert case['central'].call_args_list == [
-        call('GET', dest, None), call('POST', dest + '/comments', {'body': '8i-delivery-wake-v1'}),
-        call('DELETE', '/installation/token', None)]
-    assert worker.WAKE_SCOPE not in worker.edits.PRODUCTS
+    case['submit'].assert_called_once_with(case['api'].scope, 46)
+
+
+def test_other_actor(case):
+    case['submit'].return_value['actor'] = 'solaris-of-8i[bot]'
+    with pytest.raises(worker.edits.Rejected):
+        case['process']()
 
 
 @pytest.mark.parametrize('field,patch', [
@@ -78,7 +77,7 @@ def test_once(case):
     ('run', dict(head_branch='next')), ('run', dict(run_attempt=2)), ('run', dict(repository=dict(id=4))),
     ('run', dict(conclusion='failure')), ('run', dict(status='in_progress')), ('run', dict(path='other')),
     ('job', dict(name='other')), ('job', dict(conclusion='failure')), ('item', dict(title='edited')),
-    ('commit', dict(verification=dict(verified=False))), ('target', dict(state='closed')),
+    ('commit', dict(verification=dict(verified=False))),
     ('/branches/main', dict(protected=False)), ('/git/ref/heads/8i/repair-46', dict(object=dict(sha='x'))),
 ])
 def test_invalid(case, field, patch):
@@ -87,16 +86,16 @@ def test_invalid(case, field, patch):
         case['process']()
     except worker.edits.Rejected:
         pass
-    assert not any(c.args[0] == 'POST' for c in case['central'].call_args_list)
+    case['submit'].assert_not_called()
     assert not list(case['tmp_path'].iterdir())
 
 
 def test_timeout_no_repost(case):
-    case['central'].side_effect = [case['target'], TimeoutError(), None]
+    case['submit'].side_effect = TimeoutError
     with pytest.raises(TimeoutError):
         case['process']()
     case['process']()
-    assert [c.args[0] for c in case['central'].call_args_list] == ['GET', 'POST', 'DELETE']
+    case['submit'].assert_called_once()
 
 
 def test_reject_other_product_pin(case):
@@ -104,10 +103,10 @@ def test_reject_other_product_pin(case):
     case['responses']['/contents/' + w.FLOW + '?ref=' + case['base']]['sha'] = pin
     with pytest.raises(worker.edits.Rejected):
         case['process']()
-    case['connect'].assert_not_called()
+    case['submit'].assert_not_called()
 
 
 def test_unknown_scope_never_notifies(case):
     case['api'].scope = 're8ch/id-999'
     case['process']()
-    case['connect'].assert_not_called()
+    case['submit'].assert_not_called()

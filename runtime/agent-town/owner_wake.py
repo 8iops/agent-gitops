@@ -1,11 +1,12 @@
-"""Signal a protected delivery scan. No product identifier leaves this worker."""
+"""Submit a verified repair to the local GitHub App broker."""
 import hashlib
 import os
 import re
 import time
 
 from owner_edits import _require
-import owner_worker as worker
+import http.client
+import json
 
 FLOW = '.github/workflows/owner-dispatch.yml'
 # This workflow checks github.ref_protected before signing the handoff.
@@ -14,8 +15,6 @@ PINS = {
     1386797500: 'c511cec4718ab5ff5bb80c74c6cdd54e8b8de11e',
     1461281689: '778d3bfe554b5fcb6a01aa9b0d20622c741c1718',
 }
-DEST = '/repos/re8ch/service-backend/issues/6019'
-MESSAGE = '8i-delivery-wake-v1'
 
 
 def fresh(state):
@@ -86,23 +85,25 @@ def notify(api, issue, state, oid, agent, deadline, home):
              and hashlib.sha256((item['title'] + '\n\n' + (item['body'] or '')).encode()).hexdigest()
              == state['task_sha256'])
     deadline()
-    central = worker.connect(worker.WAKE_SCOPE)
+    _require(get(f'/git/ref/heads/8i-claims/issue-{n}')['object']['sha'] == oid
+             and get(f'/git/ref/heads/8i/repair-{n}')['object']['sha'] == head)
+    latest = get(route)
+    _require(all(latest[k] == record[k] for k in ('id', 'run_attempt', 'status', 'conclusion', 'head_sha'))
+             and latest['repository']['id'] == rid)
+    deadline()
+    _require(fresh(state))
+    # Reserve before the only externally visible write, including on timeout.
+    marker.touch(mode=0o600, exist_ok=False)
+    reply = submit(api.scope, n)
+    _require(reply['actor'] == agent + '-of-8i[bot]' and type(reply['number']) is int and reply['number'] > 0)
+
+
+def submit(scope, issue):
+    conn = http.client.HTTPConnection('127.0.0.1', 8768, timeout=110)
     try:
-        target = central('GET', DEST, None)
-        _require(target['id'] == 7320394400 and target['state'] == 'open' and not target['locked']
-                 and 'pull_request' not in target)
-        _require(get(f'/git/ref/heads/8i-claims/issue-{n}')['object']['sha'] == oid
-                 and get(f'/git/ref/heads/8i/repair-{n}')['object']['sha'] == head)
-        latest = get(route)
-        _require(all(latest[k] == record[k] for k in ('id', 'run_attempt', 'status', 'conclusion', 'head_sha'))
-                 and latest['repository']['id'] == rid)
-        deadline()
-        _require(fresh(state))
-        # Reserve before the only externally visible write, including on timeout.
-        marker.touch(mode=0o600, exist_ok=False)
-        reply = central('POST', DEST + '/comments', {'body': MESSAGE})
-        _require(reply['user']['id'] == 368531144 and reply['user']['login'] == '8i-agent[bot]'
-                 and reply['body'] == MESSAGE)
-        print('owner-peer delivery wake sent', flush=True)
+        conn.request('POST', '/draft', json.dumps(dict(repository=scope, issue=issue)), {'X-Centurion': 'github'})
+        response = conn.getresponse()
+        _require(response.status == 200)
+        return json.load(response)
     finally:
-        central('DELETE', '/installation/token', None)
+        conn.close()

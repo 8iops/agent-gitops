@@ -9,6 +9,7 @@ import re
 import time
 
 import owner_edits as edits
+from product.github_apps import owner_identity as identity
 from owner_edits import _require
 from product.github_apps.installer import github_api
 
@@ -18,12 +19,8 @@ RESULT = '8i-result-v1\n'
 LABELS = {'8i:ready', 'agent:working'}
 
 
-# A separate one-repository grant. Never add the wake destination to PRODUCTS.
-WAKE_SCOPE = 're8ch/id-1367237854'
-
-
 def connect(scope=edits.REPO):
-    _require(scope == edits.REPO or scope in edits.PRODUCTS or scope == WAKE_SCOPE)
+    _require(scope == edits.REPO or scope in edits.PRODUCTS)
     conn = http.client.HTTPConnection('127.0.0.1', 8768, timeout=90)
     try:
         conn.request('POST', '/', json.dumps(dict(repository=scope, write=True)),
@@ -31,10 +28,10 @@ def connect(scope=edits.REPO):
         reply = conn.getresponse()
         _require(reply.status == 200)
         data = json.load(reply)
+        worker = os.environ['AGENT_TOWN_AGENT_REF'].removeprefix('centurion-')
+        _require(worker in identity.WORKERS and data.get('actor') == identity.account(worker)[0])
         api = github_api(data['token'])
         if scope != edits.REPO:
-            if scope == WAKE_SCOPE:
-                _require(data['repository'] == 're8ch/service-backend')
             _require(re.fullmatch(r're8ch/[a-zA-Z0-9_.-]+', data['repository']))
             api.root = '/repos/' + data['repository']
             api.scope = scope
@@ -73,7 +70,7 @@ def current(api, number, agent):
         body = row.get('body') or ''
         if user.get('login') == 'github-actions[bot]' and body.startswith(ORDER):
             latest = row
-        elif user.get('login') == '8i-agent[bot]' and body.startswith(RESULT):
+        elif identity.worker(user, agent) and body.startswith(RESULT):
             result = json.loads(body[len(RESULT):], object_pairs_hook=edits._unique)
             if result['issue'] == number and result['agent'] == agent:
                 done.add(result['fence'])
@@ -141,7 +138,7 @@ def process(api, number, agent, deadline, home):
         return
     deadline()
     receipt = api('POST', getattr(api, 'root', ROOT) + '/issues/' + str(number) + '/comments', {'body': body})
-    _require(receipt['user']['login'] == '8i-agent[bot]' and receipt['body'] == body)
+    _require(identity.matches(receipt['user'], identity.account(agent)) and receipt['body'] == body)
     print('owner-edit posted', agent, number, 'tokens', proposal['tokens'], flush=True)
 
 

@@ -176,15 +176,15 @@ def test_dispatch_wait_collect(tmp_path, monkeypatch):
     reply = dict(issue=1, agent="zenith", fence=order["fence"], edit=dict(agent="centurion-zenith"))
 
     def respond(login, obj):
-        api.comments.append(dict(user=dict(login=login, type="Bot"), body=d.RESULT+json.dumps(obj),
+        api.comments.append(dict(user=dict(login=login, id=368899384, type="Bot"), body=d.RESULT+json.dumps(obj),
                                  created_at="t", updated_at="t"))
 
     respond("fake[bot]", reply)
-    respond("8i-agent[bot]", dict(reply, fence="stale"))
-    respond("8i-agent[bot]", dict(reply, edit=dict(agent="centurion-solaris")))
+    respond("zenith-of-8i[bot]", dict(reply, fence="stale"))
+    respond("zenith-of-8i[bot]", dict(reply, edit=dict(agent="centurion-solaris")))
     assert d.dispatch(api, "zenith")["waiting"]
     assert not d.OUTPUT.exists()
-    respond("8i-agent[bot]", reply)
+    respond("zenith-of-8i[bot]", reply)
     assert d.dispatch(api, "zenith")["received"]
     assert json.loads(d.OUTPUT.read_text()) == dict(order=order, edit=reply["edit"])
     q.finish(api, "zenith", 1, order["fence"], "pr-20")
