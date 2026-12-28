@@ -1,3 +1,4 @@
+import {shortcuts,sendShortcut} from './shortcuts.js';
 import RFB from '@novnc/novnc';
 import {normalizeButtons} from './mouse.js';
 const el=id=>document.getElementById(id);
@@ -6,29 +7,12 @@ for(const type of ['mousedown','mouseup'])screen.addEventListener(type,normalize
 const names={wed2c:'WED2C',ebay:'eBay',amazon:'Amazon',jd:'京东',taobao:'淘宝',metricool:'Metricool',meta:'Meta',youtube:'YouTube',tiktok:'TikTok',instagram:'Instagram',cj:'CJ',admitad:'Admitad',hypersku:'HyperSKU',wiio:'Wiio',eprolo:'EPROLO',sourcinbox:'SourcinBox',litcommerce:'LitCommerce',channable:'Channable'};
 let labels=[],epoch=0,manual=false,desktop,pending=Promise.resolve();
 let retries=0;
-const shortcuts=[
- ['地址栏',108,'KeyL'],['新标签',116,'KeyT'],['关闭标签',119,'KeyW'],
- ['下一标签',0xff09,'Tab'],['上一标签',0xff09,'Tab',true],
- ['后退',0xff51,'ArrowLeft'],['前进',0xff53,'ArrowRight'],
- ['下载',106,'KeyJ'],['刷新',0xffc2,'F5'],
-];
-for(const [name,key,code,shift] of shortcuts){
+for(const shortcut of shortcuts){
+ const [name,,code,...mods]=shortcut;
  const b=document.createElement('button');
- const modifier=code==='F5'?null:code.startsWith('Arrow')?[0xffe9,'AltLeft']:[0xffe3,'ControlLeft'];
  b.textContent=name;
- b.title=modifier?(modifier[1]==='AltLeft'?'Alt+':'Ctrl+')+(shift?'Shift+':'')+code.replace('Key',''):code;
- b.onclick=()=>{
-  if(!desktop)return;
-  if(modifier)desktop.sendKey(...modifier,true);
-  try{
-   if(shift)desktop.sendKey(0xffe1,'ShiftLeft',true);
-   desktop.sendKey(key,code);
-  }finally{
-   if(shift)desktop.sendKey(0xffe1,'ShiftLeft',false);
-   if(modifier)desktop.sendKey(...modifier,false);
-  }
-  desktop.focus();
- };
+ b.title=[...mods,code.replace('Key','')].join('+');
+ b.onclick=()=>{if(manual)sendShortcut(desktop,shortcut)};
  el('keys').append(b);
 }
 el('send').onclick=()=>{
