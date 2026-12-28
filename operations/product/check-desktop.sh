@@ -12,6 +12,8 @@ for _ in {1..60}; do
       fc-match :lang=zh-cn | grep -i noto
       chromium --version
     '
+    docker exec -i "$container" python3 - < operations/product/check-desktop-input.py
+    docker exec "$container" desktop check
     docker stop --time 30 "$container" >/dev/null
     test "$(docker inspect -f '{{.State.ExitCode}}' "$container")" = "0"
     exit 0

@@ -28,6 +28,34 @@ def check():
             raise RuntimeError('native RFB unavailable')
 
 
+def restore():
+    subprocess.run(['wmctrl', '-k', 'off'], check=True)
+    # Match WM_CLASS, never a page-supplied title. Reuse the running profile.
+    subprocess.run(['wmctrl', '-x', '-a', 'chromium'], check=True)
+
+
+def surface():
+    import tkinter as tk
+
+    root = tk.Tk(className='MerchantDesktop')
+    root.title('RE8CH Desktop')
+    root.attributes('-type', 'desktop')
+    root.geometry(f'{root.winfo_screenwidth()}x{root.winfo_screenheight()}+0+0')
+    navy = '#10293c'
+    root.configure(bg=navy)
+    panel = tk.Frame(root, bg=navy)
+    panel.place(relx=.5, rely=.5, anchor='center')
+    family = 'Noto Sans CJK SC'
+    tk.Label(panel, text='RE8CH   /   商家工作台', bg=navy, fg='#c5dbe6',
+             font=(family, 16)).pack(pady=20)
+    tk.Button(panel, text='返回 Chromium', command=restore, bg='#7ee0cc', fg=navy,
+              activebackground='#b3f0db', activeforeground=navy, font=(family, 18, 'bold'),
+              cursor='hand2', relief='flat', borderwidth=0, padx=38, pady=14).pack()
+    tk.Label(panel, text='Ctrl + Alt + B   返回浏览器      ·      Alt + Tab   切换窗口',
+             bg=navy, fg='#c5dbe6', font=(family, 12)).pack(pady=22)
+    root.mainloop()
+
+
 def main():
     if os.getuid() != 1000 or os.getgid() != 1000:
         raise RuntimeError('expected desktop user 1000:1000')
@@ -64,7 +92,14 @@ def main():
             raise RuntimeError('X display unavailable')
         bus = subprocess.check_output(['dbus-daemon', '--session', '--fork', '--print-address=1'])
         os.environ['DBUS_SESSION_BUS_ADDRESS'] = bus.decode().strip()
-        start('openbox')
+        start('openbox', '--config-file', '/etc/xdg/openbox/merchant.xml')
+        for _ in range(100):
+            if subprocess.call(['wmctrl', '-m'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
+                break
+            time.sleep(.1)
+        else:
+            raise RuntimeError('window manager unavailable')
+        start('/usr/local/bin/desktop', 'surface')
         start('fcitx5', '--replace')
         start('x11vnc', '-display', ':99', '-listen', '127.0.0.1', '-no6', '-noipv6', '-rfbport', '5900', '-rfbportv6', '0',
               '-forever', '-shared', '-nopw', '-noxdamage', '-nosel')
@@ -90,6 +125,10 @@ def main():
 if __name__ == '__main__':
     if sys.argv[1:] == ['check']:
         check()
+    elif sys.argv[1:] == ['surface']:
+        surface()
+    elif sys.argv[1:] == ['restore']:
+        restore()
     elif not sys.argv[1:]:
         main()
     else:
