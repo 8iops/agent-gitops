@@ -1,7 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-timeout 5s docker info >/dev/null
+# A cold runner can stall in client plugin discovery. Retry only the read-only
+# probe on timeout, never the database setup, migration or tests.
+if timeout 5s docker info >/dev/null; then
+ echo '8i docker probe attempt=1 status=ready' >&2
+else
+ status=$?
+ echo "8i docker probe attempt=1 exit=$status" >&2
+ if [[ "$status" != 124 ]]; then exit "$status"; fi
+ if timeout 20s docker info >/dev/null; then
+  echo '8i docker probe attempt=2 status=recovered' >&2
+ else
+  status=$?
+  echo "8i docker probe attempt=2 exit=$status status=held" >&2
+  exit "$status"
+ fi
+fi
 name="eighti-test-$RANDOM-$RANDOM"
 cleanup(){
  original=$?
