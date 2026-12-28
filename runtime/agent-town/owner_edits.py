@@ -9,6 +9,7 @@ from hashlib import sha256
 import json
 import re
 import os
+from product.github_apps import owner_identity as worker_identity
 from pathlib import Path
 import select
 import stat
@@ -95,7 +96,7 @@ def _parse(raw):
 
 def _window(grant, source):
     _require(type(grant) is Grant and permitted(grant.repo, grant.path))
-    _require(grant.agent in ('centurion-zenith', 'centurion-solaris'))
+    _require(grant.agent in worker_identity.REFS)
     _require(re.fullmatch(r'[A-Za-z0-9_.:-]{1,120}', grant.order))
     _require(re.fullmatch('[a-f0-9]{40}', grant.revision))
     _require(type(source) is bytes and len(source) <= 256 * 1024)

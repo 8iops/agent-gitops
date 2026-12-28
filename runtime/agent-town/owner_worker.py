@@ -147,11 +147,17 @@ def process(api, number, agent, deadline, home):
 
 def run(lock, deadline):
     ref = os.environ['AGENT_TOWN_AGENT_REF']
-    _require(ref in ('centurion-zenith', 'centurion-solaris'))
+    _require(ref in identity.REFS)
     agent = ref.split('-')[1]
     sessions = {}
+    scopes = list(edits.PRODUCTS)
+    if agent in ('zenith', 'solaris'):
+        scopes.insert(0, edits.REPO)
+    else:
+        # Match worker_scope installations. Do not request unassigned control or device repositories.
+        scopes.remove('re8ch/id-1482162258')
     while True:
-        for scope in (edits.REPO, *edits.PRODUCTS):
+        for scope in scopes:
             try:
                 deadline()
                 api, refresh = sessions.get(scope, (None, 0))

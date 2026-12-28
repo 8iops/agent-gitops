@@ -75,7 +75,7 @@ def distinct(order, solution):
 
 
 def validate_review(order, solution, verdict):
-    _require(verdict['reviewer'] in ('zenith', 'solaris') and verdict['reviewer'] != order['agent'])
+    _require(verdict['reviewer'] in identity.WORKERS and verdict['reviewer'] != order['agent'])
     _require(verdict['digest'] == digest(solution))
     review = verdict['review']
     _require(review['approved'] is True and type(review['notes']) is str and review['notes'].strip())
@@ -97,7 +97,7 @@ def read(rows, state):
             if prefix == REVIEW:
                 if actor not in identity.WORKERS:
                     continue
-                actor = next(a for a in identity.WORKERS if a != actor)
+                actor = identity.peer_for(actor)
             if not (identity.matches(user, identity.ACTIONS) if prefix == ORDER
                     else identity.worker(user, actor)):
                 continue
@@ -210,6 +210,8 @@ def _process(api, issue, agent, deadline, home, trace):
     if not current:
         return
     order, solution = current
+    if agent not in (order['agent'], identity.peer_for(order['agent'])):
+        return
     if (solution is None) != (agent == order['agent']):
         return
     trace['key'] = digest([api.scope, issue['number'], agent, order['fence']])

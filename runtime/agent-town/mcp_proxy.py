@@ -7,6 +7,7 @@ import datetime as dt
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+from product.github_apps import owner_identity as worker_identity
 from pathlib import Path
 import re
 import socket
@@ -1020,7 +1021,7 @@ class OwnerSocket(http.client.HTTPConnection):
 
 
 def owner_request(event):
-    if (os.getenv("AGENT_TOWN_AGENT_REF") not in ("centurion-zenith", "centurion-solaris")
+    if (os.getenv("AGENT_TOWN_AGENT_REF") not in worker_identity.REFS
             or event.get("task_ref") != "centurion-work"
             or event.get("source_repository") != "8iops/agent-gitops"):
         raise BoundaryError("unapproved owner work order")

@@ -3,7 +3,8 @@ import json, re, hashlib, time
 from urllib.error import HTTPError
 
 FLOW='.github/workflows/owner-dispatch.yml'
-ACTORS={'zenith-of-8i':368899384, 'solaris-of-8i':368899376}
+from .owner_identity import WORKERS, AGENT_BOTS
+ACTORS={a+'-of-8i':AGENT_BOTS[a] for a in WORKERS}
 MARK=r'8i-receipt-v1 ([1-9][0-9]{0,9}) ([a-f0-9]{40}) ([a-f0-9]{64}) ([a-f0-9]{32})'
 def need(ok,reason):
     if not ok: raise ValueError(reason)
@@ -105,7 +106,7 @@ def process(target,number,delivery,collab):
     commit=get('/commits/'+head)
     msg=commit['commit']['message'].strip()
     title=msg.splitlines()[0]
-    worker=re.fullmatch(r'8i (solaris|zenith) repair for #'+issue,title)
+    worker=re.fullmatch(r'8i ([a-z]+) repair for #'+issue,title)
     need(worker and worker[1]+'-of-8i'==target['slug'] and msg==title+'\n\nReviewed patch SHA256 '+digest and commit['sha']==head
          and commit['author']['id']==41898282 and commit['author']['login']=='github-actions[bot]'
          and commit['commit']['verification']['verified'] is True

@@ -1,6 +1,7 @@
 """Submit a verified repair to the local GitHub App broker."""
 import hashlib
 import os
+from product.github_apps import owner_identity as worker_identity
 import re
 import time
 
@@ -11,10 +12,10 @@ import json
 FLOW = '.github/workflows/owner-dispatch.yml'
 # This workflow checks github.ref_protected before signing the handoff.
 PINS = {
-    1482162258: 'df33b5dcc7d8e0595a84c1cbfc506549c6cab8a5',
-    1427102412: 'b67d1cc925c49a82b2b35e06e66a6dde42578345',
-    1386797500: '2e4b9ccdfe7a309baefdc0055b208fc67fba476a',
-    1461281689: '23cc2b056c97aa0900395b2568f27954ba59d1ca',
+    1482162258: '743f99d633259f604bc2fbdeb1a4ca05535323d7',
+    1427102412: '8d7d528efa71ff60afd9f13a323e4e21fa9abe15',
+    1386797500: '70aa32dc0356e8fa0c1f171b8211321e5a4150d9',
+    1461281689: 'd063e5a5a7247ae2b30fcd4483f5e35736e8931f',
 }
 
 
@@ -27,7 +28,7 @@ def notify(api, issue, state, oid, agent, deadline, home):
     if not match:
         return
     rid = int(match[1])
-    if (rid not in PINS or not re.fullmatch(r'/repos/re8ch/[a-zA-Z0-9_.-]+', api.root) or agent not in ('zenith', 'solaris')
+    if (rid not in PINS or not re.fullmatch(r'/repos/re8ch/[a-zA-Z0-9_.-]+', api.root) or agent not in worker_identity.WORKERS
             or agent != state.get('agent') or os.getenv('AGENT_TOWN_AGENT_REF') != 'centurion-' + agent
             or not fresh(state)):
         return
@@ -82,7 +83,7 @@ def notify(api, issue, state, oid, agent, deadline, home):
     _require(item['state'] == 'open' and 'pull_request' not in item and not item['locked']
              and not item['assignees'] and str(item['id']) == state['approval']
              and item['html_url'] == state['url'] and 'agent:working' in labels
-             and not labels.intersection({'8i:ready', '8i:product', 'agent:blocked', 'do not automate'})
+             and not labels.intersection({'agent:blocked', 'do not automate'})
              and hashlib.sha256((item['title'] + '\n\n' + (item['body'] or '')).encode()).hexdigest()
              == state['task_sha256'])
     deadline()
