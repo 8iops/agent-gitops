@@ -129,6 +129,13 @@ def test_chatgpt_account_uses_official_sign_in_without_gateway(tmp_path, monkeyp
         bridge.model_auth()
 
 
+def test_subscription_limit_is_detected_independently_of_language():
+    assert bridge.usage_window_error({"codexErrorInfo": "usageLimitExceeded", "message": "已达到使用上限"})
+    assert bridge.usage_window_error({"code": "usage_limit_reached"})
+    assert not bridge.usage_window_error({"message": "HTTP 402 Payment Required"})
+    assert not bridge.usage_window_error({"message": "HTTP 429 tokens per minute exceeded"})
+
+
 def test_subscription_window_pauses_and_resumes_without_switching(tmp_path, monkeypatch):
     monkeypatch.setenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT', '2099-01-01T00:00:00Z')
     assert bridge.usage_window_error({'codexErrorInfo': 'usageLimitExceeded', 'message': "You've hit your usage limit"})
