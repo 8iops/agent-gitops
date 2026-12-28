@@ -53,6 +53,27 @@ def defer(api, state, solution):
     print(json.dumps(dict(issue=state["issue"], decision="deferred", tokens=solution["tokens"])))
 
 
+def nomination(api, event):
+    from . import owner_identity as identity
+    comment = event.get("comment") or {}
+    issue = event.get("issue") or {}
+    number = issue.get("number")
+    actor = next((a for a in identity.WORKERS if identity.worker(comment.get("user"), a)), None)
+    if (not actor or event.get("action") != "created" or "pull_request" in issue
+            or not (comment.get("body") or "").startswith("8i-interest-v1\n")):
+        return None
+    url = q.valid_issue(number)
+    q.require(issue["html_url"] == url and type(comment["id"]) is int)
+    current = api("GET", q.ROOT + "/issues/comments/" + str(comment["id"]), None)
+    if (not identity.worker(current["user"], actor) or current["body"] != comment["body"]
+            or current["created_at"] != current["updated_at"]
+            or current["issue_url"] != "https://api.github.com" + q.ROOT + "/issues/" + str(number)):
+        return None
+    choice = json.loads(current["body"].split("\n", 1)[1])
+    q.require(choice["issue"] == number and type(choice["tokens"]) is int and choice["tokens"] >= 0)
+    return actor, number, choice["task"]
+
+
 def coordinate(api):
     q.require_trusted_workflow()
     q.require(q.SCOPE != q.REPO and not Path('result.json').exists())
@@ -73,9 +94,13 @@ def coordinate(api):
         if revise(api):
             print('One corrective attempt dispatched')
             return
-        agent = q.AGENTS[int(os.environ['GITHUB_RUN_NUMBER']) % 2]
+        if os.getenv("GITHUB_EVENT_NAME") != "issue_comment":
+            return
+        choice = nomination(api, json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()))
+        if not choice:
+            return
         from .owner_history import examples
-        state = queue.dispatch(api, agent, history=examples)
+        state = queue.dispatch(api, *choice, history=examples)
         print('selected', state and state['issue'])
         return
     q.require(queue.valid(api, state))

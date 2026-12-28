@@ -1,7 +1,6 @@
 """Product-only, single-flight repair queue. A claim is never reissued."""
 import hashlib
 import json
-import os
 import re
 import secrets
 import time
@@ -202,7 +201,7 @@ def acquire(api, old, state):
     return slot(api)["oid"] == oid
 
 
-def dispatch(api, agent, history=None):
+def dispatch(api, agent, number, expected, history=None):
     q.require(agent in q.AGENTS and q.SCOPE != q.REPO)
     old = slot(api)
     current = active(api)
@@ -213,50 +212,37 @@ def dispatch(api, agent, history=None):
         if not previous or (previous["state"] != "complete" and
                             (previous["fence"] != old["fence"] or not superseded(api, previous))):
             return None
-    for issue in q.pages(api, "/issues", state="open", sort="created", direction="asc"):
-        if "pull_request" in issue:
-            continue
-        reasons = []
-        if not task_for(issue, reasons=reasons):
-            print(json.dumps(dict(issue=issue["number"], skipped=reasons[0])))
-            continue
-        number = issue["number"]
-        if q.head(api, number):
-            print(json.dumps(dict(issue=number, skipped="existing_claim")))
-            continue
-        candidate = review(api, number, False)
-        if not candidate:
-            print(json.dumps(dict(issue=number, skipped="review_gate")))
-            continue
-        if os.getenv("GITHUB_EVENT_NAME") in ("push", "schedule", "workflow_dispatch"):
-            try:
-                runs = api("GET", q.ROOT + "/actions/workflows/owner-dispatch.yml/runs?event=issues&per_page=100", None)
-                missed = next((r["id"] for r in runs["workflow_runs"]
-                               if r["display_title"] == issue["title"] and r["conclusion"] == "skipped"), None)
-                print(json.dumps(dict(issue=number, skipped_title_match=missed, action="recover_unclaimed")))
-            except RuntimeError:
-                print("::warning::Wakeup history unavailable")
-        fields, task = candidate
-        state = dict(fields, state="unconfirmed", agent=agent, fence=secrets.token_hex(16),
-                     expires=int(time.time()) + q.LEASE_SECONDS)
-        refs = history(api, task) if history else []
-        if refs:
-            state['history_sha256'] = hashlib.sha256(json.dumps(refs, sort_keys=True).encode()).hexdigest()
-        if not acquire(api, old, state):
-            return None
-        saved = q.advance(api, None, state)
-        if not saved or review(api, number, False) != candidate:
-            return None
-        route = f"{q.ROOT}/issues/{number}"
-        api("POST", route+"/labels", {"labels": [WORKING]})
-        if not valid(api, saved) or q.head(api, number) != saved["oid"]:
-            return None
-        order = {k: state[k] for k in ("issue", "agent", "fence", "revision")}
-        order["task"] = task
-        if refs:
-            order["history"] = refs
-        body = ORDER + json.dumps(order, ensure_ascii=False, separators=(",", ":"))
-        comment = api("POST", route+"/comments", dict(body=body))
-        q.require(comment["user"]["login"] == "github-actions[bot]" and comment["body"] == body)
-        return saved
-    return None
+    q.valid_issue(number)
+    if q.head(api, number):
+        return None
+    issue = api("GET", f"{q.ROOT}/issues/{number}", None)
+    reasons = []
+    if not task_for(issue, reasons=reasons):
+        print(json.dumps(dict(issue=number, skipped=reasons[0])))
+        return None
+    candidate = review(api, number, False)
+    if not candidate or candidate[0]["task_sha256"] != expected:
+        return None
+    fields, task = candidate
+    state = dict(fields, state="unconfirmed", agent=agent, fence=secrets.token_hex(16),
+                 expires=int(time.time()) + q.LEASE_SECONDS)
+    refs = history(api, task) if history else []
+    if refs:
+        state['history_sha256'] = hashlib.sha256(json.dumps(refs, sort_keys=True).encode()).hexdigest()
+    if not acquire(api, old, state):
+        return None
+    saved = q.advance(api, None, state)
+    if not saved or review(api, number, False) != candidate:
+        return None
+    route = f"{q.ROOT}/issues/{number}"
+    api("POST", route+"/labels", {"labels": [WORKING]})
+    if not valid(api, saved) or q.head(api, number) != saved["oid"]:
+        return None
+    order = {k: state[k] for k in ("issue", "agent", "fence", "revision")}
+    order["task"] = task
+    if refs:
+        order["history"] = refs
+    body = ORDER + json.dumps(order, ensure_ascii=False, separators=(",", ":"))
+    comment = api("POST", route+"/comments", dict(body=body))
+    q.require(comment["user"]["login"] == "github-actions[bot]" and comment["body"] == body)
+    return saved
