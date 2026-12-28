@@ -19,13 +19,13 @@ def showing():
 
 
 def active():
-    value = subprocess.check_output(["xprop", "-root", "_NET_ACTIVE_WINDOW"]).split()[-1]
+    value = subprocess.check_output(["xprop", "-root", "_NET_ACTIVE_WINDOW"]).split(b"#")[-1].split(b",")[0].strip()
     return int(value, 16) if value.startswith(b"0x") else 0
 
 
 def browser_windows():
     lines = subprocess.check_output(["wmctrl", "-lx"]).splitlines()
-    return {int(row.split()[0], 16) for row in lines if b".Chromium " in row}
+    return {int(row.split()[0], 16) for row in lines if b".Chromium " in row or b".Chromium-browser " in row}
 
 
 def keypress(*keys):

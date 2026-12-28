@@ -1,0 +1,3 @@
+#!/bin/sh
+# The upstream wrappers remove profile locks and disable sandboxing under seccomp.
+exec /usr/lib/chromium/chromium --user-data-dir=/app/api/user-data-dir "$@"
