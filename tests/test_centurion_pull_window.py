@@ -24,7 +24,8 @@ def test_observation_budget_includes_cold_pull_and_receipt():
         ("agent-runtime-reconcile", "reconcile", f"matrix.release-id == '{RELEASE}'"),
     ]:
         jobs = yaml.safe_load((ROOT / ".github/workflows" / f"{workflow}.yml").read_text())["jobs"]
-        assert condition + " && 45 ||" in jobs[job]["timeout-minutes"]
+        budget = 100 if job == "execute" else 45
+        assert condition + f" && {budget} ||" in jobs[job]["timeout-minutes"]
         steps = "\n".join(s.get("run", "") for s in jobs[job]["steps"])
         assert "--apply-only" in steps and "--require-healthy" in steps
         assert "operations/releases/observe_runtime.py" in steps
