@@ -207,3 +207,18 @@ class TestOwner(unittest.TestCase):
                     owner._Channel(Mock(stdout=reader)).receive()
         finally:
             os.close(w)
+
+
+def test_native_documentation_request():
+    started = dict(id=4, result=dict(turn=dict(id='turn')))
+    request = dict(id='r', method='item/tool/call', params=dict(threadId='th', turnId='turn',
+                   callId='doc', tool='repair_public_docs', arguments=dict(page='go-json', find='Marshal')))
+    notification = message('dynamicToolCall')
+    notification['params']['item']['tool'] = 'repair_public_docs'
+    channel = FakeChannel([started, request, notification, message(), receipt()])
+    channel.write = Mock()
+    with patch.object(owner.repair_web, 'fetch', return_value='Marshal API'):
+        owner._turn(channel, '/tmp/clean', 'repair')
+    assert channel.calls['thread/start']['dynamicTools'] == [owner.repair_web.SPEC]
+    reply, = channel.write.call_args.args
+    assert reply['id'] == 'r' and reply['result']['success']

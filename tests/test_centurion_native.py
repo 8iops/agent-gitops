@@ -490,6 +490,9 @@ def test_owner_completed_replay_keeps_one_turn(subscribed, monkeypatch):
     outcome = bridge.run_event(subscribed["event"])
     assert outcome["task_result"] == "READY"
     policy = subscribed["server"].request.call_args.args[1]["sandboxPolicy"]
+    starts = [c.args[1] for c in subscribed["server"].request.call_args_list if c.args[0] == "thread/start"]
+    assert starts[0]["dynamicTools"][0]["name"] == "repair_public_docs"
+    assert subscribed["server"].repair_docs is None
     assert policy["type"] == "workspaceWrite" and policy["networkAccess"] is False
     assert "owner_turn_unconfirmed" not in outcome
     monkeypatch.setattr(bridge, "SERVER", None)
