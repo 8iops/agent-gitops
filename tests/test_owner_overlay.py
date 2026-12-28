@@ -79,4 +79,6 @@ def test_start_repairs_group_mode_and_rejects_links(tmp_path):
     assert subprocess.run([sys.executable, '-c', code], capture_output=True).returncode
     live = yaml.safe_load_all(Path("releases/agent-runtime-exact-centurion/resources.yaml").read_text())
     workers = [c for doc in live for c in doc['spec']['template']['spec']['containers'] if c['name']=='owner-work']
-    assert len(workers) == 2 and all(c['command'] == ['python3','-c',START] for c in workers)
+    refs = [next(e['value'] for e in c['env'] if e['name']=='AGENT_TOWN_AGENT_REF') for c in workers]
+    assert {'centurion-zenith', 'centurion-solaris'} <= set(refs)
+    assert len(refs) == len(set(refs)) and all(c['command'] == ['python3','-c',START] for c in workers)
