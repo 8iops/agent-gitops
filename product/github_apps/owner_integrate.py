@@ -7,7 +7,9 @@ import time
 from . import owner_queue as q, owner_identity as identity, owner_reconcile
 from .installer import github_api
 
+MOBILE = 're8ch/mobile-device-remote-operations'
 PRODUCTS = {
+    MOBILE: (1482162258, {'test', 'image'}),
     're8ch/user-hub': (1386797500, {'build', 'dependency-review', 'security-compliance',
                                    'Analyze (actions)', 'Analyze (javascript-typescript)', 'Analyze (python)', 'CodeQL'}),
     're8ch/comfy-cloud': (1427102412, {'test'}),
@@ -16,6 +18,11 @@ PRODUCTS = {
 HOLD = re.compile(r'\[[ xX]\]|\b(epic|roadmap|milestone|umbrella|partial|phase|hold|follow.up|'
                   r'do not (merge|close)|keep open|manual approval|out of scope|billing|credential|'
                   r'password|authorization|security|migration|payment|deployment)\b|任务池|暂不|分阶段|勿合并', re.I)
+
+
+HARDWARE = re.compile(
+    r'\b(?:physical devices?|real devices?|on[- ]device|POCO|hardware|handset|ADB|manual verification)\b'
+    r'|真机|实机|设备验收|手动验证', re.I)
 
 
 def green(repo, data, head):
@@ -27,7 +34,10 @@ def green(repo, data, head):
         name = row['name']
         if row['head_sha'] != head or row['status'] != 'completed':
             return False
-        if row['conclusion'] == 'skipped' and name in {'publish', 'report-production', 'entry'}:
+        if (repo == MOBILE and name == 'publish-image' and row['conclusion'] == 'skipped'
+                and row['app']['id'] == 15368):
+            continue
+        if row['conclusion'] == 'skipped' and repo != MOBILE and name in {'publish', 'report-production', 'entry'}:
             continue
         if row['conclusion'] != 'success':
             return False
@@ -38,6 +48,8 @@ def green(repo, data, head):
 
 def leaf(issue):
     from .multi_queue import REPAIR
+    if q.REPO == MOBILE and HARDWARE.search(issue['title'] + '\n' + (issue['body'] or '')):
+        return False
     return (issue['state'] == 'open' and not issue.get('pull_request') and not issue['locked']
             and issue['user']['id'] == 61690719 and not issue['assignees'] and not issue['milestone']
             and issue.get('sub_issues_summary', {}).get('total') == 0

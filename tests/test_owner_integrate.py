@@ -108,3 +108,26 @@ def test_pending(case):
     case['state']['state']='unconfirmed'
     m.integrate(case['api'],case['pr'])
     assert not case['writes']
+
+
+def test_mobile_ci_requires_image_and_test():
+    snapshot = checks(m.MOBILE)
+    assert {r['name'] for r in snapshot['check_runs']} == {'test', 'image'}
+    for row in snapshot['check_runs']:
+        assert not m.green(m.MOBILE, dict(total_count=1, check_runs=[row]), 'abc')
+    skipped = dict(snapshot['check_runs'][0], name='publish-image', conclusion='skipped')
+    snapshot['check_runs'].append(skipped)
+    snapshot['total_count'] += 1
+    assert m.green(m.MOBILE, snapshot, 'abc')
+    skipped['name'] = 'publish'
+    assert not m.green(m.MOBILE, snapshot, 'abc')
+
+
+def test_hardware_acceptance_stays_open(monkeypatch):
+    monkeypatch.setattr(m.q, 'REPO', m.MOBILE)
+    issue = dict(state='open', title='Fix empty hierarchy', body='', locked=False, user={'id':61690719},
+                 sub_issues_summary={'total':0},
+                 assignees=[], labels=[], milestone=None, reactions={'-1':0,'confused':0})
+    assert m.leaf(issue)
+    for text in ['Verify on POCO F4', 'Run on-device', 'manual verification', 'check real devices', '需要真机验收']:
+        assert not m.leaf(dict(issue, body=text))
