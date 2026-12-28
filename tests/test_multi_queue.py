@@ -121,7 +121,6 @@ def test_order_claim_recheck_and_complete():
     lambda a: a.items[1].update(locked=True),
     lambda a: a.items[1].update(body="ghp_"+"Z"*20),
     lambda a: a.items[1].update(labels=[dict(name="agent:working")]),
-    lambda a: a.items[1].update(labels=[dict(name="8i:ready")]),
     lambda a: a.items[1].update(pull_request={}),
     lambda a: a.items[1]["user"].update(type="Bot"),
     lambda a: setattr(a, "prs", 1),
@@ -136,6 +135,7 @@ def test_denied(change):
 
 
 @pytest.mark.parametrize("change", [
+    lambda a: a.items[1].update(labels=[dict(name="8i:ready")]),
     lambda a: a.items[1].update(title="Fix security permissions"),
     lambda a: a.items[1].update(body="明确前置：another task"),
     lambda a: a.items[1].update(body="Fix a GPU deployment"),

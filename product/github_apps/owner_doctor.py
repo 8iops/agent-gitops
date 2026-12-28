@@ -56,6 +56,11 @@ def diagnose(state, order=None, solution=None, verdict=None, *, run=None,
             return result("leased", "wait")
         if state["state"] != "unconfirmed" or state.get("multi") is not True:
             return result("unsupported_claim")
+        if state.get("decision") == "deferred":
+            if (not order or not solution or solution.get("changes") != [] or verdict or
+                    state.get("consumed") != _digest(solution) or "run" in state):
+                return result("incomplete_evidence")
+            return result("deferred", "wait")
         expired = now >= state["expires"] + 1500
         consumed = "consumed" in state
         if consumed != ("run" in state) or (run is not None and not consumed):

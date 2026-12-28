@@ -118,3 +118,12 @@ def test_transfer_has_no_additional_revision(consumed):
     args[0].update(failover="solver_timeout", previous="c"*40)
     result = diagnose(*args, now=1100)
     assert result["reason"] == "revision_rejected" and result["action"] == "hold"
+
+
+def test_deferred_decision_is_not_a_failed_run():
+    state, order, solution, _ = sample()
+    solution["changes"] = []
+    state.update(decision="deferred", consumed=digest(solution))
+    assert diagnose(state, order, solution)["reason"] == "deferred"
+    solution["plan"] = ["changed"]
+    assert diagnose(state, order, solution)["action"] == "hold"

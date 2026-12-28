@@ -33,7 +33,7 @@ def task_for(issue, working=False, reasons=None):
     labels = {x["name"].lower() for x in issue["labels"]}
     if (issue["state"] != "open" or issue.get("locked") or "pull_request" in issue
             or issue["assignees"] or (WORKING in labels) != working
-            or q.READY in labels or labels & {"8i:product", "do not automate", "agent:blocked"}):
+            or labels & {"do not automate", "agent:blocked"}):
         return skip("state_or_assignment")
     task = title + "\n\n" + body
     if len(task.encode()) > 12288:
@@ -149,7 +149,8 @@ def active(api):
         match = re.fullmatch(r"refs/heads/8i-claims/issue-([1-9][0-9]*)", row["ref"])
         if match:
             state = q.status(api, int(match[1]))
-            if state and state["state"] != "complete" and state["expires"] + 1500 > time.time():
+            if (state and state.get("decision") != "deferred" and state["state"] != "complete"
+                    and state["expires"] + 1500 > time.time()):
                 if superseded(api, state):
                     continue
                 return state
