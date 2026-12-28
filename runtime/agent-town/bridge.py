@@ -65,8 +65,12 @@ def usage_window_error(value):
     ))
 
 def pause_until(value):
-    text = json.dumps(value)
-    match = re.search(r'resets?_(?:in|after)_seconds\D{0,4}(\d{1,7})', text)
+    text = value if isinstance(value, str) else json.dumps(value)
+    match = re.search(
+        r'resets?(?:_(?:in|after)_seconds|(?:In|After)Seconds)'
+        r'(?:"?\s*:\s*"?|\D{0,4})(\d{1,7})(?!\d)',
+        text,
+    )
     return time.time() + (int(match.group(1)) if match else 3600)
 
 def budget_error(value):

@@ -155,3 +155,17 @@ def test_subscription_window_pauses_and_resumes_without_switching(tmp_path, monk
     bridge.inference_window(tmp_path)
     assert not (tmp_path/'subscription-pause.json').exists()
     assert not (tmp_path/'provider-stop.json').exists()
+
+
+@pytest.mark.parametrize(("response", "seconds"), [
+    ({"resetsInSeconds": 120}, 120),
+    ('{"resets_in_seconds":   120}', 120),
+    ('{"resetsAfterSeconds" :    "1"}', 1),
+    ({"resets_after_seconds": 9999999}, 9999999),
+    ({"resetsInSeconds": 12345678}, 3600),
+    ('{"resets_in_seconds": 12345678}', 3600),
+    ({}, 3600),
+])
+def test_subscription_reset_interval(monkeypatch, response, seconds):
+    monkeypatch.setattr(bridge.time, "time", lambda: 1000.5)
+    assert bridge.pause_until(response) == 1000.5 + seconds
