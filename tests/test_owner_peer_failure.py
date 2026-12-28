@@ -61,7 +61,7 @@ def test_timeout_keeps_marker_and_does_not_pay_twice(fixture, tmp_path, capsys):
 
 
 def test_bad_change_names_validator_not_generic_require(fixture, tmp_path, capsys):
-    peer.model.solve.return_value = dict(SOLUTION, changes=[])
+    peer.model.solve.return_value = dict(SOLUTION, changes=[], plan=[])
     with pytest.raises(peer.model.Rejected):
         peer.process(fixture, ISSUE, 'zenith', lambda: None, tmp_path)
     data = receipt(capsys, tmp_path, 'validate_solution')

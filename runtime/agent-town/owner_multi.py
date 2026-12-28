@@ -141,11 +141,24 @@ def _request(instruction, schema, data):
         raise Unconfirmed('owner turn unavailable, reconcile before retry') from None
 
 
+def deferred(solution):
+    if not isinstance(solution, dict) or solution.get('changes') != []:
+        return False
+    _require(set(solution) == {'plan', 'changes', 'tokens'})
+    _tokens(solution['tokens'])
+    _require(type(solution['plan']) is list and solution['plan'])
+    remaining = REPLY_BYTES
+    for reason in solution['plan']:
+        remaining -= _text(reason, remaining)
+    return True
+
+
 def solve(task: str, sources: dict[str, str]) -> dict:
     _text(task, TASK_BYTES)
     _sources(sources)
     solution = _request(
-        'Resolve the stated software defect using only supplied paths. Provide a brief public plan '
+        'Decide whether a code change is warranted. If not, return empty changes and explain '
+        'your reasoning in the public plan. Otherwise use supplied paths. Provide a brief public plan '
         'of intended changes and minimal exact replacements. Include the implementation fix and '
         'a real regression test in the corresponding supplied test file that fails before the fix '
         'and passes after it. Keep existing checks intact. Each old must be nonempty and unique '
@@ -153,7 +166,8 @@ def solve(task: str, sources: dict[str, str]) -> dict:
         'endings and terminal newline status. If uncertain leave changes empty.',
         _SOLUTION,
         dict(task=task, sources=sources))
-    apply(sources, solution)
+    if not deferred(solution):
+        apply(sources, solution)
     return solution
 
 

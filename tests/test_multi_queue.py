@@ -98,9 +98,16 @@ class Repo:
             self.refs[key] = body["sha"]
 
 
+def choose(api, agent, history=None, n=1):
+    import hashlib
+    item = api.items[n]
+    text = item["title"] + "\n\n" + item["body"]
+    return m.dispatch(api, agent, n, hashlib.sha256(text.encode()).hexdigest(), history=history)
+
+
 def test_order_claim_recheck_and_complete():
     api = Repo()
-    state = m.dispatch(api, "zenith")
+    state = choose(api, "zenith")
     assert state["approval"] == "101" and state["multi"]
     assert m.valid(api, state) and m.pending(api) == state
     order = json.loads(api.comments[0].removeprefix(m.ORDER))
@@ -109,25 +116,18 @@ def test_order_claim_recheck_and_complete():
     assert "parser" not in api.objects[state["oid"]]["message"]
     assert not any(x["name"] == "8i:ready" for x in api.items[1]["labels"])
     api.items[2] = issue(2)
-    assert m.dispatch(api, "solaris") == state and len(api.comments) == 1
+    assert choose(api, "solaris") == state and len(api.comments) == 1
     q.finish(api, "zenith", 1, state["fence"], "f"*64)
     assert not m.pending(api)
-    assert m.dispatch(api, "solaris")["issue"] == 2
+    assert choose(api, "solaris", n=2)["issue"] == 2
 
 
 @pytest.mark.parametrize("change", [
     lambda a: a.items[1].update(assignees=[{}]),
     lambda a: a.items[1].update(state="closed"),
     lambda a: a.items[1].update(locked=True),
-    lambda a: a.items[1].update(title="Fix security permissions"),
-    lambda a: a.items[1].update(body="明确前置：another task"),
-    lambda a: a.items[1].update(body="Fix a GPU deployment"),
-    lambda a: a.items[1].update(body="Fix a planning proposal"),
-    lambda a: a.items[1].update(body="Fix a password dialog"),
-    lambda a: a.items[1].update(body="Already fixed by a newer release"),
     lambda a: a.items[1].update(body="ghp_"+"Z"*20),
     lambda a: a.items[1].update(labels=[dict(name="agent:working")]),
-    lambda a: a.items[1].update(labels=[dict(name="8i:ready")]),
     lambda a: a.items[1].update(pull_request={}),
     lambda a: a.items[1]["user"].update(type="Bot"),
     lambda a: setattr(a, "prs", 1),
@@ -138,7 +138,24 @@ def test_order_claim_recheck_and_complete():
 def test_denied(change):
     api = Repo()
     change(api)
-    assert not m.dispatch(api, "zenith") and not api.refs and not api.comments
+    assert not choose(api, "zenith") and not api.refs and not api.comments
+
+
+@pytest.mark.parametrize("change", [
+    lambda a: a.items[1].update(labels=[dict(name="8i:ready")]),
+    lambda a: a.items[1].update(title="Fix security permissions"),
+    lambda a: a.items[1].update(body="明确前置：another task"),
+    lambda a: a.items[1].update(body="Fix a GPU deployment"),
+    lambda a: a.items[1].update(body="Fix a planning proposal"),
+    lambda a: a.items[1].update(body="Fix a password dialog"),
+    lambda a: a.items[1].update(body="Already fixed by a newer release"),
+])
+def test_topics_go_to_agent_unchanged(change):
+    api = Repo()
+    change(api)
+    assert choose(api, "zenith")
+    item = api.items[1]
+    assert json.loads(api.comments[0].removeprefix(m.ORDER))["task"] == item["title"] + "\n\n" + item["body"]
 
 
 def test_undelivered_dataset_slice():
@@ -146,7 +163,7 @@ def test_undelivered_dataset_slice():
     api.items[1].update(title="Build historical pull request corpus",
                         body="Store immutable identifiers in schemas.\n- [ ] Capture PR IDs")
     api.timeline.append(dict(event="cross-referenced", source=dict(issue=dict(state="closed"))))
-    assert m.dispatch(api, "solaris")["issue"] == 1
+    assert choose(api, "solaris")["issue"] == 1
 
 
 @pytest.mark.parametrize("change", [
@@ -159,7 +176,7 @@ def test_undelivered_dataset_slice():
 ])
 def test_revalidate(change):
     api = Repo()
-    state = m.dispatch(api, "solaris")
+    state = choose(api, "solaris")
     change(api)
     assert not m.valid(api, state)
 
@@ -168,11 +185,11 @@ def test_failure_timeout_does_not_repeat(monkeypatch):
     api = Repo()
     api.timeout = True
     with pytest.raises(TimeoutError):
-        m.dispatch(api, "zenith")
+        choose(api, "zenith")
     state = m.pending(api)
     monkeypatch.setattr(m.time, "time", lambda: state["expires"]+1501)
     api.items[1]["labels"] = []
-    assert not m.pending(api) and not m.dispatch(api, "solaris")
+    assert not m.pending(api) and not choose(api, "solaris")
     assert len(api.comments) == 1
 
 
@@ -216,7 +233,7 @@ def stalled(monkeypatch):
     monkeypatch.setenv("OWNER_PEER", "1")
     monkeypatch.setattr(f.time, "time", lambda: 10000)
     api = TimeoutRepo()
-    old = m.dispatch(api, "zenith", history=lambda *a: [dict(pr=3)])
+    old = choose(api, "zenith", history=lambda *a: [dict(pr=3)])
     api.timeline = [dict(event="labeled", actor=api.bot, label=dict(name=m.WORKING)),
                     dict(event="commented", actor=api.bot, id=1000, body=api.comments[0])]
     monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
@@ -392,7 +409,7 @@ def test_duplicate_behavior_is_not_issue_triage(phrase):
     item.update(title=phrase, body="A retry incorrectly removes the original job.")
     original = item["title"] + "\n\n" + item["body"]
     assert m.task_for(item) == original
-    saved = m.dispatch(api, "zenith")
+    saved = choose(api, "zenith")
     assert saved and m.valid(api, saved)
     assert m.task_for(item, working=True) == original
     assert json.loads(api.comments[0].removeprefix(m.ORDER))["task"] == original
@@ -413,18 +430,18 @@ def test_duplicate_behavior_is_not_issue_triage(phrase):
     ("Duplicate requests fail", "duplicate job"),
     ("Duplicate job fails", "agent:blocked"),
 ])
-def test_duplicate_triage_and_other_exclusions_still_win(body, label):
+def test_only_explicit_block_stops_dispatch(body, label):
     api = Repo()
     api.items[1].update(title="Incorrect result for duplicate jobs", body=body,
                         labels=[dict(name=label)] if label else [])
-    assert m.task_for(api.items[1]) is None
-    assert not m.dispatch(api, "zenith") and not api.refs and not api.comments
+    assert bool(m.task_for(api.items[1])) == (label != "agent:blocked")
+    assert bool(choose(api, "zenith")) == (label != "agent:blocked")
 
 
-def test_duplicate_behavior_alone_does_not_authorize_work():
+def test_no_defect_keyword_needed():
     item = issue(1)
     item.update(title="Duplicate job submissions", body="Record a retry on a duplicate.")
-    assert m.task_for(item) is None
+    assert m.task_for(item)
 
 
 @pytest.mark.parametrize("block", [None, "extra", "unknown", "published", "source"])
@@ -460,7 +477,7 @@ def test_rfc3339_body_preserves_dispatched_task(reference):
     item.update(body=f"Parser rejects valid {reference} timestamps.")
     original = item["title"] + "\n\n" + item["body"]
     assert m.task_for(item) == original
-    saved = m.dispatch(api, "zenith")
+    saved = choose(api, "zenith")
     assert saved and m.valid(api, saved)
     assert m.task_for(item, working=True) == original
     assert json.loads(api.comments[0].removeprefix(m.ORDER))["task"] == original
@@ -478,11 +495,11 @@ def test_rfc3339_body_preserves_dispatched_task(reference):
     ("Fix dates", "RFC 3339 and billing", ""),
     ("Date format", "Use RFC 3339.", ""),
 ])
-def test_rfc3339_does_not_override_triage(title, body, label):
+def test_no_rfc_wording_rules(title, body, label):
     api = Repo()
     api.items[1].update(title=title, body=body, labels=[dict(name=label)] if label else [])
-    assert m.task_for(api.items[1]) is None
-    assert not m.dispatch(api, "zenith") and not api.refs and not api.comments
+    assert bool(m.task_for(api.items[1])) == (label != "agent:blocked")
+    assert bool(choose(api, "zenith")) == (label != "agent:blocked")
 
 
 @pytest.mark.parametrize("ids,count,body_ok,expected", [
@@ -507,22 +524,22 @@ def test_edited_report(ids, count, body_ok, expected):
 
 def test_rejected_report_diagnosis(capsys):
     repo = Repo()
-    repo.items[1]["body"] = "auth failure hidden-report-detail"
-    assert not m.dispatch(repo, "zenith")
-    assert json.loads(capsys.readouterr().out) == {"issue": 1, "skipped": "restricted_scope"}
+    repo.items[1]["locked"] = True
+    assert not choose(repo, "zenith")
+    assert json.loads(capsys.readouterr().out) == {"issue": 1, "skipped": "state_or_assignment"}
 
 
 @pytest.mark.parametrize("closed", [True, False])
 def test_late_closure_releases_slot_without_reissuing(closed):
     api = Repo()
-    first = m.dispatch(api, "zenith")
+    first = choose(api, "zenith")
     api.items[2] = issue(2)
     if closed:
         api.items[1]["state"] = "closed"
     else:
         api.prs = 1
     assert m.pending(api) is None
-    assert m.dispatch(api, "solaris")["issue"] == 2
+    assert choose(api, "solaris", n=2)["issue"] == 2
     assert q.head(api, 1) == first["oid"]
     api.prs = 0
     api.items[1]["state"] = "open"
@@ -532,10 +549,10 @@ def test_late_closure_releases_slot_without_reissuing(closed):
 
 def test_unrelated_mention_does_not_supersede_active_order():
     api = Repo()
-    first = m.dispatch(api, "zenith")
+    first = choose(api, "zenith")
     api.timeline.append(dict(event="cross-referenced", source=dict(issue=dict(pull_request={}))))
     assert m.valid(api, first)
-    assert m.dispatch(api, "solaris") == first and len(api.comments) == 1
+    assert choose(api, "solaris") == first and len(api.comments) == 1
 
 
 @pytest.mark.parametrize("case", ["mention", "active", "closed", "repair", "linked", "incomplete", "foreign", "errors"])
@@ -564,3 +581,70 @@ def test_only_incidental_merged_mentions_allow_dispatch(case):
             return dict(errors=[{}]) if case == "errors" else dict(data=dict(repository=dict(pullRequest=pr)))
         return api(method, path, body)
     assert bool(m.review(request, 1, False)) == (case == "mention")
+
+
+def test_defer_is_not_completion_and_never_requeues_same_request():
+    from product.github_apps import multi_delivery as delivery
+    api = Repo()
+    state = choose(api, "zenith")
+    def call(method, path, body):
+        if method == "DELETE":
+            assert path == q.ROOT + "/issues/1/labels/agent%3Aworking"
+            api.items[1]["labels"].clear()
+            return
+        return api(method, path, body)
+    delivery.defer(call, state, dict(plan=["Already addressed in the current source."], changes=[], tokens=123))
+    assert api.items[1]["state"] == "open" and not api.items[1]["labels"]
+    assert q.status(api, 1)["decision"] == "deferred"
+    assert not m.pending(api) and not choose(api, "solaris")
+    api.items[2] = issue(2)
+    assert choose(api, "solaris", n=2)["issue"] == 2
+
+
+def test_choice_requires_the_real_app_comment_and_current_task():
+    from product.github_apps import multi_delivery as delivery, owner_identity as identity
+    import hashlib
+    api = Repo()
+    api.items[2] = item = issue(2)
+    task = hashlib.sha256((item["title"]+"\n\n"+item["body"]).encode()).hexdigest()
+    name, uid = identity.account("solaris")
+    comment = dict(user=dict(type="Bot", id=uid, login=name), id=14,
+                   body="8i-interest-v1\n"+json.dumps(dict(issue=2, task=task, tokens=10)),
+                   created_at=1, updated_at=1, issue_url="https://api.github.com"+q.ROOT+"/issues/2")
+    event = dict(action="created", issue=item, comment=comment)
+    assert not delivery.nomination(lambda *a: dict(comment, updated_at=2), event)
+    assert not delivery.nomination(lambda *a: dict(comment, user=dict(comment["user"], id=1)), event)
+    chosen = delivery.nomination(lambda *a: comment, event)
+    assert chosen == ("solaris", 2, task)
+    assert not m.dispatch(api, "solaris", 2, "0"*64)
+    assert m.dispatch(api, *chosen)["issue"] == 2
+    assert q.head(api, 1) is None
+
+
+@pytest.mark.parametrize("selection", [0, 2])
+def test_discovery_reads_unmentioned_messages_and_does_not_rebill(monkeypatch, tmp_path, selection):
+    from product.github_apps import multi_delivery, owner_identity as identity
+    import owner_worker as w
+    from unittest.mock import Mock
+    items = [dict(issue(n), locked=False, comments=1) for n in (1, 2)]
+    messages = [dict(body="Consider the second task", user=dict(type="User",login="owner"), id=12)]
+    replies = []
+    def api(method, route, data):
+        if method == "POST":
+            replies.append(route)
+            name, uid = identity.account("zenith")
+            return dict(data, user=dict(type="Bot", login=name, id=uid))
+        if "/comments?" in route:
+            return messages
+        return [] if "matching-refs" in route else items
+    api.scope, api.root = q.SCOPE, q.ROOT
+    turn = Mock(return_value=dict(issue=selection, reason="Independent assessment", tokens=12))
+    monkeypatch.setattr(multi_delivery.peer.model, "_request", turn)
+    for _ in range(2):
+        w.discover(api, "zenith", Lock(), lambda: None, tmp_path)
+    assert turn.call_count == 1
+    assert turn.call_args.args[2]["board"][0]["messages"][0]["text"] == messages[0]["body"]
+    assert replies == ([q.ROOT + "/issues/2/comments"] if selection else [])
+    messages[0]["body"] = "Changed my mind"
+    w.discover(api, "zenith", Lock(), lambda: None, tmp_path)
+    assert turn.call_count == 2
