@@ -1184,8 +1184,18 @@ def inbox_loop():
     offset = int(hashlib.sha256(os.environ["AGENT_TOWN_AGENT_REF"].encode()).hexdigest(), 16) % 300
     while True:
         time.sleep(300 - (time.time() - offset) % 300)
+        if not WORKING.is_set() and os.getenv("CENTURION_DELIVERY_JSON"):
+            try:
+                from coord_delivery import process
+                states = process(os.environ["AGENT_TOWN_AGENT_REF"], DEVICE_ROOT / "delivery.sqlite",
+                                 json.loads(os.environ["CENTURION_DELIVERY_JSON"]))
+                print("8i delivery", sorted(states.values()), flush=True)
+            except Exception as exc:
+                print("8i delivery deferred", type(exc).__name__, flush=True)
         try:
             status = poll_inbox(transport)
+        except urllib.error.HTTPError as exc:
+            status = "deferred HTTP " + str(exc.code)
         except Exception as exc:
             status = "deferred " + type(exc).__name__
         print("8i inbox", status, flush=True)
