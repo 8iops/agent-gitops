@@ -114,3 +114,16 @@ def test_comfy_catalog_is_evidence_not_an_edit_target():
     assert set(p.checked(sources, proposal)) == {impl, test}
     with pytest.raises(Rejected):
         p.checked(sources, dict(proposal, changes=changes))
+
+
+@pytest.mark.parametrize("status,count", [("CLOSED", 0), ("OPEN", 1)])
+def test_late_link_stops_peer_before_work(status, count):
+    from unittest.mock import Mock
+    issue = dict(number=1, html_url="https://github.com/re8ch/example/issues/1")
+    claim = dict(issue=1, url=issue["html_url"], multi=True, state="unconfirmed", expires=2**40)
+    item = dict(url=claim["url"], state=status, closedByPullRequestsReferences=dict(totalCount=count))
+    api = Mock(root="/repos/re8ch/example", side_effect=[
+        dict(object=dict(sha="a"*40)), dict(message="8i owner queue v1\n"+json.dumps(claim)),
+        dict(data=dict(repository=dict(issue=item)))])
+    assert p.live(api, issue) is None
+    assert api.call_args.args[:2] == ("POST", "/graphql")
