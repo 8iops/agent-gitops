@@ -19,12 +19,17 @@ BROKER = "/usr/bin/8i-github"
 SLUG = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
 LINKS = """closedByPullRequestsReferences(first:50,includeClosedPrs:true) {
   totalCount nodes {id state} }"""
-QUERY = """query($org:String!,$repo:String!,$i:String,$d:String,$issues:Boolean!,$discussions:Boolean!){
+QUERY = """query($org:String!,$repo:String!,$i:String,$d:String,$p:String,$pullRequests:Boolean!,$issues:Boolean!,$discussions:Boolean!){
  repository(owner:$org,name:$repo){
   databaseId nameWithOwner isArchived
   issues(first:50,states:[OPEN],after:$i) @include(if:$issues){
    totalCount pageInfo {hasNextPage endCursor}
-   nodes {number updatedAt comments {totalCount} %s}
+   nodes {number updatedAt comments {totalCount} labels(first:50){totalCount nodes{name}} %s}
+  }
+  pullRequests(first:50,states:[OPEN],after:$p) @include(if:$pullRequests){
+   totalCount pageInfo {hasNextPage endCursor}
+   nodes {number updatedAt comments {totalCount} labels(first:50){totalCount nodes{name}}
+          isDraft reviewDecision mergeable}
   }
   discussions(first:50,states:[OPEN],after:$d) @include(if:$discussions){
    totalCount pageInfo {hasNextPage endCursor}
@@ -32,9 +37,35 @@ QUERY = """query($org:String!,$repo:String!,$i:String,$d:String,$issues:Boolean!
   }
  }
 }""" % LINKS
-CHANNELS = ("issues", "discussions")
+CHANNELS = ("issues", "discussions", "pullRequests")
 CATEGORIES = ("merged_pending_acceptance", "pending_review", "discussion_pool",
-              "unanswered", "no_reference", "closed_unmerged")
+              "unanswered", "no_reference", "closed_unmerged",
+              "open_pr", "draft_pr", "review_required", "changes_requested",
+              "approved_pr", "review_unknown", "merge_conflict")
+
+# Fixed routing hints only. Neither a label nor a repository name grants authority.
+ROUTES = {"pillars-infra": "pillars-infra", "biziops": "biziops",
+          "strata-silica": "strata-silica", "8iops": "8iops", "siren-observer": "siren"}
+LINES = {"re8ch/user-hub": "software", "re8ch/emprico": "software",
+         "re8ch/comfy-cloud": "creative", "re8ch/content-publishing-ops": "operations",
+         "re8ch/payment-audit-worker": "commerce"}
+RESOURCE_LABELS = {
+    ("strata-silica/storage-gitops", "project:storage-gitops-observations"): "storage",
+    ("pillars-infra/network-gitops", "project:networking-gitops-observations"): "network",
+    ("siren-observer/observability-gitops", "project:observability-gitops-observations"): "observability",
+    ("8iops/agent-gitops", "project:runtime"): "automation",
+    ("pillars-infra/network-gitops", "project:identity-ux-research"): "identity",
+    ("biziops/identity-gitops", "project:agent-runtime-requirements"): "automation",
+    ("re8ch/service-backend", "project:agent-runtime-requirements"): "automation",
+    ("re8ch/service-backend", "project:service-backend-observations"): "compute",
+}
+
+
+def resource_hints(slug, labels):
+    nodes = labels["nodes"]
+    require(len(nodes) == count(labels["totalCount"]))
+    return sorted({RESOURCE_LABELS[slug, node["name"]] for node in nodes
+                   if (slug, node["name"]) in RESOURCE_LABELS})
 
 
 def require(condition):
@@ -80,14 +111,25 @@ def inventory():
     return sorted(repos.values())
 
 
-def classify(channel, item):
+def classify(channel, item, slug=""):
     require(count(item["number"]) > 0)
     updated = item["updatedAt"]
     require(datetime.fromisoformat(updated.replace("Z", "+00:00")).tzinfo)
     replies = count(item["comments"]["totalCount"])
     tags = []
     evidence = []
-    if channel == "discussions":
+    resources = [] if channel == "discussions" else resource_hints(slug.lower(), item["labels"])
+    if channel == "pullRequests":
+        decision, mergeable = item["reviewDecision"], item["mergeable"]
+        decisions = {None: "review_unknown", "APPROVED": "approved_pr",
+                     "CHANGES_REQUESTED": "changes_requested", "REVIEW_REQUIRED": "review_required"}
+        require(type(item["isDraft"]) is bool and decision in decisions)
+        require(mergeable in ("CONFLICTING", "MERGEABLE", "UNKNOWN"))
+        tags.extend(["open_pr", "draft_pr" if item["isDraft"] else decisions[decision]])
+        if mergeable == "CONFLICTING":
+            tags.append("merge_conflict")
+        evidence = [decision, mergeable]
+    elif channel == "discussions":
         tags.append("discussion_pool")
         if not replies and item["answer"] is None:
             tags.append("unanswered")
@@ -105,13 +147,16 @@ def classify(channel, item):
             tags.append("pending_review")
         if not tags:
             tags.append("closed_unmerged" if states else "no_reference")
-    return dict(tags=tags, updated=updated, digest=fingerprint([tags, updated, replies, evidence]))
+    facts = [tags, updated, replies, evidence]
+    if resources:
+        facts.append(resources)
+    return dict(tags=tags, updated=updated, resources=resources, digest=fingerprint(facts))
 
 
 def fetch(slug):
     require(SLUG.fullmatch(slug))
     org, repo = slug.split("/")
-    variables = dict(org=org, repo=repo, i=None, d=None, issues=True, discussions=True)
+    variables = dict(org=org, repo=repo, i=None, d=None, p=None, issues=True, discussions=True, pullRequests=True)
     seen = set()
     totals = {}
     records = {}
@@ -132,7 +177,7 @@ def fetch(slug):
             total = count(page["totalCount"])
             require(totals.setdefault(channel, total) == total)
             for item in page["nodes"]:
-                value = classify(channel, item)
+                value = classify(channel, item, slug)
                 key = channel + "/" + str(item["number"])
                 require(records.setdefault(key, value) == value)
             info = page["pageInfo"]
@@ -147,7 +192,9 @@ def fetch(slug):
             else:
                 require(sum(k.startswith(channel + "/") for k in records) == total)
         if not any(variables[c] for c in CHANNELS):
-            return dict(id=identity[0], archived=identity[1], records=records)
+            route = "compute" if slug.lower() == "re8ch/service-backend" else ROUTES.get(org.lower(), "product")
+            return dict(id=identity[0], archived=identity[1], records=records,
+                        route=route, line=LINES.get(slug.lower(), ""), channels=list(CHANNELS))
     raise ValueError("page budget exceeded")
 
 
@@ -184,7 +231,8 @@ def reconcile(previous, stamp, minimum):
     for pair in names:
         key = fingerprint(pair[0].lower())
         old = rows.get(key, {})
-        if pair[1] and old.get("status") == "ok" and old.get("verified_at", "")[:10] == stamp[:10]:
+        if (pair[1] and old.get("status") == "ok" and old.get("channels") == list(CHANNELS)
+                and old.get("verified_at", "")[:10] == stamp[:10]):
             current[key] = old
             seen_ids.add(old["id"])
         else:
@@ -201,7 +249,15 @@ def reconcile(previous, stamp, minimum):
             sid = snapshot["id"]
             seen_ids.add(sid)
             baseline = by_id.get(sid)
-            changes = delta(baseline["records"], snapshot["records"]) if baseline else None
+            changes = None
+            if baseline:
+                # Bootstrap the PR channel without counting existing PRs as new work.
+                before = baseline["records"]
+                after = snapshot["records"]
+                if "pullRequests" not in baseline.get("channels", ()):
+                    after = {k: v for k, v in after.items() if not k.startswith("pullRequests/")}
+                    before = {k: dict(v, resources=v.get("resources", [])) for k, v in before.items()}
+                changes = delta(before, after)
             current[key] = dict(snapshot, verified_at=stamp, attempted_at=stamp, status="ok", changes=changes)
     for key, old in rows.items():
         if key not in current and old.get("id") not in seen_ids:
@@ -252,6 +308,12 @@ def run(root, minimum):
         stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
         state = reconcile(previous, stamp, minimum)
         report = summary(state)
+        # The image launches with -I. Load only the adjacent, image-owned module.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("coordination", Path(__file__).with_name("coordinator_memory.py"))
+        memory = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(memory)
+        report["threads"] = memory.update(previous, state)
         save(path, state)
     return report
 
@@ -266,6 +328,10 @@ def tick(root, now):
     tomorrow = datetime.combine(day + timedelta(days=1), datetime.min.time(), timezone.utc)
     path = root / "schedule.json"
     entry = json.loads(path.read_bytes()) if path.exists() else {}
+    # Refresh an already successful legacy snapshot once after adding the PR channel.
+    if (entry.get("day") == day.isoformat() and entry.get("done")
+            and "coordination" not in entry and (root / "current.json").exists()):
+        entry = {}
     if entry and entry["day"] >= day.isoformat():
         if entry["day"] != day.isoformat() or entry["done"] or entry["attempt"] >= 2:
             return tomorrow
@@ -273,7 +339,7 @@ def tick(root, now):
         if now < retry_at:
             return min(tomorrow, retry_at)
     else:
-        entry = dict(day=day.isoformat(), attempt=0, done=False)
+        entry = dict(day=day.isoformat(), attempt=0, done=False, coordination=1)
     entry["attempt"] += 1
     entry["retry_at"] = (now + timedelta(seconds=RETRY)).isoformat()
     save(path, entry)

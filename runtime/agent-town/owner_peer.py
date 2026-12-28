@@ -222,6 +222,11 @@ def _process(api, issue, agent, deadline, home, trace):
     trace['phase'] = 'prepare'
     payload = {k: order[k] for k in ('issue','agent','fence')}
     task = request(order['task'])
+    product = {'re8ch/id-1386797500': 're8ch/user-hub', 're8ch/id-1461281689': 're8ch/emprico',
+               're8ch/id-1427102412': 're8ch/comfy-cloud'}.get(api.scope)
+    if product:
+        from coordinator_memory import brief
+        task = brief(product) + '\n' + task
     if CATALOG in sources:
         task += ('\nRead-only evidence: internal/cloud/catalog.go. Check its actual HTTP '
                  'response handling. Never propose or approve edits to this file. '

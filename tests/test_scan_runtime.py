@@ -23,7 +23,7 @@ GRANTS = dict(issues='write', discussions='read', pull_requests='read')
 
 def issue(n, *states):
     return dict(number=n, updatedAt=DAY, comments=dict(totalCount=0),
-                closedByPullRequestsReferences=dict(totalCount=len(states),
+                labels=page(), closedByPullRequestsReferences=dict(totalCount=len(states),
                   nodes=[dict(id=str(i), state=v) for i, v in enumerate(states)]))
 
 
@@ -36,9 +36,9 @@ def page(*nodes, cursor=None, total=None):
                 pageInfo=dict(hasNextPage=cursor is not None, endCursor=cursor))
 
 
-def data(items, topics=None, slug=NAME, rid=7):
+def data(items, topics=None, slug=NAME, rid=7, pulls=None):
     return dict(data=dict(repository=dict(databaseId=rid, nameWithOwner=slug, isArchived=False,
-                                          issues=items, discussions=topics or page())))
+                                          issues=items, discussions=topics or page(), pullRequests=pulls or page())))
 
 
 def listing(slug=NAME):
@@ -249,6 +249,65 @@ class DailyTest(unittest.TestCase):
             self.assertEqual(invoke.call_args.kwargs["timeout"], 270)
             s.call(NAME,"gh","api","graphql","--input","-")
             self.assertEqual(invoke.call_args.kwargs["timeout"], 120)
+
+
+class TestIndependentPulls(unittest.TestCase):
+    @staticmethod
+    def pull(n, draft=False, decision=None, mergeable='UNKNOWN'):
+        return dict(number=n, updatedAt=DAY, comments=dict(totalCount=1), labels=page(),
+                    isDraft=draft, reviewDecision=decision, mergeable=mergeable)
+
+    def test_independent_pull_cursor_and_status(self):
+        first = data(page(), pulls=page(self.pull(1, True), total=2, cursor='p1'))
+        second = data(None, pulls=page(self.pull(2, False, 'CHANGES_REQUESTED', 'CONFLICTING'), total=2))
+        with patch.object(s, 'call', side_effect=[first, second]) as api:
+            rows = s.fetch(NAME)['records']
+        variables = api.call_args.kwargs['payload']['variables']
+        self.assertEqual(variables['p'], 'p1')
+        self.assertFalse(variables['issues'] or variables['discussions'])
+        self.assertEqual(rows['pullRequests/1']['tags'], ['open_pr', 'draft_pr'])
+        self.assertEqual(rows['pullRequests/2']['tags'], ['open_pr', 'changes_requested', 'merge_conflict'])
+        for decision, tag in [(None,'review_unknown'),('REVIEW_REQUIRED','review_required'),('APPROVED','approved_pr')]:
+            self.assertEqual(s.classify('pullRequests', self.pull(3, decision=decision))['tags'], ['open_pr', tag])
+
+    def test_untrusted_labels_never_grant_or_leak(self):
+        item = self.pull(1)
+        item['labels'] = page({'name': 'project:runtime'}, {'name': 'do not print private data'})
+        self.assertEqual(s.classify('pullRequests', item, 'other/agent-gitops')['resources'], [])
+        row = s.classify('pullRequests', item, '8iops/agent-gitops')
+        self.assertEqual(row['resources'], ['automation'])
+        self.assertNotIn('private', json.dumps(row))
+        self.assertNotIn('project:', json.dumps(row))
+        item['labels']['totalCount'] += 1
+        with self.assertRaises(ValueError):
+            s.classify('pullRequests', item, '8iops/agent-gitops')
+
+    def test_legacy_snapshot_bootstraps_without_fictitious_additions(self):
+        with patch.object(s, 'call', side_effect=[listing(), data(page(issue(1))), listing(),
+                data(page(issue(1)), pulls=page(self.pull(4)))]):
+            first = s.reconcile({}, DAY, 1)
+            old, = first['repos'].values()
+            old.pop('channels')
+            old['records']['issues/1'].pop('resources')
+            result = s.reconcile(first, DAY, 1)
+        report = s.summary(result)
+        self.assertTrue(report['complete'])
+        self.assertEqual(report['categories']['open_pr'], 1)
+        self.assertFalse(any(report['changes'].values()))
+
+    def test_routes_and_no_raw_repository_name(self):
+        for slug, route, line in [('re8ch/service-backend','compute',''),('siren-observer/observability-gitops','siren',''),
+                                  ('re8ch/comfy-cloud','product','creative'),('other/repo','product','')]:
+            with patch.object(s, 'call', return_value=data(page(), slug=slug)):
+                row = s.fetch(slug)
+            self.assertEqual((row['route'], row['line']), (route, line))
+            self.assertNotIn(slug, json.dumps(row))
+
+    def test_invalid_pr_never_infers_ready(self):
+        for pulls in [page(self.pull(42, decision='unknown')), page(self.pull(3), total=2),
+                      page(self.pull(8, draft=0)), page(self.pull(91, mergeable=None))]:
+            with patch.object(s, 'call', return_value=data(page(), pulls=pulls)):
+                self.assertEqual(s.read_one((NAME,True)), (None, 'incomplete_evidence'))
 
 
 if __name__ == '__main__':

@@ -1,0 +1,61 @@
+{
+  "pillars-infra": {
+    "stance": "PublicEdge 管入口和 DNS，Among 管跨集群互通，Advanced Fabric 观测网络。",
+    "boundary": "只规划明确声明的暴露需求。预览不产生授权，客户接管后不得恢复旧写入方。",
+    "acceptance": "核对目标集群、服务绑定、域名归属、路由与策略，验证消费者可达性和撤销结果。",
+    "sources": [
+      "https://github.com/pillars-infra/network-gitops/blob/d18d3545f9650503c984df2a93c378843d676a96/docs/delivery.md",
+      "https://github.com/pillars-infra/network-gitops/blob/d18d3545f9650503c984df2a93c378843d676a96/docs/service-exposure-plan.md"
+    ]
+  },
+  "biziops": {
+    "stance": "维护 PG Identity、PG Billing 与 Open OAuth，产品通过版本化接口集成。",
+    "boundary": "客户保有业务数据与客户端集成。按客户核实订阅，不从集群归属推断身份权限。",
+    "acceptance": "区分构建和运行，核对租户、工作负载、资源版本、用途和有效期，验证隔离与拒绝路径。",
+    "sources": [
+      "https://github.com/biziops/identity-gitops/blob/9b6937944e5f5761a73d6f17e060fbc252f46a3a/docs/SUPPLIER-BOUNDARY.md",
+      "https://github.com/biziops/identity-gitops/blob/9b6937944e5f5761a73d6f17e060fbc252f46a3a/docs/workload-inputs.md"
+    ]
+  },
+  "strata-silica": {
+    "stance": "按服务声明规划对象桶、文件共享、块卷和私有镜像项目，独立管理存储生命周期。",
+    "boundary": "客户保有数据与集群绑定。离线计划不分配资源，不接管既有资源、应用数据库或身份计费。",
+    "acceptance": "逐项核实项目绑定、配额和访问范围，分别查验交付回执、实际读写与跨项目隔离。",
+    "sources": [
+      "https://github.com/strata-silica/storage-gitops/blob/e7455824314ceae959a12c5497d8bfe6a0cc7e13/contracts/supplier.json",
+      "https://github.com/strata-silica/storage-gitops/blob/e7455824314ceae959a12c5497d8bfe6a0cc7e13/docs/storage-api.md"
+    ]
+  },
+  "8iops": {
+    "stance": "复用 GitHub 上下文、独立 Agent 身份和任务回执，协调认领、修复、复审和收束。",
+    "boundary": "线程不继承额外权限。只读目录不得发布，跨仓引用不得转移所有权，独立审核不可跳过。",
+    "acceptance": "回查认领、变更版本、独立审核和测试证据，按原目标验证交付，保留失败记录与未决依赖。",
+    "sources": [
+      "https://github.com/8iops/agent-gitops/blob/cc5d06c53e69738d17d2d77abe03ce0c223e9771/README.md",
+      "https://github.com/8iops/agent-gitops/blob/cc5d06c53e69738d17d2d77abe03ce0c223e9771/docs/CONTEXT-MODEL.md",
+      "https://github.com/8iops/agent-gitops/blob/cc5d06c53e69738d17d2d77abe03ce0c223e9771/docs/CROSS-ORG-CONTEXT.md",
+      "https://github.com/8iops/agent-gitops/blob/cc5d06c53e69738d17d2d77abe03ce0c223e9771/operations/catalog-directory/README.md",
+      "https://github.com/8iops/agent-gitops/blob/cc5d06c53e69738d17d2d77abe03ce0c223e9771/runtime/8i/catalogadapter/README.md"
+    ]
+  },
+  "compute": {
+    "stance": "RE8CH 与 Atlantic 独立管理裸机、集群和容量，按 ReleaseContract 指定目标执行 Cloud SSA。",
+    "boundary": "禁止默认写主集群或借网络互通代理另一集群写入。中央交付只创建经验证的草稿 PR。",
+    "acceptance": "核实目标身份、签名摘要、字段归属和同集群回执，分开核验工作负载就绪与服务行为。",
+    "sources": [
+      "https://github.com/re8ch/service-backend/blob/044ee2995104852e29a35695b0f0fa5b2ee71660/operations/releases/README.md",
+      "https://github.com/re8ch/service-backend/blob/044ee2995104852e29a35695b0f0fa5b2ee71660/operations/network/docs/multicluster-federation-contract.md",
+      "https://github.com/re8ch/service-backend/blob/044ee2995104852e29a35695b0f0fa5b2ee71660/operations/app-delivery/README.md"
+    ]
+  },
+  "siren": {
+    "stance": "独立跟踪产品告警、影响与恢复，关联指标、日志、链路和外部探测。",
+    "boundary": "发现服务不授予访问权。采集失败与服务故障分开记录，敏感标识不得进入指标标签。",
+    "acceptance": "区分交付、就绪、监控覆盖和客户健康，以恢复探测与客户侧证据确认告警收束。",
+    "sources": [
+      "https://github.com/siren-observer/observability-gitops/blob/3182695414338eaeb9b08aa2007d52f49dd41f5e/docs/siren-product-boundary.md",
+      "https://github.com/siren-observer/observability-gitops/blob/3182695414338eaeb9b08aa2007d52f49dd41f5e/docs/coverage-and-delivery.md",
+      "https://github.com/siren-observer/observability-gitops/blob/3182695414338eaeb9b08aa2007d52f49dd41f5e/docs/telemetry-correlation-contract.md"
+    ]
+  }
+}
