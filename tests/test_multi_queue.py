@@ -536,3 +536,31 @@ def test_unrelated_mention_does_not_supersede_active_order():
     api.timeline.append(dict(event="cross-referenced", source=dict(issue=dict(pull_request={}))))
     assert m.valid(api, first)
     assert m.dispatch(api, "solaris") == first and len(api.comments) == 1
+
+
+@pytest.mark.parametrize("case", ["mention", "active", "closed", "repair", "linked", "incomplete", "foreign", "errors"])
+def test_only_incidental_merged_mentions_allow_dispatch(case):
+    api = Repo()
+    url = "https://github.com/re8ch/example/pull/7"
+    source = dict(state="closed", number=7, html_url=url, pull_request=dict(merged_at="2026-01-01"))
+    pr = dict(url=url, state="MERGED", headRefName="docs/ops",
+              closingIssuesReferences=dict(totalCount=1, nodes=[dict(url=q.valid_issue(2))]))
+    if case == "active":
+        source["state"] = "open"
+    if case == "closed":
+        pr["state"] = "CLOSED"
+    if case == "repair":
+        pr["headRefName"] = "8i/repair-1"
+    if case == "linked":
+        pr["closingIssuesReferences"]["nodes"][0]["url"] = q.valid_issue(1)
+    if case == "incomplete":
+        pr["closingIssuesReferences"]["totalCount"] = 2
+    if case == "foreign":
+        source["html_url"] = "https://github.com/re8ch/another/pull/7"
+    api.timeline.append(dict(event="cross-referenced", source=dict(issue=source)))
+    def request(method, path, body):
+        if path == "/graphql" and "pullRequest(number:" in body["query"]:
+            assert body["variables"] == dict(owner="re8ch", repo="example", number=7)
+            return dict(errors=[{}]) if case == "errors" else dict(data=dict(repository=dict(pullRequest=pr)))
+        return api(method, path, body)
+    assert bool(m.review(request, 1, False)) == (case == "mention")
