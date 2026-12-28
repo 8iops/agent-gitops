@@ -104,7 +104,7 @@ def read(rows, state):
     return order, found.get(SOLUTION, {}).get('solution'), found.get(REVIEW)
 
 
-def live(api, issue):
+def live(api, issue, wake=None):
     from owner_worker import pages
     n = issue['number']
     route = api.root + '/issues/' + str(n)
@@ -112,7 +112,11 @@ def live(api, issue):
     commit = api('GET', api.root + '/git/commits/' + ref['object']['sha'], None)
     prefix, raw = commit['message'].split('\n', 1)
     _require(prefix == '8i owner queue v1')
-    state = json.loads(raw)
+    state = json.loads(raw, object_pairs_hook=_unique)
+    if (wake and state.get('multi') is True and state.get('state') == 'unconfirmed'
+            and 'consumed' in state and 'handoff' in state and 'receipt' not in state):
+        wake(state, ref['object']['sha'])
+        return None
     if not state.get('multi') or state['state'] != 'unconfirmed' or 'consumed' in state:
         return None
     if state['expires'] + 1500 <= time.time():
@@ -132,7 +136,7 @@ def live(api, issue):
 def failure(trace, error):
     # Only trusted module identities and fixed exception names, never str(error),
     # source lines, full filenames, frame locals, request bodies or model output.
-    modules = {__name__, 'owner_worker', 'owner_multi', 'owner_edits', 'owner_lease',
+    modules = {__name__, 'owner_worker', 'owner_wake', 'owner_multi', 'owner_edits', 'owner_lease',
                'product.github_apps.installer'}
     location = None
     tb = error.__traceback__
@@ -180,7 +184,12 @@ def process(api, issue, agent, deadline, home=Path('/owner')):
 
 def _process(api, issue, agent, deadline, home, trace):
     from owner_worker import source_at
-    current = live(api, issue)
+    def wake(state, oid):
+        from owner_wake import notify
+        trace['phase'] = 'wake'
+        notify(api, issue, state, oid, agent, deadline, home)
+
+    current = live(api, issue, wake)
     if not current:
         return
     order, solution = current

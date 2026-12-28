@@ -34,7 +34,7 @@ RUN test -x /usr/bin/gh && test -x /usr/bin/8i-github && /usr/bin/python3 -I /ap
 COPY runtime/agent-town/history.py /app/history.py
 COPY runtime/agent-town/bridge.py /app/bridge.py
 COPY runtime/agent-town/owner_peer.py runtime/agent-town/owner_multi.py /app/
-COPY runtime/agent-town/owner_lease.py /app/
+COPY runtime/agent-town/owner_lease.py runtime/agent-town/owner_wake.py /app/
 COPY runtime/agent-town/owner_edits.py runtime/agent-town/owner_worker.py /app/
 COPY runtime/agent-town/native/native.py runtime/agent-town/native/verify.py /app/
 COPY runtime/agent-town/event_pump.py /app/event_pump.py

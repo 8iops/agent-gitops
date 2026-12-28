@@ -102,7 +102,7 @@ def test_collect_once(central):
 
 @pytest.mark.parametrize('change',[
     lambda s,i,p,e,c:p.update(body='other'),
-    lambda s,i,p,e,c:p.update(draft=False),
+    lambda s,i,p,e,c:p.update(draft=None),
     lambda s,i,p,e,c:p.update(state='closed'),
     lambda s,i,p,e,c:p['user'].update(id=33),
     lambda s,i,p,e,c:p['user'].update(login=r.BOT),
@@ -136,3 +136,75 @@ def test_receipt_requires_live_fence(central,tmp_path,monkeypatch):
     assert out.read_text()==f"receipt=8i-receipt-v1 7 {SHA} {DIGEST} "+state["fence"]+"\n"
     with pytest.raises(ValueError):
         h.record(central[0],state,job,SHA)
+
+
+def test_collect_ready_does_not_redraft(central):
+    from product.github_apps import owner_handoff as h
+    api, state, _, pr, _, _, writes = central
+    pr["draft"] = False
+    h.collect(api)
+    h.collect(api)
+    assert state["state"] == "complete" and state["receipt"] == DIGEST
+    assert pr["draft"] is False and not writes
+
+
+@pytest.fixture
+def late(central, monkeypatch):
+    from product.github_apps import multi_queue as queue, owner_handoff as h
+    api, state, _, _, _, _, writes = central
+    state.update(consumed_at=5000, consumed="1"*64, round=2)
+    monkeypatch.setattr(h.time, "time", lambda: 7000)
+    monkeypatch.setenv("GITHUB_SHA", REV)
+    monkeypatch.setenv("GITHUB_REF_PROTECTED", "true")
+    monkeypatch.setenv("OWNER_CENTRAL", "1")
+    monkeypatch.setattr(queue, "valid", lambda api, state: True)
+    def wrapped(method, route, body):
+        assert method == "GET"
+        if "/pulls?" in route:
+            return []
+        if route.endswith("/git/ref/heads/8i/repair-7"):
+            return {"object": {"sha": SHA}}
+        return api(method, route, body)
+    def advance(api, old, updated):
+        writes.append(updated)
+        state.update(updated)
+        return state
+    monkeypatch.setattr(q, "advance", advance)
+    return wrapped, state, writes
+
+
+def test_reconfirm_only_once(late):
+    from product.github_apps import owner_handoff as h
+    api, state, writes = late
+    original = dict(state)
+    h.collect(api)
+    h.collect(api)
+    assert writes == [dict(original, reconfirmed_at=7000)]
+    assert state["consumed_at"] == 5000 and state["round"] == 2
+    assert state["state"] == "unconfirmed"
+
+
+@pytest.mark.parametrize("cause", ["early", "expired", "branch", "review", "fence", "disabled", "manual", "deleted"])
+def test_no_reconfirm_after_drift(late, monkeypatch, cause):
+    from product.github_apps import multi_queue as queue, owner_handoff as h
+    api, state, writes = late
+    if cause == "early":
+        state["consumed_at"] = 5201
+    elif cause == "expired":
+        state["consumed_at"] = 1600
+    elif cause == "branch":
+        state["handoff"]["head"] = REV
+    elif cause == "review":
+        monkeypatch.setattr(queue, "valid", lambda *args: False)
+    elif cause == "fence":
+        state["oid"] = REV
+    elif cause == "disabled":
+        monkeypatch.delenv("OWNER_CENTRAL")
+    def guarded(method, route, data):
+        if cause == "manual" and "/pulls?" in route:
+            return [{}, {}]
+        if cause == "deleted" and "/git/ref/heads/8i/repair-" in route:
+            raise RuntimeError("GitHub GET failed (404)")
+        return api(method, route, data)
+    h.collect(guarded)
+    assert not writes

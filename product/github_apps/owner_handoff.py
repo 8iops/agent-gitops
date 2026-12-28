@@ -2,6 +2,7 @@
 import hashlib
 import os
 import re
+import time
 
 from . import owner_queue as q
 
@@ -42,6 +43,36 @@ def matches(state, pr):
             and state["receipt"] == h["digest"])
 
 
+def reconfirm(api, state):
+    """Revalidate delivery once, without renewing the lease or replaying work."""
+    from . import multi_queue
+    now = int(time.time())
+    consumed = state.get("consumed_at")
+    if ("reconfirmed_at" in state or type(consumed) is not int
+            or not 1800 <= now - consumed < 5400
+            or os.getenv("OWNER_CENTRAL") != "1" or os.getenv("GITHUB_REF_PROTECTED") != "true"
+            or state["revision"] != os.getenv("GITHUB_SHA")):
+        return
+    n = state["issue"]
+    branch = f"8i/repair-{n}"
+    head = q.REPO.split("/")[0] + ":" + branch
+    # A closed, superseded or non-matching PR still owns this branch.
+    if api("GET", q.ROOT + "/pulls?state=all&head=" + head + "&per_page=2", None) != []:
+        return
+    try:
+        current = api("GET", q.ROOT + "/git/ref/heads/" + branch, None)
+    except RuntimeError as exc:
+        if str(exc) == "GitHub GET failed (404)":
+            return
+        raise
+    if (current["object"]["sha"] != state["handoff"]["head"] or not multi_queue.valid(api, state)
+            or q.head(api, n) != state["oid"]):
+        return
+    saved = q.advance(api, state, dict(state, reconfirmed_at=now))
+    if saved:
+        print("Reconfirmed existing delivery receipt", n)
+
+
 def collect(api):
     """Reconcile even after a delayed App response. No model replay or new PR."""
     from .owner_reconcile import delivery
@@ -62,9 +93,12 @@ def collect(api):
             continue
         candidate = dict(state, receipt=h["digest"], state="complete")
         pr = delivery(api, candidate)
-        if not pr or not pr["draft"] or pr["state"] != "open":
-            print("Waiting for matching central draft", n)
+        if not pr:
+            reconfirm(api, state)
+            continue
+        # Reviewers may have marked this exact draft ready before our next scan.
+        if type(pr.get("draft")) is not bool or pr["state"] != "open":
             continue
         q.require(q.head(api, n) == state["oid"])
         q.require(q.advance(api, state, candidate))
-        print("Verified central draft", n, pr["number"])
+        print("Verified central pull request", n, pr["number"])
