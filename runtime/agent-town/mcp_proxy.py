@@ -117,6 +117,18 @@ def device_login(generation, key_id, user, uid, *, seed=None):
 
 _password_lock = threading.Lock()
 _password_lease = None
+_password_refresh_after = 0
+
+
+def expire_rejected_lease(access):
+    global _password_lease, _password_refresh_after
+    with _password_lock:
+        now = time.monotonic()
+        if not _password_lease or _password_lease[3] != access or now < _password_refresh_after:
+            return False
+        _password_lease = None
+        _password_refresh_after = now + 60
+        return True
 
 
 def require_re8ch(transport, token, initialize=False):
@@ -709,7 +721,8 @@ class Proxy:
         self.sessions = {}
         self.lock = threading.Lock()
 
-    def request(self, method, body, headers, organization):
+    def request(self, method, body, headers, organization, *, rediscover=True):
+        route = organization
         if self.endpoint_file and organization != "catalog":
             from controlled_endpoint import lease
             lease(self.endpoint_file, 'tools.service.re8ch.com')
@@ -775,15 +788,23 @@ class Proxy:
             for item in message if isinstance(message, list) else [message]:
                 if item['method'] == 'tools/call' and item['params'].get('name') not in allowed:
                     raise ToolNotGranted('unsupported directory tool')
-            if product:
-                require_re8ch(self.transport, access)
             upstream = PRODUCT_UPSTREAM if product else EIGHTI_UPSTREAM
         request = urllib.request.Request(upstream, data=body if method == 'POST' else None, headers=accepted, method=method)
         try:
+            if native and service == "product" and not catalog and not org_tools:
+                require_re8ch(self.transport, access)
             transport = self.catalog_transport if catalog else self.transport
             response = transport.open(request, timeout=180)
         except urllib.error.HTTPError as error:
-            if session_id and error.code in (404, 410):
+            if (error.code == 401 and native and service == "product"
+                    and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub" and rediscover
+                    and expire_rejected_lease(access)):
+                # Only sessionless discovery is replayable. A tool may have already committed.
+                if (not session_id and method == "POST" and isinstance(message, dict)
+                        and message["method"] in ("initialize", "tools/list")):
+                    error.close()
+                    return self.request(method, body, headers, route, rediscover=False)
+            if session_id and error.code in (401, 404, 410):
                 with self.lock:
                     self.sessions.pop(session_key, None)
             raise

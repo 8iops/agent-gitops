@@ -280,6 +280,17 @@ class AppServer:
         self.token_usage = None
         self.request('initialize', {'clientInfo': {'name': 'agenttown-event-adapter', 'version': '1.0.0'}, 'capabilities': {'experimentalApi': True}})
         self.write({'method': 'initialized', 'params': {}})
+        self.next_discovery = time.monotonic() + 60
+
+    def refresh_tools(self):
+        # Only between turns under LOCK. Reuse the server's pinned MCP configuration.
+        if (os.getenv("CENTURION_NATIVE") != "1" or os.getenv("CENTURION_TOOL_SERVICE") != "product"
+                or os.getenv("CENTURION_TOOL_ORGANIZATION") != "re8ch"
+                or time.monotonic() < self.next_discovery):
+            return
+        self.request("config/mcpServer/reload", {})
+        self.next_discovery = time.monotonic() + 60
+
     def write(self, value):
         self.process.stdin.write((json.dumps({'jsonrpc': '2.0', **value}) + '\n').encode())
         self.process.stdin.flush()
@@ -585,6 +596,8 @@ def run_event(envelope):
         server = SERVER
     try:
         if not agy:
+            if not work and not owner and onboarding:
+                server.refresh_tools()
             docs = runpy.run_path(str(Path(__file__).with_name('repair_web.py'))) if work else None
             if checkpoint.get('thread_id'):
                 server.request('thread/resume', {'threadId': checkpoint['thread_id']})
