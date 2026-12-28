@@ -222,3 +222,15 @@ def test_native_documentation_request():
     assert channel.calls['thread/start']['dynamicTools'] == [owner.repair_web.SPEC]
     reply, = channel.write.call_args.args
     assert reply['id'] == 'r' and reply['result']['success']
+
+
+def test_peer_reply_cannot_use_repair_tools():
+    started = dict(id=4, result=dict(turn=dict(id='turn')))
+    request = dict(id='r', method='item/tool/call', params=dict(threadId='th', turnId='turn',
+                   callId='doc', tool='repair_public_docs', arguments=dict(page='go-json', find='Marshal')))
+    channel = FakeChannel([started, request, message(), receipt()])
+    with patch.object(owner.repair_web, 'fetch') as fetch:
+        with unittest.TestCase().assertRaises(owner.Unconfirmed):
+            owner._turn(channel, '/tmp/clean', 'reply', schema={}, documentation=False)
+        fetch.assert_not_called()
+    assert channel.calls['thread/start']['dynamicTools'] == []

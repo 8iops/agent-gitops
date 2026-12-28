@@ -1017,6 +1017,21 @@ def owner_request(event):
         client.close()
 
 
+def peer_request(message):
+    client = OwnerSocket("localhost", timeout=240)
+    try:
+        client.request("POST", "/peer-reply", json.dumps(message).encode(), {"Content-Type": "application/json"})
+        response = client.getresponse()
+        if response.status != 200:
+            return None
+        result = json.loads(response.read(1 << 18))
+        if result.get("model_auth") != "chatgpt-account" or result.get("tools") != []:
+            raise BoundaryError("untrusted peer result")
+        return result
+    finally:
+        client.close()
+
+
 def poll_inbox(transport):
     agent = os.environ["AGENT_TOWN_AGENT_REF"]
     route = "direct:" + agent
@@ -1058,6 +1073,18 @@ def poll_inbox(transport):
                  source_repository="8iops/agent-gitops", source_revision=os.environ["CENTURION_SOURCE_REVISION"],
                  source_url="https://github.com/8iops/agent-gitops/issues/1301",
                  task_title="8i inbox", task_context=json.dumps(context, ensure_ascii=False, sort_keys=True))
+    private_peer = False
+    if agent in ("centurion-zenith", "centurion-solaris"):
+        import peer_reply
+        if peer_reply.verified(agent, message):
+            # The service validates replyTo against the reverse sender/recipient pair.
+            # A reply ends the conversation even if it contains a new request.
+            if message.get("replyTo", "") is not None:
+                if not re.fullmatch(r"msg_[a-f0-9]{32}", message.get("replyTo") or ""):
+                    raise BoundaryError("invalid reply reference")
+                inbox("ack", messageRef=ref)
+                return "received"
+            private_peer = os.getenv("CENTURION_OWNER_WORK") == "chatgpt-account"
     order = work_order(message)
     if order is False:
         report("completed", ref, WORK_HELP)
@@ -1080,6 +1107,11 @@ def poll_inbox(transport):
         # A work turn also fetches source and collects a patch around its 480 s limit.
         if order and os.getenv("CENTURION_OWNER_WORK") == "chatgpt-account":
             result = owner_request(event)
+        elif private_peer:
+            result = peer_request(message)
+            if result is None:
+                report("deferred", ref)
+                return "deferred"
         else:
             with transport.open(req, timeout=900 if order else 500) as response:
                 result = json.loads(response.read(1 << 18))
