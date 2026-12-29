@@ -45,7 +45,8 @@ def render(owner):
             "secretKeyRef": {"name": OWNER + "-login", "key": "USERHUB_PASSWORD"}
         },
     }
-    if env["USERHUB_PASSWORD"] != login:
+    ref = env["USERHUB_PASSWORD"]["valueFrom"]["secretKeyRef"]
+    if {"name": ref["name"], "key": ref["key"]} != login["valueFrom"]["secretKeyRef"]:
         raise ValueError("custody")
     meta = {"namespace": NS, "name": NAME}
     config = {
