@@ -7,7 +7,8 @@ AGENT_BOTS = {
     'redshift': 368608369, 'solaris': 368899376, 'supernova': 368899378,
     'zenith': 368899384,
 }
-APP_IDS = {'zenith': 6208614, 'solaris': 6208612, 'aurora': 6208601, 'eclipse': 6208605, 'magnetar': 6208606, 'nebula': 6208607}
+APP_IDS = {'zenith': 6208614, 'solaris': 6208612, 'aurora': 6208601, 'eclipse': 6208605, 'magnetar': 6208606, 'nebula': 6208607,
+           'pulsar': 6197629, 'redshift': 6197635, 'quasar': 6208608, 'supernova': 6208613}
 WORKERS = tuple(APP_IDS)
 REFS = tuple('centurion-' + name for name in WORKERS)
 
