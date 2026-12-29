@@ -104,7 +104,19 @@ def render(binding):
         if integration.get("upstreamBindings"):
             if "upstream-bindings.json" not in keys:
                 raise ValueError("upstream binding file is required")
-            env.append({"name":"EIGHTI_UPSTREAM_BINDINGS_FILE","value":"/var/run/eighti-custody/upstream-bindings.json"})
+            # Project only the non-credential binding map, without subPath, so
+            # kubelet can rotate it independently of the private token snapshot.
+            binding_file = "upstream-bindings.json"
+            pod.setdefault("volumes", []).append({
+                "name": "catalog-bindings", "secret": {
+                    "secretName": integration["custodySecretRef"]["name"], "defaultMode": 0o440,
+                    "items": [{"key": binding_file, "path": binding_file}],
+                },
+            })
+            pod["containers"][0].setdefault("volumeMounts", []).append({
+                "name": "catalog-bindings", "mountPath": "/var/run/eighti-catalog", "readOnly": True,
+            })
+            env.append({"name": "EIGHTI_UPSTREAM_BINDINGS_FILE", "value": "/var/run/eighti-catalog/" + binding_file})
         pod["securityContext"]={"runAsNonRoot":True,"runAsUser":65532,"runAsGroup":65532,"fsGroup":65532,"seccompProfile":{"type":"RuntimeDefault"}}
         pod.setdefault("volumes",[]).extend([{"name":"custody-input","secret":{"secretName":integration["custodySecretRef"]["name"],"defaultMode":288,"items":[{"key":key,"path":key} for key in keys]}},{"name":"custody-output","emptyDir":{"medium":"Memory","sizeLimit":"2Mi"}}])
         secure={"allowPrivilegeEscalation":False,"readOnlyRootFilesystem":True,"capabilities":{"drop":["ALL"]}}

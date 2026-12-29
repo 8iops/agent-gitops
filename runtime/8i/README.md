@@ -42,7 +42,20 @@ is process liveness; `/readyz` checks PostgreSQL reachability only.
 Catalog invocation is implemented through the currently published audience and
 exact revision/tool. Only an explicitly configured HTTPS endpoint with matching
 bindingRef can execute. `EIGHTI_UPSTREAM_BINDINGS_FILE` names JSON mapping each
-bindingRef to `{endpoint,ownerOrganization,allowedTools,minimumRole?,tokenFile,caFile?}`. Token files must be private (0600 or
+bindingRef to `{endpoint,ownerOrganization,allowedTools,minimumRole?,tokenFile,caFile?}`.
+For delegated credentials, replace `tokenFile` with a `principalTokens` map indexed
+first by authenticated organization, then by verified subject. Each value names
+the private file for that identity. The caller cannot choose a token through tool
+arguments. Missing identities have no fallback. The connector must independently
+authorize the requested resource for that identity.
+
+Replace the mapping atomically. Every catalog call checks the latest mapping.
+An empty object revokes all bindings. A missing projection at startup leaves
+other server routes available while the issuer provisions the mapping. Missing or malformed projections prevent
+invocation until repaired. Only the operator controlling credential custody may
+write this file because the mapping selects where a credential is presented.
+
+Token files must be private (0600 or
 stricter), owned by the runtime effective UID and opened as ordinary files
 without following symlinks. Prepare Kubernetes projections into ordinary private
 custody files before use. Their bytes are read fresh, never inherited from the caller, printed,

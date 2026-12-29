@@ -18,6 +18,7 @@ type Runtime struct {
 	installation *InstallationAuthority
 	s            *server
 	upstreams    map[string]UpstreamBinding
+	upstreamFile string
 	stalwart     *StalwartConfig
 	public       *PublicDirectory
 	nodes        *nodeAccess

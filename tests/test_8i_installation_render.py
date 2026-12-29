@@ -139,6 +139,11 @@ def test_external_provider_snapshot_is_scoped_and_requires_artifact_capability(t
     assert pod['securityContext']['runAsUser']==65532 and pod['securityContext']['fsGroup']==65532
     assert pod['initContainers'][0]['image']==value['spec']['runtimeArtifact']['image']
     assert pod['initContainers'][0]['args'][0]=='prepare-custody'
+    assert env['EIGHTI_UPSTREAM_BINDINGS_FILE']['value']=='/var/run/eighti-catalog/upstream-bindings.json'
+    mount=next(v for v in pod['containers'][0]['volumeMounts'] if v['name']=='catalog-bindings')
+    assert mount==dict(name='catalog-bindings',mountPath='/var/run/eighti-catalog',readOnly=True)
+    mapping=next(v for v in pod['volumes'] if v['name']=='catalog-bindings')['secret']
+    assert mapping['items']==[dict(key='upstream-bindings.json',path='upstream-bindings.json')]
     assert next(v for v in pod['volumes'] if v['name']=='custody-input')['secret']['defaultMode']==0o440
     assert all(v['name']!='custody-input' for v in pod['containers'][0]['volumeMounts'])
     assert next(v for v in pod['containers'][0]['volumeMounts'] if v['name']=='custody-output')['readOnly']
