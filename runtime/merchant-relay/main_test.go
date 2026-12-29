@@ -125,3 +125,28 @@ func TestPinnedAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestTunnelSlotsByListener(t *testing.T) {
+	for port := 18081; port <= 18087; port++ {
+		want := 96
+		if port == 18081 {
+			want = 384
+		}
+		slots := tunnelSlots(port)
+		for i := 0; i < want; i++ {
+			select {
+			case slots <- struct{}{}:
+			default:
+				t.Fatalf("port %d full after %d slots, want %d", port, i, want)
+			}
+		}
+		select {
+		case slots <- struct{}{}:
+			t.Fatalf("port %d exceeded %d slots", port, want)
+		default:
+		}
+		if len(tunnelSlots(port)) != 0 {
+			t.Fatal("listeners share occupied slots")
+		}
+	}
+}

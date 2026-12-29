@@ -213,8 +213,16 @@ func handle(c net.Conn, lookup func(string) (string, error), dial func() (net.Co
 	io.Copy(c, peer)
 }
 
+func tunnelSlots(port int) chan struct{} {
+	// Account A now serves all platform tabs from a single Chrome profile.
+	if port == 18081 {
+		return make(chan struct{}, 384)
+	}
+	return make(chan struct{}, 96)
+}
+
 func serve(l net.Listener) {
-	slots := make(chan struct{}, 96)
+	slots := tunnelSlots(l.Addr().(*net.TCPAddr).Port)
 	for {
 		c, err := l.Accept()
 		if err != nil {
