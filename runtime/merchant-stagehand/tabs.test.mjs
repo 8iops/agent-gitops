@@ -164,3 +164,25 @@ test('occluded focus remembers manual selection across switching, opening, creat
   ctx.pages().splice(ctx.pages().indexOf(orders),1);
   assert.equal((await task(wed,'focus')).page,'home');
 });
+test('incremental restore rechecks mixed windows and prefers dedicated tabs',async()=>{
+  const ctx=browser(), task=platformWindows(ctx,sites);
+  const route=profile('instagram','a');
+  ctx.add(1,sites.instagram.home);
+  assert.equal((await task(route,'focus')).windowId,1);
+  ctx.add(1,sites.meta.home);
+  ctx.add(2,sites.instagram.home);
+  ctx.add(2,'https://accounts.google.test/signin');
+  ctx.add(3,sites.instagram.home);
+  assert.equal((await task(route,'focus')).windowId,3);
+  assert.equal((await task(profile('meta','a'),'focus')).windowId!==1,true);
+  assert.equal(ctx.pages().filter(page=>page.windowId===1).length,2);
+});
+test('a partial recovery with one recognized tab among nine is never adopted',async()=>{
+  const ctx=browser(), task=platformWindows(ctx,sites);
+  ctx.add(9,sites.instagram.home);
+  for(let i=0;i<8;i++) ctx.add(9,'about:blank');
+  const result=await task(profile('instagram','a'),'focus');
+  assert.notEqual(result.windowId,9);
+  assert.equal(result.tabCount,1);
+  assert.equal(ctx.pages().filter(page=>page.windowId===9).length,9);
+});
