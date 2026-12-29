@@ -16,7 +16,7 @@ def test_dynamic_portfolio_and_no_rebilling(tmp_path, monkeypatch, selected):
     snap = dict(observed_at='now', repos={p.scan.fingerprint(name):row})
     monkeypatch.setattr(p.scan, "inventory", lambda: [(name,True), ("elsewhere/private",False)])
     url = "https://github.com/" + name + "/issues/1"
-    monkeypatch.setattr(p, "sample", lambda s:[dict(title="A",url=url)])
+    monkeypatch.setattr(p, "sample", lambda s, changed:[dict(title="A",url=url)])
     calls=[]
     def ask(prompt,schema,data):
         calls.append(data)
@@ -48,3 +48,32 @@ def test_untrusted_choice_cannot_expand_scope(tmp_path, monkeypatch):
     monkeypatch.setattr(p,"sample",lambda s:pytest.fail("unauthorized read"))
     with pytest.raises(ValueError):
         p.assess(snap, [], tmp_path, Lock(), lambda:None)
+
+
+def test_old_changed_issue_is_reachable_without_resending_unchanged_titles(monkeypatch):
+    pages = []
+    def query(slug, doc, **params):
+        pages.append(params['cursor'])
+        n = 123 if params['cursor'] is None else 1
+        return dict(nameWithOwner=slug, isArchived=False, issues=dict(
+            nodes=[dict(number=n, title='item', url=f'https://github.com/{slug}/issues/{n}')],
+            pageInfo=dict(hasNextPage=n != 1, endCursor='next')))
+    monkeypatch.setattr(p, 'query', query)
+    assert [x['number'] for x in p.sample('a/b', {'issues/1'})] == [1]
+    assert pages == [None, 'next']
+
+
+def test_only_changed_repo_reaches_next_decision(tmp_path, monkeypatch):
+    names = ['org/top', 'org/tail']
+    rows = {p.scan.fingerprint(n):dict(status='ok', records={'issues/1':dict(digest='a')}) for n in names}
+    monkeypatch.setattr(p.scan, 'inventory', lambda: [(n,True) for n in names])
+    seen = []
+    def ask(prompt, schema, data):
+        seen.append(set(data['catalog']))
+        return dict(tokens=5, repositories=[])
+    monkeypatch.setattr(p.model, '_request', ask)
+    snap = dict(observed_at='now', repos=rows)
+    p.assess(snap, [], tmp_path, Lock(), lambda: None)
+    rows[p.scan.fingerprint(names[-1])]['records']['issues/1']['digest']='b'
+    p.assess(snap, [], tmp_path, Lock(), lambda: None)
+    assert seen == [set(names), {names[-1]}]

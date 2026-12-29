@@ -53,29 +53,104 @@ def defer(api, state, solution):
     print(json.dumps(dict(issue=state["issue"], decision="deferred", tokens=solution["tokens"])))
 
 
-def nomination(api, event):
+def interest(issue, comment):
+    """Parse the agent's choice without treating a listing or webhook as authority."""
     import coord_message
     from . import owner_identity as identity
-    comment = event.get("comment") or {}
-    issue = event.get("issue") or {}
-    number = issue.get("number")
     actor = next((a for a in identity.WORKERS if identity.worker(comment.get("user"), a)), None)
-    if (not actor or event.get("action") != "created" or "pull_request" in issue
-            or not coord_message.decode(comment.get("body") or "").startswith("8i-interest-v1\n")):
+    if not actor or "pull_request" in issue or type(comment.get("id")) is not int:
         return None
-    url = q.valid_issue(number)
-    q.require(issue["html_url"] == url and type(comment["id"]) is int)
-    current = api("GET", q.ROOT + "/issues/comments/" + str(comment["id"]), None)
-    if (not identity.worker(current["user"], actor) or current["body"] != comment["body"]
-            or current["created_at"] != current["updated_at"]
-            or current["issue_url"] != "https://api.github.com" + q.ROOT + "/issues/" + str(number)):
+    body = coord_message.decode(comment.get("body") or "")
+    if not body.startswith("8i-interest-v1\n"):
         return None
-    choice = json.loads(coord_message.decode(current["body"]).split("\n", 1)[1])
-    q.require(choice["issue"] == number and type(choice["tokens"]) is int and choice["tokens"] >= 0)
+    try:
+        choice = json.loads(body.split("\n", 1)[1], object_pairs_hook=peer._unique)
+    except (ValueError, RecursionError):
+        return None
+    number = issue["number"]
+    if (not isinstance(choice, dict) or type(choice.get("issue")) is not int or choice["issue"] != number
+            or type(choice.get("tokens")) is not int or choice["tokens"] < 0
+            or not isinstance(choice.get("task"), str)):
+        return None
     if "evidence" in choice:
-        q.require(isinstance(choice["evidence"], str) and len(choice["evidence"]) == 64)
+        if not isinstance(choice["evidence"], str) or len(choice["evidence"]) != 64:
+            return None
         return actor, number, choice["task"], choice["evidence"]
     return actor, number, choice["task"]
+
+
+def nomination(api, event):
+    issue = event.get("issue") or {}
+    comment = event.get("comment") or {}
+    if event.get("action") != "created":
+        return None
+    choice = interest(issue, comment)
+    if not choice:
+        return None
+    number = issue["number"]
+    q.require(issue["html_url"] == q.valid_issue(number))
+    current = api("GET", q.ROOT + "/issues/comments/" + str(comment["id"]), None)
+    if (current.get("id") != comment["id"] or current["body"] != comment["body"]
+            or not current.get("created_at") or current["created_at"] != current.get("updated_at")
+            or current["issue_url"] != "https://api.github.com" + q.ROOT + "/issues/" + str(number)
+            or interest(issue, current) != choice):
+        return None
+    return choice
+
+
+def recover_nominations(api):
+    """Idle only. Deliver existing decisions lost while another Issue held the slot.
+
+    An agent's unchanged choice suppresses repeat inference at the worker.
+    Carry that same choice through normal dispatch, including its claim CAS.
+    Rejected or superseded nominations must not starve the rest of the inbox.
+    """
+    from .owner_history import examples
+    from owner_worker import reply_key
+    backlog = []
+    for issue in q.pages(api, "/issues", state="open"):
+        if not issue.get("comments") or (issue.get("user") or {}).get("type") != "User":
+            continue
+        task = queue.task_for(issue)
+        if not task:
+            continue
+        number = issue["number"]
+        expected = hashlib.sha256(task.encode()).hexdigest()
+        previous = q.status(api, number)
+        if previous and (previous.get("decision") != "deferred" or previous.get("task_sha256") != expected):
+            continue
+        rows = list(q.pages(api, f"/issues/{number}/comments"))
+        evidence = reply_key(previous, rows) if previous else None
+        if previous and not evidence:
+            continue
+        for row in rows:
+            choice = interest(issue, row)
+            if (not choice or choice[2] != expected or row.get("created_at") != row.get("updated_at")
+                    or (choice[3] if len(choice) == 4 else None) != evidence
+                    or previous and choice[0] != previous["agent"]):
+                continue
+            backlog.append((row["id"], issue, row))
+
+    # Compare nomination times, not repository listing order. Every successful
+    # claim leaves the backlog even when the original event was cancelled.
+    seen = set()
+    for _, issue, row in sorted(backlog, key=lambda entry: entry[0]):
+        number = issue["number"]
+        if number in seen:
+            continue
+        try:
+            choice = nomination(api, dict(action="created", issue=issue, comment=row))
+        except RuntimeError as exc:
+            if str(exc) != "GitHub GET failed (404)":
+                raise
+            continue
+        if not choice:
+            continue
+        seen.add(number)
+        state = queue.dispatch(api, *choice, history=examples)
+        if state:
+            return state
+    return None
 
 
 def coordinate(api):
@@ -99,6 +174,8 @@ def coordinate(api):
             print('One corrective attempt dispatched')
             return
         if os.getenv("GITHUB_EVENT_NAME") != "issue_comment":
+            state = recover_nominations(api)
+            print(json.dumps(dict(recovered=state and state["issue"])))
             return
         choice = nomination(api, json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()))
         if not choice:

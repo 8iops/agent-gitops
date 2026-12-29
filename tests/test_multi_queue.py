@@ -825,3 +825,99 @@ def test_discovery_rechecks_linked_pr_and_late_interest(race, monkeypatch, tmp_p
     for name in identity.WORKERS:
         w.stagger(name, api.root, 1)
     assert len(set(delays)) == len(identity.WORKERS)
+
+
+class BacklogRepo(Repo):
+    def __init__(self):
+        super().__init__()
+        self.rows = {}
+        self.current = {}
+
+    def suggest(self, n, agent, cid, **fields):
+        import hashlib
+        from product.github_apps import owner_identity
+        item = self.items.setdefault(n, issue(n))
+        item["comments"] = item.get("comments", 0) + 1
+        task = hashlib.sha256(m.task_for(item).encode()).hexdigest()
+        name, uid = owner_identity.account(agent)
+        body = m.coord_message.encode("8i-interest-v1\n", dict(issue=n, task=task, tokens=4) | fields)
+        row = dict(user=dict(type="Bot", id=uid, login=name), id=cid, body=body,
+                   created_at=cid, updated_at=cid, issue_url="https://api.github.com"+q.ROOT+f"/issues/{n}")
+        self.rows.setdefault(n, []).append(row)
+        self.current[cid] = row.copy()
+
+    def __call__(self, method, path, body):
+        if method == "GET" and path.startswith(q.ROOT + "/issues/comments/"):
+            row = self.current.get(int(path.split("/")[-1]))
+            if not row:
+                raise RuntimeError("GitHub GET failed (404)")
+            return row
+        if method == "GET" and path.split("?")[0].endswith("/comments"):
+            return self.rows[int(path.split("/")[-2])]
+        return super().__call__(method, path, body)
+
+
+@pytest.fixture
+def backlog(monkeypatch):
+    from product.github_apps import owner_history
+    monkeypatch.setattr(owner_history, "examples", lambda api, task: [])
+    return BacklogRepo()
+
+
+def test_recover_missing_event_by_nomination_age_not_issue_position(backlog):
+    from product.github_apps import multi_delivery as d
+    backlog.suggest(1, "solaris", 22)
+    backlog.suggest(3, "pulsar", 11)
+    state = d.recover_nominations(backlog)
+    assert state["issue"] == 3 and state["agent"] == "pulsar"
+    assert q.head(backlog, 1) is None
+    q.finish(backlog, "pulsar", 3, state["fence"], "a"*64)
+    backlog.items[3]["labels"].clear()
+    state = d.recover_nominations(backlog)
+    assert state["issue"] == 1 and len(backlog.comments) == 2
+    assert d.recover_nominations(backlog) is None
+
+
+@pytest.mark.parametrize("reason", ["edited", "forged", "missing", "changed", "closed_by_pr", "wrong_evidence"])
+def test_stale_nomination_never_blocks_valid_choice(backlog, reason):
+    from product.github_apps import multi_delivery as d
+    backlog.suggest(1, "aurora", 12, **({"evidence": "f"*64} if reason == "wrong_evidence" else {}))
+    backlog.suggest(2, "quasar", 23)
+    if reason == "edited":
+        backlog.current[12]["updated_at"] += 1
+    elif reason == "forged":
+        backlog.current[12]["user"] = dict(backlog.current[12]["user"], id=123)
+    elif reason == "missing":
+        del backlog.current[12]
+    elif reason == "changed":
+        backlog.items[1]["body"] += " now resolved"
+    elif reason == "closed_by_pr":
+        backlog.prs = 1
+    state = d.recover_nominations(backlog)
+    assert state["issue"] == 2 and state["agent"] == "quasar"
+    assert q.head(backlog, 1) is None
+
+
+def test_recovery_never_replays_defer_without_fresh_peer_evidence(backlog):
+    from product.github_apps import multi_delivery as d, owner_identity as identity
+    from owner_worker import reply_key
+    backlog.suggest(1, "eclipse", 10)
+    state = d.recover_nominations(backlog)
+    def call(method, path, body):
+        if method == "DELETE":
+            backlog.items[1]["labels"].clear()
+            return
+        return backlog(method, path, body)
+    d.defer(call, state, dict(plan=["Wait for source evidence."], changes=[], tokens=3))
+    assert d.recover_nominations(backlog) is None
+    old = q.status(backlog, 1)
+    login, uid = identity.account("aurora")
+    record = dict(issue=1, fence=old["fence"], evidence="New example.")
+    backlog.rows[1].append(dict(user=dict(type="Bot", id=uid, login=login), id=11,
+        body=m.coord_message.encode("8i-evidence-reply-v1\n", record), created_at=11, updated_at=11))
+    key = reply_key(old, backlog.rows[1])
+    assert key and d.recover_nominations(backlog) is None
+    backlog.suggest(1, "eclipse", 12, evidence=key)
+    new = d.recover_nominations(backlog)
+    assert new["resumed_from"] == old["oid"] and new["evidence_sha256"] == key
+    assert new["fence"] != old["fence"] and len(backlog.comments) == 2
