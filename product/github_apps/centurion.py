@@ -1,4 +1,5 @@
 """Loopback-only installation broker for an isolated Centurion pod."""
+import base64
 import json
 import os
 import re
@@ -60,7 +61,7 @@ def _installations(auth, orgs, slug=_DISCOVERY):
 # installation metadata maps to one GraphQL query, not one token per repository.
 _DISPATCH = """query($ids:[ID!]!) {nodes(ids:$ids) {
  ... on Repository {id databaseId nameWithOwner
- object(expression:"main:.github/workflows/owner-dispatch.yml") { ... on Blob {oid} }}
+ object(expression:"main:.github/workflows/owner-dispatch.yml") { ... on Blob {oid text isTruncated isBinary} }}
 }}"""
 
 
@@ -87,8 +88,17 @@ def _writer_registration(api, repositories):
                     yield dict(row, reason="missing")
                     continue
                 try:
-                    pin = workflow_pin(name, rid, lambda path: api("GET", "/repos/" + name + path, None))
-                    require(pin == blob["oid"])
+                    # Keep the blob local to the broker. The same verifier checks
+                    # repository guard, template digest and raw Git blob identity.
+                    # Delivery still re-reads the current workflow independently.
+                    if blob["isTruncated"] or blob["text"] is None:
+                        yield dict(row, reason="unavailable")
+                        continue
+                    require(blob["isTruncated"] is False and blob["isBinary"] is False
+                            and isinstance(blob["text"], str))
+                    contents = dict(sha=blob["oid"],
+                                    content=base64.b64encode(blob["text"].encode()).decode("ascii"))
+                    workflow_pin(name, rid, lambda _: contents)
                 except (ValueError, KeyError, TypeError, AttributeError):
                     yield dict(row, reason="unverified")
                     continue
