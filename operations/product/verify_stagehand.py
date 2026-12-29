@@ -21,12 +21,12 @@ for key, item in packages.items():
 
 if (root / ".dockerignore").read_text().splitlines() != [
     "*", "!Dockerfile", "!package.json", "!package-lock.json",
-    "!desktop.mjs", "!bridge.mjs", "!health.mjs"
+    "!desktop.mjs", "!bridge.mjs", "!health.mjs", "!tabs.mjs"
 ]:
     raise ValueError("unexpected build context")
 copies = [line for line in (root / "Dockerfile").read_text().splitlines()
           if line.upper().startswith(("COPY ", "ADD "))]
 if copies != ["COPY package.json package-lock.json ./",
               "COPY --from=dependencies /app/node_modules ./node_modules",
-              "COPY desktop.mjs bridge.mjs health.mjs ./"]:
+              "COPY desktop.mjs bridge.mjs health.mjs tabs.mjs ./"]:
     raise ValueError("unexpected runtime image inputs")

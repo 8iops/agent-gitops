@@ -21,7 +21,7 @@ jobs:
     - name: Check public dependency lock and restricted context
       run: |
         python3 operations/product/verify_stagehand.py
-        node --test runtime/merchant-stagehand/health.test.mjs
+        node --test runtime/merchant-stagehand/health.test.mjs runtime/merchant-stagehand/tabs.test.mjs
     - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
       with:
         registry: ghcr.io
