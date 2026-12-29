@@ -1,11 +1,17 @@
 name: 8i fleet repository coverage
 on:
+  schedule:
+    - cron: '43 * * * *'
   workflow_dispatch:
     inputs:
       worker_scope:
         type: boolean
         description: Select the ten named worker Apps on assigned product repositories
         default: false
+      worker_targets:
+        type: string
+        description: Approved JSON array of repository, numeric id and optional agent for worker scope
+        default: '[]'
       apply_scope:
         type: boolean
         description: Install the reviewed fleet App on all repositories in the pinned enterprise inventory
@@ -16,8 +22,42 @@ concurrency:
   group: eighti-hosted-apps
   cancel-in-progress: false
 jobs:
+  demand:
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository == '8iops/agent-gitops' &&
+      (github.event_name == 'schedule' || (github.actor == 'Woomou' && inputs.worker_scope && inputs.worker_targets == '[]'))
+    runs-on: ubuntu-24.04
+    environment: 8i-agent
+    outputs:
+      demand: ${{ steps.scan.outputs.demand }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: scan
+        env:
+          APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
+          APP_ORG_IDS: ${{ vars.APP_ORG_IDS }}
+          PYTHONPATH: runtime/agent-town
+        run: python3 -m product.github_apps.worker_demand
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error
   scope:
-    if: github.actor == 'Woomou' && github.ref == 'refs/heads/main' && github.repository == '8iops/agent-gitops'
+    needs: demand
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' && github.repository == '8iops/agent-gitops' &&
+      (github.event_name == 'schedule' || github.actor == 'Woomou') &&
+      (needs.demand.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.demand.result == 'skipped'))
     environment: 8i-installer
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -29,8 +69,10 @@ jobs:
         env:
           APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
           APP_BINDING: ${{ secrets.APP_BINDING }}
-          WORKER_SCOPE: ${{ inputs.worker_scope }}
-          APPLY_SCOPE: ${{ inputs.apply_scope }}
+          WORKER_SCOPE: ${{ github.event_name == 'schedule' || inputs.worker_scope }}
+          WORKER_DEMAND: ${{ needs.demand.outputs.demand }}
+          WORKER_TARGETS: ${{ inputs.worker_targets }}
+          APPLY_SCOPE: ${{ github.event_name == 'schedule' || inputs.apply_scope }}
         run: python3 -m product.github_apps.fleet_scope
       - name: Preserve workflow failure evidence
         if: failure()

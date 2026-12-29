@@ -10,28 +10,75 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'runtime/agent-town'))
 try:
     import owner_worker as worker
+    import coord_scopes
 finally:
     sys.path.pop(0)
 
 
-def test_all_authorized_products_take_the_lead_without_expanding_scope():
+def installations():
+    return [dict(repository=f"org{i}/Example", scope=f"org{i}/id-{i}", permissions={"issues": "write"})
+            for i in range(1, 4)]
+
+
+def test_all_authorized_products_take_the_lead_without_expanding_scope(monkeypatch):
+    monkeypatch.setattr(coord_scopes, "installed", installations)
+    products = {r["scope"] for r in installations()}
     starts = set()
     for agent in worker.identity.WORKERS:
-        control = agent in ('zenith', 'solaris')
-        products = set(worker.edits.PRODUCTS)
-        if not control:
-            products.remove('re8ch/id-1482162258')
         turns = worker.scope_rounds(agent)
         rounds = [next(turns) for _ in products]
         for scopes in rounds:
-            assert set(scopes) == products | ({worker.edits.REPO} if control else set())
-            assert len(scopes) == len(set(scopes))
+            assert set(scopes) == products and len(scopes) == len(products)
         assert {s[0] for s in rounds} == products
         starts.add(rounds[0][0])
         assert next(turns) == rounds[0]
-    assert starts == set(worker.edits.PRODUCTS)
+    assert starts == products
     with pytest.raises(worker.edits.Rejected):
         next(worker.scope_rounds("unknown"))
+
+
+def test_hot_refresh_replaces_stale_access_and_pauses_on_broker_failure(monkeypatch):
+    rows = installations()
+    monkeypatch.setattr(coord_scopes, 'installed', Mock(side_effect=[rows, rows[1:], TimeoutError(), rows]))
+    now = [0]
+    monkeypatch.setattr(worker, 'time', SimpleNamespace(monotonic=lambda: now[0]))
+    turns = worker.scope_rounds("eclipse")
+    assert len(next(turns)) == 3
+    assert worker.edits.scope_for("ORG1/example") == "org1/id-1"
+    now[0] += 310
+    assert len(next(turns)) == 2
+    assert worker.edits.scope_for("ORG1/example") is None
+    now[0] += 310
+    assert next(turns) == []
+    assert not worker.edits.PRODUCTS
+    assert len(next(turns)) == 3
+
+
+def test_invalid_or_ambiguous_scope_rejected():
+    row = installations()[0]
+    for rows in [[row, row], [dict(row, repository='another/project')],
+                 [dict(row, permissions=dict(issues='read'))], [dict(row, scope='org1/id-0')]]:
+        with pytest.raises(worker.edits.Rejected):
+            coord_scopes.catalog(rows)
+
+
+def test_selected_portfolio_triggers_request_without_self_grant(tmp_path):
+    import json
+    name = "another/product"
+    (tmp_path / ".portfolio-selected.json").write_text(json.dumps([name, "re8ch/Emprico"]))
+    lookup = Mock(return_value=dict(nameWithOwner=name, databaseId=71, isArchived=False,
+                                    isDisabled=False, object=dict(oid='a'*40)))
+    coord_scopes.selected(tmp_path, 'zenith', lookup)
+    assert lookup.call_count == 1
+    dest, = (tmp_path / '.grant-requests').glob('*.json')
+    assert json.loads(dest.read_bytes()) == dict(repository=name, id=71, agent='zenith',
+                                                workflow='a'*40, reason='installation')
+    assert worker.edits.scope_for(name) is None
+    assert not worker.edits.permitted("another/id-71", "src/api/application.ts")
+    worker.edits.register("another/id-71", name)
+    assert worker.edits.permitted("another/id-71", "src/api/application.ts")
+    assert worker.edits.permitted("another/id-71", "src/api/application.test.ts")
+    assert not worker.edits.permitted("another/id-71", "src/../application.ts")
 
 
 def test_paging_reaches_tail_and_rejects_cycles():
@@ -59,6 +106,8 @@ def test_run_checks_every_active_queue_before_choosing_and_isolates_failure(monk
     class EndRound(Exception):
         pass
 
+    monkeypatch.setattr(coord_scopes, 'installed', installations)
+    monkeypatch.setattr(coord_scopes, 'trusted', lambda *a: True)
     agent = 'eclipse'
     first, middle, last = next(worker.scope_rounds(agent))
     events = []
@@ -93,3 +142,21 @@ def test_run_checks_every_active_queue_before_choosing_and_isolates_failure(monk
         worker.run(threading.Lock(), lambda: None)
     assert events == [('poll', first), ('poll', middle), ('poll', last),
                       ('process', last), ('discover', first), ('discover', last)]
+
+
+def test_dispatch_requires_valid_workflow_and_invalidates_on_change(monkeypatch, tmp_path):
+    check = Mock(return_value='a'*40)
+    monkeypatch.setitem(sys.modules, 'owner_wake', SimpleNamespace(workflow_pin=check))
+    def api(*args):
+        return next(rows)
+    api.scope = 're8ch/id-1386797500'
+    api.agent = 'zenith'
+    api.root = '/repos/re8ch/user-hub'
+    rows = iter([dict(sha='a'*40), dict(sha='a'*40), dict(sha='b'*40)])
+    assert coord_scopes.trusted(api, tmp_path)
+    assert coord_scopes.trusted(api, tmp_path)
+    assert check.call_count == 1
+    check.side_effect = ValueError()
+    assert not coord_scopes.trusted(api, tmp_path)
+    assert check.call_count == 2
+    assert len(list((tmp_path / '.grant-requests').glob('*.json'))) == 1

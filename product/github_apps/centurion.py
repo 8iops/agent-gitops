@@ -56,12 +56,12 @@ def _installations(auth, orgs, slug=_DISCOVERY):
         yield install
 
 
-def _discover(auth, orgs):
+def _discover(auth, orgs, slug=_DISCOVERY):
     if not orgs:
         return []
-    installs = list(_installations(auth, orgs))
+    installs = list(_installations(auth, orgs, slug))
     owners = {install["account"]["id"] for install in installs}
-    if owners != set(orgs) or len(installs) != len(owners):
+    if (slug == _DISCOVERY and owners != set(orgs)) or len(installs) != len(owners):
         raise RuntimeError("incomplete organization coverage")
 
     def repositories(install):
@@ -73,7 +73,16 @@ def _discover(auth, orgs):
                 rows = []
                 for repo in pages(api, "/installation/repositories", "repositories", verify_count=True):
                     require(repo["owner"]["id"] == install["account"]["id"])
-                    rows.append(dict(repository=repo["full_name"], permissions=install["permissions"]))
+                    row = dict(repository=repo["full_name"], permissions=install["permissions"])
+                    if slug != _DISCOVERY:
+                        if (repo.get("archived") or repo.get("disabled") or repo.get("has_issues") is False
+                                or install["permissions"].get("issues") != "write"):
+                            continue
+                        owner = install["account"]["login"].lower()
+                        require(repo["full_name"].split("/")[0].lower() == owner
+                                and type(repo["id"]) is int and repo["id"] > 0)
+                        row["scope"] = f"{owner}/id-{repo['id']}"
+                    rows.append(row)
                 return rows
             finally:
                 api("DELETE", "/installation/token", None)
@@ -95,7 +104,7 @@ def writer_api(agent_ref, agent_pem):
 @contextmanager
 def draft_client(agent_ref, agent_pem, orgs, target):
     # Server-side only. Never serialize this client or its credential to loopback callers.
-    require(target in {"re8ch/id-1386797500", "re8ch/id-1461281689", "re8ch/id-1427102412", "re8ch/id-1482162258"})
+    require(re.fullmatch(r"[a-z0-9-]+/id-[1-9][0-9]{0,18}", target))
     slug, auth = writer_api(agent_ref, agent_pem)
     scoped = resolve(auth, orgs, target, True, slug=slug, draft=True)
     api = github_api(scoped["token"])
@@ -122,8 +131,14 @@ def resolve(auth, orgs, target, write=False, *, slug=_DISCOVERY, draft=False):
         try:
             for repo in pages(api, "/installation/repositories", "repositories"):
                 require(repo["owner"]["id"] == owner["id"])
-                if (target.lower() == repo["full_name"].lower() or
-                        target == f"re8ch/id-{repo['id']}" and owner["login"].lower() == "re8ch"):
+                alias = bool(re.fullmatch(r"[a-z0-9-]+/id-[1-9][0-9]{0,18}", target))
+                if alias:
+                    if target != f"{owner['login'].lower()}/id-{repo['id']}":
+                        continue
+                    require(repo["full_name"].split("/")[0].lower() == owner["login"].lower())
+                if alias or target.lower() == repo["full_name"].lower():
+                    if write:
+                        require(not repo.get("archived") and not repo.get("disabled"))
                     # Only the internal draft publisher can obtain PR write access.
                     allowed = {k: "write" if write and v == "write" and k == "issues" else "read"
                                for k, v in permissions.items() if v in ("read", "write")
@@ -133,11 +148,9 @@ def resolve(auth, orgs, target, write=False, *, slug=_DISCOVERY, draft=False):
                         allowed = dict(actions="read", contents="read", issues="read", pull_requests="write")
                         require(all(permissions.get(k) in ("read", "write") for k in allowed))
                     require(allowed and (not write or "write" in allowed.values()))
-                    if target.startswith("re8ch/id-"):
-                        require(target == f"re8ch/id-{repo['id']}")
                     scoped = auth("POST", path, {"repository_ids": [repo["id"]], "permissions": allowed})
                     result = {"token": scoped["token"]}
-                    if target.startswith("re8ch/id-"):
+                    if alias:
                         result["repository"] = repo["full_name"]
                     if write:
                         result["actor"] = slug + "[bot]"
@@ -162,7 +175,7 @@ def start(writable=lambda: True):
 
         def do_POST(self):
             if (self.headers.get("Host") != "127.0.0.1:8768" or self.headers.get("Origin")
-                    or self.headers.get("X-Centurion") != "github" or self.path not in ("/", "/draft")):
+                    or self.headers.get("X-Centurion") != "github" or self.path not in ("/", "/draft", "/writer-scopes")):
                 self.send_error(403)
                 return
             try:
@@ -171,7 +184,11 @@ def start(writable=lambda: True):
                 request = json.loads(self.rfile.read(size))
                 require(isinstance(request, dict) and isinstance(request.get("repository"), str))
                 target = request["repository"]
-                if self.path == "/draft":
+                if self.path == "/writer-scopes":
+                    require(writable() and request == {"repository": ""})
+                    slug, auth = writer_api(agent_ref, agent_pem)
+                    value = _discover(auth, orgs, slug)
+                elif self.path == "/draft":
                     require(writable() and set(request) == {"repository", "issue"}
                             and type(request["issue"]) is int and 0 < request["issue"] < 2**31)
                     with draft_client(agent_ref, agent_pem, orgs, target) as (slug, api, repository):

@@ -21,25 +21,62 @@ import repair_web
 
 REPO = '8iops/agent-gitops'
 PATHS = frozenset({'runtime/agent-town/bridge.py', 'tests/test_centurion_native.py'})
-PRODUCTS = {
-    're8ch/id-1482162258': ('agent/', ('.js',)),
-    're8ch/id-1386797500': ('scripts/', ('.cjs', '.py')),
-    're8ch/id-1461281689': ('scripts/', ('.py',)),
-    're8ch/id-1427102412': ('internal/cloud/', ('.go',)),
-}
+# This map is filled only from the authenticated writer broker or by the trusted
+# Actions process from its own repository identity. Never register issue text.
+PRODUCTS = {}
+
+
+def scope_for(repository):
+    if not isinstance(repository, str):
+        return None
+    if repository.lower() == REPO:
+        return REPO
+    return next((s for s, name in PRODUCTS.items() if name.lower() == repository.lower()), None)
+
+
+def repository_for(scope):
+    return REPO if scope == REPO else PRODUCTS.get(scope)
+
+
+def binding(scope, repository):
+    _require(type(repository) is str and re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_.-]+', repository)
+             and repository.split('/')[1] not in ('.', '..'))
+    owner = repository.lower().split('/')[0]
+    _require(type(scope) is str and re.fullmatch(re.escape(owner) + r'/id-[1-9][0-9]*', scope.lower()))
+    return REPO if repository.lower() == REPO else scope.lower()
+
+
+def register(scope, repository):
+    scope = binding(scope, repository)
+    if scope != REPO:
+        _require(scope_for(repository) in (None, scope))
+        _require(PRODUCTS.get(scope, repository).lower() == repository.lower())
+        PRODUCTS[scope] = repository
+    return scope
 
 
 def permitted(repo, path):
+    if type(path) is not str:
+        return False
     if repo == REPO:
         return path in PATHS
-    if repo not in PRODUCTS or type(path) is not str:
+    if repo not in PRODUCTS:
         return False
-    if repo == 're8ch/id-1482162258':
-        return path == 'agent/operations.js'
-    prefix, extensions = PRODUCTS[repo]
-    return (path.startswith(prefix) and path.endswith(extensions)
-            and bool(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,96}\.[a-z]+', path[len(prefix):]))
-            and not re.search(r'publish|upload|deploy|credential|secret|auth|catalog\.go|_test\.', path, re.I))
+    # Work on tracked application source, nested tests and documentation. No
+    # workspace metadata, executable CI, secrets, release or generated trees.
+    if not re.fullmatch(r'(?:[\w@+-][\w.@+-]*/)*[\w@+-][\w.@+-]*\.[\w]+', path):
+        return False
+    if re.search(r'(^|/)(?:node_modules|vendor|dist|build|infra|deploy|terraform|helm|k8s|'
+                 r'__pycache__|generated|coverage)(?:/|$)|publish|upload|deploy|credential|'
+                 r'secret|auth|catalog\.go$|\.min\.|\.generated\.|^package\.json$|'
+                 r'(^|/)(?:package-lock|composer|tsconfig|package)\.json$', path, re.I):
+        return False
+    return path.rsplit('.', 1)[1].lower() in {
+        'py', 'pyi', 'go', 'js', 'ts', 'jsx', 'tsx', 'cjs', 'mjs', 'mts', 'cts',
+        'java', 'kt', 'kts', 'swift', 'rs', 'c', 'cpp', 'cc', 'h', 'hpp', 'cs',
+        'php', 'rb', 'scala', 'dart', 'vue', 'svelte', 'html', 'css', 'scss',
+        'json', 'graphql', 'md', 'mdx', 'rst', 'txt',
+    }
 
 
 SENSITIVE = re.compile(

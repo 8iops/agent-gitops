@@ -8,9 +8,18 @@ import owner_worker as worker
 import owner_wake as w
 
 
-@pytest.fixture(params=sorted(w.PINS))
+PINS = {
+    1482162258: 'e7f4cec2b61b213331b052f253c9cbdebdaca17a',
+    1427102412: '58d7ad02ef6c91c57b5217601773a40c9635bc86',
+    1386797500: '46420fe7e1be976c1cd63f549dd2324e03f27690',
+    1461281689: 'd8573db9736e0b33327178aee169dfbbe65780f1',
+}
+
+
+@pytest.fixture(params=sorted(PINS))
 def case(monkeypatch, tmp_path, request):
     rid = request.param
+    monkeypatch.setattr(w, 'workflow_pin', lambda repository, target, get: PINS[target])
     monkeypatch.setenv('AGENT_TOWN_AGENT_REF', 'centurion-zenith')
     monkeypatch.setattr(w.time, 'time', lambda: 9000)
     root = '/repos/re8ch/example'
@@ -33,7 +42,7 @@ def case(monkeypatch, tmp_path, request):
         '/git/ref/heads/8i-claims/issue-46': dict(object=dict(sha=oid)),
         '/git/ref/heads/8i/repair-46': dict(object=dict(sha=head)),
         '/branches/main': dict(protected=True, commit=dict(sha=base)),
-        '/contents/' + w.FLOW + '?ref=' + base: dict(sha=w.PINS[rid]),
+        '/contents/' + w.FLOW + '?ref=' + base: dict(sha=PINS[rid]),
         '/actions/runs/123/attempts/1/jobs?per_page=100': dict(total_count=1, jobs=[job]),
         '/commits/' + head: dict(sha=head, author=dict(id=41898282, login='github-actions[bot]'),
                                 commit=commit, parents=[dict(sha=base)]),
@@ -99,7 +108,7 @@ def test_timeout_no_repost(case):
 
 
 def test_reject_other_product_pin(case):
-    pin = next(v for k, v in w.PINS.items() if k != case['rid'])
+    pin = next(v for k, v in PINS.items() if k != case['rid'])
     case['responses']['/contents/' + w.FLOW + '?ref=' + case['base']]['sha'] = pin
     with pytest.raises(worker.edits.Rejected):
         case['process']()

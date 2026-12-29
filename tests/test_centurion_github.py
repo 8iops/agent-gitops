@@ -268,9 +268,11 @@ def test_internal_draft_client_roles_and_revocation(monkeypatch):
     })
     meta.assert_called_with("DELETE", "/installation/token", None)
     scoped.assert_called_once_with("DELETE", "/installation/token", None)
-    with pytest.raises(ValueError):
+    auth.side_effect = [[install], {"token": "metadata"}]
+    meta.side_effect = [dict(repositories=[]), None]
+    with pytest.raises(PermissionError):
         with broker.draft_client("centurion-solaris", "fake", {10}, "re8ch/id-1367237854"):
-            pytest.fail("wake must never mint a PR token")
+            pytest.fail("uninstalled repository must not receive a PR token")
 
 
 @pytest.mark.parametrize("ref,key", [(None,"abc"),("centurion-unregistered","abc"),

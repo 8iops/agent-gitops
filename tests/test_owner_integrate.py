@@ -3,23 +3,31 @@ import pytest
 from product.github_apps import owner_integrate as m
 
 
+MOBILE = 're8ch/mobile-device-remote-operations'
+PRODUCTS = {
+    MOBILE: (1482162258, {'test', 'image'}),
+    're8ch/user-hub': (1386797500, {'build', 'dependency-review', 'security-compliance',
+                                   'Analyze (actions)', 'Analyze (javascript-typescript)', 'Analyze (python)', 'CodeQL'}),
+    're8ch/comfy-cloud': (1427102412, {'test'}),
+    're8ch/Emprico': (1461281689, {'validate', 'entry / context', 'Analyze (python)', 'Analyze (actions)', 'CodeQL'}),
+}
 def checks(repo):
     rows = [dict(name=n, head_sha='abc', status='completed', conclusion='success',
-                 app=dict(id=57789 if n == 'CodeQL' else 15368)) for n in m.PRODUCTS[repo][1]]
+                 app=dict(id=57789 if n == 'CodeQL' else 15368)) for n in PRODUCTS[repo][1]]
     return dict(check_runs=rows, total_count=len(rows))
 
 
-@pytest.mark.parametrize('repo', m.PRODUCTS)
+@pytest.mark.parametrize('repo', PRODUCTS)
 def test_checks(repo):
     data = checks(repo)
-    assert m.green(repo, data, 'abc')
-    assert not m.green(repo, data, 'xyz')
-    assert not m.green(repo, dict(data, total_count=1000), 'abc')
+    assert m.green(PRODUCTS[repo][1], data, 'abc')
+    assert not m.green(PRODUCTS[repo][1], data, 'xyz')
+    assert not m.green(PRODUCTS[repo][1], dict(data, total_count=1000), 'abc')
     for change in [dict(app={'id': 99}), dict(status='queued'), dict(conclusion='cancelled'),
                    dict(conclusion='failure'), dict(conclusion='skipped')]:
         bad = checks(repo)
         bad['check_runs'][0].update(change)
-        assert not m.green(repo, bad, 'abc')
+        assert not m.green(PRODUCTS[repo][1], bad, 'abc')
 
 
 def test_skip_only_non_pr_publication():
@@ -28,9 +36,9 @@ def test_skip_only_non_pr_publication():
     row = dict(data['check_runs'][0], name='publish', conclusion='skipped')
     data['check_runs'].append(row)
     data['total_count'] += 1
-    assert m.green(repo, data, 'abc')
+    assert m.green(PRODUCTS[repo][1], data, 'abc')
     row['name'] = 'security-compliance'
-    assert not m.green(repo, data, 'abc')
+    assert not m.green(PRODUCTS[repo][1], data, 'abc')
 
 
 def test_user_hold():
@@ -53,7 +61,9 @@ def case(monkeypatch):
     state = dict(state='complete',multi=True,revision='base',receipt='proof',agent='zenith',
                  handoff=dict(head='abc',digest='proof'),oid='claim')
     user = dict(type='Bot',login='zenith-of-8i[bot]',id=368899384)
-    data = dict(id=m.PRODUCTS[repo][0])
+    monkeypatch.setenv('GITHUB_REPOSITORY_ID', str(PRODUCTS[repo][0]))
+    monkeypatch.setattr(m, 'required_checks', lambda api: PRODUCTS[repo][1])
+    data = dict(id=PRODUCTS[repo][0])
     pr = dict(number=7,state='open',user=user,commits=1,body='original',title='verified',
               base=dict(repo=data,ref='main',sha='base'),head=dict(repo=data,ref='8i/repair-5',sha='abc'),
               mergeable=True,mergeable_state='clean',draft=True,node_id='PR')
@@ -116,20 +126,20 @@ def test_pending(case):
 
 
 def test_mobile_ci_requires_image_and_test():
-    snapshot = checks(m.MOBILE)
+    snapshot = checks(MOBILE)
     assert {r['name'] for r in snapshot['check_runs']} == {'test', 'image'}
     for row in snapshot['check_runs']:
-        assert not m.green(m.MOBILE, dict(total_count=1, check_runs=[row]), 'abc')
+        assert not m.green(PRODUCTS[MOBILE][1], dict(total_count=1, check_runs=[row]), 'abc')
     skipped = dict(snapshot['check_runs'][0], name='publish-image', conclusion='skipped')
     snapshot['check_runs'].append(skipped)
     snapshot['total_count'] += 1
-    assert m.green(m.MOBILE, snapshot, 'abc')
-    skipped['name'] = 'publish'
-    assert not m.green(m.MOBILE, snapshot, 'abc')
+    assert m.green(PRODUCTS[MOBILE][1], snapshot, 'abc')
+    skipped['name'] = 'test'
+    assert not m.green(PRODUCTS[MOBILE][1], snapshot, 'abc')
 
 
 def test_hardware_acceptance_stays_open(monkeypatch):
-    monkeypatch.setattr(m.q, 'REPO', m.MOBILE)
+    monkeypatch.setattr(m.q, 'REPO', MOBILE)
     issue = dict(state='open', title='Fix empty hierarchy', body='', locked=False, user={'id':61690719},
                  sub_issues_summary={'total':0},
                  assignees=[], labels=[], milestone=None, reactions={'-1':0,'confused':0})
