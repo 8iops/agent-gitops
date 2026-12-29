@@ -22,6 +22,7 @@ func TestContractFixtureProcess(t *testing.T) {
 	}
 	var mu sync.Mutex
 	description := "fixture"
+	subscribed := false
 	participation := "needs-action"
 	accountExists := false
 	accountName := "alice"
@@ -80,11 +81,19 @@ func TestContractFixtureProcess(t *testing.T) {
 		case "Email/get":
 			result["list"] = []any{map[string]any{"id": id, "subject": "Fixture", "textBody": []any{}, "bodyValues": map[string]any{}}}
 		case "AddressBook/get":
-			result["list"] = []any{map[string]any{"id": "contacts", "name": "Contacts"}}
+			result["list"] = []any{map[string]any{"id": "contacts", "name": "Contacts", "myRights": map[string]any{"mayWrite": true}}}
 		case "ContactCard/get":
-			result["list"] = []any{map[string]any{"id": id, "name": map[string]any{"full": "Fixture"}}}
+			result["list"] = []any{map[string]any{"id": id, "name": map[string]any{"full": "Fixture"}, "addressBookIds": map[string]any{"contacts": true}, "emails": map[string]any{"work": map[string]any{"address": "biz@example.test"}}}}
+			if ids, ok := args["ids"].([]any); ok && len(ids) == 0 {
+				result["list"] = []any{}
+			}
+		case "ContactCard/set":
+			result["created"] = map[string]any{"card": map[string]any{"id": "fixture-contact"}}
+		case "Calendar/set":
+			subscribed = true
+			result["updated"] = map[string]any{"calendar": nil}
 		case "Calendar/get":
-			result["list"] = []any{map[string]any{"id": "calendar", "name": "Calendar", "myRights": map[string]any{"mayRSVP": true}}}
+			result["list"] = []any{map[string]any{"id": "calendar", "name": "Calendar", "isSubscribed": subscribed, "myRights": map[string]any{"mayReadItems": true, "mayRSVP": true}}}
 		case "CalendarEvent/get":
 			result["list"] = []any{map[string]any{"id": id, "title": "Fixture invitation", "calendarIds": map[string]any{"calendar": true}, "isDraft": false, "participants": map[string]any{"attendee": map[string]any{"calendarAddress": "mailto:alice@example.test", "participationStatus": participation, "roles": map[string]any{"attendee": true}}}}}
 		case "Email/set":
@@ -141,7 +150,7 @@ func TestContractFixtureProcess(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer fixture-caller" {
 			return Principal{}, Access{}, errors.New("denied")
 		}
-		return Principal{Tenant: "org", Subject: "alice"}, Access{Tenant: "org", Subject: "alice", AccountID: "acct", CredentialRef: "credential://fixture", Bearer: "native-fixture-secret", ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"mail.read", "mail.send", "calendar.read", "calendar.respond", "contacts.read", "files.read", "admin.manage"}, FileRoots: []string{"/dav/file/alice/"}}, nil
+		return Principal{Tenant: "org", Subject: "alice"}, Access{Tenant: "org", Subject: "alice", AccountID: "acct", CredentialRef: "credential://fixture", Bearer: "native-fixture-secret", ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"mail.read", "mail.send", "calendar.read", "calendar.respond", "contacts.read", "contacts.write", "calendar.subscribe", "files.read", "admin.manage"}, FileRoots: []string{"/dav/file/alice/"}}, nil
 	}, Management: func(context.Context, Principal, string) bool { return true }, ManagementDomains: func(context.Context, Principal, string) []string { return []string{"domain"} }}
 	api := httptest.NewServer(handler)
 	defer api.Close()

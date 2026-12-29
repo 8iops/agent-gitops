@@ -6,7 +6,7 @@ endpoint is imported or required. Source hashes record provenance, not a runtime
 import. Fixed HTTPS customer origins and loopback HTTP protocol fixtures are
 supported; redirects and cross-origin references are rejected.
 
-`Handler` is an executable `http.Handler` with 21 typed read/mutation routes described
+`Handler` is an executable `http.Handler` with 25 typed read/mutation routes described
 by `api/product/stalwart/openapi.json`. The embedding 8i service supplies `Resolve`:
 it must authenticate the request, authorize the exact connection, resolve fresh
 scope/account/expiry/revocation and retrieve provider material through customer
@@ -130,3 +130,18 @@ Blocking new authentication does not revoke sessions or delete mailbox data.
 Live acceptance requires an authorized management connection and an independent
 user-level JMAP check. The existing runtime image remains unqualified for this
 component until the new interface is built and checked on the customer instance.
+
+### Business contacts and shared calendars
+
+Use `contacts_write_plan` with a connectionRef, a writable address book ID in
+`collection`, `name`, and `email`. Include the existing card `id` to update
+the full name and work address while retaining unrelated fields. Save the
+verified ID on creation. The connection needs contacts.read and contacts.write.
+For an existing visible shared calendar, `calendar_subscribe_plan` takes its
+`id` and a connectionRef with calendar.read and calendar.subscribe. Subscription
+sets isSubscribed and does not import arbitrary URLs or publish project events.
+
+Use the matching `_apply` operation with connectionRef, planHash and a fresh
+idempotencyKey. The journal allows only one claim per plan. After a lost
+response, check current provider state before making another plan. These API
+changes do not provision credentials or modify existing grants.
