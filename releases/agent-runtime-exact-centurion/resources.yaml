@@ -263,14 +263,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:e8791b1fee0c48fa6c3c0453321d89a66a6369ebd64420c0053d7c2deb34ddbc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:44061b4595d40d11f2ed7e09e3754add647e6121048232f17fa93b5ceedfca51
         volumeMounts:
         - name: owner-mask
           mountPath: /state/owner-codex
           readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:e8791b1fee0c48fa6c3c0453321d89a66a6369ebd64420c0053d7c2deb34ddbc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:44061b4595d40d11f2ed7e09e3754add647e6121048232f17fa93b5ceedfca51
         command:
         - python3
         - /app/native.py
@@ -289,7 +289,7 @@ spec:
           mountPath: /state/owner-codex
           readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:e8791b1fee0c48fa6c3c0453321d89a66a6369ebd64420c0053d7c2deb34ddbc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:44061b4595d40d11f2ed7e09e3754add647e6121048232f17fa93b5ceedfca51
         command:
         - python3
         - /app/native.py
@@ -333,7 +333,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:e8791b1fee0c48fa6c3c0453321d89a66a6369ebd64420c0053d7c2deb34ddbc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:44061b4595d40d11f2ed7e09e3754add647e6121048232f17fa93b5ceedfca51
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -405,7 +405,7 @@ spec:
             cpu: '1'
             memory: 512Mi
       - name: owner-work
-        image: ghcr.io/8iops/agent-town-runtime@sha256:e8791b1fee0c48fa6c3c0453321d89a66a6369ebd64420c0053d7c2deb34ddbc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:44061b4595d40d11f2ed7e09e3754add647e6121048232f17fa93b5ceedfca51
         command:
         - python3
         - -c
@@ -444,7 +444,7 @@ spec:
         - name: NO_PROXY
           value: localhost,127.0.0.1
         - name: CENTURION_IMAGE_DIGEST
-          value: sha256:e8791b1fee0c48fa6c3c0453321d89a66a6369ebd64420c0053d7c2deb34ddbc
+          value: sha256:44061b4595d40d11f2ed7e09e3754add647e6121048232f17fa93b5ceedfca51
         securityContext:
           runAsUser: 10001
           runAsNonRoot: true
