@@ -17,10 +17,30 @@ SCOPES = ["openid", "profile"]
 TIMEOUT = 300
 
 
+def private_bus(directory):
+    address = "unix:path=" + str(directory / "bus")
+    if os.environ.get("DBUS_SESSION_BUS_ADDRESS") != address:
+        raise ValueError("unexpected session bus")
+    info = directory.lstat()
+    endpoint = (directory / "bus").lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077
+            or not stat.S_ISSOCK(endpoint.st_mode) or endpoint.st_uid != os.geteuid()):
+        raise ValueError("private session socket required")
+    # Check only bus ownership, never enumerate secrets or trigger an unlock prompt.
+    result = subprocess.run(["/usr/bin/busctl", "--address=" + address, "call",
+                            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                            "NameHasOwner", "s", "org.freedesktop.secrets"],
+                           env={}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=5)
+    if result.returncode or result.stdout.strip() != b"b true":
+        raise ValueError("Secret Service unavailable")
+    return address
+
+
 def environment():
-    bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
-    if os.geteuid() == 0 or not bus.startswith("unix:path=/") or ";" in bus:
+    if os.geteuid() == 0:
         raise ValueError("private owner and Secret Service required")
+    bus = private_bus(Path("/run/user") / str(os.geteuid()))
     for path in (HOME, PROFILE):
         info = path.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
@@ -115,7 +135,7 @@ def main():
 if __name__ == "__main__":
     try:
         ok = main()
-    except (OSError, TypeError, ValueError, KeyError, AttributeError):
+    except (OSError, subprocess.SubprocessError, TypeError, ValueError, KeyError, AttributeError):
         ok = False
     if not ok:
         sys.exit("Merchant client unavailable or authorization incomplete.")

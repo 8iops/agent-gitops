@@ -15,7 +15,10 @@ MCP request. Its human-only Chrome guest stays outside the tool registry.
   account, the agent shell or the operator desktop. Do not mount a service
   account token. Run the agent shell in a separate sandbox without those mounts.
 - Use the [reviewed Codex CLI](../agent-town/official-cli.json) and Python
-  3.11+. Install this directory read-only at `/opt/merchant-codex`. Mount
+  3.11+ and `/usr/bin/busctl`. Run a private session bus at
+  `unix:path=/run/user/<uid>/bus` in an owner-only runtime directory. Start
+  Secret Service before the client. The startup probe checks registration only,
+  so verify unlock and persistence separately. Install this directory read-only at `/opt/merchant-codex`. Mount
   the same `config.toml` read-only with mode 0444 in the private `.codex`.
   Permit HTTPS to the reviewed merchant Portal and PG Identity through
   Pillars. This profile does not configure model inference or its credentials.

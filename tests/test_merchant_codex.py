@@ -2,6 +2,7 @@ import io
 import json
 from pathlib import Path
 import runpy
+import socket
 import tomllib
 from types import SimpleNamespace
 from urllib.parse import urlencode
@@ -40,7 +41,7 @@ def test_owner_scope(tmp_path, monkeypatch):
     home.mkdir(mode=0o700)
     config = home / "config.toml"
     config.write_bytes((CLIENT / "config.toml").read_bytes())
-    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/example")
+    monkeypatch.setitem(env.__globals__, "private_bus", lambda _: "unix:path=/run/example")
     monkeypatch.setenv("GH_TOKEN", "must-not-inherit")
     with pytest.raises(ValueError):
         env()
@@ -97,3 +98,32 @@ def test_callback_correlation(change, ok, capsys):
                                     "scopes": ["openid", "profile"], "timeoutSecs": 300}
     captured = capsys.readouterr()
     assert not captured.out and not captured.err
+
+def test_private_secret_service(tmp_path, monkeypatch):
+    check = app["private_bus"]
+    path = tmp_path / "bus"
+    address = "unix:path=" + str(path)
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", address + ";unix:path=/other")
+    with pytest.raises(ValueError):
+        check(tmp_path)
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", address)
+    path.touch()
+    with pytest.raises(ValueError):
+        check(tmp_path)
+    path.unlink()
+    reply = SimpleNamespace(returncode=0, stdout=b"b false")
+    def probe(command, **kwargs):
+        assert command[-3:] == ["NameHasOwner", "s", "org.freedesktop.secrets"]
+        assert kwargs["env"] == {}
+        return reply
+    monkeypatch.setattr(app["subprocess"], "run", probe)
+    monkeypatch.chdir(tmp_path)
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.bind("bus")
+        with pytest.raises(ValueError):
+            check(tmp_path)
+        reply.stdout = b"b true"
+        assert check(tmp_path) == address
+        tmp_path.chmod(0o755)
+        with pytest.raises(ValueError):
+            check(tmp_path)
