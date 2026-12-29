@@ -31,5 +31,5 @@ func (r *Runtime) Catalog(ctx context.Context, org string) ([]CatalogEntry, erro
 		}
 		out = append(out, v)
 	}
-	return out, rows.Err()
+	return append(out, r.installedEntries(org)...), rows.Err()
 }

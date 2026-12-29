@@ -1,0 +1,106 @@
+[
+  {
+    "ownerOrganization": "8iops",
+    "audiences": [
+      "re8ch"
+    ],
+    "sequence": 1,
+    "publication": {
+      "serverRef": "stalwart-agent-tools",
+      "definition": {
+        "class": "integration.mcp.stalwart",
+        "endpoint": "https://tools.service.re8ch.com/stalwart/mcp",
+        "protocol": "streamable-http",
+        "authMode": "binding-reference",
+        "bindingRef": "tool://8iops/stalwart-agent-tools"
+      },
+      "tools": [
+        {
+          "name": "stalwart_calendar_subscribe",
+          "upstreamName": "calendar_subscribe",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionRef": {
+                "type": "string"
+              },
+              "apply": {
+                "type": "boolean"
+              },
+              "expectedState": {
+                "type": "string"
+              },
+              "planHash": {
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "type": "string"
+              },
+              "calendarId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connectionRef",
+              "calendarId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "stalwart_contacts_write",
+          "upstreamName": "contacts_write",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "connectionRef": {
+                "type": "string"
+              },
+              "apply": {
+                "type": "boolean"
+              },
+              "expectedState": {
+                "type": "string"
+              },
+              "planHash": {
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "type": "string"
+              },
+              "addressBookId": {
+                "type": "string"
+              },
+              "contactId": {
+                "type": "string"
+              },
+              "fullName": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connectionRef",
+              "addressBookId",
+              "fullName",
+              "email"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "requiredScopes": {
+      "stalwart_calendar_subscribe": [
+        "calendar.read",
+        "calendar.subscribe"
+      ],
+      "stalwart_contacts_write": [
+        "contacts.read",
+        "contacts.write"
+      ]
+    }
+  }
+]

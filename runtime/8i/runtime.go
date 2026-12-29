@@ -15,10 +15,12 @@ import (
 )
 
 type Runtime struct {
-	installation *InstallationAuthority
-	s            *server
-	upstreams    map[string]UpstreamBinding
-	upstreamFile string
+	installedCatalogPath string
+	catalogAuthority     *directoryAuthority
+	installation         *InstallationAuthority
+	s                    *server
+	upstreams            map[string]UpstreamBinding
+	upstreamFile         string
 	providerHarness
 	public *PublicDirectory
 	nodes  *nodeAccess

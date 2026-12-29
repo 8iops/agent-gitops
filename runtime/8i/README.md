@@ -319,3 +319,18 @@ clients register themselves. The Claude plugin is in `plugins/8i`.
   is marked, and the computer asks its owner before it runs, whatever its setting.
   A node program that does not send `X-8i-Node-Confirm: 1` never receives one.
 - `get_task` can wait 20 seconds, so the ingress must allow a 30 second response.
+
+## Projected tool discovery
+
+Set `EIGHTI_INSTALLED_CATALOG` to the read-only installation metadata file.
+The operator publishes tools from reviewed GitOps sources. The runtime reloads
+the file on each catalog read and invocation. The directory authority limits
+metadata visibility by organization. Removing an entry withdraws its revision.
+The file contains neither private credentials nor per-person grants.
+
+Read GET /v1/catalog using the active account. To invoke a projected tool, send
+the existing POST /v1/catalog/invoke body and include the short-lived Biziops
+access token as the raw X-8i-Invocation header, separately from the account
+Authorization header. The token must cover the exact subject, tenant, endpoint,
+tool, binding and requested scopes. Never include either token in arguments.
+Existing SQL publications keep their normal activation and authorization flow.
