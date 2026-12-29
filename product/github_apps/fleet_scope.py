@@ -89,7 +89,12 @@ def main(handler=None):
     api = github_api(auth("POST", path + "/access_tokens", {})["token"])
     try:
         run = handler or reconcile
-        if handler is None and os.getenv("WORKER_SCOPE") == "true":
+        if handler is None and os.getenv("ENTERPRISE_WORKERS") == "true":
+            require(os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch"
+                    and os.getenv("GITHUB_ACTOR") == "Woomou" and os.getenv("WORKER_SCOPE") != "true"
+                    and not os.getenv("WORKER_DEMAND") and os.getenv("WORKER_TARGETS", "[]") == "[]")
+            from .enterprise_workers import reconcile as run
+        elif handler is None and os.getenv("WORKER_SCOPE") == "true":
             from .worker_scope import reconcile as run
         run(api, os.environ.get("APPLY_SCOPE") == "true")
     finally:
@@ -101,4 +106,4 @@ if __name__ == "__main__":
         main()
     except Exception as exc:
         import traceback
-        sys.exit(f"Fleet scope failed at {[f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename.endswith(('fleet_scope.py', 'worker_scope.py', 'installer.py'))]}: {type(exc).__name__}")
+        sys.exit(f"Fleet scope failed at {[f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename.endswith(('fleet_scope.py', 'worker_scope.py', 'installer.py', 'enterprise_workers.py'))]}: {type(exc).__name__}")

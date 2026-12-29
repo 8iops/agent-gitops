@@ -4,6 +4,10 @@ on:
     - cron: '43 * * * *'
   workflow_dispatch:
     inputs:
+      enterprise_workers:
+        type: boolean
+        description: All ten registered worker Apps on all current and future repositories in every RE8CH organization
+        default: false
       worker_scope:
         type: boolean
         description: Select the ten named worker Apps on assigned product repositories
@@ -60,7 +64,7 @@ jobs:
       (needs.demand.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.demand.result == 'skipped'))
     environment: 8i-installer
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -69,6 +73,7 @@ jobs:
         env:
           APP_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
           APP_BINDING: ${{ secrets.APP_BINDING }}
+          ENTERPRISE_WORKERS: ${{ inputs.enterprise_workers }}
           WORKER_SCOPE: ${{ github.event_name == 'schedule' || inputs.worker_scope }}
           WORKER_DEMAND: ${{ needs.demand.outputs.demand }}
           WORKER_TARGETS: ${{ inputs.worker_targets }}

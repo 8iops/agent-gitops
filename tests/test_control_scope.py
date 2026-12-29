@@ -52,7 +52,7 @@ def test_control_reconcile(fixture, monkeypatch):
     assert [r[0] for r in fixture["calls"]] == ["POST", "POST", "PATCH"]
 
 
-@pytest.mark.parametrize("condition", ["suspended", "rights", "absent", "repo", "wider", "all"])
+@pytest.mark.parametrize("condition", ["suspended", "rights", "absent", "repo", "wider"])
 def test_never_widen_or_override_admin(fixture, monkeypatch, condition):
     api = fixture["api"]
     c.reconcile(api, True)
@@ -63,7 +63,14 @@ def test_never_widen_or_override_admin(fixture, monkeypatch, condition):
     if condition == "absent": fixture["installs"].clear()
     if condition == "repo": fixture["repos"].clear()
     if condition == "wider": fixture["selected"][1].append(dict(id=1, full_name="8iops/other"))
-    if condition == "all": item["repository_selection"] = "all"
     with pytest.raises(ValueError):
         c.reconcile(api, True)
+    assert len(fixture["calls"]) == 2
+
+
+def test_leave_existing_enterprise_installation_intact(fixture):
+    c.reconcile(fixture["api"], True)
+    for row in fixture["installs"]:
+        row["repository_selection"] = "all"
+    c.reconcile(fixture["api"], True)
     assert len(fixture["calls"]) == 2
