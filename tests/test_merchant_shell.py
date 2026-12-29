@@ -17,3 +17,36 @@ def test_xfce_readiness():
         assert ready()
     with patch('subprocess.check_output', side_effect=subprocess.CalledProcessError(1, 'wmctrl')):
         assert not ready()
+
+
+def test_clone_single_writer(tmp_path):
+    import os
+    import pytest
+    claim = runpy.run_path('runtime/merchant-browser/desktop')['claim_profile']
+    lock = tmp_path / 'SingletonLock'
+    lock.symlink_to('previous-host-123')
+    fd = claim(tmp_path)
+    try:
+        assert not lock.is_symlink()
+        lock.symlink_to('current-host-123')
+        with pytest.raises(BlockingIOError):
+            claim(tmp_path)
+        assert lock.is_symlink()
+    finally:
+        os.close(fd)
+
+
+def test_unlock_fails_closed(tmp_path):
+    import pytest
+    unlock = runpy.run_path('runtime/merchant-browser/desktop')['unlock']
+    key = tmp_path / 'unlock'
+    key.touch()
+    with pytest.raises(RuntimeError):
+        unlock(tmp_path, key)
+    key.write_bytes(b'x' * 32)
+    alias = 'object path "/org/freedesktop/secrets/collection/login"'
+    with patch('subprocess.run'), patch('subprocess.check_output', side_effect=[alias, 'variant boolean true']):
+        with pytest.raises(RuntimeError):
+            unlock(tmp_path, key)
+    with patch('subprocess.run'), patch('subprocess.check_output', side_effect=[alias, 'variant boolean false']):
+        unlock(tmp_path, key)

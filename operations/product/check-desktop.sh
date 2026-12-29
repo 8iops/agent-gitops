@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
-container=$(docker run -d --network none -e OFFLINE_PANEL_DIAGNOSTICS=1 --cap-drop ALL --security-opt no-new-privileges \
+mounts=()
+if [[ "$1" == ghcr.io/8iops/merchant-browser@* ]]; then
+  key=$(mktemp)
+  trap 'rm -f "$key"' EXIT
+  openssl rand -hex 32 > "$key"
+  chmod 0444 "$key"
+  mounts=(-v "$key:/run/merchant-keyring/unlock:ro")
+fi
+container=$(docker run -d "${mounts[@]}" --network none -e OFFLINE_PANEL_DIAGNOSTICS=1 --cap-drop ALL --security-opt no-new-privileges \
   --shm-size 512m --security-opt seccomp=unconfined "$1")
 cleanup() {
   if [[ $? != 0 ]]; then
     docker inspect --format '{{json .State}}' "$container" >&2 || true
     docker logs --tail 50 "$container" >&2 || true
   fi
+  if [[ -n "${key:-}" ]]; then rm -f "$key"; fi
   docker rm -f "$container" >/dev/null
 }
 trap cleanup EXIT
@@ -17,7 +26,12 @@ for _ in {1..60}; do
       test -d /app/api/user-data-dir/Default
       test -w "$HOME/.config"
       fc-match :lang=zh-cn | grep -i noto
-      chromium --version
+      if test -x /opt/google/chrome/chrome; then
+        google-chrome-stable --version | grep "^Google Chrome "
+        test -s /app/api/user-data-dir/.merchant-data/keyrings/login.keyring
+      else
+        chromium --version
+      fi
     '
     if [[ "$1" == ghcr.io/8iops/merchant-selkies@* ]]; then
       # The browser socket can outlive the desktop session.
