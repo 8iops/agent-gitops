@@ -127,3 +127,20 @@ def test_private_secret_service(tmp_path, monkeypatch):
         tmp_path.chmod(0o755)
         with pytest.raises(ValueError):
             check(tmp_path)
+
+
+def test_display_handoff_is_atomic_and_escaped(tmp_path, monkeypatch, capsys):
+    handoff = runpy.run_path(str(CLIENT / "display.py"))["handoff"]
+    monkeypatch.setitem(handoff.__globals__, "DISPLAY", tmp_path)
+    monkeypatch.setitem(handoff.__globals__, "START", tmp_path / "start.html")
+    handoff('https://example.invalid/?a=1&b="><script>')
+    assert list(tmp_path.iterdir()) == [tmp_path / "start.html"]
+    assert 'a=1&amp;b=&quot;&gt;&lt;script&gt;' in (tmp_path / "start.html").read_text()
+    assert capsys.readouterr() == ("", "")
+
+
+def test_install_rejects_wrong_digest(tmp_path):
+    install = runpy.run_path(str(CLIENT / "install.py"))["install"]
+    with pytest.raises(ValueError, match="unreviewed archive"):
+        install(io.BytesIO(b"invalid"), {"archiveSHA256": "00" * 32}, tmp_path)
+    assert not list(tmp_path.iterdir())

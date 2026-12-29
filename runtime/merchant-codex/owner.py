@@ -10,7 +10,7 @@ import sys
 from urllib.parse import parse_qs, urlsplit
 
 CLI = "/opt/codex-cli-0.174.0/bin/codex"
-HOME = Path("/var/lib/re8ch-merchant-owner")
+HOME = Path("/var/lib/re8ch-merchant-owner/home")
 PROFILE = HOME / ".codex"
 AUTHORITY = "https://db-rw.re8ch.com/auth/v1/oauth/authorize"
 SCOPES = ["openid", "profile"]
