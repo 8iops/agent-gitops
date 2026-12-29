@@ -86,12 +86,21 @@ def follow(home, agent, lookup, lock, deadline):
     path = home / ".portfolio-selected.json"
     selected = json.loads(path.read_bytes()) if path.is_file() else []
     slugs = {s.lower(): s for s in selected if isinstance(s, str)}
+    # Previously queued bulk misses must not trigger one broker call or
+    # notification per product. Explicit coordinator selections still refresh.
+    from coord_scopes import REPORT
+    try:
+        report = json.loads((home / REPORT).read_bytes())
+        missing = {r["repository"].lower() for r in report["missing"].values()}
+    except (FileNotFoundError, KeyError, TypeError, ValueError):
+        missing = set()
     for dest in folder.glob("*.json"):
         try:
             old = json.loads(dest.read_bytes())
             slug = old["repository"]
             edits._require(old["agent"] == agent and scan.fingerprint(slug.lower()) == dest.stem)
-            slugs[slug.lower()] = slug
+            if slug.lower() not in missing:
+                slugs[slug.lower()] = slug
         except (ValueError, OSError, KeyError, TypeError):
             continue
     problems = []
