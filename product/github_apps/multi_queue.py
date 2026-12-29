@@ -1,4 +1,4 @@
-"""Product-only, single-flight repair queue. A claim is never reissued."""
+"""Product-only, single-flight repair queue. Deferred claims resume on verified new evidence."""
 import hashlib
 import json
 import re
@@ -69,7 +69,7 @@ def merged_mention(api, related, number, url):
         link and link["url"] and link["url"] != url for link in refs["nodes"])
 
 
-def review(api, number, working):
+def review(api, number, working, previous=None):
     """Resolve the exact current Issue, approved author and absence of linked PRs."""
     if q.SCOPE == q.REPO:
         return None
@@ -122,7 +122,8 @@ def review(api, number, working):
                 return None
         if event["event"] == "commented" and (event.get("body") or "").startswith(
                 ("8i-order-v1\n", ORDER)) and not working:
-            return None
+            if not previous or not event["body"].startswith(ORDER):
+                return None
     q.require(type(issue["id"]) is int and issue["id"] > 0)
     return dict(issue=number, revision=revision, approval=str(issue["id"]), project=q.PROJECT,
                 url=url, multi=True, task_sha256=hashlib.sha256(task.encode()).hexdigest()), task
@@ -201,7 +202,7 @@ def acquire(api, old, state):
     return slot(api)["oid"] == oid
 
 
-def dispatch(api, agent, number, expected, history=None):
+def dispatch(api, agent, number, expected, evidence=None, history=None):
     q.require(agent in q.AGENTS and q.SCOPE != q.REPO)
     old = slot(api)
     current = active(api)
@@ -213,26 +214,33 @@ def dispatch(api, agent, number, expected, history=None):
                             (previous["fence"] != old["fence"] or not superseded(api, previous))):
             return None
     q.valid_issue(number)
-    if q.head(api, number):
-        return None
+    previous = q.status(api, number)
+    if previous or evidence is not None:
+        from owner_worker import reply_key
+        if (not previous or not evidence or previous["agent"] != agent
+                or previous.get("task_sha256") != expected
+                or reply_key(previous, q.pages(api, f"/issues/{number}/comments")) != evidence):
+            return None
     issue = api("GET", f"{q.ROOT}/issues/{number}", None)
     reasons = []
     if not task_for(issue, reasons=reasons):
         print(json.dumps(dict(issue=number, skipped=reasons[0])))
         return None
-    candidate = review(api, number, False)
+    candidate = review(api, number, False, previous)
     if not candidate or candidate[0]["task_sha256"] != expected:
         return None
     fields, task = candidate
     state = dict(fields, state="unconfirmed", agent=agent, fence=secrets.token_hex(16),
                  expires=int(time.time()) + q.LEASE_SECONDS)
+    if previous:
+        state.update(resumed_from=previous["oid"], evidence_sha256=evidence)
     refs = history(api, task) if history else []
     if refs:
         state['history_sha256'] = hashlib.sha256(json.dumps(refs, sort_keys=True).encode()).hexdigest()
     if not acquire(api, old, state):
         return None
-    saved = q.advance(api, None, state)
-    if not saved or review(api, number, False) != candidate:
+    saved = q.advance(api, previous, state)
+    if not saved or review(api, number, False, previous) != candidate:
         return None
     route = f"{q.ROOT}/issues/{number}"
     api("POST", route+"/labels", {"labels": [WORKING]})

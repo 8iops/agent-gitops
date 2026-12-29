@@ -71,6 +71,9 @@ def nomination(api, event):
         return None
     choice = json.loads(current["body"].split("\n", 1)[1])
     q.require(choice["issue"] == number and type(choice["tokens"]) is int and choice["tokens"] >= 0)
+    if "evidence" in choice:
+        q.require(isinstance(choice["evidence"], str) and len(choice["evidence"]) == 64)
+        return actor, number, choice["task"], choice["evidence"]
     return actor, number, choice["task"]
 
 
