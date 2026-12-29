@@ -5,7 +5,8 @@ import {profile,gate} from './merchant/profile.mjs';
 import {observe,browserHealth} from './health.mjs';
 import {bridge} from './bridge.mjs';
 
-const {platform,workspace,address,classify}=profile(process.env.PLATFORM,process.env.ACCOUNT);
+import {routes,sharedTask} from './tabs.mjs';
+const resolveRoute=routes(profile,process.env);
 const endpoint='http://127.0.0.1:9222/json/version';
 class InvalidEndpoint extends Error {}
 async function browser(){
@@ -38,7 +39,9 @@ async function probe(){
 }
 setTimeout(probe,10000).unref();
 const gated=gate();
-async function task(action,q){
+async function task(action,q,route){
+  if(process.env.MERCHANT_SHARED_PROFILE)return sharedTask(agent.context,route,action,q.page,observe);
+  const {platform,workspace,address,classify}=route;
   const page=agent.context.activePage();
   if(action==='observe'){
     return {platform,workspace,...await observe(page,classify)};
@@ -57,13 +60,12 @@ const server=https.createServer({...credentials(),requestCert:true,rejectUnautho
   try{
     let raw='';req.setEncoding('utf8');
     for await(const part of req){raw+=part;if(raw.length>8192)return reply(413)}
-    const q=JSON.parse(raw||'{}'),[role,action]=m[1].split('/');
+    const q=JSON.parse(raw||'{}'),[,action]=m[1].split('/');
     if(!q||typeof q!=='object'||Array.isArray(q))return reply(400);
-    if(role==='agent'&&Object.keys(q).some(k=>action!=='open'||k!=='page'))return reply(400);
-    if(action==='open')address(q.page);
+    const route=resolveRoute(action,q);
     if(!health.available() && action!=='take')return reply(503);
     if(action==='resume')disconnect();
-    const result=await gated(['take','resume'].includes(action)?action:m[1],()=>task(action,q));
+    const result=await gated(['take','resume'].includes(action)?action:m[1],()=>task(action,q,route));
     return result===409?reply(409):reply(200,result);
   }catch{return reply(400)}
 });
