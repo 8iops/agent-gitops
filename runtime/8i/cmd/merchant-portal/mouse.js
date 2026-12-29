@@ -13,3 +13,13 @@ export function normalizeButtons(event) {
     Object.defineProperty(event, 'buttons', {value: next, configurable: true});
   }
 }
+
+// noVNC sends a separate position before a press only for queued moves.
+// A direct click can otherwise move QEMU's tablet with the button already down.
+export function positionTablet(event) {
+  if (event.type !== 'mousedown' || event.target?.localName !== 'canvas' ||
+      event.button !== 0 || event.buttons !== 1) return;
+  event.target.dispatchEvent(new MouseEvent('mousemove', {
+    clientX: event.clientX, clientY: event.clientY, buttons: 0,
+  }));
+}
