@@ -20,7 +20,7 @@ spec:
     metadata:
       labels: *id001
       annotations:
-        products.8iops.com/source-revision: 413c13e912e42610eb47ec75fd86b3b4de0193ea
+        products.8iops.com/source-revision: ca39245196780d8cbcfdb497d75d56eee8c3d609
     spec:
       nodeSelector:
         kubernetes.io/arch: amd64
@@ -34,13 +34,13 @@ spec:
           type: RuntimeDefault
       containers:
       - name: provider
-        image: ghcr.io/8iops/stalwart-agent-tools@sha256:5c9c7969f24a52c430d87be8925e928110cf669bdf807bb6d5119cc77721d277
+        image: ghcr.io/8iops/stalwart-agent-tools@sha256:8e14596628c0b8c076fad7618e70a762ea233069c0d0ac65d3d52e73eeedfb8e
         ports:
         - name: http
           containerPort: 8080
         env:
         - name: BINDING_BROKER_URL
-          value: http://tenant-api.tenant-infrastructure.svc.cluster.local/v1/collaboration/resolve
+          value: http://127.0.0.1:18748/v1/collaboration/resolve
         readinessProbe:
           httpGet:
             path: /readyz
@@ -70,6 +70,30 @@ spec:
         - name: broker
           mountPath: /var/run/secrets/tokens
           readOnly: true
+      - name: binding-broker
+        image: ghcr.io/8iops/stalwart-agent-tools@sha256:8e14596628c0b8c076fad7618e70a762ea233069c0d0ac65d3d52e73eeedfb8e
+        command:
+        - /stalwart-binding-broker
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: broker
+          mountPath: /var/run/secrets/tokens
+          readOnly: true
+        - name: custody
+          mountPath: /var/run/stalwart-custody
+          readOnly: true
       volumes:
       - name: broker
         projected:
@@ -79,6 +103,21 @@ spec:
               audience: stalwart-binding-broker
               expirationSeconds: 3600
               path: stalwart-binding-broker
+      - name: custody
+        projected:
+          defaultMode: 256
+          sources:
+          - configMap:
+              name: stalwart-agent-authority
+              items:
+              - key: authority.json
+                path: authority.json
+          - secret:
+              name: stalwart-agent-bindings
+              optional: true
+              items:
+              - key: bindings.json
+                path: bindings.json
 ---
 apiVersion: v1
 kind: Service

@@ -27,3 +27,21 @@ def test_stalwart_tools_use_only_their_own_release_and_projected_identity():
     assert rule["matches"] == [{"path": {"type": "Exact", "value": "/stalwart/mcp"}}]
     assert rule["filters"][0]["urlRewrite"]["path"]["replaceFullPath"] == "/mcp"
     assert rule["backendRefs"] == [{"name": name, "port": 8080}]
+
+
+def test_only_loopback_broker_can_read_projected_bindings():
+    root = Path(__file__).resolve().parents[1]
+    source = root / "releases/agent-runtime-exact-stalwart-agent-tools/resources.yaml"
+    _, deployment, _, _ = yaml.safe_load_all(source.read_bytes())
+    pod = deployment["spec"]["template"]["spec"]
+    provider, broker = pod["containers"]
+    assert provider["image"] == broker["image"]
+    assert provider["env"] == [{"name": "BINDING_BROKER_URL", "value": "http://127.0.0.1:18748/v1/collaboration/resolve"}]
+    assert broker["command"] == ["/stalwart-binding-broker"] and not broker.get("ports")
+    assert [m["name"] for m in provider["volumeMounts"]] == ["broker"]
+    assert broker["volumeMounts"] == provider["volumeMounts"] + [
+        {"name": "custody", "mountPath": "/var/run/stalwart-custody", "readOnly": True}]
+    authority, grant = pod["volumes"][1]["projected"]["sources"]
+    assert authority["configMap"]["name"] == "stalwart-agent-authority"
+    assert grant == {"secret": {"name": "stalwart-agent-bindings", "optional": True,
+                                "items": [{"key": "bindings.json", "path": "bindings.json"}]}}
