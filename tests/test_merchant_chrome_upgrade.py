@@ -29,7 +29,10 @@ def test_offline_update_touches_only_two_paths():
     assert guest.chmod.call_args_list == [call(0o755, launcher), call(0o644, relay)]
     assert guest.chown.call_args_list == [call(0, 0, launcher), call(0, 0, relay)]
     assert guest.rm_f.call_args_list == [call(launcher), call(relay)]
-    assert "/home" not in str(guest.mock_calls)
+    for method, args, _ in guest.mock_calls:
+        # The upload source is a builder path, often under /home/runner.
+        guest_args = args[1:] if method == "upload" else args
+        assert not any(isinstance(value, str) and value.startswith("/home/") for value in guest_args)
 
 
 @pytest.mark.parametrize("case", ["path", "launcher", "relay", "symlink"])
