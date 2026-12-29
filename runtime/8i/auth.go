@@ -155,3 +155,10 @@ func principal(ctx context.Context) Principal {
 	p, _ := ctx.Value(principalKey{}).(Principal)
 	return p
 }
+
+// WithMerchantWorkspace selects the portal's fixed organization for this
+// verification only. It grants no Hive scope and never changes the active tenant.
+func WithMerchantWorkspace(ctx context.Context) context.Context {
+	scoped, _ := withConnectorWorkspace(ctx, "re8ch")
+	return scoped
+}
