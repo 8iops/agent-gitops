@@ -54,13 +54,14 @@ def defer(api, state, solution):
 
 
 def nomination(api, event):
+    import coord_message
     from . import owner_identity as identity
     comment = event.get("comment") or {}
     issue = event.get("issue") or {}
     number = issue.get("number")
     actor = next((a for a in identity.WORKERS if identity.worker(comment.get("user"), a)), None)
     if (not actor or event.get("action") != "created" or "pull_request" in issue
-            or not (comment.get("body") or "").startswith("8i-interest-v1\n")):
+            or not coord_message.decode(comment.get("body") or "").startswith("8i-interest-v1\n")):
         return None
     url = q.valid_issue(number)
     q.require(issue["html_url"] == url and type(comment["id"]) is int)
@@ -69,7 +70,7 @@ def nomination(api, event):
             or current["created_at"] != current["updated_at"]
             or current["issue_url"] != "https://api.github.com" + q.ROOT + "/issues/" + str(number)):
         return None
-    choice = json.loads(current["body"].split("\n", 1)[1])
+    choice = json.loads(coord_message.decode(current["body"]).split("\n", 1)[1])
     q.require(choice["issue"] == number and type(choice["tokens"]) is int and choice["tokens"] >= 0)
     if "evidence" in choice:
         q.require(isinstance(choice["evidence"], str) and len(choice["evidence"]) == 64)

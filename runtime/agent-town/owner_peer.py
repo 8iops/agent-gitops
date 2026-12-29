@@ -8,6 +8,7 @@ import time
 
 from owner_edits import _require, _unique, permitted, PRODUCTS
 import owner_multi as model
+import coord_message
 from product.github_apps import owner_identity as identity
 from product.github_apps.owner_links import inactive
 
@@ -86,7 +87,7 @@ def read(rows, state):
     meta = {k: state[k] for k in ('issue', 'agent', 'fence')}
     found = {}
     for row in rows:
-        body = row.get('body') or ''
+        body = coord_message.decode(row.get('body') or '')
         user = row.get('user') or {}
         if user.get('type') != 'Bot' or row['created_at'] != row['updated_at']:
             continue
@@ -284,7 +285,7 @@ def _process(api, issue, agent, deadline, home, trace):
         prefix = REVIEW
         payload.update(reviewer=agent, digest=digest(solution), review=review)
     trace['phase'] = 'encode'
-    body = prefix + json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+    body = coord_message.encode(prefix, payload)
     _require(len(body.encode()) <= 65000)
     trace['phase'] = 'recheck_deadline'
     deadline()

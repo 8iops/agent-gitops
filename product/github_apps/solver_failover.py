@@ -94,7 +94,7 @@ def transfer(api):
     if "history_sha256" in old:
         saved["history_sha256"] = old["history_sha256"]
     updated = dict(order, agent=agent, revision=saved["revision"], fence=saved["fence"])
-    body = queue.ORDER + json.dumps(updated, ensure_ascii=False, separators=(",", ":"))
+    body = queue.coord_message.encode(queue.ORDER, updated)
     q.require(len(body.encode()) <= 65000)
     if q.head(api, n) != old["oid"] or not queue.acquire(api, slot, saved):
         return None
@@ -149,7 +149,7 @@ def resume_unposted(api):
         return None
     saved = dict(current, resumed_from=oid, revision=fresh[0]["revision"], expires=now + q.LEASE_SECONDS)
     updated = dict(order, agent=current["agent"], revision=saved["revision"], fence=current["fence"])
-    body = queue.ORDER + json.dumps(updated, ensure_ascii=False, separators=(",", ":"))
+    body = queue.coord_message.encode(queue.ORDER, updated)
     q.require(len(body.encode()) <= 65000)
     if not queue.acquire(api, slot, saved):
         return None

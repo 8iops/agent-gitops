@@ -64,7 +64,8 @@ def test_verified_cross_repo_reply_and_no_new_fence_loop(tmp_path, defer):
     assert 'org/private' not in json.dumps(asks.call_args.args[2])
     assert 'org/blocked' not in json.dumps(asks.call_args_list[0].args[2])
     body=api.call_args.args[2]['body']
-    assert body.startswith(e.REPLY)
+    assert "https://github.com/org/docs/pull/7" in e.coord_message.visible(body)
+    body=e.coord_message.decode(body)
     value=json.loads(body[len(e.REPLY):])
     assert value['fence']==state['fence'] and value['issue']==9
     assert 'https://github.com/org/docs/pull/7' in value['evidence']

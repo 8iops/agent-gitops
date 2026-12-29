@@ -23,7 +23,7 @@ def fixture(monkeypatch):
         if method == 'GET':
             return dict(truncated=False, tree=[
                 dict(path=path, mode='100644', size=9) for path in (SOURCE, TEST)])
-        actor = 'solaris' if data['body'].startswith(peer.REVIEW) else 'zenith'
+        actor = 'solaris' if peer.coord_message.decode(data['body']).startswith(peer.REVIEW) else 'zenith'
         login, uid = peer.identity.account(actor)
         return dict(user=dict(login=login, id=uid, type='Bot'), body=data['body'])
     api = Mock(scope=SCOPE, root='/repos/' + PRIVATE, side_effect=request)

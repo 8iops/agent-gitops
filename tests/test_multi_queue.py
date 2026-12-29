@@ -110,7 +110,7 @@ def test_order_claim_recheck_and_complete():
     state = choose(api, "zenith")
     assert state["approval"] == "101" and state["multi"]
     assert m.valid(api, state) and m.pending(api) == state
-    order = json.loads(api.comments[0].removeprefix(m.ORDER))
+    order = json.loads(m.coord_message.decode(api.comments[0]).removeprefix(m.ORDER))
     assert order == dict(issue=1, agent="zenith", revision=REV, fence=state["fence"],
                          task=api.items[1]["title"]+"\n\n"+api.items[1]["body"])
     assert "parser" not in api.objects[state["oid"]]["message"]
@@ -155,7 +155,7 @@ def test_topics_go_to_agent_unchanged(change):
     change(api)
     assert choose(api, "zenith")
     item = api.items[1]
-    assert json.loads(api.comments[0].removeprefix(m.ORDER))["task"] == item["title"] + "\n\n" + item["body"]
+    assert json.loads(m.coord_message.decode(api.comments[0]).removeprefix(m.ORDER))["task"] == item["title"] + "\n\n" + item["body"]
 
 
 def test_undelivered_dataset_slice():
@@ -412,7 +412,7 @@ def test_duplicate_behavior_is_not_issue_triage(phrase):
     saved = choose(api, "zenith")
     assert saved and m.valid(api, saved)
     assert m.task_for(item, working=True) == original
-    assert json.loads(api.comments[0].removeprefix(m.ORDER))["task"] == original
+    assert json.loads(m.coord_message.decode(api.comments[0]).removeprefix(m.ORDER))["task"] == original
 
 
 @pytest.mark.parametrize("body,label", [
@@ -480,7 +480,7 @@ def test_rfc3339_body_preserves_dispatched_task(reference):
     saved = choose(api, "zenith")
     assert saved and m.valid(api, saved)
     assert m.task_for(item, working=True) == original
-    assert json.loads(api.comments[0].removeprefix(m.ORDER))["task"] == original
+    assert json.loads(m.coord_message.decode(api.comments[0]).removeprefix(m.ORDER))["task"] == original
 
 
 @pytest.mark.parametrize("title,body,label", [
@@ -544,7 +544,7 @@ def test_late_closure_releases_slot_without_reissuing(closed):
     api.prs = 0
     api.items[1]["state"] = "open"
     assert m.pending(api)["issue"] == 2
-    assert [json.loads(c.removeprefix(m.ORDER))["issue"] for c in api.comments] == [1, 2]
+    assert [json.loads(m.coord_message.decode(c).removeprefix(m.ORDER))["issue"] for c in api.comments] == [1, 2]
 
 
 def test_unrelated_mention_does_not_supersede_active_order():
@@ -625,6 +625,8 @@ def test_choice_requires_the_real_app_comment_and_current_task():
 def test_discovery_reads_unmentioned_messages_and_does_not_rebill(monkeypatch, tmp_path, selection):
     from product.github_apps import multi_delivery, owner_identity as identity
     import owner_worker as w
+    monkeypatch.setattr(w, 'stagger', lambda *args: None)
+    monkeypatch.setattr(w, 'covered', lambda *args: set())
     from unittest.mock import Mock
     items = [dict(issue(n), locked=False, comments=1) for n in (1, 2)]
     messages = [dict(body="Consider the second task", user=dict(type="User",login="owner"), id=12)]
@@ -636,6 +638,8 @@ def test_discovery_reads_unmentioned_messages_and_does_not_rebill(monkeypatch, t
             return dict(data, user=dict(type="Bot", login=name, id=uid))
         if "/comments?" in route:
             return messages
+        if route.endswith(("/1", "/2")):
+            return items[int(route[-1])-1]
         return [] if "matching-refs" in route else items
     api.scope, api.root = q.SCOPE, q.ROOT
     turn = Mock(return_value=dict(issue=selection, reason="Independent assessment", tokens=12))
@@ -666,6 +670,8 @@ def test_peer_evidence_resumes_only_current_deferred_claim_once(monkeypatch, tmp
     from unittest.mock import Mock
     from product.github_apps import multi_delivery as delivery, owner_identity as identity
     import owner_worker as w
+    monkeypatch.setattr(w, 'stagger', lambda *args: None)
+    monkeypatch.setattr(w, 'covered', lambda *args: set())
 
     api = TimeoutRepo()
     old = choose(api, "zenith")
@@ -681,7 +687,7 @@ def test_peer_evidence_resumes_only_current_deferred_claim_once(monkeypatch, tmp
         if method == "GET" and "matching-refs" in path:
             return [dict(ref="refs/" + k, object=dict(sha=v))
                     for k, v in api.refs.items() if k.startswith("heads/8i-claims/")]
-        if method == "POST" and path.endswith("/comments") and body["body"].startswith(w.INTEREST):
+        if method == "POST" and path.endswith("/comments") and w.coord_message.decode(body["body"]).startswith(w.INTEREST):
             replies.append(body["body"])
             return dict(body, user=user("zenith"))
         return api(method, path, body)
@@ -711,7 +717,7 @@ def test_peer_evidence_resumes_only_current_deferred_claim_once(monkeypatch, tmp
     w.discover(call, "solaris", Lock(), lambda: None, tmp_path)
     w.discover(call, "zenith", Lock(), lambda: None, tmp_path)
     assert turn.call_count == len(replies) == 1
-    assert json.loads(replies[0].split("\n")[1])["evidence"] == key
+    assert json.loads(w.coord_message.decode(replies[0]).split("\n")[1])["evidence"] == key
     api.barrier = Barrier(2)
     with ThreadPoolExecutor(2) as pool:
         outcomes = list(pool.map(lambda _: m.dispatch(call, "zenith", 1, old["task_sha256"], key), (1, 2)))
@@ -729,6 +735,8 @@ def test_discovery_deduplicates_interest_without_cross_repo_collisions(monkeypat
     from unittest.mock import Mock
     from product.github_apps import multi_delivery, owner_identity as identity
     import owner_worker as w
+    monkeypatch.setattr(w, 'stagger', lambda *args: None)
+    monkeypatch.setattr(w, 'covered', lambda *args: set())
     rows, posts = {}, []
 
     def api(method, route, data):
@@ -740,6 +748,8 @@ def test_discovery_deduplicates_interest_without_cross_repo_collisions(monkeypat
             return row
         if "/comments?" in route:
             return rows.get(api.root, [])
+        if route.endswith("/1"):
+            return issue(1)
         return [] if "matching-refs" in route else [dict(issue(1), locked=False, comments=1)]
 
     turn = Mock(return_value=dict(issue=1, reason="Worth pursuing", tokens=9))
@@ -749,3 +759,69 @@ def test_discovery_deduplicates_interest_without_cross_repo_collisions(monkeypat
             w.discover(api, api.agent, Lock(), lambda: None, tmp_path)
     assert turn.call_count == 2
     assert posts == ["/repos/re8ch/acme/issues/1/comments", "/repos/other/another/issues/1/comments"]
+
+
+def test_readable_nomination_edited_comment_only_suppresses_duplicates():
+    import owner_worker as w
+    from product.github_apps import multi_delivery, owner_identity as identity
+    login, uid = identity.account("aurora")
+    choice = dict(issue=1, task="a"*64, context="previous unrelated claim", tokens=10)
+    body = w.coord_message.encode(w.INTEREST, choice)
+    assert not body.startswith("8i-") and choice["task"] not in body
+    row = dict(user=dict(type="Bot", login=login, id=uid), id=19, body=body, created_at=1, updated_at=2,
+               issue_url="https://api.github.com"+q.ROOT+"/issues/1")
+    event = dict(action="created", issue=issue(1), comment=row)
+    assert w.nominated([row], 1, choice["task"], None)
+    assert w.nominated([dict(row, body=w.INTEREST+json.dumps(choice))], 1, choice["task"], None)
+    assert not w.nominated([row], 1, choice["task"], "fresh")
+    assert not w.nominated([row], 2, choice["task"], None)
+    assert not w.nominated([row], 1, "b"*64, None)
+    assert not multi_delivery.nomination(lambda *a: row, event)
+    row["updated_at"] = 1
+    assert multi_delivery.nomination(lambda *a: row, event) == ("aurora", 1, choice["task"])
+    assert not w.messages(None, dict(comments=1), [row])
+
+
+@pytest.mark.parametrize("race", ["covered", "new_pr", "nominated", "free"])
+def test_discovery_rechecks_linked_pr_and_late_interest(race, monkeypatch, tmp_path):
+    import owner_worker as w
+    from unittest.mock import Mock
+    from product.github_apps import multi_delivery, owner_identity as identity
+    item = dict(issue(1), node_id="I_1", locked=False, comments=0)
+    queries, posts, delays = [], [], []
+    monkeypatch.setattr(w.time, "sleep", delays.append)
+    def bot(name):
+        login, uid = identity.account(name)
+        return dict(type="Bot", login=login, id=uid)
+    def api(method, route, data):
+        if route == "/graphql":
+            queries.append(data)
+            assert data["variables"]["ids"] == ["I_1"]
+            linked = race == "covered" or (race == "new_pr" and len(queries) > 1)
+            return dict(data=dict(nodes=[dict(id="I_1", number=1, closedByPullRequestsReferences=dict(totalCount=int(linked)))]))
+        if method == "POST":
+            posts.append(data)
+            return dict(data, user=bot("zenith"))
+        if "/comments?" in route:
+            if race == "nominated":
+                task = w.hashlib.sha256((item["title"]+"\n\n"+item["body"]).encode()).hexdigest()
+                return [dict(user=bot("solaris"), body=w.INTEREST + json.dumps(dict(issue=1, task=task)))]
+            return []
+        if route.endswith("/1"):
+            return item
+        return [] if "matching-refs" in route else [item]
+    api.scope, api.root = q.SCOPE, q.ROOT
+    select = Mock(return_value=dict(issue=1, reason="空值会丢失已有数据，我先核对解析步骤。", tokens=9))
+    monkeypatch.setattr(multi_delivery.peer.model, "_request", select)
+    w.discover(api, "zenith", Lock(), lambda: None, tmp_path)
+    assert select.call_count == len(delays) == int(race != "covered")
+    assert len(posts) == int(race == "free")
+    assert len(queries) == (1 if race == "covered" else 2)
+    if posts:
+        assert "空值会丢失已有数据" in posts[0]["body"]
+        payload = json.loads(w.coord_message.decode(posts[0]["body"]).split("\n")[1])
+        assert set(payload) == {"issue", "task", "snapshot", "tokens"}
+    delays.clear()
+    for name in identity.WORKERS:
+        w.stagger(name, api.root, 1)
+    assert len(set(delays)) == len(identity.WORKERS)

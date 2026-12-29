@@ -7,6 +7,7 @@ from owner_edits import _require, SENSITIVE
 import owner_multi as model
 import owner_peer as peer
 import coord_portfolio as portfolio
+import coord_message
 import scan_runtime as scan
 
 REPLY = '8i-evidence-reply-v1\n'
@@ -53,9 +54,10 @@ def respond(api, agent, lock, deadline, home, item, rows, state):
     if marker.exists() or SENSITIVE.search(json.dumps(task, ensure_ascii=False)):
         return
     for row in rows:
-        if identity.event_actor(row.get('user')) and (row.get('body') or '').startswith(REPLY):
+        body = coord_message.decode(row.get('body') or '')
+        if identity.event_actor(row.get('user')) and body.startswith(REPLY):
             try:
-                if json.loads(row['body'][len(REPLY):]).get('context') == key:
+                if json.loads(body[len(REPLY):]).get('context') == key:
                     return
             except (ValueError, AttributeError):
                 continue
@@ -100,7 +102,7 @@ def respond(api, agent, lock, deadline, home, item, rows, state):
         deadline()
         answer = model._request(
             'Find concrete new evidence to help the original worker resolve its defer. '
-            'Give a concise factual public reply in the language of the issue. '
+            'Give a concise factual public reply in plain Chinese, without internal IDs or token counts. '
             'Cite exact supplied URLs in the sources array only. Do not include links or '
             'mentions in the text. Do not claim you ran tests. If nothing material was '
             'learned, return empty sources and text.',
@@ -116,7 +118,7 @@ def respond(api, agent, lock, deadline, home, item, rows, state):
         evidence = answer['text'] + ' ' + ' '.join(links)
         model._text(evidence, 65000)
         payload = dict(issue=state['issue'], fence=state['fence'], evidence=evidence, context=key)
-        body = REPLY + json.dumps(payload, ensure_ascii=False)
+        body = coord_message.encode(REPLY, payload)
         _require(len(body.encode()) <= 65000)
         deadline()
         route = api.root + '/issues/' + str(state['issue'])
