@@ -56,9 +56,51 @@ def _installations(auth, orgs, slug=_DISCOVERY):
         yield install
 
 
+# A writer App can be installed on an entire organization. One page of
+# installation metadata maps to one GraphQL query, not one token per repository.
+_DISPATCH = """query($ids:[ID!]!) {nodes(ids:$ids) {
+ ... on Repository {id databaseId nameWithOwner
+ object(expression:"main:.github/workflows/owner-dispatch.yml") { ... on Blob {oid} }}
+}}"""
+
+
+def _writer_registration(api, repositories):
+    from owner_edits import REPO
+    from owner_wake import workflow_pin
+    for start in range(0, len(repositories), 100):
+        batch = repositories[start:start+100]
+        ids = [r["node_id"] for r in batch]
+        require(all(isinstance(i, str) and i for i in ids) and len(ids) == len(set(ids)))
+        data = api("POST", "/graphql", {"query": _DISPATCH, "variables": {"ids": ids}})
+        nodes = data["data"]["nodes"]
+        require(not data.get("errors") and len(nodes) == len(batch))
+        for repo, node in zip(batch, nodes):
+            name, rid = repo["full_name"], repo["id"]
+            require(node["id"] == repo["node_id"] and node["databaseId"] == rid
+                    and node["nameWithOwner"] == name)
+            # Return only canonical identities and registration state. No file
+            # contents, private installation credentials or general App rights.
+            row = dict(repository=name, scope=f"{name.split('/')[0].lower()}/id-{rid}")
+            if name.lower() != REPO:
+                blob = node["object"]
+                if not blob:
+                    yield dict(row, reason="missing")
+                    continue
+                try:
+                    pin = workflow_pin(name, rid, lambda path: api("GET", "/repos/" + name + path, None))
+                    require(pin == blob["oid"])
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    yield dict(row, reason="unverified")
+                    continue
+                except (RuntimeError, OSError):
+                    yield dict(row, reason="unavailable")
+                    continue
+            yield dict(row, permissions={"issues": "write"})
+
+
 def _discover(auth, orgs, slug=_DISCOVERY):
     if not orgs:
-        return []
+        return [] if slug == _DISCOVERY else dict(approved=[], missing=[])
     installs = list(_installations(auth, orgs, slug))
     owners = {install["account"]["id"] for install in installs}
     if (slug == _DISCOVERY and owners != set(orgs)) or len(installs) != len(owners):
@@ -67,23 +109,29 @@ def _discover(auth, orgs, slug=_DISCOVERY):
     def repositories(install):
         with _list_slots:
             path = f"/app/installations/{install['id']}/access_tokens"
-            metadata = auth("POST", path, {"permissions": {"metadata": "read"}})
+            permissions = {"metadata": "read"}
+            if slug != _DISCOVERY:
+                if (install["permissions"].get("issues") != "write" or
+                        install["permissions"].get("contents") not in ("read", "write")):
+                    return []
+                permissions["contents"] = "read"
+            metadata = auth("POST", path, {"permissions": permissions})
             api = github_api(metadata["token"])
             try:
                 rows = []
                 for repo in pages(api, "/installation/repositories", "repositories", verify_count=True):
                     require(repo["owner"]["id"] == install["account"]["id"])
-                    row = dict(repository=repo["full_name"], permissions=install["permissions"])
-                    if slug != _DISCOVERY:
-                        if (repo.get("archived") or repo.get("disabled") or repo.get("has_issues") is False
-                                or install["permissions"].get("issues") != "write"):
-                            continue
-                        owner = install["account"]["login"].lower()
-                        require(repo["full_name"].split("/")[0].lower() == owner
-                                and type(repo["id"]) is int and repo["id"] > 0)
-                        row["scope"] = f"{owner}/id-{repo['id']}"
-                    rows.append(row)
-                return rows
+                    if slug == _DISCOVERY:
+                        rows.append(dict(repository=repo["full_name"], permissions=install["permissions"]))
+                        continue
+                    if (repo.get("archived") or repo.get("disabled") or repo.get("fork")
+                            or repo.get("has_issues") is False):
+                        continue
+                    owner = install["account"]["login"].lower()
+                    require(repo["full_name"].split("/")[0].lower() == owner
+                            and type(repo["id"]) is int and repo["id"] > 0)
+                    rows.append(repo)
+                return rows if slug == _DISCOVERY else list(_writer_registration(api, rows))
             finally:
                 api("DELETE", "/installation/token", None)
 
@@ -92,7 +140,12 @@ def _discover(auth, orgs, slug=_DISCOVERY):
         rows = [row for group in pool.map(repositories, installs) for row in group]
     if len({row["repository"].casefold() for row in rows}) != len(rows):
         raise RuntimeError("duplicate repository during discovery")
-    return sorted(rows, key=lambda row: row["repository"].casefold())
+    rows.sort(key=lambda row: row["repository"].casefold())
+    if slug != _DISCOVERY:
+        require(len({row["scope"] for row in rows}) == len(rows))
+        return dict(approved=[r for r in rows if "permissions" in r],
+                    missing=[r for r in rows if "reason" in r])
+    return rows
 
 
 def writer_api(agent_ref, agent_pem):

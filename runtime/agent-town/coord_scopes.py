@@ -8,6 +8,32 @@ import owner_edits as edits
 import scan_runtime as scan
 
 WORKFLOW = ".github/workflows/owner-dispatch.yml"
+REPORT = '.writer-inventory.json'
+
+
+def inventory(home, data):
+    """Persist only routing metadata, never a grant or a mass notification."""
+    edits._require(type(data) is dict and set(data) == {'approved', 'missing'})
+    active = catalog(data['approved'])
+    missing = {}
+    for row in data['missing']:
+        slug = row['repository']
+        scope = edits.binding(row['scope'], slug)
+        edits._require(scope not in active and scope not in missing
+                       and row['reason'] in ('missing', 'unverified', 'unavailable'))
+        missing[scope] = dict(repository=slug, reason=row['reason'])
+    report = dict(active=active, missing=missing)
+    dest = home / REPORT
+    try:
+        previous = json.loads(dest.read_bytes())
+    except (FileNotFoundError, ValueError):
+        previous = None
+    if report != previous:
+        scan.save(dest, report)
+        print('owner-registrations', len(active), len(missing), flush=True)
+    return data['approved']
+
+
 def installed():
     conn = http.client.HTTPConnection('127.0.0.1', 8768, timeout=240)
     try:
@@ -15,7 +41,7 @@ def installed():
                      {'X-Centurion': 'github'})
         reply = conn.getresponse()
         edits._require(reply.status == 200)
-        return json.load(reply, object_pairs_hook=edits._unique)
+        return inventory(Path('/owner'), json.load(reply, object_pairs_hook=edits._unique))
     finally:
         conn.close()
 
