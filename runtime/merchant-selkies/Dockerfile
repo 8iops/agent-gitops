@@ -19,6 +19,7 @@ COPY merchant-selkies/prepare.py /tmp/prepare.py
 RUN python3 /tmp/prepare.py && rm /tmp/prepare.py
 COPY --chmod=0755 merchant-selkies/chromium /usr/bin/chromium
 RUN ln -sf /usr/bin/chromium /usr/local/bin/wrapped-chromium
+COPY --chmod=0755 merchant-selkies/wm /usr/local/bin/merchant-wm
 COPY --chmod=0755 merchant-browser/desktop /usr/local/bin/desktop
 USER 1000:1000
 ENTRYPOINT ["/usr/bin/tini","--","/usr/local/bin/desktop"]

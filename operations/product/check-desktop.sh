@@ -13,6 +13,9 @@ for _ in {1..60}; do
       chromium --version
     '
     if [[ "$1" == ghcr.io/8iops/merchant-selkies@* ]]; then
+      # The browser socket can outlive the desktop session.
+      sleep 65
+      docker exec "$container" desktop check
       docker exec -i "$container" python3 - < operations/product/check-selkies.py
     fi
     docker exec -i "$container" python3 - < operations/product/check-desktop-input.py
