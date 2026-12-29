@@ -195,10 +195,11 @@ func TestPostgreSQLPublishedCatalogInvocation(t *testing.T) {
 			t.Fatalf("%s: got %d, want %d", who, res.StatusCode, status)
 		}
 	}
-	project(original)
 	if err := r.ConfigureUpstreamFile(path); err != nil {
 		t.Fatal(err)
 	}
+	expect("owner", 503)
+	project(original)
 	expect("viewer", 403)
 	scoped := original
 	scoped.MinimumRole = "viewer"

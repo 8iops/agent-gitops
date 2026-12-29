@@ -50,7 +50,8 @@ arguments. Missing identities have no fallback. The connector must independently
 authorize the requested resource for that identity.
 
 Replace the mapping atomically. Every catalog call checks the latest mapping.
-An empty object revokes all bindings. Missing or malformed projections prevent
+An empty object revokes all bindings. A missing projection at startup leaves
+other server routes available while the issuer provisions the mapping. Missing or malformed projections prevent
 invocation until repaired. Only the operator controlling credential custody may
 write this file because the mapping selects where a credential is presented.
 

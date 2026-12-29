@@ -41,7 +41,12 @@ func (r *Runtime) ConfigureUpstreams(bindings map[string]UpstreamBinding) error 
 // ConfigureUpstreamFile validates the initial projection. The path, not its
 // contents, is retained. Operators replace it atomically (e.g. Secret volumes).
 func (r *Runtime) ConfigureUpstreamFile(path string) error {
-	if _, err := loadUpstreams(path); err != nil {
+	// An optional identity projection may arrive after the Pod starts. No
+	// upstream can be invoked while that file is missing.
+	if path == "" {
+		return errors.New("empty upstream configuration path")
+	}
+	if _, err := loadUpstreams(path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	r.upstreams, r.upstreamFile = nil, path
