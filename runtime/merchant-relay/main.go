@@ -23,7 +23,7 @@ var chromeProfile = []string{
 }
 
 var platforms = map[string][]string{
-	":18081": slices.Concat([]string{"business.facebook.com", "connect.facebook.net", "static.xx.fbcdn.net", "www.facebook.com"}, chromeProfile),
+	":18081": slices.Concat([]string{"business.facebook.com", "connect.facebook.net", "static.xx.fbcdn.net", "www.facebook.com", "www.google.com"}, chromeProfile),
 	":18082": {"accounts.google.com", "accounts.gstatic.com", "accounts.youtube.com", "i.ytimg.com", "studio.youtube.com", "www.gstatic.com", "www.youtube.com"},
 	":18083": {"static.cdninstagram.com", "www.facebook.com", "www.instagram.com"},
 	":18084": {"lf16-tiktok-web.ttwstatic.com", "sf16-website-login.neutral.ttwstatic.com", "www.tiktok.com"},

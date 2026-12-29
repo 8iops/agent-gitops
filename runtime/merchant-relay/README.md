@@ -35,3 +35,4 @@ Remove the flag and Service port after withdrawing the guest's network access.
 
 Meta (18081) also admits the seven Chrome Profile targets over TLS through
 the same Mihomos upstream. This does not grant access to the pilot listener.
+Meta alone additionally admits www.google.com:443 for the post-auth redirect, including all paths on that origin.

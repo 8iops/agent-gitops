@@ -206,3 +206,15 @@ func TestMetaProfile(t *testing.T) {
 		}
 	}
 }
+
+func TestMetaLanding(t *testing.T) {
+	for port, hosts := range listeners("agent001") {
+		for _, target := range []string{"www.google.com:443", "www.google.com:80", "www.google.com.invalid:443"} {
+			raw := strings.ReplaceAll(request, host+":443", target) + "\r\n"
+			_, err := destination(bufio.NewReader(strings.NewReader(raw)), hosts)
+			if (err == nil) != (port == ":18081" && target == "www.google.com:443") {
+				t.Errorf("%s %s", port, target)
+			}
+		}
+	}
+}
