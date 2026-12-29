@@ -7,28 +7,15 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
-	"maps"
+
 	"net"
 	"os"
-	"slices"
+
 	"strings"
 	"time"
 )
 
 const upstream = "mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891"
-
-var chromeProfile = []string{
-	"accounts.google.com", "accounts.gstatic.com", "oauth2.googleapis.com", "www.gstatic.com",
-	"enclave.ua5v.com", "cryptauthvault.googleapis.com", "clients4.google.com",
-}
-
-var platforms = map[string][]string{
-	":18081": slices.Concat([]string{"business.facebook.com", "connect.facebook.net", "static.xx.fbcdn.net", "www.facebook.com"}, chromeProfile),
-	":18082": {"accounts.google.com", "accounts.gstatic.com", "accounts.youtube.com", "i.ytimg.com", "studio.youtube.com", "www.gstatic.com", "www.youtube.com"},
-	":18083": {"static.cdninstagram.com", "www.facebook.com", "www.instagram.com"},
-	":18084": {"lf16-tiktok-web.ttwstatic.com", "sf16-website-login.neutral.ttwstatic.com", "www.tiktok.com"},
-	":18085": {"accounts.google.com", "app.metricool.com", "metricool.com", "static.metricool.com", "www.gstatic.com"},
-}
 
 var denied = errors.New("denied")
 
@@ -47,14 +34,14 @@ func line(r *bufio.Reader) (string, error) {
 
 // Only accept the narrow CONNECT grammar used by Chromium. No original
 // headers, authentication, body framing or pipelined requests are proxied.
-func destination(r *bufio.Reader, hosts []string) (string, error) {
+func destination(r *bufio.Reader) (string, error) {
 	first, err := line(r)
 	parts := strings.Split(first, " ")
 	if err != nil || len(parts) != 3 || parts[0] != "CONNECT" || parts[2] != "HTTP/1.1" {
 		return "", denied
 	}
 	host, ok := strings.CutSuffix(parts[1], ":443")
-	if !ok || !slices.Contains(hosts, host) {
+	if !ok || !webName(host) {
 		return "", denied
 	}
 	seen := map[string]bool{}
@@ -170,11 +157,11 @@ func records(dst io.Writer, src io.Reader) {
 	}
 }
 
-func handle(c net.Conn, hosts []string, dial func() (net.Conn, error)) {
+func handle(c net.Conn, lookup func(string) (string, error), dial func() (net.Conn, error)) {
 	defer c.Close()
 	deadline := time.Now().Add(12 * time.Second)
 	c.SetDeadline(deadline)
-	host, err := destination(bufio.NewReaderSize(c, 8192), hosts)
+	host, err := destination(bufio.NewReaderSize(c, 8192))
 	if err != nil {
 		io.WriteString(c, "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
 		return
@@ -186,13 +173,17 @@ func handle(c net.Conn, hosts []string, dial func() (net.Conn, error)) {
 	if err != nil {
 		return
 	}
+	ip, err := lookup(host)
+	if err != nil {
+		return
+	}
 	peer, err := dial()
 	if err != nil {
 		return
 	}
 	defer peer.Close()
 	peer.SetDeadline(deadline)
-	if _, err = io.WriteString(peer, "CONNECT "+host+":443 HTTP/1.1\r\nHost: "+host+":443\r\n\r\n"); err != nil {
+	if _, err = io.WriteString(peer, "CONNECT "+ip+":443 HTTP/1.1\r\nHost: "+ip+":443\r\n\r\n"); err != nil {
 		return
 	}
 	response := bufio.NewReader(peer)
@@ -222,7 +213,7 @@ func handle(c net.Conn, hosts []string, dial func() (net.Conn, error)) {
 	io.Copy(c, peer)
 }
 
-func serve(l net.Listener, hosts []string) {
+func serve(l net.Listener) {
 	slots := make(chan struct{}, 96)
 	for {
 		c, err := l.Accept()
@@ -233,7 +224,7 @@ func serve(l net.Listener, hosts []string) {
 		case slots <- struct{}{}:
 			go func() {
 				defer func() { <-slots }()
-				handle(c, hosts, func() (net.Conn, error) { return net.DialTimeout("tcp", upstream, 5*time.Second) })
+				handle(c, resolve, func() (net.Conn, error) { return net.DialTimeout("tcp", upstream, 5*time.Second) })
 			}()
 		default:
 			c.Close()
@@ -241,21 +232,21 @@ func serve(l net.Listener, hosts []string) {
 	}
 }
 
-func listeners(pilot string) map[string][]string {
-	ports := maps.Clone(platforms)
+func listeners(pilot string) []string {
+	ports := []string{":18081", ":18082", ":18083", ":18084", ":18085"}
 	if pilot == "agent001" {
-		ports[":18086"] = chromeProfile
+		ports = append(ports, ":18086")
 	}
 	return ports
 }
 
 func main() {
-	for address, hosts := range listeners(os.Getenv("MERCHANT_CHROME_PILOT")) {
+	for _, address := range listeners(os.Getenv("MERCHANT_CHROME_PILOT")) {
 		l, err := net.Listen("tcp", address)
 		if err != nil {
 			panic("listener unavailable")
 		}
-		go serve(l, hosts)
+		go serve(l)
 	}
 	select {}
 }
