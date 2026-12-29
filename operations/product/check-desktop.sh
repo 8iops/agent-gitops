@@ -2,7 +2,14 @@
 set -euo pipefail
 container=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges \
   --shm-size 512m --security-opt seccomp=unconfined "$1")
-trap 'docker rm -f "$container" >/dev/null' EXIT
+cleanup() {
+  if [[ $? != 0 ]]; then
+    docker inspect --format '{{json .State}}' "$container" >&2 || true
+    docker logs --tail 50 "$container" >&2 || true
+  fi
+  docker rm -f "$container" >/dev/null
+}
+trap cleanup EXIT
 for _ in {1..60}; do
   if docker exec "$container" desktop check 2>/dev/null; then
     docker exec "$container" sh -ec '
@@ -27,5 +34,4 @@ for _ in {1..60}; do
   [[ $(docker inspect -f '{{.State.Running}}' "$container") == true ]] || break
   sleep 1
 done
-docker logs "$container"
 exit 1
