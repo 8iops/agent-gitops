@@ -14,7 +14,7 @@ from upgrade import digest, stage
 STEP = "guards"
 
 SOURCE = Path("/original/disk.img")
-WORK = Path("/work/merchant-v1")
+WORK = Path("/work/merchant-v2")
 UID = GID = 107
 SIZE = 16_234_053_632
 BLOCK = 1 << 20
@@ -108,6 +108,10 @@ def execute(phase, approved):
     fd = os.open(SOURCE, mode | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if phase == "diagnose":
+            from diagnose import inspect
+            STEP = "diagnose"
+            return inspect(SOURCE)
         if phase == "prepare":
             return prepare()
         STEP = "verify_inputs"
@@ -135,7 +139,7 @@ def execute(phase, approved):
 
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument("phase", choices=["prepare", "verify", "apply", "restore"])
+    parser.add_argument("phase", choices=["diagnose", "prepare", "verify", "apply", "restore"])
     for field in ("current", "backup", "candidate"):
         parser.add_argument("--" + field)
     args = vars(parser.parse_args())
@@ -150,7 +154,9 @@ def main():
         # Keep third-party appliance diagnostics out of the Job logs.
         os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
         result = execute(phase, args)
-        print(json.dumps({"phase": phase, "bytes": SIZE, "partition": partition_metadata(WORK / "backup.img")[0], **result}, sort_keys=True))
+        if phase != "diagnose":
+            result["partition"] = partition_metadata(WORK / "backup.img")[0]
+        print(json.dumps({"phase": phase, "bytes": SIZE, **result}, sort_keys=True))
     except Exception:
         print(json.dumps({"phase": phase, "step": STEP, "outcome": "failed"}))
         sys.exit(1)

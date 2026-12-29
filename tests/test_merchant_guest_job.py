@@ -93,7 +93,7 @@ def test_bounded_job(phase):
     digests = dict(current="a"*64, backup="a"*64, candidate="b"*64) if writing else {}
     job = render(IMAGE, phase, **digests)
     assert job["metadata"]["namespace"] == "re8ch-desktop"
-    assert job["metadata"]["name"] == "merchant-guest-" + phase
+    assert job["metadata"]["name"] == "merchant-guest-" + phase + "-v2"
     assert job["spec"]["backoffLimit"] == 0
     pod = job["spec"]["template"]["spec"]
     if phase.startswith("verify"):
@@ -102,6 +102,7 @@ def test_bounded_job(phase):
     assert pod["securityContext"]["runAsUser"] == pod["securityContext"]["fsGroup"] == 107
     assert "hostPath" not in json.dumps(job)
     assert pod["containers"][0]["securityContext"]["capabilities"]["drop"] == ["ALL"]
+    assert pod["volumes"][1]["persistentVolumeClaim"]["claimName"].endswith("-upgrade-v2")
     for i, readonly in enumerate((not writing, phase != "prepare")):
         assert pod["volumes"][i]["persistentVolumeClaim"]["readOnly"] == readonly
         assert pod["containers"][0]["volumeMounts"][i]["readOnly"] == readonly

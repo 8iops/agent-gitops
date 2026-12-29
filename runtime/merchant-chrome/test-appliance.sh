@@ -24,6 +24,9 @@ network:
       dhcp6: true
       set-name: "enp0s2"
 YAML
+touch "$root/etc/hostname"
+mkdir -p "$root/var/log/lightdm"
+echo "private-canary Greeter connected" >"$root/var/log/lightdm/lightdm.log"
 echo marker >"$root/home/merchant/marker"
 mkdir -m 700 "$base"/{original,work}
 # Simulate the expansion after the Debian image was built. The backup
@@ -56,6 +59,9 @@ run_job() {
         --security-opt no-new-privileges --tmpfs /tmp:rw,size=2g --memory 4g \
         -v "$base/original:/original:$source" -v "$base/work:/work:$staging" "$image" "$@"
 }
+report=$(run_job diagnose)
+jq -e '.hostnameEmpty and .lightdm["lightdm.log"] == ["greeter"]' <<<"$report"
+[[ "$report" != *private-canary* ]]
 record=$(run_job prepare) || { echo "$record"; diagnose_fixture; exit 1; }
 jq -e '.partition=="gpt-pre-expansion" and .bytes==16234053632' <<<"$record"
 test "$(run_job verify | jq -cS 'del(.phase)')" = "$(jq -cS 'del(.phase)' <<<"$record")"
@@ -65,7 +71,9 @@ test "$before" != "$after"
 run_job apply --backup "$before" --candidate "$after" --current "$before" | jq -e --arg d "$after" '.current==$d'
 sudo dd if="$disk" skip=1 count=512 bs=1M status=none | tee "$base/updated.img" >/dev/null
 test "$(sudo debugfs -R 'cat /home/merchant/marker' "$base/updated.img" 2>/dev/null)" = marker
+sudo debugfs -R 'cat /etc/hostname' "$base/updated.img" 2>/dev/null | cmp guest-hostname -
 sudo debugfs -R 'cat /etc/netplan/50-cloud-init.yaml' "$base/updated.img" 2>/dev/null | cmp virtio-net.yaml -
 sudo debugfs -R 'cat /usr/local/bin/merchant-chrome' "$base/updated.img" 2>/dev/null | cmp launcher -
 sudo debugfs -R 'cat /etc/opt/chrome/policies/managed/merchant-relay.json' "$base/updated.img" 2>/dev/null | cmp merchant-relay.json -
+run_job diagnose | jq -e '.hostnameEmpty==false'
 run_job restore --backup "$before" --candidate "$after" --current "$after" | jq -e --arg d "$before" '.current==$d'

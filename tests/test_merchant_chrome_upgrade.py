@@ -12,6 +12,8 @@ launcher, relay = upgrade["LAUNCHER"], upgrade["RELAY"]
 
 
 network = upgrade["NETPLAN"]
+hostname = upgrade["HOSTNAME"]
+empty = sha256(b"").hexdigest()
 
 
 def guest_copy():
@@ -19,27 +21,29 @@ def guest_copy():
     guest.realpath.side_effect = lambda path: path
     guest.exists.return_value = False
     guest.is_symlink.return_value = False
-    guest.checksum.side_effect = [upgrade["ORIGINAL"], upgrade["BUILD_NETPLAN"], upgrade["digest"](CHROME / "launcher"),
-                                  upgrade["digest"](CHROME / "merchant-relay.json"), upgrade["digest"](CHROME / "virtio-net.yaml")]
+    guest.checksum.side_effect = [upgrade["ORIGINAL"], upgrade["BUILD_NETPLAN"], empty, upgrade["digest"](CHROME / "launcher"),
+                                  upgrade["digest"](CHROME / "merchant-relay.json"), upgrade["digest"](CHROME / "virtio-net.yaml"),
+                                  upgrade["digest"](CHROME / "guest-hostname")]
     return guest
 
 
-def test_offline_update_touches_only_three_paths():
+def test_offline_update_touches_only_four_paths():
     guest = guest_copy()
     upgrade["update"](guest)
     assert guest.upload.call_args_list == [call(str(CHROME / "launcher"), launcher),
                                            call(str(CHROME / "merchant-relay.json"), relay),
-                                           call(str(CHROME / "virtio-net.yaml"), network)]
-    assert guest.chmod.call_args_list == [call(0o755, launcher), call(0o644, relay), call(0o600, network)]
-    assert guest.chown.call_args_list == [call(0, 0, launcher), call(0, 0, relay), call(0, 0, network)]
-    assert guest.rm_f.call_args_list == [call(launcher), call(relay), call(network)]
+                                           call(str(CHROME / "virtio-net.yaml"), network),
+                                           call(str(CHROME / "guest-hostname"), hostname)]
+    assert guest.chmod.call_args_list == [call(0o755, launcher), call(0o644, relay), call(0o600, network), call(0o644, hostname)]
+    assert guest.chown.call_args_list == [call(0, 0, launcher), call(0, 0, relay), call(0, 0, network), call(0, 0, hostname)]
+    assert guest.rm_f.call_args_list == [call(launcher), call(relay), call(network), call(hostname)]
     for method, args, _ in guest.mock_calls:
         # The upload source is a builder path, often under /home/runner.
         guest_args = args[1:] if method == "upload" else args
         assert not any(isinstance(value, str) and value.startswith("/home/") for value in guest_args)
 
 
-@pytest.mark.parametrize("case", ["path", "launcher", "relay", "network", "symlink"])
+@pytest.mark.parametrize("case", ["path", "launcher", "relay", "network", "hostname", "symlink"])
 def test_reject_unexpected_guest(case):
     guest = guest_copy()
     if case == "path":
@@ -48,9 +52,11 @@ def test_reject_unexpected_guest(case):
         guest.checksum.side_effect = ["changed"]
     elif case == "network":
         guest.checksum.side_effect = [upgrade["ORIGINAL"], "changed"]
+    elif case == "hostname":
+        guest.checksum.side_effect = [upgrade["PRIOR"], upgrade["PREVIOUS_NETPLAN"], "changed"]
     elif case == "relay":
         guest.exists.return_value = True
-        guest.checksum.side_effect = [upgrade["ORIGINAL"], upgrade["BUILD_NETPLAN"], "changed"]
+        guest.checksum.side_effect = [upgrade["ORIGINAL"], upgrade["BUILD_NETPLAN"], empty, "changed"]
     else:
         guest.is_symlink.return_value = True
     with pytest.raises(ValueError):
@@ -108,4 +114,5 @@ def test_single_virtio_dhcp4_policy():
     import yaml
     settings = yaml.safe_load((CHROME / "virtio-net.yaml").read_text())["network"]
     assert settings == {"version": 2, "renderer": "networkd", "ethernets": {
-        "merchant": {"match": {"driver": "virtio_net"}, "dhcp4": True, "dhcp6": False, "accept-ra": False}}}
+        "merchant": {"match": {"driver": "virtio_net"}, "dhcp4": True,
+                     "dhcp4-overrides": {"use-hostname": False, "send-hostname": False}, "dhcp6": False, "accept-ra": False}}}
