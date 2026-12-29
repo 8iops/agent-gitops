@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
+	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -14,7 +19,7 @@ import (
 // This human-only console is deliberately absent from the MCP target registry.
 const (
 	pilotLabel    = "chrome:agent001"
-	pilotAPI      = "https://kubernetes.default.svc/apis/subresources.kubevirt.io/v1/namespaces/re8ch-desktop/virtualmachineinstances/catalog-662f6c7993fb8e3fe5802b98/vnc"
+	pilotAPI      = "https://kubernetes.default.svc/apis/subresources.kubevirt.io/v1/namespaces/re8ch-desktop/virtualmachineinstances/catalog-662f6c7993fb8e3fe5802b98/vnc?preserveSession=false"
 	pilotMount    = "/run/merchant-vnc/"
 	pilotProtocol = "plain.kubevirt.io"
 )
@@ -62,4 +67,36 @@ func (w *workspace) consoleOptions() (*websocket.DialOptions, error) {
 		HTTPHeader:   http.Header{"Authorization": {"Bearer " + token}},
 		Subprotocols: []string{pilotProtocol},
 	}, nil
+}
+
+// Error strings can include upstream response content, URLs or credentials.
+// Only call with a literal stage. Never log response text or frame content.
+func consoleFailure(stage string, response *http.Response, err error) {
+	status := 0
+	if response != nil {
+		status = response.StatusCode
+	}
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var netErr net.Error
+	category := "local"
+	switch {
+	case status == http.StatusSwitchingProtocols:
+		category = "upgrade"
+	case status != 0:
+		category = "http"
+	case errors.As(err, &dns):
+		category = "dns"
+	case errors.As(err, &cert):
+		category = "tls_certificate"
+	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) && netErr.Timeout():
+		category = "timeout"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		category = "refused"
+	case errors.Is(err, syscall.ECONNRESET):
+		category = "reset"
+	case err != nil:
+		category = "transport"
+	}
+	log.Printf("merchant_vnc stage=%s category=%s status=%d", stage, category, status)
 }
