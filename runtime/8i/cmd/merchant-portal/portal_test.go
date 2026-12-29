@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	eighti "github.com/8iops/agent-gitops/runtime/8i"
 )
@@ -121,7 +120,7 @@ func TestPKCE(t *testing.T) {
 		return resp.Result(), nil
 	})
 	h.ServeHTTP(w, r)
-	if w.Code != 302 || w.Header().Get("Location") != signIn || len(w.Result().Cookies()) != 1 || w.Body.Len() != 0 || q.Get("redirect_uri") != origin+loginRedirect || q.Get("code_challenge_method") != "S256" {
+	if w.Code != 302 || w.Header().Get("Location") != signIn || len(w.Result().Cookies()) != 1 || w.Body.Len() != 0 || q.Get("redirect_uri") != origin+loginRedirect || q.Get("scope") != "openid profile offline_access" || q.Get("code_challenge_method") != "S256" {
 		t.Fatal("wrong redirect")
 	}
 	proof := w.Result().Cookies()[0]
@@ -139,7 +138,7 @@ func TestPKCE(t *testing.T) {
 		if base64.RawURLEncoding.EncodeToString(sum[:]) != q.Get("code_challenge") {
 			t.Fatal("PKCE failed")
 		}
-		return reply(`{"access_token":"good","refresh_token":"hidden"}`), nil
+		return reply(`{"access_token":"good","refresh_token":"hidden","expires_in":3600}`), nil
 	})
 	for _, state := range []string{"invalid", q.Get("state")} {
 		w = httptest.NewRecorder()
@@ -156,7 +155,7 @@ func TestPKCE(t *testing.T) {
 			t.Fatal(w.Code)
 		}
 		c := w.Result().Cookies()[1]
-		if !c.HttpOnly || !c.Secure || !nonce.MatchString(c.Value) || !p.live(c.Value) || strings.Contains(w.Body.String(), "hidden") {
+		if c.MaxAge != 7*24*3600 || !c.HttpOnly || !c.Secure || !nonce.MatchString(c.Value) || !p.live(c.Value) || strings.Contains(w.Body.String(), "hidden") {
 			t.Fatal("session protection")
 		}
 	}
@@ -207,8 +206,8 @@ func TestIsolation(t *testing.T) {
 		}
 		return nil, nil
 	})
-	p.sessions["owner"] = session{"good", time.Now().Add(time.Minute)}
-	p.sessions["other"] = session{"good", time.Now().Add(time.Minute)}
+	p.sessions["owner"] = testSession("good")
+	p.sessions["other"] = testSession("good")
 	h := p.handler()
 	a := `{"workspace":"wed2c:a"}`
 	const list = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`

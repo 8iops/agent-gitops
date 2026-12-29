@@ -38,7 +38,7 @@ func (p *portal) desktop(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	s := p.sessions[id]
 	p.mu.Unlock()
-	if !p.live(id) || !p.trusted(r.Context(), s.token) {
+	if !p.trustedSession(r.Context(), id, s) {
 		w.WriteHeader(401)
 		return
 	}
@@ -117,7 +117,7 @@ func (p *portal) watchDesktop(ctx context.Context, client *websocket.Conn, id st
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if !p.live(id) || !p.trusted(ctx, s.token) {
+			if !p.trustedSession(ctx, id, s) {
 				return
 			}
 			probe, stop := context.WithTimeout(ctx, 5*time.Second)

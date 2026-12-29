@@ -26,9 +26,9 @@ func TestHumanConsole(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	p := fixture(t, nil)
-	p.sessions["owner"] = session{"good", time.Now().Add(time.Minute)}
-	p.sessions["other"] = session{"good", time.Now().Add(time.Minute)}
-	p.sessions["tenant"] = session{"tenant", time.Now().Add(time.Minute)}
+	p.sessions["owner"] = testSession("good")
+	p.sessions["other"] = testSession("good")
+	p.sessions["tenant"] = testSession("tenant")
 	payload := `{"workspace":"chrome:agent001"}`
 	if post(p.handler(), "/operator/take", "owner", "", payload).Code != 403 {
 		t.Fatal("pilot active by default")

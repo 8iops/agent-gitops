@@ -54,7 +54,7 @@ func (p *portal) operator(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
-	if !ok || !time.Now().Before(current.until) || !p.trusted(r.Context(), current.token) {
+	if !ok || !p.trustedSession(r.Context(), id, current) {
 		w.WriteHeader(401)
 		return
 	}
