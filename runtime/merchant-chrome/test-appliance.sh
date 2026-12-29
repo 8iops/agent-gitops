@@ -41,6 +41,7 @@ chmod 0660 "$disk"
 diagnose_fixture() {
     docker run --rm --network none --read-only --user 107:107 --cap-drop ALL \
         --security-opt no-new-privileges --tmpfs /tmp:rw,size=2g --memory 4g \
+        -e LIBGUESTFS_DEBUG=1 -e LIBGUESTFS_TRACE=1 \
         -v "$base/original:/original:ro" -v "$base/work:/work" --entrypoint /usr/bin/python3 \
         "$image" -B -c 'import disk_job as job
 job.WORK = job.Path("/work/diagnostic")
