@@ -16,57 +16,16 @@ import (
 const host = "www.instagram.com"
 const request = "CONNECT www.instagram.com:443 HTTP/1.1\r\nHost: www.instagram.com:443\r\n"
 
-func TestYouTubeAccountRedirect(t *testing.T) {
-	const redirect = "accounts.youtube.com"
-	s := strings.ReplaceAll(request, host, redirect) + "\r\n"
-	for port, hosts := range platforms {
-		got, err := destination(bufio.NewReader(strings.NewReader(s)), hosts)
-		if port == ":18082" {
-			if err != nil || got != redirect {
-				t.Errorf("YouTube redirect denied: %v", err)
-			}
-		} else if err == nil {
-			t.Errorf("%s allowed YouTube account redirect", port)
-		}
-	}
-}
-
-func TestMetricoolScope(t *testing.T) {
-	for _, name := range []string{"metricool.com", "app.metricool.com", "static.metricool.com", "accounts.google.com", "www.gstatic.com", "accounts.youtube.com", "studio.youtube.com", "unlisted.metricool.com", "example.invalid"} {
-		raw := strings.ReplaceAll(request, host, name) + "\r\n"
-		for port, hosts := range platforms {
-			var allowed bool
-			switch name {
-			case "metricool.com", "app.metricool.com", "static.metricool.com":
-				allowed = port == ":18085"
-			case "accounts.google.com", "www.gstatic.com":
-				allowed = port == ":18085" || port == ":18082" || port == ":18081"
-			case "accounts.youtube.com", "studio.youtube.com":
-				allowed = port == ":18082"
-			}
-			_, err := destination(bufio.NewReader(strings.NewReader(raw)), hosts)
-			if (err == nil) != allowed {
-				t.Errorf("%s %s: want allowed=%t, got %v", port, name, allowed, err)
-			}
-		}
-	}
-	if len(platforms[":18085"]) != 5 {
-		t.Fatal("Metricool listener requires exactly five hosts")
-	}
-}
-
 func TestPolicy(t *testing.T) {
-	for port, hosts := range platforms {
-		for _, name := range hosts {
-			s := "CONNECT " + name + ":443 HTTP/1.1\r\nHost: " + name + ":443\r\nProxy-Connection: keep-alive\r\nUser-Agent: Chrome\r\n\r\n"
-			if got, err := destination(bufio.NewReader(strings.NewReader(s)), hosts); err != nil || got != name {
-				t.Error(port, name)
-			}
+	for _, name := range []string{"www.google.com", "accounts.google.com", "store.example.org", "cdn.other-shop.co.uk"} {
+		raw := strings.ReplaceAll(request, host, name) + "\r\n"
+		if got, err := destination(bufio.NewReader(strings.NewReader(raw))); err != nil || got != name {
+			t.Error(name)
 		}
 	}
 	for _, s := range []string{
-		strings.ReplaceAll(request, host, "www.youtube.com"), strings.ReplaceAll(request, host, "127.0.0.1"), strings.ReplaceAll(request, host, "[::1]"),
-		strings.ReplaceAll(request, host, "www.instagram.com.evil"), strings.ReplaceAll(request, host, "user@"+host),
+		strings.ReplaceAll(request, host, "metadata.google.internal"), strings.ReplaceAll(request, host, "127.0.0.1"), strings.ReplaceAll(request, host, "[::1]"),
+		strings.ReplaceAll(request, host, "service.cluster.local"), strings.ReplaceAll(request, host, "user@"+host),
 		strings.ReplaceAll(request, ":443", ":80"), strings.ReplaceAll(request, ":443", ":443:443"), strings.ReplaceAll(request, ":443", ""),
 		strings.ReplaceAll(request, "CONNECT", "GET"), strings.ReplaceAll(request, "HTTP/1.1", "HTTP/1.0"),
 		strings.ReplaceAll(request, "\r\n", "\n"), strings.Replace(request, host, "www.facebook.com", 1),
@@ -74,7 +33,7 @@ func TestPolicy(t *testing.T) {
 		request + "Proxy-Authorization: secret\r\n", request + " User-Agent: smuggled\r\n", request + "User-Agent: a\rb\r\n",
 		request + "\r\n" + request, request + "User-Agent: " + strings.Repeat("x", 9000) + "\r\n",
 	} {
-		if _, err := destination(bufio.NewReaderSize(strings.NewReader(s+"\r\n"), 8192), platforms[":18083"]); err == nil {
+		if _, err := destination(bufio.NewReaderSize(strings.NewReader(s+"\r\n"), 8192)); err == nil {
 			t.Error("unexpected destination accepted")
 		}
 	}
@@ -85,7 +44,7 @@ func connect(t *testing.T, dial func() (net.Conn, error)) net.Conn {
 	c, peer := net.Pipe()
 	t.Cleanup(func() { c.Close() })
 	c.SetDeadline(time.Now().Add(4 * time.Second))
-	go handle(peer, platforms[":18083"], dial)
+	go handle(peer, func(string) (string, error) { return "8.8.8.8", nil }, dial)
 	if _, err := io.WriteString(c, request+"Proxy-Connection: keep-alive\r\nUser-Agent: browser\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +81,7 @@ func TestTunnel(t *testing.T) {
 			defer b.Close()
 			b.SetDeadline(time.Now().Add(4 * time.Second))
 			r := bufio.NewReader(b)
-			for _, want := range strings.Split(request, "\r\n") {
+			for _, want := range strings.Split(strings.ReplaceAll(request, host, "8.8.8.8"), "\r\n") {
 				if s, err := line(r); err != nil || s != want {
 					t.Error("proxy header leak")
 					return
@@ -151,58 +110,18 @@ func TestTunnel(t *testing.T) {
 	}
 }
 
-func TestChromePilot(t *testing.T) {
-	const port = ":18086"
-	enabled := listeners("agent001")
-	for _, flag := range []string{"", "true", "agent002", "agent001 "} {
-		if _, ok := listeners(flag)[port]; ok {
-			t.Fatal("unexpected pilot listener")
-		}
-	}
-	if len(enabled) != len(platforms)+1 {
-		t.Fatal("pilot must be additive")
-	}
-	for k, v := range platforms {
-		if !slices.Equal(enabled[k], v) {
-			t.Fatal("changed existing platform", k)
-		}
-	}
-	allow := []string{
-		"accounts.google.com", "accounts.gstatic.com", "oauth2.googleapis.com", "www.gstatic.com",
-		"enclave.ua5v.com", "cryptauthvault.googleapis.com", "clients4.google.com",
-	}
-	if !slices.Equal(enabled[port], allow) {
-		t.Fatal("unexpected Chrome hosts")
-	}
-	for _, name := range append(allow, "ua5v.com", "other.ua5v.com", "enclave.ua5v.com.invalid", "cryptauthvault.googleapis.com.invalid", "clients4.google.com.invalid", "www.google.com", "www.googleapis.com", "app.metricool.com", "accounts.youtube.com", "accounts.google.com.invalid", "127.0.0.1", "[::1]", "169.254.169.254") {
-		raw := strings.ReplaceAll(request, host, name) + "\r\n"
-		_, err := destination(bufio.NewReader(strings.NewReader(raw)), enabled[port])
-		if (err == nil) != slices.Contains(allow, name) {
-			t.Errorf("unexpected Chrome destination verdict for %s", name)
+func TestPilot(t *testing.T) {
+	for _, flag := range []string{"", "true", "agent001", "agent002"} {
+		if slices.Contains(listeners(flag), ":18086") != (flag == "agent001") {
+			t.Error(flag)
 		}
 	}
 }
-
-func TestProfileTargetsStayOnMetaAndPilotTLS(t *testing.T) {
-	for _, name := range []string{"enclave.ua5v.com", "cryptauthvault.googleapis.com", "clients4.google.com"} {
-		for port, allowed := range listeners("agent001") {
-			for _, destinationPort := range []string{"443", "80", "8443"} {
-				raw := strings.ReplaceAll(request, host+":443", name+":"+destinationPort) + "\r\n"
-				_, err := destination(bufio.NewReader(strings.NewReader(raw)), allowed)
-				if (err == nil) != ((port == ":18086" || port == ":18081") && destinationPort == "443") {
-					t.Errorf("unexpected %s verdict for %s:%s", port, name, destinationPort)
-				}
-			}
-		}
-	}
-}
-
-func TestMetaProfile(t *testing.T) {
-	for _, name := range append(slices.Clone(chromeProfile), "business.facebook.com", "accounts.google.com.invalid", "169.254.169.254") {
-		raw := strings.ReplaceAll(request, host, name) + "\r\n"
-		_, err := destination(bufio.NewReader(strings.NewReader(raw)), listeners("")[":18081"])
-		if (err == nil) != (slices.Contains(chromeProfile, name) || name == "business.facebook.com") {
-			t.Errorf("unexpected Meta verdict: %s", name)
+func TestPinnedAnswer(t *testing.T) {
+	for _, ip := range []string{"127.0.0.1", "0.0.0.0", "100.64.0.1", "10.68.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "198.18.0.1", "::1", "::ffff:10.0.0.1", "224.0.0.1", "8.8.4.4"} {
+		got, err := answer(strings.NewReader(`{"Answer":[{"Type":1,"Data":"8.8.8.8"},{"Type":1,"Data":"` + ip + `"}]}`))
+		if (err == nil) != (ip == "8.8.4.4") || err == nil && got != "8.8.8.8" {
+			t.Fatal(ip)
 		}
 	}
 }
