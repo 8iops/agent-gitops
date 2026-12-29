@@ -12,13 +12,13 @@
 <main>
 <section id="login" hidden>
 <small>RE8CH · 云端浏览器</small><h1>登录商家工作台</h1>
-<p>选择店铺后，接管它的浏览器。登录与验证由你完成，其他账号不受影响。</p>
+<p>先选账号，再选平台。接管浏览器后即可登录和验证。</p>
 <a href="/login/start">使用 PG Identity 登录</a>
 </section>
 <section id="desk" hidden>
 <div class="bar">
-<label>平台<select id="platform"></select></label>
 <label>账号<select id="account"></select></label>
+<label>平台<select id="platform"></select></label>
 <span id="status" role="status"></span>
 <button id="take" class="primary">人工接管</button>
 <button id="resume" disabled>交还 Agent</button>
@@ -36,7 +36,7 @@
 <p id="tip">点击「人工接管」后显示远程画面。接管期间 Agent 暂停操作。</p>
 <div id="view" role="application" aria-label="远程浏览器桌面" hidden></div>
 </div>
-<footer>点击画面后可输入和滚动。切换店铺、退出或关闭窗口不会自动交还控制权。</footer>
+<footer>点击画面后可输入和滚动。切换账号、退出或关闭窗口不会自动交还控制权。</footer>
 </section>
 <p id="error" role="alert"></p>
 </main>
