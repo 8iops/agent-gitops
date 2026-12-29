@@ -9,6 +9,9 @@ RUN set -eu; apt-get update; apt-get install -y --no-install-recommends \
     getent group 107 >/dev/null || groupadd -g 107 diskjob; \
     getent passwd 107 >/dev/null || useradd -u 107 -g 107 -d /tmp -s /usr/sbin/nologin diskjob; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /boot/* /lib/modules/*
+# QEMU snapshot overlays use /var/tmp regardless of TMPDIR. Reuse only
+# the bounded writable /tmp volume under the read-only container root.
+RUN rm -rf /var/tmp && ln -s /tmp /var/tmp
 ENV LIBGUESTFS_PATH=/appliance LIBGUESTFS_BACKEND=direct LIBGUESTFS_BACKEND_SETTINGS=force_tcg \
     LIBGUESTFS_CACHEDIR=/tmp LIBGUESTFS_TMPDIR=/tmp TMPDIR=/tmp HOME=/tmp LC_ALL=C
 WORKDIR /app
