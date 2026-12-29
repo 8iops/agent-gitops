@@ -18,3 +18,13 @@ The Metricool listener permits its three existing site hosts and only
 `accounts.google.com` and `www.gstatic.com` for Google sign-in. Its login and
 callback remain in the Metricool workspace. YouTube cookies and redirect
 hosts are outside its scope. Verify the selected brand after sign-in.
+
+The Agent 001 Chrome pilot listener on TCP 18086 stays disabled unless
+`MERCHANT_CHROME_PILOT=agent001`. Grant access only to the named launcher.
+Its initial CONNECT targets are accounts.google.com, accounts.gstatic.com,
+oauth2.googleapis.com and www.gstatic.com. This is a narrow sign-in trial.
+[Google hostname guidance](https://support.google.com/chrome/a/answer/6334001)
+also lists shared endpoints such as www.google.com and www.googleapis.com.
+Those remain blocked because a CONNECT relay cannot constrain URL paths.
+Check sign-in, sync and passkey enrollment separately before rollout.
+Remove the flag and Service port after withdrawing the guest's network access.
