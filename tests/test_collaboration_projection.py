@@ -223,3 +223,23 @@ def test_minimal_objects_and_exact_bindings():
     assert docs[-1]["spec"]["concurrencyPolicy"] == "Forbid"
     with pytest.raises(AssertionError):
         list(render([t, t]))
+
+
+def test_projection_only_may_reach_private_authority():
+    *_, policy_doc, cron = render([policy()])
+    assert policy_doc["metadata"]["namespace"] == "supabase-billing"
+    spec = policy_doc["spec"]
+    assert spec["podSelector"]["matchLabels"] == {
+        "app.kubernetes.io/component": "invocation-rest"
+    }
+    (rule,) = spec["ingress"]
+    assert rule["ports"] == [{"port": 3000, "protocol": "TCP"}]
+    (source,) = rule["from"]
+    assert (
+        source["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"]
+        == p.NS
+    )
+    assert (
+        source["podSelector"]["matchLabels"]
+        == cron["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]
+    )

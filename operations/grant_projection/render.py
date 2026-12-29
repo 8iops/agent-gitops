@@ -149,6 +149,31 @@ def render(targets):
         "volumes": volumes,
         "imagePullSecrets": [{"name": "harbor-registry-pull"}],
     }
+    labels = {"app.kubernetes.io/name": NAME}
+    yield obj(
+        "networking.k8s.io/v1",
+        "NetworkPolicy",
+        "supabase-billing",
+        spec={
+            "podSelector": {
+                "matchLabels": {"app.kubernetes.io/component": "invocation-rest"}
+            },
+            "policyTypes": ["Ingress"],
+            "ingress": [
+                {
+                    "from": [
+                        {
+                            "namespaceSelector": {
+                                "matchLabels": {"kubernetes.io/metadata.name": NS}
+                            },
+                            "podSelector": {"matchLabels": labels},
+                        }
+                    ],
+                    "ports": [{"port": 3000, "protocol": "TCP"}],
+                }
+            ],
+        },
+    )
     yield obj(
         "batch/v1",
         "CronJob",
@@ -162,7 +187,7 @@ def render(targets):
                 "spec": {
                     "backoffLimit": 0,
                     "activeDeadlineSeconds": 90,
-                    "template": {"spec": pod},
+                    "template": {"metadata": {"labels": labels}, "spec": pod},
                 }
             },
         },
