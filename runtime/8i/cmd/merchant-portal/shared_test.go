@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -36,5 +37,44 @@ func TestAccountA(t *testing.T) {
 	p.targets["meta:a"] = p.targets["jd:a"]
 	if p.shareAccountA() {
 		t.Fatal("namespace drift")
+	}
+}
+
+func TestWindowFocus(t *testing.T) {
+	calls := 0
+	p, err := newPortal(config{origin, "test", user, "re8ch-merchant", "meta:a,wed2c:a,jd:b"}, auth{}, func(string) http.RoundTripper {
+		return route(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/operator/take" {
+				return reply("{}"), nil
+			}
+			var args map[string]string
+			if json.NewDecoder(r.Body).Decode(&args) != nil || args["platform"] != "wed2c" || len(args) != 1 || r.URL.Hostname() != "merchant-meta-a.re8ch-merchant.svc.cluster.local" || (r.URL.Path != "/agent/focus" && r.URL.Path != "/operator/focus") {
+				t.Fatalf("bad dispatch %v %v", r.URL, args)
+			}
+			calls++
+			return reply(`{"platform":"wed2c","workspace":"A","page":"private","ready":"complete","windowId":121,"tabCount":4,"url":"private-url"}`), nil
+		})
+	})
+	if err != nil || !p.shareAccountA() {
+		t.Fatal(err)
+	}
+	p.sessions["owner"] = testSession("good")
+	h := p.handler()
+	const input = `{"workspace":"wed2c:a"}`
+	for _, name := range []string{"focus_window", "open"} {
+		out := rpc(h, name, input).Body.String()
+		if !strings.Contains(out, `"windowId":121`) || !strings.Contains(out, `"tabCount":4`) || strings.Contains(out, "private-url") {
+			t.Fatal(out)
+		}
+	}
+	for _, args := range []string{`{"workspace":"jd:b"}`, `{"workspace":"wed2c:legacy-a"}`, `{"workspace":"wed2c:a","windowId":121}`} {
+		rpc(h, "focus_window", args)
+	}
+	op := func(name, body string) int { return post(h, "/operator/"+name, "owner", "", body).Code }
+	if op("focus", input) != 409 || op("take", `{"workspace":"meta:a"}`) != 200 || op("focus", input) != 200 || op("focus", `{"workspace":"wed2c:a","platform":"meta"}`) != 400 || op("focus", `{"workspace":"jd:b"}`) != 400 {
+		t.Fatal("operator focus scope")
+	}
+	if !strings.Contains(rpc(h, "focus_window", input).Body.String(), `"isError":true`) || calls != 3 {
+		t.Fatal("manual lock")
 	}
 }

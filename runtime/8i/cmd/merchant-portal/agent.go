@@ -32,15 +32,30 @@ func (p *portal) agent() http.Handler {
 		})
 	for action, description := range map[string]string{
 		"observe": "Read the page category, loading state and health. Health is not proof of login.",
-		"open":    "Open a fixed workspace destination. Orders, store and share are only available on Wed2C.",
+		"open":    "Focus the shared platform window when page is omitted. Set page to open a fixed destination. Orders, store and share are only available on Wed2C.",
 		"home":    "Open the selected platform homepage.",
+		"focus":   "Activate or create the shared Chrome window for this platform. Restore its selected tab without navigating away.",
 	} {
-		properties := map[string]any{"workspace": map[string]any{"type": "string", "enum": p.labels}}
+		labels := p.labels
+		name := "merchant_" + action
+		if action == "focus" {
+			name = "merchant_focus_window"
+			labels = nil
+			for _, label := range p.labels {
+				if p.targets[label].shared {
+					labels = append(labels, label)
+				}
+			}
+			if len(labels) == 0 {
+				continue
+			}
+		}
+		properties := map[string]any{"workspace": map[string]any{"type": "string", "enum": labels}}
 		if action == "open" {
 			properties["page"] = map[string]any{"type": "string", "enum": []string{"home", "orders", "store", "share"}}
 		}
-		open := action == "open"
-		mcp.AddTool(server, &mcp.Tool{Name: "merchant_" + action, Description: description,
+		open := action != "observe"
+		mcp.AddTool(server, &mcp.Tool{Name: name, Description: description,
 			InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": properties, "required": []string{"workspace"}},
 			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: action == "observe", DestructiveHint: &no, OpenWorldHint: &open}},
 			func(ctx context.Context, _ *mcp.CallToolRequest, input actionInput) (*mcp.CallToolResult, any, error) {
