@@ -1,11 +1,12 @@
 import {shortcuts,sendShortcut} from './shortcuts.js';
+import {profileMenu,sharedTarget,switchInPlace} from './profiles.js';
 import RFB from '@novnc/novnc';
 import {normalizeButtons,positionTablet,discretePointer} from './mouse.js';
 const el=id=>document.getElementById(id);
 const platform=el('platform'),account=el('account'),screen=el('view');
 for(const type of ['mousedown','mouseup'])screen.addEventListener(type,normalizeButtons,true);
 const names={owner:'Codex 云端登录',chrome:'Chrome 独立桌面',wed2c:'WED2C',ebay:'eBay',amazon:'Amazon',jd:'京东',taobao:'淘宝',metricool:'Metricool',meta:'Meta',youtube:'YouTube',tiktok:'TikTok',instagram:'Instagram',cj:'CJ',admitad:'Admitad',hypersku:'HyperSKU',wiio:'Wiio',eprolo:'EPROLO',sourcinbox:'SourcinBox',litcommerce:'LitCommerce',channable:'Channable'};
-let labels=[],epoch=0,manual=false,desktop,pending=Promise.resolve();
+let menu,selected,epoch=0,manual=false,desktop,pending=Promise.resolve();
 let retries=0;
 const pointerMode=el('pointerMode');
 let pointer;
@@ -81,29 +82,45 @@ async function call(action,payload){
  return response.status===204?null:response.json();
 }
 function report(err){el('error').textContent=err.message;}
-const humanOnly=()=>platform.value==='chrome'||platform.value==='owner';
+const humanOnly=()=>platform.value==='chrome'||platform.value==='owner'||account.value==='legacy-a';
+const shared=()=>sharedTarget(menu,platform.value,account.value);
+const statusText=()=>shared()?'人工控制 · 共享账号 A':'人工控制 · '+names[platform.value]+' '+account.selectedOptions[0].text;
+const selectionKey='merchant.selection';
 function choose(){
- clear();el('pages').replaceChildren();
+ const next=current();
+ const sameDesktop=manual&&switchInPlace(menu,selected,next);
+ selected=next;
+ try{sessionStorage.setItem(selectionKey,next);}catch{}
+ if(!sameDesktop)clear();
+ el('pages').replaceChildren();
  const human=humanOnly();
- el('resume').textContent=human?'断开桌面':'交还 Agent';
- el('tip').textContent=human?'点击「人工接管」打开独立桌面，仅供本人登录。':'点击「人工接管」后显示远程画面。接管期间 Agent 暂停操作。';
+ el('resume').textContent=human?'断开桌面':shared()?'将账号 A 交还 Agent':'交还 Agent';
+ el('tip').textContent=account.value==='legacy-a'?'仅用于找回原平台资料，独立于共享账号 A。':
+  human?'点击「人工接管」打开独立桌面，仅供本人登录。':
+  shared()?'接管后点「平台首页」打开标签。切换平台沿用同一 Chrome，账号 A 的所有平台暂停 Agent 操作。':
+  '点击「人工接管」后显示远程画面。接管期间 Agent 暂停操作。';
  el('restoreBrowser').hidden=el('paste').parentElement.hidden=el('send').hidden=human;
  if(human)return;
  for(const [page,name] of Object.entries({home:'平台首页',orders:'订单',share:'推广',store:'店铺'})){
   if(platform.value!=='wed2c'&&page!=='home')continue;
-  const b=document.createElement('button');b.textContent=name;b.disabled=true;
+  const b=document.createElement('button');b.textContent=name;b.disabled=!manual;
   b.onclick=()=>input('open',{page});el('pages').append(b);
  }
-}
-function accounts(){
- account.replaceChildren();
- for(const label of labels){
-  const [key,slot]=label.split(':');
-  if(key===platform.value)account.add(new Option(slot.toUpperCase(),slot));
+ if(sameDesktop){
+  el('paste').value='';el('error').textContent='';
+  input('open',{page:'home'});
  }
+}
+function platforms(preferred){
+ platform.replaceChildren();
+ const options=menu.accounts.get(account.value);
+ for(const key of options)platform.add(new Option(names[key]||key,key));
+ if(options.includes(preferred))platform.value=preferred;
+ else if(account.value==='a'&&options.includes('meta'))platform.value='meta';
  choose();
 }
-platform.onchange=accounts;account.onchange=choose;
+account.onchange=()=>platforms();
+platform.onchange=choose;
 function disconnect(){
  resetPointer();
  el('paste').value='';el('tools').hidden=true;
@@ -129,7 +146,7 @@ function connect(){
    pointer=discretePointer(rfb);pointerMode.hidden=false;
   }
   el('tools').hidden=false;el('error').textContent='';el('take').disabled=true;
-  el('status').textContent='人工控制 · '+names[platform.value]+' '+account.value.toUpperCase();
+  el('status').textContent=statusText();
  });
  rfb.addEventListener('credentialsrequired',()=>rfb.disconnect());
  rfb.addEventListener('disconnect',()=>{
@@ -159,13 +176,13 @@ async function control(action){
    manual=true;el('take').disabled=true;el('resume').disabled=false;
    for(const b of el('pages').children)b.disabled=false;
    connect();
-  }else{el('status').textContent=humanOnly()?'桌面已断开':'已交还 Agent';}
+  }else{el('status').textContent=humanOnly()?'桌面已断开':shared()?'账号 A 已交还 Agent':'已交还 Agent';}
  }catch(err){clear();report(err);}
  finally{platform.disabled=account.disabled=false;}
 }
 el('take').onclick=()=>control('take');
 el('resume').onclick=()=>control('resume');
-el('logout').onclick=async()=>{signedOut();try{await call('logout',{});}catch{report(Error('退出请求失败，请重新登录后再退出。'));}};
+el('logout').onclick=async()=>{try{sessionStorage.removeItem(selectionKey);}catch{}signedOut();try{await call('logout',{});}catch{report(Error('退出请求失败，请重新登录后再退出。'));}};
 document.addEventListener('visibilitychange',()=>{
  if(!manual)return;
  if(document.hidden){disconnect();screen.hidden=true;}
@@ -177,7 +194,15 @@ function input(action,params){
  pending=pending.then(()=>{if(version===epoch&&manual)return call(action,{workspace,...params});}).catch(err=>{if(version===epoch)report(err);});
 }
 call('list',{}).then(items=>{
- labels=items;
- for(const name of new Set(labels.map(item=>item.split(':')[0])))platform.add(new Option(names[name]||name,name));
- accounts();el('desk').hidden=el('logout').hidden=false;
+ let previous;
+ try{previous=sessionStorage.getItem(selectionKey);}catch{}
+ menu=profileMenu(items,previous);
+ if(!menu.initial)throw Error('此身份暂无可用工作台。');
+ for(const key of menu.accounts.keys()){
+  const name=key==='legacy-a'?'原平台资料 A':key==='a'&&menu.shared?'A · 共享 Chrome':key.toUpperCase();
+  account.add(new Option(name,key));
+ }
+ const [preferred,slot]=menu.initial.split(':');
+ account.value=slot;
+ platforms(preferred);el('desk').hidden=el('logout').hidden=false;
 }).catch(err=>{signedOut();report(err);});
