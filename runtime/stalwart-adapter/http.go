@@ -20,6 +20,7 @@ type Handler struct {
 	ManagementDomains func(context.Context, Principal, string) []string
 }
 type request struct {
+	Email          string         `json:"email,omitempty"`
 	DomainID       string         `json:"domainId,omitempty"`
 	Name           string         `json:"name,omitempty"`
 	Description    string         `json:"description,omitempty"`
@@ -101,6 +102,14 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out, err = c.MailPlan(r.Context(), h.Journal, in.Connection, *in.Mail)
 	case "/v1/mail/send/apply":
 		out, err = c.MailApply(r.Context(), h.Journal, in.Connection, in.PlanHash, in.IdempotencyKey)
+	case "/v1/contacts/write/plan":
+		out, err = c.projectionPlan(r.Context(), h.Journal, "contacts.write", in)
+	case "/v1/contacts/write/apply":
+		out, err = c.projectionApply(r.Context(), h.Journal, "contacts.write", in)
+	case "/v1/calendar/subscribe/plan":
+		out, err = c.projectionPlan(r.Context(), h.Journal, "calendar.subscribe", in)
+	case "/v1/calendar/subscribe/apply":
+		out, err = c.projectionApply(r.Context(), h.Journal, "calendar.subscribe", in)
 	case "/v1/calendar/respond/plan":
 		out, err = c.CalendarPlan(r.Context(), h.Journal, in.Connection, in.ID, in.Response)
 	case "/v1/calendar/respond/apply":
