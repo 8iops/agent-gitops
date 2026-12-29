@@ -13,22 +13,30 @@ POLICY = Path("/etc/opt/chrome/policies/managed/merchant.json")
 
 
 def service(path, method, *args):
-    return subprocess.check_output([
-        "/usr/bin/gdbus", "call", "--session", "--timeout", "4",
-        "--dest", "org.freedesktop.secrets", "--object-path", path,
-        "--method", method, *args,
-    ], text=True, timeout=6).strip()
+    reply = subprocess.check_output([
+        "/usr/bin/dbus-send", "--session", "--print-reply", "--reply-timeout=4000",
+        "--dest=org.freedesktop.secrets", path, method, *("string:" + arg for arg in args),
+    ], text=True, timeout=6, stderr=subprocess.DEVNULL)
+    header, _, body = reply.partition("\n")
+    if not header.startswith("method return "):
+        raise RuntimeError("unexpected D-Bus reply")
+    return body.strip()
 
 
 def keyring_state():
     alias = service("/org/freedesktop/secrets", "org.freedesktop.Secret.Service.ReadAlias", "default")
-    match = re.fullmatch(r"\(objectpath '(/org/freedesktop/secrets/collection/[A-Za-z0-9_]+)',\)", alias)
-    if not match or not match[1].endswith("/login"):
+    path = "/org/freedesktop/secrets/collection/login"
+    if alias != f'object path "{path}"':
         return "setup"
-    locked = service(
-        match[1], "org.freedesktop.DBus.Properties.Get", "org.freedesktop.Secret.Collection", "Locked"
-    )
-    return "ready" if locked == "(<false>,)" else "locked"
+    locked = service(path, "org.freedesktop.DBus.Properties.Get", "org.freedesktop.Secret.Collection", "Locked")
+    return "ready" if re.fullmatch(r"variant\s+boolean false", locked) else "locked"
+
+
+def explain(message):
+    # XFCE on the minimal image does not include a notification daemon.
+    subprocess.Popen(["/usr/bin/xfce4-terminal", "--disable-server", "--geometry=82x18",
+                      "--title=Merchant Chrome", "-x", "/usr/bin/whiptail", "--title", "Merchant Chrome",
+                      "--msgbox", message, "14", "76"], close_fds=True)
 
 
 def prepare_keyring():
@@ -41,9 +49,8 @@ def prepare_keyring():
                   "不要删除原密钥环。")
     else:
         action = "在“密码和密钥”中右键点击 login，选择 Unlock（解锁）。"
-    subprocess.run(["/usr/bin/notify-send", "--expire-time=0", "Merchant Chrome · 密钥环",
-                    action + "解锁后重新打开 Merchant Chrome。"], check=False)
     subprocess.Popen(["/usr/bin/seahorse"], close_fds=True)
+    explain(action + "解锁后重新打开 Merchant Chrome。")
     return False
 
 
@@ -71,6 +78,5 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-        subprocess.run(["/usr/bin/notify-send", "Merchant Chrome",
-                        "Check the managed installation and unlock the login keyring before starting."])
+        explain("请检查桌面会话、托管策略和登录密钥环。未启动 Chrome。")
         sys.exit(1)
