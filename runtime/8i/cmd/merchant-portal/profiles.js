@@ -6,7 +6,7 @@ export function profileMenu(labels, previous) {
     if (!accounts.has(account)) accounts.set(account, []);
     accounts.get(account).push(platform);
   }
-  const shared = labels.includes('meta:a') && labels.some(label => label.endsWith(':legacy-a'));
+  const shared = labels.includes('meta:a') && labels.some(label => label.endsWith(':legacy-a') || label === 'x:a');
   const initial = labels.includes(previous) ? previous :
     labels.includes('meta:a') ? 'meta:a' : labels[0];
   return {accounts, initial, shared};
@@ -14,7 +14,7 @@ export function profileMenu(labels, previous) {
 
 export function sharedTarget(menu, platform, account) {
   return menu.shared && account === 'a' &&
-    (platform === 'meta' || menu.accounts.get('legacy-a').includes(platform));
+    menu.accounts.get('a').includes(platform);
 }
 
 export function switchInPlace(menu, current, next) {
