@@ -25,7 +25,7 @@ def active():
 
 def browser_windows():
     lines = subprocess.check_output(["wmctrl", "-lx"]).splitlines()
-    return {int(row.split()[0], 16) for row in lines if b".Chromium " in row or b".Chromium-browser " in row}
+    return {int(row.split()[0], 16) for row in lines if b".Google-chrome " in row or b".Chromium " in row or b".Chromium-browser " in row}
 
 
 def keypress(*keys):
@@ -38,7 +38,7 @@ def keypress(*keys):
     x.XSync(display, 0)
 
 
-policy = json.loads(Path("/etc/chromium/policies/managed/merchant.json").read_text())
+policy = json.loads((Path("/etc/opt/chrome" if Path("/opt/google/chrome/chrome").exists() else "/etc/chromium") / "policies/managed/merchant.json").read_text())
 for key in ("LocalNetworkAccessBlockedForUrls", "LoopbackNetworkBlockedForUrls", "LocalNetworkBlockedForUrls"):
     assert policy[key] == ["*"]
 x = c.CDLL("libX11.so.6")
