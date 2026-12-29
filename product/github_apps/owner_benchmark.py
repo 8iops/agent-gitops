@@ -16,6 +16,8 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owner_identity as identity
+sys.path.append(str(Path(__file__).resolve().parents[2] / "runtime/agent-town"))
+import coord_message
 
 WINDOW = 7 * 86400
 PENDING = 1800
@@ -118,7 +120,7 @@ def multi_events(get, claim):
     for row in pages(get, f'/issues/{number(claim["issue"])}/comments'):
         author = row.get("user") or {}
         body = row.get("body") or ""
-        marker, sep, payload = body.partition("\n")
+        marker, sep, payload = coord_message.decode(body).partition("\n")
         kind = MULTI.get(marker)
         if kind == "order":
             if not identity.matches(author, identity.ACTIONS):

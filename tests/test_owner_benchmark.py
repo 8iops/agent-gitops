@@ -336,3 +336,13 @@ def test_waiting_approval_grouped_by_open_pr_without_failure():
     records.prs[0]["closed_at"] = None
     records.runs = []
     assert not b.snapshot(records, REPO, T, T+210)["waiting"]
+
+
+def test_readable_messages_preserve_accounting():
+    records = multi_records()
+    for event in records.events:
+        kind, blob = event["body"].split("\n", 1)
+        event["body"] = b.coord_message.encode(kind, json.loads(blob))
+    row = multi_snapshot(records)
+    assert not row["alerts"] and row["tokens"] == 151
+    assert row["events"][0]["sha256"] == b.digest(records.events[0]["body"])

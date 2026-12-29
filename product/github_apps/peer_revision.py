@@ -1,5 +1,4 @@
 """Only a recorded rejection authorizes a single corrective pass."""
-import json
 import secrets
 import time
 
@@ -52,7 +51,7 @@ def revise(api):
     if 'history_sha256' in old:
         saved['history_sha256'] = old['history_sha256']
     updated = dict(order, revision=base, fence=saved['fence'], feedback=feedback)
-    body = queue.ORDER + json.dumps(updated, ensure_ascii=False, separators=(',', ':'))
+    body = queue.coord_message.encode(queue.ORDER, updated)
     q.require(len(body.encode()) <= 65000)
     if not queue.acquire(api, slot, saved):
         return None

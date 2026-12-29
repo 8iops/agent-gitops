@@ -3,10 +3,15 @@ import hashlib
 import json
 import re
 import secrets
+from pathlib import Path
+import sys
 import time
 
 from . import owner_queue as q
 from .owner_links import SLOT_PREFIX as PREFIX, inactive
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runtime/agent-town"))
+import coord_message
 
 ORDER = "8i-multi-v1\n"
 SLOT = "heads/8i-multi-slot"
@@ -120,9 +125,9 @@ def review(api, number, working, previous=None):
             related = (event.get("source") or {}).get("issue") or {}
             if not related or ("pull_request" in related and not merged_mention(api, related, number, url)):
                 return None
-        if event["event"] == "commented" and (event.get("body") or "").startswith(
-                ("8i-order-v1\n", ORDER)) and not working:
-            if not previous or not event["body"].startswith(ORDER):
+        body = coord_message.decode(event.get("body") or "")
+        if event["event"] == "commented" and body.startswith(("8i-order-v1\n", ORDER)) and not working:
+            if not previous or not body.startswith(ORDER):
                 return None
     q.require(type(issue["id"]) is int and issue["id"] > 0)
     return dict(issue=number, revision=revision, approval=str(issue["id"]), project=q.PROJECT,
@@ -250,7 +255,7 @@ def dispatch(api, agent, number, expected, evidence=None, history=None):
     order["task"] = task
     if refs:
         order["history"] = refs
-    body = ORDER + json.dumps(order, ensure_ascii=False, separators=(",", ":"))
+    body = coord_message.encode(ORDER, order)
     comment = api("POST", route+"/comments", dict(body=body))
     q.require(comment["user"]["login"] == "github-actions[bot]" and comment["body"] == body)
     return saved

@@ -159,7 +159,8 @@ def solve(task: str, sources: dict[str, str]) -> dict:
     _sources(sources)
     solution = _request(
         'Decide whether a code change is warranted. If not, return empty changes and explain '
-        'your reasoning in the public plan. Otherwise use supplied paths. Provide a brief public plan '
+        'your reasoning in the public plan. Write plan steps in plain Chinese. State the specific '
+        'change or remaining gap. Omit internal IDs and token counts. Otherwise use supplied paths. Provide a brief public plan '
         'of intended changes and minimal exact replacements. Include the implementation fix and '
         'a real regression test in the corresponding supplied test file that fails before the fix '
         'and passes after it. Keep existing checks intact. Each old must be nonempty and unique '
@@ -183,7 +184,7 @@ def review(task: str, sources: dict[str, str], solution: dict) -> dict:
         'and meaningful regression tests both address the defect without weakening existing '
         'coverage. Set approved to true only '
         'if the entire change is acceptable. Reject uncertainty. In notes provide a short public '
-        'summary of findings without claiming that any tests were run.',
+        'summary in plain Chinese, omitting internal IDs and token counts. Do not claim tests were run.',
         _VERDICT,
         dict(task=task, sources=sources, plan=solution["plan"], changes=solution['changes']))
     _require(set(verdict) == {'approved', 'notes', 'tokens'} and type(verdict['approved']) is bool)
