@@ -191,7 +191,23 @@ def test_promoted_artifact_keeps_platform_execution_and_contract_evidence_separa
     assert set(lock['installationProfiles']['core']['supportedPlatforms'])==set(lock['platformQualification'])
     assert lock['installationProfiles']['core']['postInstallAcceptanceRequired']
     for family,file in [('core','runtime/8i/openapi.json'),('provider','runtime/8i/stalwart-openapi.json')]:
-        data=json.loads((ROOT/file).read_text());sha=hashlib.sha256(json.dumps(data,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+        data=json.loads((ROOT/file).read_text())
+        def digest(contract):
+            return hashlib.sha256(json.dumps(contract,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+        if family == 'provider':
+            # Source has four additive operations pending independent artifact
+            # promotion. Verify both complete contracts without claiming the
+            # already signed 21-operation image serves the new methods.
+            assert digest(data) == '9fc173186318b54166f8c3c45b66560075cc8a8470db50886d36a2203acb68ce'
+            assert sum(map(len,data['paths'].values())) == 25
+            for operation in ('contacts/write','calendar/subscribe'):
+                for phase in ('plan','apply'):
+                    path = f'/v1/{operation}/{phase}'
+                    addition = data['paths'].pop(path)
+                    assert set(addition) == {'post'}
+                    assert addition['post']['operationId'] == operation.replace('/','_') + '_' + phase
+                    assert addition['post']['x-requires-durable-journal'] is True
+        sha=digest(data)
         assert lock['runtimeInterface']['openAPIContracts'][family]['canonicalJSONSHA256']==sha
         assert lock['runtimeInterface']['openAPIContracts'][family]['operations']==sum(map(len,data['paths'].values()))
     for which in ['a','b']:
