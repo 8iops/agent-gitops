@@ -89,6 +89,108 @@
             ],
             "additionalProperties": false
           }
+        },
+        {
+          "name": "stalwart_calendar_query",
+          "upstreamName": "calendar_query",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "addressBookId": {
+                "type": "string"
+              },
+              "after": {
+                "type": "string"
+              },
+              "before": {
+                "type": "string"
+              },
+              "connectionRef": {
+                "type": "string"
+              },
+              "contactId": {
+                "type": "string"
+              },
+              "eventId": {
+                "type": "string"
+              },
+              "limit": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "mailboxId": {
+                "type": "string"
+              },
+              "position": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "text": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connectionRef"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "name": "stalwart_contacts_query",
+          "upstreamName": "contacts_query",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "addressBookId": {
+                "type": "string"
+              },
+              "after": {
+                "type": "string"
+              },
+              "before": {
+                "type": "string"
+              },
+              "connectionRef": {
+                "type": "string"
+              },
+              "contactId": {
+                "type": "string"
+              },
+              "eventId": {
+                "type": "string"
+              },
+              "limit": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "mailboxId": {
+                "type": "string"
+              },
+              "position": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "text": {
+                "type": "string"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "connectionRef"
+            ],
+            "type": "object"
+          }
         }
       ]
     },
@@ -100,6 +202,12 @@
       "stalwart_contacts_write": [
         "contacts.read",
         "contacts.write"
+      ],
+      "stalwart_calendar_query": [
+        "calendar.read"
+      ],
+      "stalwart_contacts_query": [
+        "contacts.read"
       ]
     }
   }

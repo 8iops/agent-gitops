@@ -45,7 +45,7 @@ func TestInstalledCatalogHotReload(t *testing.T) {
 	}
 	replace(payload)
 	entries := r.installedEntries("re8ch")
-	if len(entries) != 2 || len(r.installedEntries("admin")) != 0 {
+	if len(entries) != 4 || len(r.installedEntries("admin")) != 0 {
 		t.Fatal("invalid install audience", len(entries))
 	}
 	e, err := r.installedCatalog("re8ch")
