@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"golang.org/x/oauth2"
 )
 
 const (
@@ -25,8 +27,8 @@ var nonce = regexp.MustCompile("^[a-zA-Z0-9_-]{43}$")
 var signInURL = regexp.MustCompile(`^https://auth[.]re8ch[.]com/[?]authorization_id=[A-Za-z0-9_-]{1,256}$`)
 
 type session struct {
-	token string
-	until time.Time
+	tokens oauth2.TokenSource
+	until  time.Time
 }
 
 func randomID() string {
@@ -49,7 +51,7 @@ func (p *portal) trusted(ctx context.Context, token string) bool {
 func (p *portal) login(w http.ResponseWriter, r *http.Request) {
 	verifier, state := randomID(), randomID()
 	challenge := sha256.Sum256([]byte(verifier))
-	q := url.Values{"client_id": {p.clientID}, "redirect_uri": {p.origin + loginRedirect}, "response_type": {"code"}, "scope": {"openid profile"}, "state": {state}, "code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}}
+	q := url.Values{"client_id": {p.clientID}, "redirect_uri": {p.origin + loginRedirect}, "response_type": {"code"}, "scope": {"openid profile offline_access"}, "state": {state}, "code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, issuer+"/oauth/authorize?"+q.Encode(), nil)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -99,7 +101,9 @@ func (p *portal) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	defer response.Body.Close()
 	var v struct {
-		Access string `json:"access_token"`
+		Access    string `json:"access_token"`
+		Refresh   string `json:"refresh_token"`
+		ExpiresIn int64  `json:"expires_in"`
 	}
 	if response.StatusCode != 200 || json.NewDecoder(io.LimitReader(response.Body, 65536)).Decode(&v) != nil || !p.trusted(r.Context(), v.Access) {
 		w.WriteHeader(401)
@@ -120,12 +124,53 @@ func (p *portal) callback(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(429)
 		return
 	}
-	p.sessions[id] = session{v.Access, time.Now().Add(30 * time.Minute)}
-	http.SetCookie(w, cookie(sessionCookie, id, 1800))
+	s, lifetime := p.webSession(v.Access, v.Refresh, v.ExpiresIn)
+	p.sessions[id] = s
+	http.SetCookie(w, cookie(sessionCookie, id, int(lifetime/time.Second)))
 	http.Redirect(w, r, "/", 303)
 }
 func (p *portal) live(id string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return time.Now().Before(p.sessions[id].until)
+}
+
+// A single rotating token source serves all tabs and desktop watchers for this login.
+// It must outlive the callback request. The identity HTTP client bounds each exchange.
+func (p *portal) webSession(access, refresh string, seconds int64) (session, time.Duration) {
+	const maximum = 7 * 24 * time.Hour
+	now := time.Now()
+	t := &oauth2.Token{AccessToken: access}
+	if refresh == "" || seconds <= 0 {
+		ttl := 30 * time.Minute
+		if seconds > 0 && seconds < int64(ttl/time.Second) {
+			ttl = time.Duration(seconds) * time.Second
+		}
+		return session{oauth2.StaticTokenSource(t), now.Add(ttl)}, ttl
+	}
+	t.RefreshToken = refresh
+	t.Expiry = now.Add(time.Duration(min(seconds, int64(maximum/time.Second))) * time.Second)
+	cfg := oauth2.Config{ClientID: p.clientID, Endpoint: oauth2.Endpoint{
+		TokenURL:  issuer + "/oauth/token?grant_type=refresh_token",
+		AuthStyle: oauth2.AuthStyleInParams,
+	}}
+	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, p.identity)
+	tokens := oauth2.ReuseTokenSourceWithExpiry(t, cfg.TokenSource(ctx, t), min(time.Minute, t.Expiry.Sub(now)/4))
+	return session{tokens, now.Add(maximum)}, maximum
+}
+
+func (p *portal) trustedSession(ctx context.Context, id string, s session) bool {
+	if ctx.Err() != nil || s.tokens == nil || !p.live(id) {
+		return false
+	}
+	t, err := s.tokens.Token()
+	if err != nil {
+		if result, ok := err.(*oauth2.RetrieveError); ok && result.ErrorCode == "invalid_grant" {
+			p.mu.Lock()
+			delete(p.sessions, id)
+			p.mu.Unlock()
+		}
+		return false
+	}
+	return p.trusted(ctx, t.AccessToken) && ctx.Err() == nil && p.live(id)
 }

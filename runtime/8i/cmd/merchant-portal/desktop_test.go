@@ -47,9 +47,9 @@ func TestDesktop(t *testing.T) {
 		}
 		return mock.Client().Transport.RoundTrip(r)
 	})}
-	p.sessions["owner"] = session{"good", time.Now().Add(time.Minute)}
-	p.sessions["other"] = session{"good", time.Now().Add(time.Minute)}
-	p.sessions["bad"] = session{"tenant", time.Now().Add(time.Minute)}
+	p.sessions["owner"] = testSession("good")
+	p.sessions["other"] = testSession("good")
+	p.sessions["bad"] = testSession("tenant")
 	h := p.handler()
 	srv := httptest.NewServer(h)
 	defer srv.Close()

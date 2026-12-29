@@ -19,7 +19,7 @@ func TestOwnerConsole(t *testing.T) {
 	defer cancel()
 	p := fixture(t, nil)
 	for _, id := range []string{"good", "tenant", "other", "role"} {
-		p.sessions[id] = session{id, time.Now().Add(time.Minute)}
+		p.sessions[id] = testSession(id)
 	}
 	h := p.handler()
 	const payload = `{"workspace":"owner:codex"}`
