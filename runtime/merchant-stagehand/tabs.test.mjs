@@ -186,3 +186,36 @@ test('a partial recovery with one recognized tab among nine is never adopted',as
   assert.equal(result.tabCount,1);
   assert.equal(ctx.pages().filter(page=>page.windowId===9).length,9);
 });
+test('merchant shortcuts are fixed, shared-only and allocate distinct windows on demand',async()=>{
+  const ctx=browser(),task=platformWindows(ctx,sites),resolve=routes(profile,env);
+  const legacy=routes(profile,{PLATFORM:'meta',ACCOUNT:'b'});
+  const names='shopify tiktokshop etsy walmart 1688 pdd pinterest googlemerchant googleads ga4 searchconsole impact awin'.split(' ');
+  const windows=new Set();
+  for(const platform of names) {
+    const route=resolve('focus',{platform});
+    assert.equal(route.workspace,'A');
+    assert.equal(route.platform,platform);
+    assert.equal(new URL(route.address()).protocol,'https:');
+    assert.throws(()=>legacy('open',{platform}));
+    assert.throws(()=>resolve('open',{platform,page:'orders'}));
+    assert.throws(()=>resolve('focus',{platform,url:'https://example.test/'}));
+    assert.equal((await task(route,'observe')).windowId,undefined);
+    const first=await task(route,'focus');
+    assert.equal((await task(route,'open','home')).windowId,first.windowId);
+    assert.equal(first.tabCount,1);
+    windows.add(first.windowId);
+  }
+  assert.equal(windows.size,13);
+  assert.equal(ctx.pages().length,13);
+});
+test('merchant redirects recover only their own windows and never claim shared Google sign-in',async()=>{
+  const ctx=browser(),task=platformWindows(ctx,sites),resolve=routes(profile,env);
+  ctx.add(31,'https://accounts.google.com/ServiceLogin');
+  ctx.add(32,'https://business.google.com/us/merchant-center/');
+  ctx.add(33,'https://id.awin.com/u/login/identifier');
+  ctx.add(34,'https://business.google.com/other');
+  assert.equal((await task(resolve('focus',{platform:'googlemerchant'}),'focus')).windowId,32);
+  assert.equal((await task(resolve('focus',{platform:'awin'}),'focus')).windowId,33);
+  assert.equal((await task(resolve('observe',{platform:'googleads'}),'observe')).windowId,undefined);
+  assert.equal(ctx.calls.includes('Page.navigate'),false);
+});

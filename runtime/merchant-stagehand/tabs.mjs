@@ -4,9 +4,22 @@ const shortcuts = {
   x: {home:'https://x.com/compose/articles'},
   linkedin: {home:'https://www.linkedin.com/feed/'},
   threads: {home:'https://www.threads.com/'},
+  shopify: {home:'https://admin.shopify.com/'},
+  tiktokshop: {home:'https://seller-us.tiktok.com/'},
+  etsy: {home:'https://www.etsy.com/your/shops/me/dashboard'},
+  walmart: {home:'https://seller.walmart.com/'},
+  '1688': {home:'https://work.1688.com/'},
+  pdd: {home:'https://mms.pinduoduo.com/'},
+  pinterest: {home:'https://www.pinterest.com/business/hub/'},
+  googlemerchant: {home:'https://merchants.google.com/mc/overview'},
+  googleads: {home:'https://ads.google.com/aw/overview'},
+  ga4: {home:'https://analytics.google.com/analytics/web/'},
+  searchconsole: {home:'https://search.google.com/search-console'},
+  impact: {home:'https://app.impact.com/'},
+  awin: {home:'https://ui.awin.com/'},
 };
 
-function socialRoute(platform) {
+function shortcutRoute(platform) {
   const home = new URL(shortcuts[platform].home);
   return {
     platform, workspace:'A',
@@ -36,7 +49,7 @@ export function routes(profile, {PLATFORM, ACCOUNT, MERCHANT_SHARED_PROFILE: sha
     let route = base;
     if (Object.hasOwn(args, 'platform')) {
       if (typeof args.platform !== 'string') throw Error('invalid platform');
-      route = Object.hasOwn(shortcuts,args.platform) ? socialRoute(args.platform) : profile(args.platform, ACCOUNT);
+      route = Object.hasOwn(shortcuts,args.platform) ? shortcutRoute(args.platform) : profile(args.platform, ACCOUNT);
     }
     if (action === 'open') route.address(args.page);
     return route;
@@ -54,11 +67,15 @@ function originOwners(destinations) {
     'passport.jd.com':'jd', 'passport.shop.jd.com':'jd', 'login.taobao.com':'taobao',
     'signin.ebay.com':'ebay', 'www.facebook.com':'meta', 'admitad.com':'admitad',
     'account.admitad.com':'admitad', 'www.admitad.com':'admitad',
+    'id.awin.com':'awin', 'accounts.shopify.com':'shopify', 'login.1688.com':'1688',
   })) if (Object.hasOwn(destinations,platform)) owners.set('https://'+host,platform);
   return href => {
     try {
       const url = new URL(href);
-      if (!url.username && !url.password && url.protocol==='https:') return owners.get(url.origin);
+      if (url.username || url.password || url.protocol!=='https:') return;
+      if (url.origin==='https://business.google.com' && /^\/(?:[a-z-]+\/)?merchant-center(?:\/|$)/.test(url.pathname))
+        return 'googlemerchant';
+      return owners.get(url.origin);
     } catch {}
   };
 }
