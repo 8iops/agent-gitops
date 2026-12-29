@@ -5,7 +5,7 @@ import {profile,gate} from './merchant/profile.mjs';
 import {observe,browserHealth} from './health.mjs';
 import {bridge} from './bridge.mjs';
 
-import {routes,sharedTask} from './tabs.mjs';
+import {routes,platformWindows} from './tabs.mjs';
 const resolveRoute=routes(profile,process.env);
 const endpoint='http://127.0.0.1:9222/json/version';
 class InvalidEndpoint extends Error {}
@@ -24,6 +24,9 @@ const agent=new Stagehand({env:'LOCAL',disableAPI:true,verbose:0,disablePino:tru
   localBrowserLaunchOptions:{cdpUrl,connectTimeoutMs:10000}});
 await agent.init();
 const health=browserHealth(cdpUrl);
+const sharedTask=process.env.MERCHANT_SHARED_PROFILE
+  ? platformWindows(agent.context,JSON.parse(readFileSync(new URL('./merchant/destinations.json',import.meta.url))))
+  : null;
 async function probe(){
   let endpoint;
   try{endpoint=await browser()}
@@ -40,7 +43,7 @@ async function probe(){
 setTimeout(probe,10000).unref();
 const gated=gate();
 async function task(action,q,route){
-  if(process.env.MERCHANT_SHARED_PROFILE)return sharedTask(agent.context,route,action,q.page,observe);
+  if(sharedTask)return sharedTask(route,action,q.page,observe);
   const {platform,workspace,address,classify}=route;
   const page=agent.context.activePage();
   if(action==='observe'){
@@ -55,7 +58,7 @@ function credentials(){const read=name=>readFileSync('/run/tls/'+name);return {k
 const server=https.createServer({...credentials(),requestCert:true,rejectUnauthorized:true,requestTimeout:15000},async(req,res)=>{
   const reply=(code,body={})=>{res.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
   if(!req.socket.authorized||req.socket.getPeerCertificate().subject.CN!=='merchant-portal')return reply(403);
-  const m=/^\/(agent\/(?:observe|home|open)|operator\/(?:take|resume|open))$/.exec(req.url);
+  const m=/^\/(agent\/(?:observe|home|open|focus)|operator\/(?:take|resume|open|focus))$/.exec(req.url);
   if(req.method!=='POST'||!m)return reply(404);
   try{
     let raw='';req.setEncoding('utf8');
