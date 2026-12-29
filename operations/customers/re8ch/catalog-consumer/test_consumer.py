@@ -94,6 +94,15 @@ class TestOwner(unittest.TestCase):
         self.assertEqual(self.client.write("subscribe", {}), "unchanged")
         self.client.call.assert_called_once()
 
+    def test_one_enrollment_with_narrower_calls(self):
+        self.client.request_grant = Mock()
+        self.client.enroll()
+        self.client.request_grant.assert_called_once_with(
+            ["calendar.read", "calendar.subscribe", "contacts.read", "contacts.write"]
+        )
+        self.client.authorize("calendars")
+        self.client.request_grant.assert_called_with(["calendar.read"])
+
     def test_disabled(self):
         with patch.object(c, "Catalog") as factory:
             self.assertEqual(c.run({"enabled": False}), {"state": "paused"})

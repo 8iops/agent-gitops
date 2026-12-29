@@ -60,7 +60,7 @@ class Catalog:
             stage = "grant" if url == ISSUER else "catalog"
             raise Pending(stage + "_" + str(e.code)) from None
 
-    def authorize(self, name):
+    def entry(self, name):
         spec = self.policy["operations"][name]
         rows = [
             r
@@ -77,6 +77,9 @@ class Catalog:
             entry["definition"]["requiredScopes"]
         ) != sorted(scopes):
             raise Pending("scope_changed")
+        return entry
+
+    def request_grant(self, scopes):
         grant = self.request(
             ISSUER, {"toolRef": self.policy["toolRef"], "scopes": scopes}
         )
@@ -88,7 +91,19 @@ class Catalog:
         ):
             raise Pending("grant_mismatch")
         self.binding = ref
-        return entry, grant
+        return grant
+
+    def enroll(self):
+        scopes = set()
+        for name in self.policy["operations"]:
+            scopes.update(self.entry(name)["definition"]["requiredScopes"])
+        # Enroll once to avoid rotating the same mailbox for each operation.
+        # Each subsequent invocation obtains its own narrower proof.
+        self.request_grant(sorted(scopes))
+
+    def authorize(self, name):
+        entry = self.entry(name)
+        return entry, self.request_grant(entry["definition"]["requiredScopes"])
 
     def call(self, name, **args):
         entry, grant = self.authorize(name)
@@ -171,13 +186,9 @@ def run(policy):
         return {"state": "paused"}
     client = Catalog(policy)
     states = {}
-    # Register desired scopes before asking the provider for the first read.
-    for name in ("write", "subscribe"):
-        try:
-            if policy.get("apply"):
-                client.authorize(name)
-        except Pending as exc:
-            states[name] = str(exc)
+    if policy.get("apply"):
+        client.enroll()
+        states["grant"] = "approved"
     for key, fn in [("contact", contact), ("subscription", calendar)]:
         try:
             states[key] = fn(client, policy)
@@ -196,7 +207,7 @@ if __name__ == "__main__":
         result = {"state": str(exc) if isinstance(exc, Pending) else type(exc).__name__}
     print(json.dumps(result))
     if any(
-        v not in ("paused", "unchanged", "existing", "verified", "preview")
+        v not in ("approved", "paused", "unchanged", "existing", "verified", "preview")
         for v in result.values()
     ):
         sys.exit(1)
