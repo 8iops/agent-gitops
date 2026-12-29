@@ -126,6 +126,23 @@ def unlock(root, key):
         raise RuntimeError('keyring locked')
 
 
+def startup_argument(root, url, shared, selkies):
+    if shared == 'a' and not selkies:
+        # Let Chrome pick its own last-used profile, including managed work
+        # profiles. Supplying a URL as well would open a duplicate tab.
+        for profile in root.iterdir():
+            if profile.name != 'Default' and not re.fullmatch(r'Profile [0-9]+', profile.name):
+                continue
+            sessions = profile / 'Sessions'
+            if profile.is_symlink() or sessions.is_symlink():
+                continue
+            for session in sessions.glob('Session_*'):
+                if (re.fullmatch(r'Session_[0-9]+', session.name) and
+                        not session.is_symlink() and session.is_file() and session.stat().st_size > 8):
+                    return '--restore-last-session'
+    return url or 'about:blank'
+
+
 def main():
     if os.getuid() != 1000 or os.getgid() != 1000:
         raise RuntimeError('expected desktop user 1000:1000')
@@ -209,7 +226,8 @@ def main():
               *([] if SELKIES else ['--password-store=gnome-libsecret']),
               '--user-data-dir=/app/api/user-data-dir', '--remote-debugging-address=127.0.0.1',
               '--remote-debugging-port=9222', '--no-first-run', '--no-default-browser-check',
-              '--disable-breakpad', '--disable-crash-reporter', '--start-maximized', '--lang=zh-CN', url or 'about:blank')
+              '--disable-breakpad', '--disable-crash-reporter', '--start-maximized', '--lang=zh-CN',
+              startup_argument(PROFILE, url, os.environ.get('MERCHANT_SHARED_PROFILE'), SELKIES))
         while True:
             for child in children:
                 if child.poll() is not None:
