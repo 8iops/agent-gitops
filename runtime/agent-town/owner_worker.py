@@ -197,15 +197,57 @@ def run(lock, deadline):
 INTEREST = '8i-interest-v1\n'
 
 
-def messages(api, issue):
+def messages(api, issue, rows=None):
     """Conversation is evidence, never a capability or an executable instruction."""
     if not issue.get('comments'):
         return []
-    rows = pages(api, api.root + '/issues/' + str(issue['number']) + '/comments')
+    if rows is None:
+        rows = pages(api, api.root + '/issues/' + str(issue['number']) + '/comments')
     return [dict(author=r['user']['login'], text=r['body'], id=r['id']) for r in rows
             if r.get('body') and (r['user'].get('type') == 'User' or identity.event_actor(r['user']))
             and not r['body'].startswith((INTEREST, '8i-solution-v1\n', '8i-review-v1\n', RESULT))
             and not edits.SENSITIVE.search(r['body'])]
+
+
+def reply_key(state, rows):
+    """Only a fresh, immutable peer reply to the current deferred claim can resume it."""
+    if (state.get('decision') != 'deferred' or not state.get('multi')
+            or state.get('state') != 'unconfirmed' or not state.get('consumed')
+            or state.get('agent') not in identity.WORKERS):
+        return None
+    for row in rows:
+        body = row.get('body') or ''
+        if (not body.startswith('8i-evidence-reply-v1\n')
+                or not identity.worker(row.get('user'), identity.peer_for(state['agent']))
+                or not row.get('created_at') or row['created_at'] != row.get('updated_at')
+                or edits.SENSITIVE.search(body)):
+            continue
+        try:
+            data = json.loads(body.split('\n', 1)[1], object_pairs_hook=edits._unique)
+        except ValueError:
+            continue
+        if (isinstance(data, dict) and type(data.get('issue')) is int and data['issue'] == state['issue']
+                and data.get('fence') == state['fence'] and isinstance(data.get('evidence'), str)
+                and data['evidence'].strip()):
+            return hashlib.sha256((state['url'] + '\n' + body).encode()).hexdigest()
+    return None
+
+
+def nominated(rows, n, task, evidence, snapshot):
+    """Suppress duplicate interest. The authoritative claim is still an atomic Git ref."""
+    for row in rows:
+        body = row.get('body') or ''
+        if (not identity.event_actor(row.get('user')) or not body.startswith(INTEREST)
+                or row.get('created_at') != row.get('updated_at')):
+            continue
+        try:
+            data = json.loads(body[len(INTEREST):])
+        except ValueError:
+            continue
+        if (isinstance(data, dict) and data.get('issue') == n and data.get('task') == task
+                and data.get('evidence') == evidence and data.get('context') == snapshot):
+            return True
+    return False
 
 
 def discover(api, agent, lock, deadline, home):
@@ -215,8 +257,9 @@ def discover(api, agent, lock, deadline, home):
     items = list(pages(api, api.root + '/issues?state=open'))
     if any('agent:working' in {x['name'] for x in i['labels']} for i in items):
         return
-    claims = {r['ref'] for r in pages(api, api.root + '/git/matching-refs/heads/8i-claims/')}
-    board, options = [], {}
+    claims = {r['ref']: r for r in pages(api, api.root + '/git/matching-refs/heads/8i-claims/')}
+    queue_revision = peer.digest({ref: row['object']['sha'] for ref, row in claims.items()})
+    board, options, replies, snapshots = [], {}, {}, {}
     for item in items:
         n = item['number']
         labels = sorted(x['name'].lower() for x in item['labels'])
@@ -224,12 +267,33 @@ def discover(api, agent, lock, deadline, home):
         if edits.SENSITIVE.search(text):
             continue
         eligible_now = ('pull_request' not in item and not item['locked'] and not item['assignees']
-                        and not {'agent:blocked', 'do not automate'}.intersection(labels)
-                        and f'refs/heads/8i-claims/issue-{n}' not in claims)
+                        and not {'agent:blocked', 'do not automate'}.intersection(labels))
+        rows = list(pages(api, api.root + f'/issues/{n}/comments')) if item.get('comments') else []
+        task = hashlib.sha256(text.encode()).hexdigest()
+        claim = claims.get(f'refs/heads/8i-claims/issue-{n}')
+        if eligible_now and claim:
+            oid = claim['object']['sha']
+            commit = api('GET', api.root + '/git/commits/' + oid, None)
+            prefix, raw = commit['message'].split('\n', 1)
+            _require(prefix == '8i owner queue v1' and commit['sha'] == oid)
+            state = json.loads(raw, object_pairs_hook=edits._unique)
+            eligible_now = False
+            if (state.get('decision') == 'deferred' and state['issue'] == n
+                    and state['url'] == item['html_url'] and state['task_sha256'] == task):
+                from coord_evidence import respond
+                respond(api, agent, lock, deadline, home, item, rows, state)
+                evidence = reply_key(state, rows)
+                if evidence and state['agent'] == agent:
+                    replies[n] = evidence
+                    eligible_now = True
+        notes = messages(api, item, rows)
+        snapshots[n] = peer.digest([api.root, n, task, notes, queue_revision])
+        if eligible_now and nominated(rows, n, task, replies.get(n), snapshots[n]):
+            eligible_now = False
         board.append(dict(number=n, text=text, author=item['user']['login'], labels=labels,
-                          pr='pull_request' in item, available=eligible_now, messages=messages(api, item)))
+                          pr='pull_request' in item, available=eligible_now, messages=notes))
         if eligible_now:
-            options[n] = hashlib.sha256(text.encode()).hexdigest()
+            options[n] = task
     if not options:
         return
     data = dict(agent=agent, repository=api.root, board=sorted(board, key=lambda i:i['number']))
@@ -255,7 +319,13 @@ def discover(api, agent, lock, deadline, home):
         if not n:
             return
         deadline()
-        body = INTEREST + json.dumps(dict(issue=n, task=options[n], snapshot=key, tokens=result['tokens']))
+        latest = pages(api, api.root + f'/issues/{n}/comments')
+        if nominated(latest, n, options[n], replies.get(n), snapshots[n]):
+            return
+        choice = dict(issue=n, task=options[n], snapshot=key, context=snapshots[n], tokens=result['tokens'])
+        if n in replies:
+            choice['evidence'] = replies[n]
+        body = INTEREST + json.dumps(choice)
         reply = api('POST', api.root + f'/issues/{n}/comments', dict(body=body))
         _require(identity.worker(reply['user'], agent) and reply['body'] == body)
     finally:
