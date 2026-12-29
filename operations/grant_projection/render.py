@@ -25,7 +25,7 @@ def render(targets):
             {
                 "apiGroups": [""],
                 "resources": ["secrets"],
-                "verbs": ["get", "patch"],
+                "verbs": ["get", "patch", "create"],
                 "resourceNames": ["stalwart-agent-bindings"],
             }
         ]

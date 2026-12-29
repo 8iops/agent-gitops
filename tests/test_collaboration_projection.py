@@ -219,7 +219,12 @@ def test_minimal_objects_and_exact_bindings():
         t["instance"],
         p.BINDINGS,
     }
-    assert all("create" not in rule["verbs"] for o in roles for rule in o["rules"])
+    assert [
+        rule["resourceNames"]
+        for o in roles
+        for rule in o["rules"]
+        if "create" in rule["verbs"]
+    ] == [[p.BINDINGS]]
     assert docs[-1]["spec"]["concurrencyPolicy"] == "Forbid"
     with pytest.raises(AssertionError):
         list(render([t, t]))
@@ -291,3 +296,18 @@ def test_rotation_limit_is_not_an_approval():
     row["renew_until"] += 1
     with pytest.raises(PermissionError):
         p.verified([row], identity, now)
+
+
+def test_shared_calendar_projection_is_an_exact_allowlist():
+    share = {"accountId": "group", "calendarId": "projects"}
+    t = {"sharedCalendars": [share]}
+    assert p.authorized_calendars(t, ["calendar.read"], "own") == t
+    assert not p.authorized_calendars(t, ["contacts.read"], "own")
+    for bad in (
+        [share, share],
+        [{**share, "accountId": "own"}],
+        [{**share, "calendarId": "*"}],
+        [{**share, "readEvents": True}],
+    ):
+        with pytest.raises(PermissionError):
+            p.authorized_calendars({"sharedCalendars": bad}, ["calendar.read"], "own")

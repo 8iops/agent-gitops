@@ -171,6 +171,28 @@ def verified(rows, identity, now):
     )
 
 
+def authorized_calendars(target, scopes, account):
+    # A projection grants no ACL in the mail server. The provider independently
+    # reads precisely these IDs as the same workload before listing or writing.
+    calendars = target.get("sharedCalendars", [])
+    if "calendar.read" not in scopes or not calendars:
+        return {}
+    require(isinstance(calendars, list))
+    approved_ids = set()
+    for item in calendars:
+        require(isinstance(item, dict) and set(item) == {"accountId", "calendarId"})
+        require(
+            all(
+                isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", x)
+                for x in item.values()
+            )
+        )
+        require(item["accountId"] != account)
+        approved_ids.add((item["accountId"], item["calendarId"]))
+    require(len(approved_ids) == len(calendars))
+    return {"sharedCalendars": calendars}
+
+
 def one(kube, provider, target, now):
     name = target["instance"]
     obj = kube.get("tenantserviceinstances", name, target["namespace"])
@@ -271,6 +293,7 @@ def one(kube, provider, target, now):
             "accountId": data["accountID"],
             "scopes": grant["scopes"],
             "expiresAt": utc(until),
+            **authorized_calendars(target, grant["scopes"], data["accountID"]),
         },
     }
 

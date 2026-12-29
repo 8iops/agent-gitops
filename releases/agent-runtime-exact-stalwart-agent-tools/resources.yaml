@@ -34,7 +34,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: provider
-        image: ghcr.io/8iops/stalwart-agent-tools@sha256:8e14596628c0b8c076fad7618e70a762ea233069c0d0ac65d3d52e73eeedfb8e
+        image: ghcr.io/8iops/stalwart-agent-tools@sha256:34089d3938099f4dac97b74767977f2336b76deceb5cd8358de92924a21e1d89
         ports:
         - name: http
           containerPort: 8080
@@ -71,7 +71,7 @@ spec:
           mountPath: /var/run/secrets/tokens
           readOnly: true
       - name: binding-broker
-        image: ghcr.io/8iops/stalwart-agent-tools@sha256:8e14596628c0b8c076fad7618e70a762ea233069c0d0ac65d3d52e73eeedfb8e
+        image: ghcr.io/8iops/stalwart-agent-tools@sha256:34089d3938099f4dac97b74767977f2336b76deceb5cd8358de92924a21e1d89
         command:
         - /stalwart-binding-broker
         resources:
