@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -24,6 +25,7 @@ var failed = errors.New("workspace unavailable")
 var invalid = errors.New("unsupported workspace or action")
 
 type workspace struct {
+	ownerDial                             func(context.Context) (net.Conn, error)
 	platform, account, host, consoleToken string
 	client                                *http.Client
 	mu, manual                            sync.Mutex
@@ -36,9 +38,9 @@ func (w *workspace) allowed(page string) bool {
 	return page == "home" || w.platform == "wed2c" && (page == "store" || page == "orders" || page == "share")
 }
 func (w *workspace) request(ctx context.Context, path string, args map[string]any) (map[string]any, error) {
-	if w.consoleToken != "" {
+	if w.consoleToken != "" || w.ownerDial != nil {
 		if (path == "/operator/take" || path == "/operator/resume") && len(args) == 0 {
-			return map[string]any{"workspace": pilotLabel}, nil
+			return map[string]any{"workspace": w.platform + ":" + w.account}, nil
 		}
 		return nil, invalid
 	}
@@ -179,7 +181,7 @@ func operatorArgs(action string, raw map[string]any, w *workspace) (map[string]a
 			return raw, nil
 		}
 	case "open":
-		if w.consoleToken != "" {
+		if w.consoleToken != "" || w.ownerDial != nil {
 			return nil, invalid
 		}
 		if len(raw) == 0 {

@@ -25,6 +25,9 @@ const (
 )
 
 func (p *portal) operatorTarget(label string) *workspace {
+	if label == codexOwnerLabel {
+		return p.codexOwner
+	}
 	if label == pilotLabel {
 		return p.pilot
 	}

@@ -53,6 +53,10 @@ func (p *portal) desktop(w http.ResponseWriter, r *http.Request) {
 	target.stream = cancel
 	target.mu.Unlock()
 	defer func() { target.mu.Lock(); target.stream = nil; target.mu.Unlock() }()
+	if target.ownerDial != nil {
+		p.ownerDesktop(ctx, cancel, w, r, target, id, s)
+		return
+	}
 	endpoint := target.host + desktopPath
 	options := &websocket.DialOptions{HTTPClient: target.client, Subprotocols: []string{"binary"}}
 	if target.consoleToken != "" {
@@ -103,6 +107,9 @@ func (p *portal) desktop(w http.ResponseWriter, r *http.Request) {
 	}
 	go relay(client, upstream)
 	go relay(upstream, client)
+	p.watchDesktop(ctx, client, id, s)
+}
+func (p *portal) watchDesktop(ctx context.Context, client *websocket.Conn, id string, s session) {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
