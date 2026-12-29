@@ -78,6 +78,9 @@ func TestPostgreSQLPublishedCatalogInvocation(t *testing.T) {
 		if token == "viewer" {
 			role = "viewer"
 		}
+		if token == "other" {
+			return Principal{"other", org, role}, nil
+		}
 		return Principal{"actor", org, role}, nil
 	})
 	server := httptest.NewServer(r.Handler(auth))
@@ -164,16 +167,62 @@ func TestPostgreSQLPublishedCatalogInvocation(t *testing.T) {
 		t.Fatal("default operator binding exposed to viewer")
 	}
 	original := r.upstreams["binding://customer/upstream"]
-	readOnly := original
-	readOnly.MinimumRole = "viewer"
-	if e = r.ConfigureUpstreams(map[string]UpstreamBinding{"binding://customer/upstream": readOnly}); e != nil {
-		t.Fatal(e)
+	// The server and active catalog revision stay up while the operator
+	// replaces its projected mapping, removes a principal and restores it.
+	path := filepath.Join(folder, "bindings.json")
+	replace := func(raw []byte) {
+		t.Helper()
+		if err := os.WriteFile(path+".next", raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".next", path); err != nil {
+			t.Fatal(err)
+		}
 	}
-	viewerAllowed := invoke("viewer", fixture["REVISION"])
-	viewerAllowed.Body.Close()
-	if viewerAllowed.StatusCode != 200 {
-		t.Fatal("explicit customer viewer binding unavailable")
+	project := func(b UpstreamBinding) {
+		t.Helper()
+		data, err := json.Marshal(map[string]UpstreamBinding{"binding://customer/upstream": b})
+		if err != nil {
+			t.Fatal(err)
+		}
+		replace(data)
 	}
+	expect := func(who string, status int) {
+		t.Helper()
+		res := invoke(who, fixture["REVISION"])
+		res.Body.Close()
+		if res.StatusCode != status {
+			t.Fatalf("%s: got %d, want %d", who, res.StatusCode, status)
+		}
+	}
+	project(original)
+	if err := r.ConfigureUpstreamFile(path); err != nil {
+		t.Fatal(err)
+	}
+	expect("viewer", 403)
+	scoped := original
+	scoped.MinimumRole = "viewer"
+	scoped.TokenFile = ""
+	scoped.PrincipalTokens = map[string]map[string]string{"org_one": {"actor": token}}
+	project(scoped)
+	expect("viewer", 200)
+	expect("other", 403)
+	scoped.PrincipalTokens = map[string]map[string]string{"org_other": {"actor": token}}
+	project(scoped)
+	expect("viewer", 403)
+	scoped.TokenFile = token
+	project(scoped)
+	expect("owner", 503)
+	replace([]byte("{"))
+	expect("owner", 503)
+	replace([]byte("{}"))
+	expect("owner", 403)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	expect("owner", 503)
+	project(original)
+	expect("owner", 200)
 	if e = r.ConfigureUpstreams(map[string]UpstreamBinding{"binding://customer/upstream": original}); e != nil {
 		t.Fatal(e)
 	}
@@ -247,7 +296,7 @@ func TestPostgreSQLPublishedCatalogInvocation(t *testing.T) {
 	callLifecycle("/v1/catalog/revoke", change)
 	response = invoke("owner", fixture["REVISION"])
 	response.Body.Close()
-	if response.StatusCode != 404 || calls.Load() != 3 {
+	if response.StatusCode != 404 || calls.Load() != 4 {
 		t.Fatalf("revoked or cross-org invocation reached upstream: %d/%d", response.StatusCode, calls.Load())
 	}
 }

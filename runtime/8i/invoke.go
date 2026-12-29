@@ -1,6 +1,7 @@
 package eighti
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -20,16 +21,62 @@ import (
 // UpstreamBinding is customer-owned custody configuration. References and HTTPS
 // endpoints are non-secret; token file bytes are read fresh for every invocation.
 type UpstreamBinding struct {
-	Endpoint          string   `json:"endpoint"`
-	OwnerOrganization string   `json:"ownerOrganization"`
-	AllowedTools      []string `json:"allowedTools"`
-	MinimumRole       string   `json:"minimumRole,omitempty"`
-	TokenFile         string   `json:"tokenFile"`
-	CAFile            string   `json:"caFile,omitempty"`
+	Endpoint          string                       `json:"endpoint"`
+	OwnerOrganization string                       `json:"ownerOrganization"`
+	AllowedTools      []string                     `json:"allowedTools"`
+	MinimumRole       string                       `json:"minimumRole,omitempty"`
+	TokenFile         string                       `json:"tokenFile,omitempty"`
+	PrincipalTokens   map[string]map[string]string `json:"principalTokens,omitempty"`
+	CAFile            string                       `json:"caFile,omitempty"`
 }
 
 func (r *Runtime) ConfigureUpstreams(bindings map[string]UpstreamBinding) error {
+	if err := validateUpstreams(bindings); err != nil {
+		return err
+	}
+	r.upstreams, r.upstreamFile = bindings, ""
+	return nil
+}
+
+// ConfigureUpstreamFile validates the initial projection. The path, not its
+// contents, is retained. Operators replace it atomically (e.g. Secret volumes).
+func (r *Runtime) ConfigureUpstreamFile(path string) error {
+	if _, err := loadUpstreams(path); err != nil {
+		return err
+	}
+	r.upstreams, r.upstreamFile = nil, path
+	return nil
+}
+
+func loadUpstreams(path string) (map[string]UpstreamBinding, error) {
+	raw, e := os.ReadFile(path)
+	if e != nil {
+		return nil, e
+	}
+	var bindings map[string]UpstreamBinding
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&bindings) != nil || d.Decode(new(any)) != io.EOF || bindings == nil {
+		return nil, errors.New("invalid upstream configuration")
+	}
+	return bindings, validateUpstreams(bindings)
+}
+
+func validateUpstreams(bindings map[string]UpstreamBinding) error {
 	for ref, b := range bindings {
+		if (b.TokenFile != "") == (b.PrincipalTokens != nil) {
+			return errors.New("expected one upstream credential source")
+		}
+		for tenant, subjects := range b.PrincipalTokens {
+			if !tenantName.MatchString(tenant) {
+				return errors.New("invalid upstream tenant")
+			}
+			for sub, path := range subjects {
+				if strings.TrimSpace(sub) == "" || path == "" {
+					return errors.New("invalid upstream principal")
+				}
+			}
+		}
 		if b.MinimumRole != "" && !validBindingRole(b.MinimumRole) {
 			return errors.New("invalid upstream minimum role")
 		}
@@ -44,11 +91,11 @@ func (r *Runtime) ConfigureUpstreams(bindings map[string]UpstreamBinding) error 
 			}
 			seen[name] = true
 		}
-		if !tenantName.MatchString(b.OwnerOrganization) || ref == "" || e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || b.TokenFile == "" {
+		if !tenantName.MatchString(b.OwnerOrganization) || ref == "" || e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" {
 			return errors.New("invalid exact upstream binding")
 		}
 	}
-	r.upstreams = bindings
+
 	return nil
 }
 
@@ -105,7 +152,14 @@ func (r *Runtime) invokeCatalog(ctx context.Context, req *http.Request, p Princi
 	if definition.Class == "integration.mcp.meta" {
 		return nil, fail(403, "upstream_binding_denied")
 	}
-	binding, ok := r.upstreams[definition.Binding]
+	bindings := r.upstreams
+	if r.upstreamFile != "" {
+		bindings, e = loadUpstreams(r.upstreamFile)
+		if e != nil {
+			return nil, fail(503, "upstream_binding_unavailable")
+		}
+	}
+	binding, ok := bindings[definition.Binding]
 	if !ok || binding.OwnerOrganization != owner || binding.Endpoint != definition.Endpoint || !strings.HasPrefix(definition.Class, "integration.mcp.") || definition.Protocol != "streamable-http" || definition.AuthMode != "binding-reference" {
 		return nil, fail(403, "upstream_binding_denied")
 	}
@@ -126,7 +180,14 @@ func (r *Runtime) invokeCatalog(ctx context.Context, req *http.Request, p Princi
 	if !allowed {
 		return nil, fail(403, "upstream_tool_denied")
 	}
-	token, e := privateUpstreamToken(binding.TokenFile)
+	path := binding.TokenFile
+	if binding.PrincipalTokens != nil {
+		path = binding.PrincipalTokens[p.Organization][p.Subject]
+		if path == "" {
+			return nil, fail(403, "upstream_binding_denied")
+		}
+	}
+	token, e := privateUpstreamToken(path)
 	if e != nil {
 		return nil, fail(503, "upstream_identity_unavailable")
 	}

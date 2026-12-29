@@ -57,12 +57,7 @@ func main() {
 	}
 	defer r.Close()
 	if path := os.Getenv("EIGHTI_UPSTREAM_BINDINGS_FILE"); path != "" {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			log.Fatal("upstream binding file unavailable")
-		}
-		var bindings map[string]eighti.UpstreamBinding
-		if json.Unmarshal(raw, &bindings) != nil || r.ConfigureUpstreams(bindings) != nil {
+		if r.ConfigureUpstreamFile(path) != nil {
 			log.Fatal("invalid upstream binding configuration")
 		}
 	}
