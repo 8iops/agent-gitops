@@ -1,0 +1,17 @@
+{
+  "actor": "centurion-zenith",
+  "enabled": true,
+  "apply": true,
+  "server": "stalwart-agent-tools",
+  "owner": "8iops",
+  "toolRef": "tool://8iops/stalwart-agent-tools",
+  "calendar": "GitHub · 项目与里程碑",
+  "email": "business@re8ch.com",
+  "name": "RE8CH Business",
+  "operations": {
+    "contacts": {"name":"stalwart_contacts_query","scopes":["contacts.read"]},
+    "write": {"name":"stalwart_contacts_write","scopes":["contacts.read","contacts.write"]},
+    "calendars": {"name":"stalwart_calendar_query","scopes":["calendar.read"]},
+    "subscribe": {"name":"stalwart_calendar_subscribe","scopes":["calendar.read","calendar.subscribe"]}
+  }
+}
