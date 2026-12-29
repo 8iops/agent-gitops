@@ -1,10 +1,4 @@
-"""Opt-in bounded renewal for the R640 edit loop only.
-
-An approved SSA manifest grants a fixed additional window. This clock never
-moves the manifest ceiling or extends the socket, customer or provider grants.
-Codex alone owns authentication and token refresh. No inference is requested.
-"""
-import datetime as dt
+"""Renew the native owner session daily after a read-only subscription check."""
 import json
 import math
 import os
@@ -24,12 +18,6 @@ MARGIN = 300  # An edit turn has a 180s upper bound.
 def require(ok):
     if not ok:
         raise ValueError("owner renewal unavailable")
-
-
-def timestamp(raw):
-    value = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
-    require(value.tzinfo is not None)
-    return value.timestamp()
 
 
 def account_available(channel):
@@ -76,20 +64,16 @@ class Lease:
         self.bridge = bridge
         self.home = Path("/owner")
         self.ref = os.environ["AGENT_TOWN_AGENT_REF"]
-        self.cutoff = timestamp(os.environ["AGENT_TOWN_COLLEAGUE_EXPIRES_AT"])
-        self.ceiling = timestamp(os.environ["CENTURION_OWNER_RENEW_UNTIL"])
         require(self.ref in worker_identity.REFS
                 and os.getenv("CENTURION_NATIVE") == "1"
                 and os.getenv("CENTURION_OWNER_EDITS") == "1"
                 and os.getenv("CODEX_HOME") == "/owner"
                 and os.getenv("CENTURION_MODEL_SOURCE") == "chatgpt-account"
-                and 0 < self.ceiling - self.cutoff <= 60 * DAY
-                and time.time() < self.ceiling)
-        self.valid_until = self.cutoff
+                and os.getenv("CENTURION_OWNER_RENEWAL") == "daily")
+        self.valid_until = 0
         self.retry_at = 0
 
     def check(self):
-        require(time.time() + MARGIN < self.ceiling)
         self.bridge.chatgpt_account_ready()
         for flag in ("owner-revoked", "provider-stop.json"):
             require(not os.path.lexists(self.home / flag))
@@ -99,12 +83,16 @@ class Lease:
             until = json.loads(pause.read_text())["until"]
             require(type(until) in (int, float) and math.isfinite(until) and 0 <= until <= time.time())
 
+    def deadline(self):
+        # Socket events already hold the turn lock. Only the polling loop renews.
+        self.check()
+        require(time.time() + MARGIN < self.valid_until)
+        return self.valid_until
+
     def __call__(self):
         self.check()
         now = time.time()
         if now + MARGIN < self.valid_until:
-            if now < self.cutoff:
-                self.bridge.inference_window(self.home)
             return
         # The outer poll runs before the edit lock. Never probe concurrently
         # with a turn or refresh a nearly expired lease from inside a turn.
@@ -113,7 +101,7 @@ class Lease:
             self.retry_at = time.monotonic() + 3600
             probe()
             self.check()
-            self.valid_until = min(time.time() + DAY, self.ceiling)
+            self.valid_until = time.time() + DAY
             print("owner-lease renewed", self.ref, int(self.valid_until), flush=True)
         finally:
             self.bridge.LOCK.release()

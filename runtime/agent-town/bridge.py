@@ -81,7 +81,13 @@ def direct_service():
     return os.getenv("CENTURION_NATIVE") == "1" and os.getenv("CENTURION_MODEL_SOURCE") == "litellm"
 
 
+# Set only by the dedicated native owner socket process.
+owner_deadline = None
+
+
 def inference_deadline():
+    if owner_deadline is not None:
+        return owner_deadline()
     if direct_service():
         return float("inf")
     raw = os.getenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT', '')

@@ -115,9 +115,10 @@ def serve_owner():
             or os.getenv("AGENT_TOWN_RE8CH_MCP_URL")
             or os.getenv("AGENT_TOWN_MODEL") in (None, "centurion-auto")):
         raise ValueError("invalid owner worker configuration")
-    if "CENTURION_OWNER_RENEW_UNTIL" in os.environ:
+    if os.getenv("CENTURION_OWNER_EDITS") == "1":
         import owner_lease
         edit_window = owner_lease.Lease(bridge)
+        bridge.owner_deadline = edit_window.deadline
     else:
         bridge.inference_deadline()
         edit_window = lambda: bridge.inference_window(Path("/owner"))
