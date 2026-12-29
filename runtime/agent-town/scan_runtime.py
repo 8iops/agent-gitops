@@ -334,7 +334,7 @@ def tick(root, now):
             and "coordination" not in entry and (root / "current.json").exists()):
         entry = {}
     if entry and entry["day"] >= day.isoformat():
-        if entry["day"] != day.isoformat() or entry["done"] or entry["attempt"] >= 2:
+        if entry["day"] != day.isoformat() or entry["done"]:
             return tomorrow
         retry_at = datetime.fromisoformat(entry["retry_at"])
         if now < retry_at:
@@ -342,18 +342,21 @@ def tick(root, now):
     else:
         entry = dict(day=day.isoformat(), attempt=0, done=False, coordination=1)
     entry["attempt"] += 1
-    entry["retry_at"] = (now + timedelta(seconds=RETRY)).isoformat()
+    entry["retry_at"] = (now + timedelta(seconds=RETRY * entry["attempt"])).isoformat()
     save(path, entry)
     try:
-        result = run(root, 212)
+        # Coverage follows the authenticated, paginated inventory. A missing
+        # previously known repo stays on visibility hold in reconcile().
+        result = run(root, 1)
     except Exception:
         result = dict(complete=False, error="scan_unavailable")
     finished = datetime.now(timezone.utc)
-    retry_at = finished + timedelta(seconds=RETRY)
+    # Back off on outages without abandoning the rest of the day.
+    retry_at = finished + timedelta(seconds=RETRY * entry["attempt"])
     entry.update(done=result["complete"], retry_at=retry_at.isoformat())
     save(path, entry)
     print(json.dumps(dict(event="8i_daily_census", attempt=entry["attempt"], **result)), flush=True)
-    if entry["done"] or entry["attempt"] >= 2:
+    if entry["done"]:
         return tomorrow
     return min(tomorrow, retry_at)
 

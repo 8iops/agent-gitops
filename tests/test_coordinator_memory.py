@@ -49,4 +49,4 @@ def test_roles_and_focus():
         state["repos"]["private"]["records"][f"pullRequests/{n+1}"] = dict(tags=["open_pr"],digest="a")
     m.update({},state)
     focus = state["coordination"]["focus"]["product/12"]
-    assert len(focus) == 3 and focus[0] == "12/issues/7"
+    assert set(focus) == {"12/issues/7"} | {f"12/pullRequests/{n+1}" for n in range(10)}

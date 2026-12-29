@@ -98,5 +98,5 @@ def update(previous, state):
         threads[key] = dict(threads[key], state=reason)
         counts[reason] += 1
     state["coordination"] = dict(schema=1, profiles=profiles, lines=LINES, threads=threads, dependency_inbox=inbox,
-        focus={owner:[t[2] for t in sorted(rows)[:3]] for owner,rows in queues.items()})
+        focus={owner:[t[2] for t in sorted(rows)] for owner,rows in queues.items()})
     return dict(counts)

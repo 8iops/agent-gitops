@@ -103,3 +103,19 @@ def test_only_live_claim_blocks_repository_not_a_leftover_label(repo):
     repo.poll()
     assert repo.turn.call_count == 1
     assert [x['number'] for x in repo.turn.call_args.args[2]['board']] == [2]
+
+
+def test_reports_only_decisions_and_wait_transitions(repo, capsys):
+    repo.poll()
+    repo.poll()
+    repo.poll()
+    lines = capsys.readouterr().out.splitlines()
+    events = [json.loads(s) for s in lines if s.startswith('{')]
+    assert [e['outcome'] for e in events] == ['no_op', 'unchanged']
+    assert events[0]['tokens'] == 4 and events[0]['input_bytes'] > 0
+    assert 'tokens' not in events[1] and events[1]['reused'] == 2
+    assert 'description' not in str(events)
+    repo.items = []
+    repo.poll()
+    repo.poll()
+    assert capsys.readouterr().out.count('no_candidates') == 1

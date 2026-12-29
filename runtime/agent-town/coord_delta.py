@@ -92,3 +92,18 @@ class Decision:
 
     def remember(self, issue):
         save(self.path, dict(candidates=self.current, prs=self.prs, wait=issue == 0))
+
+
+def observation(api, decision, outcome, *, issue=None, tokens=None):
+    """Emit only changes of state. No prompts, private comments or per-poll disk writes."""
+    event = dict(event="owner-discovery", scope=api.scope, outcome=outcome)
+    if decision is not None:
+        board = decision.data['board']
+        event.update(snapshot=decision.key, candidates=len(board),
+                     reused=sum(i.get('unchanged', False) for i in board))
+        if tokens is not None:
+            event.update(tokens=tokens, issue=issue,
+                         input_bytes=len(json.dumps(decision.data, ensure_ascii=False).encode()))
+    if getattr(api, '_last_observation', None) != event:
+        print(json.dumps(event, separators=(',', ':')), flush=True)
+        api._last_observation = event
