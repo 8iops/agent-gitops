@@ -34,6 +34,7 @@ def test_only_loopback_broker_can_read_projected_bindings():
     source = root / "releases/agent-runtime-exact-stalwart-agent-tools/resources.yaml"
     _, deployment, _, _ = yaml.safe_load_all(source.read_bytes())
     pod = deployment["spec"]["template"]["spec"]
+    assert pod["securityContext"]["fsGroup"] == pod["securityContext"]["runAsGroup"] == 65532
     provider, broker = pod["containers"]
     assert provider["image"] == broker["image"]
     assert provider["env"] == [{"name": "BINDING_BROKER_URL", "value": "http://127.0.0.1:18748/v1/collaboration/resolve"}]

@@ -20,7 +20,7 @@ spec:
     metadata:
       labels: *id001
       annotations:
-        products.8iops.com/source-revision: ca39245196780d8cbcfdb497d75d56eee8c3d609
+        products.8iops.com/source-revision: 0b51eb67c653192b160b4ce8e1cb4a90456f9e54
     spec:
       nodeSelector:
         kubernetes.io/arch: amd64
@@ -30,6 +30,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
