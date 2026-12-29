@@ -140,3 +140,31 @@ def test_mobile_operations_scope():
         assert p.allowed(scope, path)
     for path in ('test/../agent/operations.js', '.github/workflows/test.yml', 'secrets/key.js'):
         assert not p.allowed(scope, path)
+
+
+def test_large_tree_keeps_referenced_source_and_reviewed_changes(monkeypatch):
+    scope = 're8ch/id-1427102412'
+    files = {'aa/large.py': {'size': 10000}, 'src/target.ts': {'size': 4},
+             'src/target.test.ts': {'size': 4}, 'secrets/key.js': {'size': 4}}
+    monkeypatch.setattr(p.model, 'SOURCE_BYTES', 70)
+    def read(path):
+        assert path.startswith('src/')
+        return 'text'
+    for solution in (None, {'changes': [{'path': 'src/target.ts'}]}):
+        got = p.select_sources(scope, files, 'src/target.ts', solution, read)
+        assert set(got) == {'src/target.ts', 'src/target.test.ts'}
+
+
+def test_verified_blob_on_pinned_tree():
+    import base64, hashlib
+    raw = b'content'
+    oid = hashlib.sha1(b'blob 7\0' + raw).hexdigest()
+    def api(method, route, data):
+        assert method == 'GET' and route == api.root + '/git/blobs/' + oid
+        return dict(sha=oid, encoding='base64', content=base64.b64encode(raw).decode())
+    api.root = '/repos/sample/app'
+    entry = dict(type='blob', mode='100644', size=7, sha=oid)
+    assert p.read_blob(api, entry) == 'content'
+    raw = b'changed'
+    with pytest.raises(ValueError):
+        p.read_blob(api, entry)

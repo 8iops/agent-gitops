@@ -24,7 +24,9 @@ def prepare(result, agent, revision):
     peer.validate_review(order, solution, verdict)
     peer.distinct(order, solution)
     paths = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
-    paths = peer.context(q.SCOPE, paths, order['task'])
+    tracked = set(paths)
+    paths = {change['path'] for change in solution['changes']}
+    q.require(paths and paths <= tracked and all(peer.allowed(q.SCOPE, p) for p in paths))
     q.require(all(Path(p).is_file() and not Path(p).is_symlink() for p in paths))
     sources = {p: Path(p).read_bytes().decode() for p in paths}
     changed = peer.checked(sources, solution)
