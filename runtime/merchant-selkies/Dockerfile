@@ -1,7 +1,7 @@
-FROM lscr.io/linuxserver/webtop@sha256:2c48e7e6ce095cb026f42bd14b13c96cff66c7f86d68527ebfbcd61d9b682e4e
-RUN sed -i "s,http://,https://,g" /etc/apt/sources.list.d/ubuntu.sources && \
+FROM lscr.io/linuxserver/webtop@sha256:b5774fd83d27c2929dfe029c616e3f922eea641fb9e95956827983416d7d348e
+RUN sed -i "/^deb-src /d; /trixie-backports/d; s,http://,https://,g" /etc/apt/sources.list && \
     export DEBIAN_FRONTEND=noninteractive && \
-    apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- update && \
+    apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list -o Dir::Etc::SourceParts=- update && \
     apt-get install -y --no-install-recommends x11vnc wmctrl tini \
         fcitx5 fcitx5-chinese-addons fcitx5-frontend-gtk3 fcitx5-module-xorg fonts-noto-cjk && \
     rm -rf /var/lib/apt/lists/*
