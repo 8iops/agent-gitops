@@ -50,3 +50,41 @@ def test_requires_unlocked_login_collection(collection, locked, expected):
     with patch("subprocess.check_output", side_effect=[f"(objectpath '{collection}',)", locked]) as call:
         assert unlocked() is expected
         assert all("GetSecrets" not in str(c) for c in call.call_args_list)
+
+
+def test_merchant_relay_is_explicit_and_fixed():
+    identity = "a.1@shop.example"
+    offline = build(identity)
+    enabled = build(identity, merchant_relay=True)
+    base = {f["path"]: f for f in offline["write_files"]}
+    files = {f["path"]: f for f in enabled["write_files"]}
+    overlay = files.pop("/etc/opt/chrome/policies/managed/merchant-relay.json")
+    assert files == base
+    assert overlay["owner"] == "root:root" and overlay["permissions"] == "0644"
+    assert identity not in overlay["content"]
+    policy = json.loads(overlay["content"])
+    assert policy["ProxySettings"] == {
+        "ProxyMode": "fixed_servers",
+        "ProxyServer": "http://merchant-relay.re8ch-merchant.svc.cluster.local:18086",
+    }
+    assert policy["BrowserSignin"] == 1 and policy["QuicAllowed"] is False
+    assert policy["PasswordManagerEnabled"] is True
+    assert policy["PasswordManagerPasskeysEnabled"] is True
+    assert not set(policy).intersection(json.loads(base["/etc/opt/chrome/policies/managed/merchant.json"]["content"]))
+
+
+def test_reject_caller_proxy():
+    import sys
+    process = subprocess.run([sys.executable, str(CHROME / "guest.py"), "--merchant-relay=http://example.org"],
+                             input="a.1@shop.example", text=True, capture_output=True)
+    assert process.returncode != 0 and process.stdout == ""
+
+
+def test_relay_seed_cli():
+    import sys
+    identity = "a.1@shop.example"
+    result = subprocess.run([sys.executable, str(CHROME / "guest.py"), "--merchant-relay"],
+                            input=identity, text=True, capture_output=True, check=True)
+    header, config = result.stdout.split("\n", 1)
+    assert header == "#cloud-config"
+    assert json.loads(config) == build(identity, merchant_relay=True)

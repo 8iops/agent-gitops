@@ -35,3 +35,25 @@ ready. An installed package or available WebAuthn API proves neither.
 [Google Linux package key](https://www.google.com/linuxrepositories/)
 [Chrome Linux policies](https://support.google.com/chrome/a/answer/9027408)
 [Passkeys in Chrome](https://developers.google.com/identity/passkeys/supported-environments)
+
+## Managed relay
+
+For a reviewed online guest use `bake.sh --merchant-relay`. The default
+image stays offline. For an existing private disk the identical optional
+overlay is [merchant-relay.json](merchant-relay.json), installed offline as
+`/etc/opt/chrome/policies/managed/merchant-relay.json` by the authorized disk
+owner with mode 0644 and root ownership. Keep the base identity policy.
+Never mount a running disk on the builder.
+
+The fixed HTTP proxy transports HTTPS CONNECT to the dedicated relay
+listener. Provide cluster DNS for the Service name and restrict guest egress
+to DNS and that listener before enabling the NIC. Browser policy alone
+cannot restrict traffic from other desktop applications. Verify allowed
+HTTPS pages load and an unapproved host fails, then prove an unavailable
+relay cannot fall back to direct egress.
+
+Check all managed policies in Chrome after restart. The password manager
+and passkey policies permit saving. The owner still needs to unlock the
+desktop keyring and complete Chrome sign-in and Google Password Manager
+PIN setup. Test a real challenge again after cold boot with recording and
+Agent input disabled. Never record the PIN, WebAuthn response or key material.

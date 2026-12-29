@@ -1,4 +1,5 @@
 """Render the NoCloud seed for a private, single-identity Linux disk."""
+import argparse
 import json
 from pathlib import Path
 import re
@@ -32,8 +33,18 @@ def files(identity):
     ]
 
 
-def build(identity):
+def relay_file():
+    return {
+        "path": "/etc/opt/chrome/policies/managed/merchant-relay.json",
+        "owner": "root:root", "permissions": "0644",
+        "content": (HERE / "merchant-relay.json").read_text(),
+    }
+
+
+def build(identity, *, merchant_relay=False):
     seed = files(identity)
+    if merchant_relay:
+        seed.append(relay_file())
     seed.append({"path": "/run/provision.sh", "owner": "root:root", "permissions": "0700",
                  "content": (HERE / "provision.sh").read_text()})
     return {"users": [], "ssh_pwauth": False, "disable_root": True, "write_files": seed,
@@ -41,6 +52,9 @@ def build(identity):
 
 
 if __name__ == "__main__":
-    config = build(sys.stdin.read().strip())
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--merchant-relay", action="store_true")
+    args = parser.parse_args()
+    config = build(sys.stdin.read().strip(), merchant_relay=args.merchant_relay)
     print("#cloud-config")
     print(json.dumps(config))
