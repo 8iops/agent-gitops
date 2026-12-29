@@ -133,3 +133,12 @@ def test_expanded_gpt_position_without_repair(tmp_path, end):
         image.write(b"bad")
     with pytest.raises(ValueError):
         disk_job.partition_metadata(path)
+
+
+def test_verify_after_fsgroup_change(disks):
+    initial = disk_job.execute("prepare", {})
+    disk_job.WORK.chmod(0o2770)
+    assert disk_job.execute("verify", {}) == initial
+    disk_job.WORK.chmod(0o2777)
+    with pytest.raises(ValueError):
+        disk_job.execute("verify", {})

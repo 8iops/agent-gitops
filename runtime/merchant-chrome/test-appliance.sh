@@ -12,6 +12,18 @@ printf 'ID=debian\nVERSION_ID="13"\nPRETTY_NAME="Debian GNU/Linux 13"\n' >"$root
 printf '/dev/sda / ext4 defaults 0 1\n' >"$root/etc/fstab"
 touch "$root"/usr/bin/{seahorse,notify-send} "$root/etc/opt/chrome/policies/managed/merchant.json"
 cp launcher "$root/usr/local/bin/merchant-chrome"
+mkdir "$root/etc/netplan"
+cat >"$root/etc/netplan/50-cloud-init.yaml" <<'YAML'
+network:
+  version: 2
+  ethernets:
+    enp0s2:
+      match:
+        macaddress: "52:54:00:12:34:56"
+      dhcp4: true
+      dhcp6: true
+      set-name: "enp0s2"
+YAML
 echo marker >"$root/home/merchant/marker"
 mkdir -m 700 "$base"/{original,work}
 # Simulate the expansion after the Debian image was built. The backup
@@ -24,6 +36,17 @@ mkfs.ext4 -q -d "$root" "$base/fs.img"
 dd if="$base/fs.img" of="$disk" seek=1 bs=1M conv=sparse,notrunc status=none
 truncate -s 16234053632 "$disk"
 chmod 0660 "$disk"
+# The fixture only contains synthetic files. Diagnostic code is passed
+# to the container here and is never installed in the released image.
+diagnose_fixture() {
+    docker run --rm --network none --read-only --user 107:107 --cap-drop ALL \
+        --security-opt no-new-privileges --tmpfs /tmp:rw,size=2g --memory 4g \
+        -e LIBGUESTFS_DEBUG=1 -e LIBGUESTFS_TRACE=1 \
+        -v "$base/original:/original:ro" -v "$base/work:/work" --entrypoint /usr/bin/python3 \
+        "$image" -B -c 'import disk_job as job
+job.WORK = job.Path("/work/diagnostic")
+print(job.execute("prepare", {}))'
+}
 sudo chown -R 107:107 "$base"/{original,work}
 run_job() {
     local source=ro staging=ro
@@ -33,7 +56,7 @@ run_job() {
         --security-opt no-new-privileges --tmpfs /tmp:rw,size=2g --memory 4g \
         -v "$base/original:/original:$source" -v "$base/work:/work:$staging" "$image" "$@"
 }
-record=$(run_job prepare) || { echo "$record"; exit 1; }
+record=$(run_job prepare) || { echo "$record"; diagnose_fixture; exit 1; }
 jq -e '.partition=="gpt-pre-expansion" and .bytes==16234053632' <<<"$record"
 test "$(run_job verify | jq -cS 'del(.phase)')" = "$(jq -cS 'del(.phase)' <<<"$record")"
 before=$(jq -er .backup <<<"$record")
@@ -42,6 +65,7 @@ test "$before" != "$after"
 run_job apply --backup "$before" --candidate "$after" --current "$before" | jq -e --arg d "$after" '.current==$d'
 sudo dd if="$disk" skip=1 count=512 bs=1M status=none | tee "$base/updated.img" >/dev/null
 test "$(sudo debugfs -R 'cat /home/merchant/marker' "$base/updated.img" 2>/dev/null)" = marker
+sudo debugfs -R 'cat /etc/netplan/50-cloud-init.yaml' "$base/updated.img" 2>/dev/null | cmp virtio-net.yaml -
 sudo debugfs -R 'cat /usr/local/bin/merchant-chrome' "$base/updated.img" 2>/dev/null | cmp launcher -
 sudo debugfs -R 'cat /etc/opt/chrome/policies/managed/merchant-relay.json' "$base/updated.img" 2>/dev/null | cmp merchant-relay.json -
 run_job restore --backup "$before" --candidate "$after" --current "$after" | jq -e --arg d "$before" '.current==$d'
