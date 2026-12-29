@@ -36,6 +36,29 @@ on GET /operator/desktop?workspace=PLATFORM:ACCOUNT. The controller must
 reject upgrades unless paused, close the desktop before resuming the agent
 and expose only binary RFB to the portal over the existing mTLS connection.
 
+## Human-only KubeVirt console
+
+Keep the pilot disabled until the operator's dedicated VM is verified on
+R640. Set `MERCHANT_KUBEVIRT_PILOT=true` to append `chrome:agent001` only
+to the authenticated operator list. Leave MERCHANT_ACCOUNTS unchanged.
+The fixed VMI is `re8ch-desktop/catalog-662f6c7993fb8e3fe5802b98`.
+The same PG Identity owner, Origin, takeover lock, revocation, and session
+deadline protect its binary RFB stream. Disconnect releases only the console.
+MCP and batch tools have no pilot target.
+
+Keep ServiceAccount automount off. Mount a read-only projected volume at
+`/run/merchant-vnc` with a rotating API-audience serviceAccountToken named
+`token` (600 seconds) and `ca.crt` from the namespace kube-root-ca.crt
+ConfigMap, both readable by UID 65532. In re8ch-desktop grant the portal
+ServiceAccount in re8ch-merchant only `get` on the resource
+`virtualmachineinstances/vnc` in `subresources.kubevirt.io`, restricted
+by resourceNames to the fixed VMI. No list, watch, console or VM update
+permission is needed. Retire that grant before replacing the named guest.
+
+Pillars must permit TLS to kubernetes.default.svc through the API service.
+The backend negotiates plain.kubevirt.io over TLS with the API. Do not expose
+guest sockets, forward user headers or record frames, keystrokes or tokens.
+
 ## Agent tools
 
 [Operator examples](https://github.com/8iops/agent-gitops/wiki/Merchant-MCP) · [Discussion](https://github.com/orgs/8iops/discussions/1707) · [Deployment guide](https://github.com/re8ch/service-backend/wiki/Merchant-Workspaces)

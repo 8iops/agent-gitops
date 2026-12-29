@@ -11,6 +11,13 @@ import (
 	eighti "github.com/8iops/agent-gitops/runtime/8i"
 )
 
+func (p *portal) operatorLabels() []string {
+	if p.pilot == nil {
+		return p.labels
+	}
+	return append(p.labels[:len(p.labels):len(p.labels)], pilotLabel)
+}
+
 func (p *portal) operator(w http.ResponseWriter, r *http.Request) {
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if media != "application/json" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != p.origin || r.Header.Get("X-Merchant-UI") != "1" || len(r.Header.Values("Authorization")) != 0 {
@@ -31,7 +38,8 @@ func (p *portal) operator(w http.ResponseWriter, r *http.Request) {
 	}
 	p.mu.Unlock()
 	if action == "logout" {
-		for _, target := range p.targets {
+		for _, label := range p.operatorLabels() {
+			target := p.operatorTarget(label)
 			target.mu.Lock()
 			if target.owner == id && target.stream != nil {
 				target.stream()
@@ -52,12 +60,12 @@ func (p *portal) operator(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "list" && len(raw) == 0 {
-		eighti.JSON(w, p.labels)
+		eighti.JSON(w, p.operatorLabels())
 		return
 	}
 	label, _ := raw["workspace"].(string)
 	delete(raw, "workspace")
-	target := p.targets[label]
+	target := p.operatorTarget(label)
 	if target == nil {
 		w.WriteHeader(403)
 		return
