@@ -55,3 +55,18 @@ and expose only binary RFB to the portal over the existing mTLS connection.
 - `timeout` and `unavailable` isolate failures. Continue with the remaining rows.
 
 The [Stagehand classifier](../../../merchant-stagehand/health.mjs) returns `health` values of `network_error`, `challenge`, `login`, `loading`, `ready` or `unknown`. Missing or unsupported values fall back to `unknown`. Route login and verification to the operator. The DOM field `ready` can be `complete` even on an error page. A health value of `ready` is a page signal and cannot verify store identity or business permissions.
+
+## Cloud consumer
+
+The [private plugin](../../../../plugins/re8ch-merchant/) connects directly to
+the HTTPS resource on the re8ch operator portal. Package the contents of that
+directory with `plugin.json` at the archive root. Each client must authorize its
+own PG Identity connection through OAuth discovery and PKCE. A client without
+private plugin import can use the same remote MCP URL from `mcp.json`.
+Keep the browser callback separate from the client authorization flow.
+
+Run the packaged `merchant-status` skill after connection. Record discovery,
+successful observation and manual takeover separately. The Go test
+`TestMerchantCloudConsumer` uses the MCP SDK over TLS with a fixture identity
+and controller. Only observation in a connected cloud session establishes
+production acceptance.
