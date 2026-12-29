@@ -3,7 +3,6 @@ from unittest.mock import Mock
 
 import pytest
 from product.github_apps import multi_delivery as delivery
-import owner_worker
 
 peer = delivery.peer
 PRIVATE = 'private-marker-do-not-log'
@@ -28,7 +27,7 @@ def fixture(monkeypatch):
         return dict(user=dict(login=login, id=uid, type='Bot'), body=data['body'])
     api = Mock(scope=SCOPE, root='/repos/' + PRIVATE, side_effect=request)
     monkeypatch.setattr(peer, 'live', Mock(return_value=(ORDER, None)))
-    monkeypatch.setattr(owner_worker, 'source_at', lambda *_: b'original\n')
+    monkeypatch.setattr(peer, 'read_blob', lambda *_: 'original\n')
     monkeypatch.setattr(peer.model, 'solve', Mock(return_value=SOLUTION))
     return api
 
