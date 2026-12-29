@@ -13,7 +13,7 @@ import (
 const desktopPath = "/operator/desktop"
 
 // The browser cookie and all incoming headers terminate here. The fixed
-// workspace endpoint sees only the portal's mTLS identity and binary RFB.
+// endpoint receives only the portal's own upstream authentication and binary RFB.
 func (p *portal) desktop(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != p.origin || len(r.Header.Values("Authorization")) != 0 || !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") || r.Header.Get("Sec-WebSocket-Protocol") != "binary" {
 		w.WriteHeader(403)
@@ -24,7 +24,7 @@ func (p *portal) desktop(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	target := p.targets[q.Get("workspace")]
+	target := p.operatorTarget(q.Get("workspace"))
 	if target == nil {
 		w.WriteHeader(403)
 		return
@@ -53,12 +53,26 @@ func (p *portal) desktop(w http.ResponseWriter, r *http.Request) {
 	target.stream = cancel
 	target.mu.Unlock()
 	defer func() { target.mu.Lock(); target.stream = nil; target.mu.Unlock() }()
-	upstream, _, err := websocket.Dial(ctx, target.host+desktopPath, &websocket.DialOptions{HTTPClient: target.client, Subprotocols: []string{"binary"}})
+	endpoint := target.host + desktopPath
+	options := &websocket.DialOptions{HTTPClient: target.client, Subprotocols: []string{"binary"}}
+	if target.consoleToken != "" {
+		endpoint = target.host
+		options, err = target.consoleOptions()
+		if err != nil {
+			w.WriteHeader(502)
+			return
+		}
+	}
+	upstream, _, err := websocket.Dial(ctx, endpoint, options)
 	if err != nil {
 		w.WriteHeader(502)
 		return
 	}
 	defer upstream.CloseNow()
+	if target.consoleToken != "" && upstream.Subprotocol() != pilotProtocol {
+		w.WriteHeader(502)
+		return
+	}
 	if ctx.Err() != nil || !p.live(id) {
 		w.WriteHeader(401)
 		return

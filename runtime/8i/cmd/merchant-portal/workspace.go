@@ -24,18 +24,24 @@ var failed = errors.New("workspace unavailable")
 var invalid = errors.New("unsupported workspace or action")
 
 type workspace struct {
-	platform, account, host         string
-	client                          *http.Client
-	mu, manual                      sync.Mutex
-	owner                           string
-	stream                          context.CancelFunc
-	paused, operatorBusy, agentBusy bool
+	platform, account, host, consoleToken string
+	client                                *http.Client
+	mu, manual                            sync.Mutex
+	owner                                 string
+	stream                                context.CancelFunc
+	paused, operatorBusy, agentBusy       bool
 }
 
 func (w *workspace) allowed(page string) bool {
 	return page == "home" || w.platform == "wed2c" && (page == "store" || page == "orders" || page == "share")
 }
 func (w *workspace) request(ctx context.Context, path string, args map[string]any) (map[string]any, error) {
+	if w.consoleToken != "" {
+		if (path == "/operator/take" || path == "/operator/resume") && len(args) == 0 {
+			return map[string]any{"workspace": pilotLabel}, nil
+		}
+		return nil, invalid
+	}
 	// Paths and payloads are reconstructed from closed operation vocabularies.
 	body, err := json.Marshal(args)
 	if err != nil {
@@ -173,6 +179,9 @@ func operatorArgs(action string, raw map[string]any, w *workspace) (map[string]a
 			return raw, nil
 		}
 	case "open":
+		if w.consoleToken != "" {
+			return nil, invalid
+		}
 		if len(raw) == 0 {
 			return raw, nil
 		}

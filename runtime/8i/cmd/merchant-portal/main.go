@@ -40,6 +40,7 @@ type portal struct {
 	auth       eighti.Authenticator
 	identity   *http.Client
 	targets    map[string]*workspace
+	pilot      *workspace
 	labels     []string
 	mu         sync.Mutex
 	sessions   map[string]session
@@ -156,6 +157,11 @@ func main() {
 	})
 	if err != nil {
 		log.Fatal(err)
+	}
+	if os.Getenv("MERCHANT_KUBEVIRT_PILOT") == "true" {
+		if err := p.enablePilot(pilotMount); err != nil {
+			log.Fatal("pilot console authority unavailable")
+		}
 	}
 	server := &http.Server{Addr: ":8787", Handler: p.handler(), ReadTimeout: 10 * time.Second, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
 	if os.Getenv("MERCHANT_INTERNAL_HTTP") == "true" {
