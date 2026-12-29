@@ -95,3 +95,23 @@ reference enclave.ua5v.com over WSS, cryptauthvault.googleapis.com and
 www.gstatic.com. [Chrome Sync](https://github.com/chromium/chromium/blob/159.0.8154.112/components/sync/base/sync_util.h)
 references clients4.google.com. These are candidates for separate network
 review and real-consumer tests. The upgrade does not grant network access.
+
+## Fix the launcher on an existing private desktop
+
+The minimal image ships dbus-send and does not need gdbus or a
+notification daemon. The launcher checks only the default collection
+and its Locked flag. It opens Seahorse first when the login keyring
+needs attention. A local whiptail dialog supplies setup guidance.
+
+Use the merchant-chrome-user-release workflow on a reviewed main commit.
+Download merchant-chrome-user.py.gz. Verify its GitHub artifact attestation
+against 8iops/agent-gitops, the exact workflow, refs/heads/main and the
+approved source digest. Independently transfer the SHA-256 of that verified
+artifact through the authenticated owner session. Compare before unpacking
+and executing with /usr/bin/python3 -I as merchant. Do not run as root.
+
+The installer accepts only the recognized old system launcher, updates the
+desktop shortcut and user menu, and installs a private executable at
+~/.local/bin/merchant-chrome. It preserves the system launcher, managed
+Chrome policy, original profile and keyrings. An unknown local entry stops
+installation. Use the system upgrade workflow for future clean disks.

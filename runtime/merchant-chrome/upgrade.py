@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 LAUNCHER = "/usr/local/bin/merchant-chrome"
 ORIGINAL = "b8487fa645ed76c4ed81511876a128fbc9050cca707b885ee6e9f06d9555f26f"
+PRIOR = "5f1da9319a0128013931120cb1e11a59d39fb553e276e4b5b9b9852f7044d04d"
 NETPLAN = "/etc/netplan/50-cloud-init.yaml"
 BUILD_NETPLAN = "83120f1029315cb58b41dbdec711599adbe4c0cd936537a9fbde6e28854021ab"
 POLICIES = "/etc/opt/chrome/policies/managed/"
@@ -27,10 +28,11 @@ def digest(path):
 def update(guest):
     network = HERE / "virtio-net.yaml"
     launcher, relay = HERE / "launcher", HERE / "merchant-relay.json"
-    for path in (POLICIES + "merchant.json", LAUNCHER, NETPLAN, "/usr/bin/seahorse", "/usr/bin/notify-send"):
+    for path in (POLICIES + "merchant.json", LAUNCHER, NETPLAN, "/usr/bin/seahorse", "/usr/bin/dbus-send",
+                 "/usr/bin/xfce4-terminal", "/usr/bin/whiptail"):
         if not guest.is_file(path) or guest.realpath(path) != path:
             raise ValueError("unexpected guest layout")
-    if guest.checksum("sha256", LAUNCHER) not in (ORIGINAL, digest(launcher)):
+    if guest.checksum("sha256", LAUNCHER) not in (ORIGINAL, PRIOR, digest(launcher)):
         raise ValueError("unreviewed launcher")
     if guest.checksum("sha256", NETPLAN) not in (BUILD_NETPLAN, digest(network)):
         raise ValueError("unexpected guest network policy")

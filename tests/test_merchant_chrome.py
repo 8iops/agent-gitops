@@ -41,23 +41,25 @@ def test_reject_arbitrary_policy(bad):
 
 
 @pytest.mark.parametrize("collection,locked,expected", [
-    ("/", "(<false>,)", False),
-    ("/org/freedesktop/secrets/collection/session", "(<false>,)", False),
-    ("/org/freedesktop/secrets/collection/login", "(<true>,)", False),
-    ("/org/freedesktop/secrets/collection/login", "(<false>,)", True),
+    ("/", "variant       boolean false", False),
+    ("/org/freedesktop/secrets/collection/session", "variant       boolean false", False),
+    ("/org/freedesktop/secrets/collection/login", "variant       boolean true", False),
+    ("/org/freedesktop/secrets/collection/login", "variant       boolean false", True),
 ])
 def test_requires_unlocked_login_collection(collection, locked, expected):
-    with patch("subprocess.check_output", side_effect=[f"(objectpath '{collection}',)", locked]) as call:
-        with patch("subprocess.run") as notify, patch("subprocess.Popen") as open_ui:
-            assert prepare_keyring() is expected
-            if expected:
-                notify.assert_not_called()
-                open_ui.assert_not_called()
-            else:
-                open_ui.assert_called_once_with(["/usr/bin/seahorse"], close_fds=True)
-                message = notify.call_args.args[0][-1]
-                assert ("Unlock" if collection.endswith("/login") else "Password Keyring") in message
-        assert all("GetSecrets" not in str(c) for c in call.call_args_list)
+    replies = [f'method return time=0\n   object path "{collection}"\n', f'method return time=0\n   {locked}\n']
+    with patch("subprocess.check_output", side_effect=replies) as call, patch("subprocess.Popen") as open_ui:
+        assert prepare_keyring() is expected
+        if expected:
+            open_ui.assert_not_called()
+        else:
+            assert open_ui.call_args_list[0].args[0] == ["/usr/bin/seahorse"]
+            dialog = open_ui.call_args_list[1].args[0]
+            assert dialog[0] == "/usr/bin/xfce4-terminal" and "/usr/bin/whiptail" in dialog
+            assert ("Unlock" if collection.endswith("/login") else "Password Keyring") in dialog[-3]
+        assert call.call_args_list[0].args[0][-1] == "string:default"
+        for c in call.call_args_list:
+            assert c.args[0][0] == "/usr/bin/dbus-send" and "GetSecrets" not in str(c)
 
 
 def test_merchant_relay_is_explicit_and_fixed():

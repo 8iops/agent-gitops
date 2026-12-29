@@ -10,7 +10,7 @@ cp /bin/true "$root/bin/sh"
 printf '13.0\n' >"$root/etc/debian_version"
 printf 'ID=debian\nVERSION_ID="13"\nPRETTY_NAME="Debian GNU/Linux 13"\n' >"$root/etc/os-release"
 printf '/dev/sda / ext4 defaults 0 1\n' >"$root/etc/fstab"
-touch "$root"/usr/bin/{seahorse,notify-send} "$root/etc/opt/chrome/policies/managed/merchant.json"
+touch "$root"/usr/bin/{seahorse,dbus-send,xfce4-terminal,whiptail} "$root/etc/opt/chrome/policies/managed/merchant.json"
 cp launcher "$root/usr/local/bin/merchant-chrome"
 mkdir "$root/etc/netplan"
 cat >"$root/etc/netplan/50-cloud-init.yaml" <<'YAML'

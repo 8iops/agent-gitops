@@ -20,7 +20,7 @@ apt=(apt-get -o Dir::Etc::sourcelist=/run/build.list -o Dir::Etc::sourceparts=-
 "${apt[@]}" update
 "${apt[@]}" -y --no-install-recommends install \
     xfce4 xfce4-terminal lightdm lightdm-gtk-greeter xserver-xorg xserver-xorg-video-qxl \
-    dbus-x11 gnome-keyring libpam-gnome-keyring libsecret-1-0 libnotify-bin seahorse \
+    dbus-x11 dbus-bin whiptail gnome-keyring libpam-gnome-keyring libsecret-1-0 libnotify-bin seahorse \
     fonts-noto-cjk fcitx5 fcitx5-chinese-addons fcitx5-frontend-gtk3 fcitx5-module-xorg \
     ./chrome.deb
 test "$(dpkg-query -W -f='${Version}' google-chrome-stable)" = 159.0.8154.112-1
