@@ -114,26 +114,16 @@ isolation cases. PostgreSQL tests explicitly skip without an opt-in DSN; a
 release gate must invoke this script, not treat a default unit pass as database
 acceptance. The tests are not production OAuth, deployment or user task proof.
 
-## Optional Stalwart capability
+## Provider discovery
 
-The single binary mounts the independently versioned native adapter module.
-Set `EIGHTI_STALWART_ORIGIN` to the explicit HTTPS customer provider origin and
-`EIGHTI_STALWART_CREDENTIAL_FILES` to a JSON map of opaque credential reference
-(`credential://stalwart/<org>/<32hex>`) to approved private projection files.
-Every access reads fresh, rejects symlinks, non-owner files, permissions broader
-than 0600 and files larger than 16 KiB. Projection shape is
-`{credentialRef,tenant,subject,origin,accountId,expiresAt,credentialType,scopes,
-accessToken?,username?,password?,managementDomains?}`. Supported modes are
-`oauth-access-token` (fresh short bearer; automatic refresh is not implemented)
-and `stalwart-app-password-v1` (username and app_ password). No Kubernetes API,
-shared tenant-mcp binary, or remote collaboration resolver is used.
+The production binary discovers authorized operations through the catalog. Mail
+credentials stay with the independent provider. Registration and revocation
+use the catalog and projected invocation bindings. The production binary does
+not serve the legacy direct mail routes or load provider credentials.
 
-POST `/v1/connections` binds an approved credentialRef and scope subset into
-8i-owned PostgreSQL metadata; GET lists safe metadata; POST
-`/v1/connections/revoke` immediately denies subsequent provider access. Subject,
-organization, origin, account, expiry and scope ceiling must match freshly on
-every request. Existing opaque metadata migration requires separate approved
-export; this runtime does not copy credential values.
+The isolated compatibility suite uses `go test -tags providerqa -race ./...`.
+Only the local acceptance launcher uses `go run -tags providerqa ./qa/real_provider`.
+Do not set this build tag for deployment.
 
 OIDC validates issuer/audience/signature/expiry first. The default organization
 resolver mode is the canonical Identity PostgREST RPC: POST `{}` with verified
@@ -141,19 +131,6 @@ bearer, response `[{tenant_ref,tenant_role,is_active}]`, exactly one active row.
 Subject always comes from the verified token. Explicit mode `json` accepts the
 customer extension `{subject,organization,role}` with exact subject equality.
 No RE8CH endpoint is hardcoded.
-
-Twenty adapter routes retain raw success responses and use X-Operation-ID;
-errors share the product `{operationId,error:{code,message}}` shape. The product
-projection `/api/stalwart/openapi.json` reflects that exact mounted boundary.
-Credential rotation library routes are not mounted. Real customer custody,
-Identity and provider deployment are not attested by synthetic fixtures.
-
-Custody files must be ordinary files owned by the runtime UID (65532 in the
-image), with mode 0600. Kubernetes Secret symlink mounts are deliberately not
-read directly: approved customer custody may copy into a private emptyDir using
-an init container and refresh it atomically through a custody sidecar, or use
-a CSI provider that guarantees the same file ownership and layout. The runtime
-remains nonroot and does not export Secret values.
 
 Native Agent-town presence uses `POST /v1/presence/upsert` and `/end`. Apply the
 additive `migrations/002_presence.sql` with the product migration identity before

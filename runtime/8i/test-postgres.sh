@@ -58,5 +58,6 @@ port=$(timeout 5s docker port "$name" 5432/tcp | sed 's/.*://')
 export EIGHTI_TEST_DATABASE_URL="postgres://eighti_runtime@127.0.0.1:$port/eighti_test?sslmode=disable"
 export EIGHTI_TEST_ADMIN_DATABASE_URL="postgres://postgres@127.0.0.1:$port/eighti_test?sslmode=disable"
 go test -race -count=1 ./...
+go test -tags providerqa -race -count=1 -run "Stalwart|PrivateProjection" .
 python3 generate_openapi.py --check
 python3 -m pytest qa -q

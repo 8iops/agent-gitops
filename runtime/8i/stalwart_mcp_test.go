@@ -1,3 +1,5 @@
+//go:build providerqa
+
 package eighti
 
 import (
@@ -41,7 +43,8 @@ func TestStalwartDiscovery(t *testing.T) {
 	}
 	for _, role := range []string{"admin", "operator", "viewer"} {
 		t.Run(role, func(t *testing.T) {
-			r := &Runtime{stalwart: &StalwartConfig{}}
+			r := &Runtime{}
+			r.stalwart = &StalwartConfig{}
 			srv := httptest.NewServer(r.Handler(auth))
 			t.Cleanup(srv.Close)
 			cs := mailClient(t, srv.URL, role)

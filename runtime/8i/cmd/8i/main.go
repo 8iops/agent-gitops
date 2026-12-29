@@ -65,11 +65,6 @@ func main() {
 	if e != nil {
 		log.Fatal(e)
 	}
-	if origin := os.Getenv("EIGHTI_STALWART_ORIGIN"); origin != "" {
-		if e = r.ConfigureStalwart(eighti.StalwartConfig{Origin: origin, CredentialFiles: credentialFiles()}); e != nil {
-			log.Fatal(e)
-		}
-	}
 	auth.IdentityRPC = os.Getenv("EIGHTI_ORGANIZATION_RESOLVER_MODE") != "json"
 	if value := os.Getenv("EIGHTI_INSTALLATION_AUTHORITY"); value != "" {
 		var a eighti.InstallationAuthority
@@ -126,20 +121,4 @@ func main() {
 		}
 	}
 	log.Fatal((&http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}).ListenAndServe())
-}
-
-func credentialFiles() map[string]string {
-	path := os.Getenv("EIGHTI_STALWART_CREDENTIAL_FILES")
-	if path == "" {
-		return nil
-	}
-	raw, e := os.ReadFile(path)
-	if e != nil {
-		log.Fatal("custody mapping unavailable")
-	}
-	var mapping map[string]string
-	if json.Unmarshal(raw, &mapping) != nil {
-		log.Fatal("invalid custody mapping")
-	}
-	return mapping
 }
