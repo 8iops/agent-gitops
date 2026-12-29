@@ -13,6 +13,10 @@ for item in items:
     item["spec"]["replicas"] = 1
     # The daily census is a separate Zenith overlay, not an owner worker.
     if item["metadata"]["name"] == NAME:
+        assert pod["volumes"].pop()["name"] == "project-dates"
+        tools = next(c for c in pod["containers"] if c["name"] == "userhub-tools")
+        assert tools["volumeMounts"].pop()["name"] == "project-dates"
+        tools["command"] = ["/opt/agent-checks/bin/python3", "/app/mcp_proxy.py"]
         census = pod["containers"].pop()
         assert census["name"] == "census"
         assert census["workingDir"] == "/tmp"

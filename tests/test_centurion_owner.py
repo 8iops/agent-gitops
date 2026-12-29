@@ -77,7 +77,12 @@ def test_isolated_production_credentials():
             assert worker["securityContext"]["readOnlyRootFilesystem"]
             assert worker["securityContext"]["runAsUser"] == 10001
             assert app["volumeMounts"] == masks
-            assert tools["volumeMounts"][1:] == [dict(name="owner-socket", mountPath="/run/owner-work")]
+            expected = [dict(name="owner-socket", mountPath="/run/owner-work")]
+            if zenith:
+                expected.append(dict(name="project-dates", mountPath="/run/project-dates", readOnly=True))
+                assert tools["command"] == ["/opt/agent-checks/bin/python3", "-B", "-u", "/run/project-dates/date_loop.py"]
+                assert dict(name="project-dates", configMap=dict(name="zenith-project-timing", defaultMode=420)) in pod["volumes"]
+            assert tools["volumeMounts"][1:] == expected
             assert tools["env"][-1] == dict(name="CENTURION_OWNER_WORK", value="chatgpt-account")
         else:
             assert not app.get("volumeMounts")
