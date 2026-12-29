@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -153,10 +154,17 @@ def contact(client, config):
     query = client.call(
         "contacts", action="search", addressBookId=book, text=config["email"]
     )
-    if query.get("mayHaveMore"):
+    # Search returns Go PageResult fields, while other providers use lower camel case.
+    if "Items" in query or "MayHaveMore" in query:
+        if "items" in query or "mayHaveMore" in query:
+            raise Pending("search_incomplete")
+        items, more = query.get("Items"), query.get("MayHaveMore")
+    else:
+        items, more = query.get("items"), query.get("mayHaveMore")
+    if not isinstance(items, list) or more is not False:
         raise Pending("search_incomplete")
-    if query["items"]:
-        item = unique(query["items"])
+    if items:
+        item = unique(items)
         if not any(
             x.get("address", "").casefold() == config["email"].casefold()
             for x in (item.get("emails") or {}).values()
@@ -169,13 +177,26 @@ def contact(client, config):
     )
 
 
+def readable_calendar(row):
+    if "myRights" in row:
+        rights = row["myRights"]
+        return isinstance(rights, dict) and rights.get("mayReadItems") is True
+    # sharedList checks mayReadItems before returning an opaque calendar handle.
+    handle = row.get("id")
+    return (
+        isinstance(handle, str)
+        and re.fullmatch(r"shared-[0-9a-f]{64}", handle) is not None
+        and isinstance(row.get("isSubscribed"), bool)
+    )
+
+
 def calendar(client, config):
     rows = client.call("calendars", action="list")["items"]
     chosen = unique(
         [
             c["id"]
             for c in rows
-            if c["name"] == config["calendar"] and c["myRights"].get("mayReadItems")
+            if c["name"] == config["calendar"] and readable_calendar(c)
         ]
     )
     return client.write("subscribe", {"calendarId": chosen})
