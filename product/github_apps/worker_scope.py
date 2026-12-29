@@ -72,7 +72,9 @@ def reconcile(api, apply):
         old = next((r for r in rows(api, installs) if r["app_slug"].split("/")[-1] == slug), None)
         if old:
             require(not old.get("suspended_at") and old["permissions"] == spec["permissions"]
-                    and old["app_id"] == app["id"])
+                    and old.get("app_id", app["id"]) == app["id"]
+                    and old.get("client_id", app["client_id"]) == app["client_id"]
+                    and (old.get("client_id") == app["client_id"] or old.get("app_id") == app["id"]))
         if not apply:
             print(agent, "verify" if old else "join", len(products))
             continue

@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'runtime/agent-town
 try:
     import owner_worker as worker
     import coord_scopes
+    import coord_follow
+    import owner_wake
 finally:
     sys.path.pop(0)
 
@@ -62,17 +64,20 @@ def test_invalid_or_ambiguous_scope_rejected():
             coord_scopes.catalog(rows)
 
 
-def test_selected_portfolio_triggers_request_without_self_grant(tmp_path):
+def test_selected_portfolio_triggers_request_without_self_grant(tmp_path, monkeypatch):
     import json
     name = "another/product"
-    (tmp_path / ".portfolio-selected.json").write_text(json.dumps([name, "re8ch/Emprico"]))
+    (tmp_path / ".portfolio-selected.json").write_text(json.dumps([name]))
     lookup = Mock(return_value=dict(nameWithOwner=name, databaseId=71, isArchived=False,
-                                    isDisabled=False, object=dict(oid='a'*40)))
-    coord_scopes.selected(tmp_path, 'zenith', lookup)
+                                    isDisabled=False, isFork=False, issues=dict(nodes=[dict(number=1)]),
+                                    object=dict(oid='a'*40, text='fixture')))
+    monkeypatch.setattr(owner_wake, "workflow_pin", lambda *args:'a'*40)
+    monkeypatch.setattr(coord_follow, "get", lambda *args:dict(protected=True))
+    coord_follow.follow(tmp_path, 'zenith', lookup, threading.Lock(), Mock())
     assert lookup.call_count == 1
     dest, = (tmp_path / '.grant-requests').glob('*.json')
     assert json.loads(dest.read_bytes()) == dict(repository=name, id=71, agent='zenith',
-                                                workflow='a'*40, reason='installation')
+                                                workflow='a'*40, issue=1, reason='installation')
     assert worker.edits.scope_for(name) is None
     assert not worker.edits.permitted("another/id-71", "src/api/application.ts")
     worker.edits.register("another/id-71", name)
@@ -160,3 +165,63 @@ def test_dispatch_requires_valid_workflow_and_invalidates_on_change(monkeypatch,
     assert not coord_scopes.trusted(api, tmp_path)
     assert check.call_count == 2
     assert len(list((tmp_path / '.grant-requests').glob('*.json'))) == 1
+
+
+def test_private_followup_no_spam_rechecks_after_selection_changes(tmp_path, monkeypatch):
+    import json
+    import owner_peer
+    name = "another/product"
+    choice = tmp_path / ".portfolio-selected.json"
+    choice.write_text(json.dumps([name]))
+    repo = dict(nameWithOwner=name, databaseId=71, isArchived=False, isDisabled=False,
+                isFork=False, issues=dict(nodes=[dict(number=3)]), object=None)
+    lookup = Mock(return_value=repo)
+    monkeypatch.setenv('AGENT_MAIL_CLI', '/fixture')
+    send = Mock(return_value="delivered")
+    monkeypatch.setattr(owner_peer, '_send_note', send)
+    decide = Mock(return_value=dict(items=[0],tokens=8))
+    monkeypatch.setattr(coord_follow.model, '_request', decide)
+    def run():
+        coord_follow.follow(tmp_path, 'zenith', lookup, threading.Lock(), Mock())
+    run()
+    path, = (tmp_path / '.grant-requests').glob('*.json')
+    assert json.loads(path.read_bytes())['reason'] == 'workflow'
+    choice.write_text('[]')
+    run()
+    assert send.call_count == decide.call_count == 1
+    assert send.call_args.args[2] == 'https://github.com/another/product/issues/3'
+    repo["object"] = dict(oid='b'*40, text='new workflow')
+    monkeypatch.setattr(owner_wake, 'workflow_pin', lambda *args:"b"*40)
+    monkeypatch.setattr(coord_follow, "get", lambda *args:dict(protected=True))
+    run()
+    assert json.loads(path.read_bytes())['reason'] == 'installation'
+    worker.edits.register('another/id-71', name)
+    monkeypatch.setattr(coord_follow, 'runner_blocked', Mock(side_effect=[True, None, False]))
+    run()
+    assert json.loads(path.read_bytes())['reason'] == 'runner'
+    assert send.call_count == 2
+    run()
+    assert path.is_file()
+    run()
+    assert not path.exists()
+
+
+def test_notification_can_noop(tmp_path, monkeypatch):
+    import owner_peer
+    send = Mock()
+    monkeypatch.setattr(owner_peer, '_send_note', send)
+    monkeypatch.setattr(coord_follow.model, '_request', Mock(return_value=dict(items=[],tokens=8)))
+    coord_follow.notify(tmp_path, [("opaque",dict(reason="protection",repository="org/repo"))],
+                        "/cli", threading.Lock(), Mock())
+    assert (tmp_path / ".notice-opaque").is_file()
+    send.assert_not_called()
+
+
+@pytest.mark.parametrize("runner,expected", [("hosted",False), (None,True)])
+def test_failed_regression_is_not_a_missing_runner(monkeypatch, runner, expected):
+    run = dict(id=23,repository=dict(id=71),path='.github/workflows/owner-dispatch.yml',
+               head_branch='main',status='completed',conclusion='failure')
+    job = dict(run_id=23,name='test',runner_name=runner,conclusion='failure',steps=[])
+    monkeypatch.setattr(coord_follow, "get", Mock(side_effect=[dict(workflow_runs=[run]),
+                                                            dict(jobs=[job], total_count=1)]))
+    assert coord_follow.runner_blocked('another/project',71) is expected

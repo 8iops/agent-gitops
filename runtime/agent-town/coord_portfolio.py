@@ -150,15 +150,18 @@ def assess(snapshot, notes, home, lock, deadline):
 
 def watch(lock, deadline):
     import os
-    import coord_scopes
+    import coord_follow
     while True:
         try:
             if FEED.is_file():
                 snapshot = json.loads(FEED.read_bytes())
                 home = Path('/owner')
-                assess(snapshot, guidance(), home, lock, deadline)
+                try:
+                    assess(snapshot, guidance(), home, lock, deadline)
+                except Exception as exc:
+                    print("portfolio-assessment", type(exc).__name__, flush=True)
                 agent = os.environ['AGENT_TOWN_AGENT_REF'].removeprefix('centurion-')
-                coord_scopes.selected(home, agent, query)
+                coord_follow.follow(home, agent, query, lock, deadline)
         except Exception as exc:
             print('portfolio-observation', type(exc).__name__, flush=True)
         time.sleep(300)

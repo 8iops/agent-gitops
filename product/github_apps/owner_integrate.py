@@ -1,5 +1,6 @@
 """Reconcile quiet, reviewed leaf repairs. Never check out or execute PR code."""
 import base64
+from datetime import datetime
 import os
 import re
 import time
@@ -11,7 +12,15 @@ def required_checks(api):
     branch = api('GET', q.ROOT + '/branches/main', None)
     q.require(branch['protected'] is True)
     policy = branch.get('protection', {}).get('required_status_checks') or {}
-    return set(policy.get('contexts') or ()) | {c['context'] for c in policy.get('checks', [])}
+    extra = os.environ.get('OWNER_REQUIRED_CHECK')
+    required = set(policy.get('contexts') or ()) | {c['context'] for c in policy.get('checks', [])}
+    for rule in api('GET', q.ROOT + '/rules/branches/main', None):
+        if rule['type'] == 'required_status_checks':
+            required.update(c['context'] for c in rule['parameters']['required_status_checks'])
+    if extra:
+        required.add(extra)
+    required.update(os.environ.get('OWNER_CI_CHECKS', '').splitlines())
+    return required
 
 
 HOLD = re.compile(r'\[[ xX]\]|\b(epic|roadmap|milestone|umbrella|partial|phase|hold|follow.up|'
@@ -44,6 +53,33 @@ def green(required, data, head):
             return False
         passed.add(name)
     return bool(required) and required <= passed
+
+
+def verified_job(api, pr, issue_number):
+    # Optional project checks are declared on protected main, never by PR code.
+    check = os.environ.get('OWNER_REQUIRED_CHECK')
+    if not check:
+        return True
+    step = os.environ['OWNER_REQUIRED_STEP']
+    workflow = os.environ['OWNER_REQUIRED_WORKFLOW']
+    if not (pr['body'] or '').endswith(f'\n\nCloses #{issue_number}'):
+        return False
+    head = pr['head']['sha']
+    runs = api('GET', q.ROOT + '/actions/runs?head_sha=' + head + '&event=pull_request&per_page=100', None)
+    if len(runs['workflow_runs']) != runs['total_count']:
+        return False
+    found = [run for run in runs['workflow_runs'] if run['path'] == workflow
+             and run['head_sha'] == head and run['head_repository']['full_name'] == q.REPO]
+    if not found:
+        return False
+    run = max(found, key=lambda r: r['id'])
+    if run['status'] != 'completed' or run['conclusion'] != 'success':
+        return False
+    jobs = api('GET', q.ROOT + f"/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100", None)
+    matches = [j for j in jobs['jobs'] if j['name'] == check and j['head_sha'] == head]
+    return (len(jobs['jobs']) == jobs['total_count'] and len(matches) == 1
+            and matches[0]['conclusion'] == 'success'
+            and [s['conclusion'] for s in matches[0]['steps'] if s['name'] == step] == ['success'])
 
 
 def leaf(issue):
@@ -88,7 +124,9 @@ def reviewed(api, state):
     if not leaf(issue) or str(issue['id']) != state['approval'] or issue['html_url'] != state['url']:
         return False
     rows = list(q.pages(api, f'/issues/{n}/comments'))
-    if any(not (identity.matches(r['user'], identity.ACTIONS) or identity.event_actor(r['user']))
+    if any(not (identity.matches(r['user'], identity.ACTIONS) or identity.event_actor(r['user'])
+                or (r['user'].get('type') == 'User' and r['user']['id'] == issue['user']['id']
+                    and datetime.fromisoformat(r['updated_at']).timestamp() < state['consumed_at']))
            or r['updated_at'] != r['created_at'] or r['reactions']['-1'] or r['reactions']['confused'] for r in rows):
         return False
     order, solution, verdict = peer.read(rows, state)
@@ -135,7 +173,7 @@ def integrate(api, candidate):
                 and not list(q.pages(api, f'/pulls/{num}/reviews'))
                 and not list(q.pages(api, f'/issues/{num}/reactions'))
                 and green(required_checks(api), api('GET', q.ROOT + f'/commits/{head}/check-runs?filter=latest&per_page=100', None), head)
-                and reviewed(api, state) and q.head(api, n) == state['oid']):
+                and verified_job(api, pr, n) and reviewed(api, state) and q.head(api, n) == state['oid']):
             return None
         return pr
     pr = ready()

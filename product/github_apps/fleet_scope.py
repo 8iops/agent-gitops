@@ -101,4 +101,4 @@ if __name__ == "__main__":
         main()
     except Exception as exc:
         import traceback
-        sys.exit(f"Fleet scope failed at {[f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename.endswith('fleet_scope.py')]}: {type(exc).__name__}")
+        sys.exit(f"Fleet scope failed at {[f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename.endswith(('fleet_scope.py', 'worker_scope.py', 'installer.py'))]}: {type(exc).__name__}")

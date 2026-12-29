@@ -436,6 +436,12 @@ def discover(api, agent, lock, deadline, home):
                 print('owner-social unavailable', agent, n, type(exc).__name__, flush=True)
         task = hashlib.sha256(text.encode()).hexdigest()
         claim = claims.get(f'refs/heads/8i-claims/issue-{n}')
+        if n in linked and not claim and 'pull_request' not in item:
+            try:
+                import coord_completion
+                coord_completion.follow(api, agent, lock, deadline, home, item)
+            except Exception as exc:
+                print('owner-completion deferred', agent, n, type(exc).__name__, flush=True)
         working = 'agent:working' in labels
         if working:
             eligible_now = False
