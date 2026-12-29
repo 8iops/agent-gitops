@@ -18,11 +18,10 @@ def setup(monkeypatch, tmp_path):
     env = dict(AGENT_TOWN_AGENT_REF="centurion-solaris", CENTURION_NATIVE="1",
                CENTURION_OWNER_EDITS="1", CODEX_HOME="/owner",
                CENTURION_MODEL_SOURCE="chatgpt-account",
-               AGENT_TOWN_COLLEAGUE_EXPIRES_AT="2027-01-26T19:11:33Z",
-               CENTURION_OWNER_RENEW_UNTIL="2027-03-27T19:11:33Z")
+               CENTURION_OWNER_RENEWAL="daily")
     for key, value in env.items():
         monkeypatch.setenv(key, value)
-    clock = SimpleNamespace(now=owner.timestamp(env["AGENT_TOWN_COLLEAGUE_EXPIRES_AT"]))
+    clock = SimpleNamespace(now=1800000000)
     monkeypatch.setattr(owner, "time", SimpleNamespace(time=lambda: clock.now, monotonic=lambda: clock.now))
     monkeypatch.setattr(owner, "probe", Mock())
     bridge = SimpleNamespace(LOCK=threading.Lock(), chatgpt_account_ready=Mock(), inference_window=Mock())
@@ -34,10 +33,7 @@ def setup(monkeypatch, tmp_path):
 @pytest.mark.parametrize("key,value", [
     ("AGENT_TOWN_AGENT_REF", "centurion-other"), ("CENTURION_NATIVE", "0"),
     ("CENTURION_OWNER_EDITS", "0"), ("CENTURION_MODEL_SOURCE", "litellm"),
-    ("CODEX_HOME", "/elsewhere"), ("CENTURION_OWNER_RENEW_UNTIL", "2027-03-28T19:11:33Z"),
-    ("CENTURION_OWNER_RENEW_UNTIL", "2027-03-10T19:11:33"),
-    ("CENTURION_OWNER_RENEW_UNTIL", "2027-01-26T19:11:33Z"),
-    ("AGENT_TOWN_COLLEAGUE_EXPIRES_AT", ""),
+    ("CODEX_HOME", "/elsewhere"), ("CENTURION_OWNER_RENEWAL", "invalid"),
 ])
 def test_scope_and_bounds(setup, monkeypatch, key, value):
     lease, _ = setup
@@ -46,25 +42,20 @@ def test_scope_and_bounds(setup, monkeypatch, key, value):
         owner.Lease(lease.bridge)
 
 
-def test_only_expiring_edits_renew_once_per_day_and_never_past_ceiling(setup):
+def test_rolling_renewal_survives_years_and_restart(setup):
     lease, clock = setup
-    clock.now = lease.cutoff - 3600
-    lease()
-    lease.bridge.inference_window.assert_called_once_with(lease.home)
-    owner.probe.assert_not_called()
-    clock.now = lease.cutoff + 2
-    lease()
-    lease()
-    owner.probe.assert_called_once()
-    assert lease.valid_until == clock.now + owner.DAY
-    clock.now = lease.ceiling - 500
-    lease()
-    assert lease.valid_until == lease.ceiling and owner.probe.call_count == 2
-    clock.now = lease.ceiling
-    with pytest.raises(ValueError):
+    for i in range(4):
+        with pytest.raises(ValueError):
+            lease.deadline()
         lease()
-    with pytest.raises(ValueError):
-        owner.Lease(lease.bridge)
+        lease()
+        assert owner.probe.call_count == i + 1
+        assert lease.deadline() == clock.now + owner.DAY
+        clock.now += 365 * owner.DAY
+    restarted = owner.Lease(lease.bridge)
+    restarted.home = lease.home
+    restarted()
+    assert restarted.deadline() == clock.now + owner.DAY
 
 
 @pytest.mark.parametrize("flag,text", [
@@ -98,7 +89,7 @@ def test_no_parallel_credentials_no_repeat_invalid_login(setup):
     with pytest.raises(ValueError):
         lease()
     owner.probe.assert_called_once()
-    assert not lease.bridge.LOCK.locked() and lease.valid_until == lease.cutoff
+    assert not lease.bridge.LOCK.locked() and lease.valid_until == 0
     clock.now += 2
     owner.probe.side_effect = None
     lease()
