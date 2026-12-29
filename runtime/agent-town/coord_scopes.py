@@ -8,12 +8,6 @@ import owner_edits as edits
 import scan_runtime as scan
 
 WORKFLOW = ".github/workflows/owner-dispatch.yml"
-QUERY = """query($o:String!,$r:String!){repository(owner:$o,name:$r){
- nameWithOwner databaseId isArchived isDisabled
- object(expression:"HEAD:.github/workflows/owner-dispatch.yml"){... on Blob{oid}}
-}}"""
-
-
 def installed():
     conn = http.client.HTTPConnection('127.0.0.1', 8768, timeout=240)
     try:
@@ -52,27 +46,12 @@ def request(home, agent, slug, repo, reason):
     dest = folder / (scan.fingerprint(slug.lower()) + '.json')
     payload = dict(agent=agent, repository=slug, id=repo['databaseId'], workflow=oid,
                    reason=reason if oid else 'workflow')
-    if dest.is_file() and json.loads(dest.read_bytes()) == payload:
-        return
+    if dest.is_file():
+        previous = json.loads(dest.read_bytes())
+        if all(previous.get(k) == v for k, v in payload.items()):
+            return
     scan.save(dest, payload)
     print('owner-access-request', agent, dest.stem, payload['reason'], flush=True)
-
-
-def selected(home, agent, lookup):
-    """Use the coordinator's choices, and verify each through the read installation."""
-    path = home / '.portfolio-selected.json'
-    if not path.is_file():
-        return
-    for slug in json.loads(path.read_bytes()):
-        try:
-            edits._require(scan.SLUG.fullmatch(slug) and slug.split('/')[1] not in ('.','..'))
-            if edits.scope_for(slug):
-                continue
-            o, r = slug.split('/')
-            repo = lookup(slug, QUERY, o=o, r=r)
-            request(home, agent, slug, repo, 'installation')
-        except Exception as exc:
-            print('owner-access-unavailable', agent, type(exc).__name__, flush=True)
 
 
 def trusted(api, home):

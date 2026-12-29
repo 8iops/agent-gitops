@@ -162,3 +162,21 @@ def test_partial_graphql_response_is_not_a_merge_receipt(case):
     with pytest.raises(ValueError):
         m.integrate(case['api'], case['pr'])
     assert case['writes'] == ['POST', 'PUT']
+
+
+def test_project_browser_evidence(monkeypatch):
+    for name, value in [('CHECK','build'), ('STEP','Chrome'), ('WORKFLOW','ci.yml')]:
+        monkeypatch.setenv('OWNER_REQUIRED_' + name, value)
+    pr = dict(head=dict(sha='abc'), body='repair\n\nCloses #1')
+    run = dict(path='ci.yml', id=42, run_attempt=1, head_sha='abc',
+               head_repository=dict(full_name=m.q.REPO), status='completed', conclusion='success')
+    browser = dict(name='Chrome', conclusion='success')
+    job = dict(name='build', head_sha='abc', steps=[browser], conclusion='success')
+    def api(_, route, data):
+        if '/jobs?' in route:
+            return dict(total_count=1, jobs=[job])
+        return dict(total_count=1, workflow_runs=[run])
+    assert m.verified_job(api, pr, 1)
+    assert not m.verified_job(api, pr, 2)
+    browser['conclusion'] = 'skipped'
+    assert not m.verified_job(api, pr, 1)

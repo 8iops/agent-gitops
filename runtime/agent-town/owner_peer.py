@@ -258,10 +258,11 @@ def _send_note(cli, note, url, key, home):
         elif b'already exists' in result.stdout:
             status = 'existing'
     except FileExistsError:
-        return
+        return "reserved"
     except (OSError, subprocess.SubprocessError, ValueError):
         pass
     print('owner-mail', key, status, flush=True)
+    return status
 
 
 def _process(api, issue, agent, deadline, home, trace):

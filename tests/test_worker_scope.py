@@ -36,6 +36,13 @@ def test_worker_scope(monkeypatch):
     w.reconcile(api, True)
     w.reconcile(api, True)
     assert len(created) == 10
+    for install in installs:
+        install.pop("app_id")
+    w.reconcile(api, True)
+    assert len(created) == 10
+    installs[0]["client_id"] = "different"
+    with pytest.raises(ValueError):
+        w.reconcile(api, True)
     repos.clear()
     with pytest.raises(ValueError): w.reconcile(api, True)
 
