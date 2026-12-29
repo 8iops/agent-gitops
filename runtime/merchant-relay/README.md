@@ -21,8 +21,12 @@ hosts are outside its scope. Verify the selected brand after sign-in.
 
 The Agent 001 Chrome pilot listener on TCP 18086 stays disabled unless
 `MERCHANT_CHROME_PILOT=agent001`. Grant access only to the named launcher.
-Its initial CONNECT targets are accounts.google.com, accounts.gstatic.com,
-oauth2.googleapis.com and www.gstatic.com. This is a narrow sign-in trial.
+The sign-in targets are accounts.google.com, accounts.gstatic.com,
+oauth2.googleapis.com and www.gstatic.com. Chrome 159.0.8154.112
+[enclave and vault traffic](https://github.com/chromium/chromium/blob/159.0.8154.112/device/fido/enclave/constants.cc)
+uses enclave.ua5v.com and cryptauthvault.googleapis.com.
+[Chrome Sync](https://github.com/chromium/chromium/blob/159.0.8154.112/components/sync/base/sync_util.h)
+uses clients4.google.com. All seven names require CONNECT on 443 and matching SNI.
 [Google hostname guidance](https://support.google.com/chrome/a/answer/6334001)
 also lists shared endpoints such as www.google.com and www.googleapis.com.
 Those remain blocked because a CONNECT relay cannot constrain URL paths.
