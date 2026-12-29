@@ -141,3 +141,26 @@ test('social shortcuts restore separate windows and preserve article drafts',asy
   assert.equal(windows.size,3);
   assert.equal(ctx.pages().length,3);
 });
+test('occluded focus remembers manual selection across switching, opening, creating and closing tabs',async()=>{
+  const ctx=browser(), task=platformWindows(ctx,sites);
+  const wed=profile('wed2c','a'), ig=profile('instagram','a');
+  const home=ctx.add(31,wed.address('home'));
+  const orders=ctx.add(31,wed.address('orders'));
+  let visible;
+  for(const page of [home,orders])page.evaluate=async fn=>
+    fn.toString().includes('visibilityState')?visible===page:'complete';
+  await task(wed,'focus');
+  for(const action of ['focus','open','home']){
+    visible=orders;
+    await task(ig,action);
+    visible=undefined;
+    assert.equal((await task(wed,'focus')).page,'orders');
+    await task(wed,'home');
+    assert.equal((await task(wed,'focus')).page,'home');
+  }
+  await task(wed,'open','orders');
+  await task(ig,'focus');
+  assert.equal((await task(wed,'focus')).page,'orders');
+  ctx.pages().splice(ctx.pages().indexOf(orders),1);
+  assert.equal((await task(wed,'focus')).page,'home');
+});

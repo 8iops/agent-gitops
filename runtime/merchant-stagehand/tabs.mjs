@@ -66,6 +66,7 @@ function originOwners(destinations) {
 export function platformWindows(context, destinations) {
   const owner = originOwners({...destinations,...shortcuts});
   const assigned = new Map();
+  const selected = new Map();
   const send = (method, params) => context.conn.send(method,params);
   const locate = targetId => send('Browser.getWindowForTarget',{targetId});
 
@@ -80,6 +81,9 @@ export function platformWindows(context, destinations) {
       groups.get(windowId).push(page);
     }
     for (const [key,id] of assigned) if (!groups.has(id)) assigned.delete(key);
+    for (const [id,targetId] of selected) {
+      if (!groups.get(id)?.some(tab=>tab.targetId()===targetId)) selected.delete(id);
+    }
     for (const [id,tabs] of groups) {
       if ([...assigned.values()].includes(id)) continue;
       const owners = new Set(tabs.map(page => owner(page.url())).filter(Boolean));
@@ -104,9 +108,16 @@ export function platformWindows(context, destinations) {
     if (state!=='maximized' && state!=='fullscreen') await set('maximized');
   }
 
+  async function visibleTab(tabs) {
+    const visible=await Promise.all(tabs.map(page=>
+      page.evaluate(()=>document.visibilityState==='visible').catch(()=>false)));
+    return tabs[visible.indexOf(true)];
+  }
+
   async function activate(targetId, windowId) {
     await restore(targetId,windowId);
     await send('Target.activateTarget',{targetId});
+    selected.set(windowId,targetId);
   }
 
   return async (route, action, key, observe) => {
@@ -127,6 +138,15 @@ export function platformWindows(context, destinations) {
       return owner(page.url())===platform ? {...state,...info} : unknown;
     }
 
+    // Once covered by a maximized window Chrome can mark all its tabs hidden.
+    // Remember manual selection before raising a different platform.
+    await Promise.all([...assigned.values()].map(async id=>{
+      const pages=groups.get(id);
+      if (id===windowId || pages.length<2) return;
+      const active=await visibleTab(pages);
+      if (active) selected.set(id,active.targetId());
+    }));
+
     // Focus preserves a redirect or ongoing sign-in. Explicit open/home target a preset.
     let existing=exact;
     if (action==='focus' && tabs.length) {
@@ -135,9 +155,7 @@ export function platformWindows(context, destinations) {
         // A minimized window reports every tab hidden. Restore before looking for
         // the selected tab, which can be a third-party authorization surface.
         await restore(existing.targetId(),windowId);
-        const visible=await Promise.all(tabs.map(page=>
-          page.evaluate(()=>document.visibilityState==='visible').catch(()=>false)));
-        existing=tabs[visible.indexOf(true)]??existing;
+        existing=await visibleTab(tabs)??tabs.find(tab=>tab.targetId()===selected.get(windowId))??existing;
       }
     }
     if (existing) {
