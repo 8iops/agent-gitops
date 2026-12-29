@@ -1,0 +1,99 @@
+import io
+import json
+from pathlib import Path
+import runpy
+import tomllib
+from types import SimpleNamespace
+from urllib.parse import urlencode
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+CLIENT = ROOT / "runtime/merchant-codex"
+app = runpy.run_path(str(CLIENT / "owner.py"))
+CALLBACK = "http://127.0.0.1:17747/callback/example"
+
+
+def test_private_read_only_endpoint():
+    config = tomllib.loads((CLIENT / "config.toml").read_text())
+    manifest = json.loads((ROOT / "plugins/re8ch-merchant/mcp.json").read_text())
+    url = manifest["mcpServers"]["merchant"]["url"]
+    assert url == "https://re8ch-merchant-portal.apps.re8ch.com/mcp"
+    assert config == {
+        "mcp_oauth_credentials_store": "keyring", "mcp_oauth_callback_port": 17747,
+        "mcp_servers": {"merchant": {"url": url, "scopes": ["openid", "profile"],
+            "enabled_tools": ["merchant_list", "merchant_observe", "merchant_batch_status"]}}}
+    cli = json.loads((ROOT / "runtime/agent-town/official-cli.json").read_text())
+    assert app["CLI"] == cli["executable"]
+
+
+def test_owner_scope(tmp_path, monkeypatch):
+    env = app["environment"]
+    monkeypatch.setitem(env.__globals__, "HOME", tmp_path)
+    monkeypatch.setitem(env.__globals__, "PROFILE", tmp_path / ".codex")
+    uid = tmp_path.stat().st_uid
+    if uid == 0:
+        with pytest.raises(ValueError):
+            env()
+        return
+    home = tmp_path / ".codex"
+    home.mkdir(mode=0o700)
+    config = home / "config.toml"
+    config.write_bytes((CLIENT / "config.toml").read_bytes())
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/example")
+    monkeypatch.setenv("GH_TOKEN", "must-not-inherit")
+    with pytest.raises(ValueError):
+        env()
+    config.chmod(0o400)
+    assert set(env()) == {"HOME", "CODEX_HOME", "PATH", "RUST_LOG", "DBUS_SESSION_BUS_ADDRESS"}
+    home.chmod(0o750)
+    with pytest.raises(ValueError):
+        env()
+    home.chmod(0o700)
+    config.unlink()
+    config.symlink_to(CLIENT / "config.toml")
+    with pytest.raises(ValueError):
+        env()
+
+
+def request(**changes):
+    query = dict(response_type="code", redirect_uri=CALLBACK, scope="openid profile",
+                 code_challenge_method="S256", state="test", code_challenge="challenge", client_id="mock")
+    return app["AUTHORITY"] + "?" + urlencode(query | changes)
+
+
+@pytest.mark.parametrize("url", [
+    request().replace("db-rw.re8ch.com", "other.invalid"),
+    request(redirect_uri="https://other.invalid/callback"),
+    request(redirect_uri=CALLBACK.replace("17747", "1234")),
+    request(redirect_uri=CALLBACK + "/.."), request(scope="openid profile email"),
+    request(code_challenge_method="plain"), request(state=""), request() + "&state=ambiguous",
+    request() + "\n", request() + "#fragment",
+])
+def test_reject_unexpected_redirect(url):
+    with pytest.raises(ValueError):
+        app["authorization"]({"authorizationUrl": url, "loginId": "one"})
+
+
+@pytest.mark.parametrize("change,ok", [
+    ({}, True), ({"success": False}, False), ({"loginId": "two"}, False),
+    ({"name": "other"}, False), ({"threadId": "other"}, False),
+    ({"error": "do-not-log"}, False),
+])
+def test_callback_correlation(change, ok, capsys):
+    event = {"name": "merchant", "loginId": "one", "success": True} | change
+    messages = [
+        {"id": 1, "result": {}},
+        {"id": 2, "result": {"authorizationUrl": request(), "loginId": "one"}},
+        {"method": "mcpServer/oauthLogin/completed", "params": event},
+    ]
+    process = SimpleNamespace(stdin=io.StringIO(), stdout=map(json.dumps, messages))
+    shown = []
+    assert app["login"](process, shown.append) is ok
+    assert shown == [request()]
+    calls = [json.loads(line) for line in process.stdin.getvalue().splitlines()]
+    assert [c["method"] for c in calls] == ["initialize", "initialized", "mcpServer/oauth/login"]
+    assert calls[-1]["params"] == {"name": "merchant", "clientRegistration": "dcr",
+                                    "scopes": ["openid", "profile"], "timeoutSecs": 300}
+    captured = capsys.readouterr()
+    assert not captured.out and not captured.err

@@ -1,0 +1,8 @@
+# Install read-only in the dedicated owner's private CODEX_HOME.
+mcp_oauth_callback_port = 17747
+mcp_oauth_credentials_store = "keyring"
+
+[mcp_servers.merchant]
+url = "https://re8ch-merchant-portal.apps.re8ch.com/mcp"
+scopes = ["openid", "profile"]
+enabled_tools = ["merchant_list", "merchant_observe", "merchant_batch_status"]
