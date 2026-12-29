@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	eighti "github.com/8iops/agent-gitops/runtime/8i"
 	"golang.org/x/oauth2"
 )
 
@@ -45,7 +46,7 @@ func (p *portal) trusted(ctx context.Context, token string) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	who, err := p.auth.Authenticate(ctx, token)
+	who, err := p.auth.Authenticate(eighti.WithMerchantWorkspace(ctx), token)
 	return err == nil && who.Subject == p.subject && who.Organization == "re8ch" && who.Role == "admin"
 }
 func (p *portal) login(w http.ResponseWriter, r *http.Request) {

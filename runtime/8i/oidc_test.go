@@ -57,6 +57,9 @@ func TestSignedOIDCClaimsAndResolverBinding(t *testing.T) {
 	if p, e := a.Authenticate(context.Background(), token); e != nil || p.Subject != "alice" || p.Organization != "customer" {
 		t.Fatalf("canonical RPC %v %+v", e, p)
 	}
+	if _, err := a.Authenticate(WithMerchantWorkspace(context.Background()), token); err == nil {
+		t.Fatal("missing merchant membership")
+	}
 	rpc = []any{map[string]any{"tenant_ref": "admin", "tenant_role": "admin", "is_active": true}, map[string]any{"tenant_ref": "re8ch", "tenant_role": "viewer", "is_active": false}}
 	for _, tc := range []struct{ want, org, role string }{{"", "re8ch", "viewer"}, {"admin", "admin", "admin"}, {"re8ch", "re8ch", "viewer"}} {
 		ctx := WithHiveWorkspace(context.Background(), tc.want)
@@ -73,6 +76,10 @@ func TestSignedOIDCClaimsAndResolverBinding(t *testing.T) {
 		if p, e := a.Authenticate(ctx, token); p.Organization != tc.org || (e == nil) != (tc.org != "") || len(scope.organizations) != 2 {
 			t.Fatalf("connector workspace %+v %v", p, e)
 		}
+	}
+	merchant := WithMerchantWorkspace(context.Background())
+	if p, err := a.Authenticate(merchant, token); err != nil || p.Organization != "re8ch" || p.Role != "viewer" || merchant.Value(pageKey{}) != nil {
+		t.Fatal("must resolve actual merchant membership without global privileges")
 	}
 	resolver := a.resolver
 	a.resolver = "https://127.0.0.1:1/unreachable"
