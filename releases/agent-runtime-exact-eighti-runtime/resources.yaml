@@ -21,7 +21,7 @@ spec:
     metadata:
       labels: *id001
       annotations:
-        products.8iops.com/source-revision: 8a43fa046b6adbe83d5be66cc16e0447793cea70
+        products.8iops.com/source-revision: ee630eded8991f3587d16662f16dd45c7243e30f
     spec:
       nodeSelector:
         kubernetes.io/arch: amd64
@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: runtime
-        image: ghcr.io/8iops/8i-runtime@sha256:b63295f905005d5a9f980fb9d899947242b2cba1f9e9d5ae5bbccb85340cf2e4
+        image: ghcr.io/8iops/8i-runtime@sha256:7eb8dff34419f1b15668460843e95665dfa78b4dac4176f157b36c99a9c5379b
         ports:
         - name: http
           containerPort: 8080
@@ -63,6 +63,8 @@ spec:
           value: '{"organization":"re8ch","repositories":["8iops/agent-gitops"]}'
         - name: EIGHTI_NODE_AUTHORITY
           value: '{"endpoint":"https://api.re8ch.com/auth/v2/node","rpc":"https://db-rw.re8ch.com/identity/rest/v1/rpc"}'
+        - name: EIGHTI_UPSTREAM_BINDINGS_FILE
+          value: /var/run/eighti/catalog/upstream-bindings.json
         - name: EIGHTI_DIRECTORY_AUTHORITY
           value: '{"Audience":"https://eighti.service.re8ch.com","Binding":"toolbind_25639cb8c44307a2fd86331036e1f53a","CatalogBinding":"toolbind_bfb96f8e37c9abfa3b12958af32cda9e","Consumers":[{"Binding":"toolbind_5c8165ce441662f4e7a778eba1351790","CatalogBinding":"toolbind_fd25a6809000bfe232debf434f9a7653","Tenant":"re8ch"}],"Issuer":"https://tools.service.re8ch.com/invocation","JWKS":{"keys":[{"alg":"RS256","e":"AQAB","kid":"inv-20261212-08ba4414cfef","kty":"RSA","n":"yBJ8VenNwmaJK7NCHj09FzBrtCtagRmLnfJkklY3KEb1uWvHfakQf0MUXMOYJXM_v2fG8nPon4vcO0BKflzCquY2r0TbEt_YfO5m122Cfm2QIgIdzBL36qOAQFUtDQ7-KGPqLy9o1O4pfMwhrScgKkkQHz8eQmw8gKycesM7KYdnqgPq6psLaWTuBqsZCfli4idB0stZZelj1lO-pamZweOI9_NHOMqTqpKLIkrEXDzQMCU1KkBHczlvAUdXsWzraWRuXsjpOMV662ag38xyqwSIBdUUkXpaJNLNTsXRbj4bONODDJM4DCngzmmQPallWWSfQ-O_5wv69uAQrAYd-caBja0iOMXRZDln2CHq2YQZkku5bdix9PjzgtKacI7fGe9Bnwe6KlUQ3EPnXrZ91TRkJdPryPYBWhuIfAAMv0vtrEVpxJbQWjwceentRG7Ifj_VlgpF_NwROUkvOwznBpKd6Pt1BJjci5UVca-u6Eycsfr2Em0w-a3VixHGY6wh","use":"sig"}]},"Owner":"8iops","Tenant":"8iops"}'
         - name: EIGHTI_PLUGIN_MCP
@@ -98,6 +100,9 @@ spec:
         - name: installation-identity
           mountPath: /var/run/eighti/identity
           readOnly: true
+        - name: catalog-bindings
+          mountPath: /var/run/eighti/catalog
+          readOnly: true
       volumes:
       - name: installation-identity
         projected:
@@ -107,6 +112,14 @@ spec:
               audience: urn:biziops:installation:identity:re8ch:eighti-runtime
               expirationSeconds: 3600
               path: token
+      - name: catalog-bindings
+        secret:
+          secretName: eighti-catalog-issued-invocations
+          optional: true
+          defaultMode: 292
+          items:
+          - key: upstream-bindings.json
+            path: upstream-bindings.json
 ---
 apiVersion: v1
 kind: Service

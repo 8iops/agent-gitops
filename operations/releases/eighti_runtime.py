@@ -91,6 +91,11 @@ def render(image, revision, directory=None):
     env.append({'name':'EIGHTI_INSTALLATION_AUTHORITY','value':json.dumps(authority, separators=(',',':'))})
     env.append({'name':'EIGHTI_PUBLIC_DIRECTORY','value':json.dumps(CUSTOMER['publicDirectory'], separators=(',',':'))})
     env.append({'name':'EIGHTI_NODE_AUTHORITY','value':json.dumps(CUSTOMER['nodeAuthority'], separators=(',',':'))})
+    # Identity controls this non-credential map. Project only the designated
+    # key as a directory so a later issuance or revocation reaches live Pods.
+    bindings_dir = '/var/run/eighti/catalog'
+    key = 'upstream-bindings.json'
+    env.append({'name':'EIGHTI_UPSTREAM_BINDINGS_FILE','value':bindings_dir+'/'+key})
     if directory is not None:
         env.append({'name':'EIGHTI_DIRECTORY_AUTHORITY','value':json.dumps(directory_authority(directory), sort_keys=True, separators=(',',':'))})
         if CUSTOMER.get('pluginMCP') is True:
@@ -109,6 +114,11 @@ def render(image, revision, directory=None):
         {'serviceAccountToken':{'audience':audience,'expirationSeconds':3600,'path':'token'}}]}}]
     pod['containers'][0]['volumeMounts'] = [
         {'name':'installation-identity','mountPath':'/var/run/eighti/identity','readOnly':True}]
+    pod['volumes'].append({'name':'catalog-bindings','secret':{
+        'secretName':'eighti-catalog-issued-invocations','optional':True,
+        'defaultMode':0o444,'items':[{'key':key,'path':key}]}})
+    pod['containers'][0]['volumeMounts'].append({
+        'name':'catalog-bindings','mountPath':bindings_dir,'readOnly':True})
     c=yaml.safe_load((ROOT/'contracts/agent-runtime-exact-tenant-control-controller.yaml').read_text())
     c['metadata']['name']=RID;s=c['spec'];s['source']['path']='releases/'+RID
     s['authorization']={'fieldManager':'re8ch-release/'+RID,'resources':['apps/Deployment','core/Service','core/ServiceAccount','gateway.networking.k8s.io/HTTPRoute'],'objectNames':[NAME],'allowClusterScoped':False,'requireExisting':False}
