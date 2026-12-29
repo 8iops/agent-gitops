@@ -59,17 +59,22 @@ func (p *portal) desktop(w http.ResponseWriter, r *http.Request) {
 		endpoint = target.host
 		options, err = target.consoleOptions()
 		if err != nil {
+			consoleFailure("projection", nil, nil)
 			w.WriteHeader(502)
 			return
 		}
 	}
-	upstream, _, err := websocket.Dial(ctx, endpoint, options)
+	upstream, response, err := websocket.Dial(ctx, endpoint, options)
 	if err != nil {
+		if target.consoleToken != "" && ctx.Err() == nil {
+			consoleFailure("handshake", response, err)
+		}
 		w.WriteHeader(502)
 		return
 	}
 	defer upstream.CloseNow()
 	if target.consoleToken != "" && upstream.Subprotocol() != pilotProtocol {
+		consoleFailure("subprotocol", response, nil)
 		w.WriteHeader(502)
 		return
 	}

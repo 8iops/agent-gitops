@@ -1,8 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/pem"
+	"fmt"
+	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -41,7 +47,7 @@ func TestHumanConsole(t *testing.T) {
 		if n == 1 {
 			want = "Bearer first"
 		}
-		if r.Method != "GET" || r.URL.RequestURI() != "/apis/subresources.kubevirt.io/v1/namespaces/re8ch-desktop/virtualmachineinstances/catalog-662f6c7993fb8e3fe5802b98/vnc" || r.Header.Get("Cookie") != "" || r.Header.Get("Origin") != "" || r.Header.Get("Authorization") != want || r.Header.Get("Sec-WebSocket-Protocol") != "plain.kubevirt.io" {
+		if r.Method != "GET" || r.URL.RequestURI() != "/apis/subresources.kubevirt.io/v1/namespaces/re8ch-desktop/virtualmachineinstances/catalog-662f6c7993fb8e3fe5802b98/vnc?preserveSession=false" || r.Header.Get("Cookie") != "" || r.Header.Get("Origin") != "" || r.Header.Get("Authorization") != want || r.Header.Get("Sec-WebSocket-Protocol") != "plain.kubevirt.io" {
 			t.Error("unexpected upstream request")
 			w.WriteHeader(403)
 			return
@@ -141,5 +147,43 @@ func TestHumanConsole(t *testing.T) {
 	dial("other", 502)
 	if calls.Load() != 2 {
 		t.Fatal("invalid authorization forwarded")
+	}
+}
+
+func TestConsoleFailureRedaction(t *testing.T) {
+	var output bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&output)
+	defer log.SetOutput(prev)
+	for _, tc := range []struct {
+		status   int
+		err      error
+		category string
+	}{
+		{0, nil, "local"},
+		{0, &net.DNSError{Name: "private.invalid"}, "dns"},
+		{0, &tls.CertificateVerificationError{Err: fmt.Errorf("private")}, "tls_certificate"},
+		{0, context.DeadlineExceeded, "timeout"},
+		{0, syscall.ECONNREFUSED, "refused"},
+		{0, syscall.ECONNRESET, "reset"},
+		{0, fmt.Errorf("private"), "transport"},
+		{101, fmt.Errorf("private"), "upgrade"},
+		{403, fmt.Errorf("private"), "http"},
+		{502, fmt.Errorf("private"), "http"},
+	} {
+		output.Reset()
+		var response *http.Response
+		if tc.status > 0 {
+			response = &http.Response{StatusCode: tc.status, Status: "private", Header: http.Header{"Authorization": {"Bearer private"}}}
+		}
+		err := tc.err
+		if err != nil {
+			err = fmt.Errorf("private: %w", err)
+		}
+		consoleFailure("handshake", response, err)
+		want := fmt.Sprintf("merchant_vnc stage=handshake category=%s status=%d\n", tc.category, tc.status)
+		if !strings.HasSuffix(output.String(), want) || strings.Contains(output.String(), "private") {
+			t.Error("unexpected diagnostic or leaked detail", tc.category)
+		}
 	}
 }
