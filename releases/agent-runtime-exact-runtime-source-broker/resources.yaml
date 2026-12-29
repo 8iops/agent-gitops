@@ -71,7 +71,7 @@ spec:
         - {name: SOURCE_CREDENTIAL_REVOKE_CLIENT, value: "system:serviceaccount:tenant-infrastructure:harbor-supply-chain"}
         - {name: SUPABASE_USER_URL, value: "http://supabase-identity-auth.supabase-identity.svc:9999/user"}
         - {name: IDENTITY_CONTEXTS_URL, value: "http://supabase-identity-rest.supabase-identity.svc:3000/rpc/my_tenant_runtime_contexts"}
-        - {name: GITHUB_SOURCE_REPOSITORIES, value: "re8ch/mobile-device-remote-operations,compocv/compocv,seeisbelieving/baozou-ppt-studio"}
+        - {name: GITHUB_SOURCE_REPOSITORIES, value: "re8ch/mobile-device-remote-operations,compocv/compocv,seeisbelieving/baozou-ppt-studio,re8ch/cloud-functions"}
         - name: SOURCE_OPERATION_DATABASE_URL
           valueFrom:
             secretKeyRef: {name: runtime-source-broker-database, key: SOURCE_OPERATION_DATABASE_URL}
