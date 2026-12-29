@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-container=$(docker run -d --network none --cap-drop ALL --security-opt no-new-privileges \
+container=$(docker run -d --network none -e OFFLINE_PANEL_DIAGNOSTICS=1 --cap-drop ALL --security-opt no-new-privileges \
   --shm-size 512m --security-opt seccomp=unconfined "$1")
 cleanup() {
   if [[ $? != 0 ]]; then
