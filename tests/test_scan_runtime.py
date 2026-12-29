@@ -228,7 +228,7 @@ class DailyTest(unittest.TestCase):
             self.assertEqual(run.call_count, 2)
             self.assertEqual(emit.call_count, 2)
 
-    def test_bounded_retry_and_redaction(self):
+    def test_backoff_recovers_after_second_failure_and_redacts(self):
         with tempfile.TemporaryDirectory() as d, patch.object(s, 'run', side_effect=ValueError('private')), \
                 patch('builtins.print') as emit, patch.object(s, 'datetime', wraps=datetime) as clock:
             today = datetime.fromisoformat(DAY)
@@ -237,11 +237,17 @@ class DailyTest(unittest.TestCase):
             retry = s.tick(root, today)
             self.assertEqual(retry, today + timedelta(minutes=15))
             s.tick(root, today + timedelta(minutes=14))
-            s.tick(root, retry)
-            s.tick(root, retry + timedelta(hours=2))
+            clock.now.return_value = retry
+            self.assertEqual(s.tick(root, retry), retry + timedelta(minutes=30))
+            s.tick(root, retry + timedelta(minutes=29))
             self.assertEqual(emit.call_count, 2)
+            with patch.object(s, 'run', return_value=dict(complete=True)) as recovered:
+                s.tick(root, retry + timedelta(hours=2))
+                s.tick(root, retry + timedelta(hours=3))
+                recovered.assert_called_once_with(root, 1)
+            self.assertEqual(emit.call_count, 3)
             self.assertNotIn('private', str(emit.call_args_list))
-            self.assertEqual(json.loads((root / "schedule.json").read_text())["attempt"], 2)
+            self.assertEqual(json.loads((root / "schedule.json").read_text())["attempt"], 3)
 
     def test_broker_budgets(self):
         with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([],0,b'[]')) as invoke:
