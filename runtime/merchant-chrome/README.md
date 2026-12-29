@@ -57,3 +57,39 @@ and passkey policies permit saving. The owner still needs to unlock the
 desktop keyring and complete Chrome sign-in and Google Password Manager
 PIN setup. Test a real challenge again after cold boot with recording and
 Agent input disabled. Never record the PIN, WebAuthn response or key material.
+
+## Upgrade a private disk copy
+
+Use a trusted Linux builder as an unprivileged user with GNU coreutils and
+[python3-guestfs](https://libguestfs.org/guestfs-python.3.html). Shut down
+the VM cleanly and obtain an exclusive read-only raw export through the
+storage owner. Verify its current SHA-256 independently. A digest from
+before first boot cannot authenticate an already-used disk.
+
+Run `python3 -I upgrade.py SOURCE.raw APPROVED_SHA256 PRIVATE_OUTPUT_DIR`
+from the reviewed source directory with an existing owner-only output
+directory. Budget for a full disk copy if reflinks are unavailable. The
+script copies first, checks the copy against the approved digest and opens
+only the copy in a network-disabled appliance. It recognizes the original
+launcher or the current reviewed one. It installs only that launcher and
+the fixed relay overlay, retaining the primary identity policy and home.
+It publishes a private disk.img without overwriting existing files and
+prints its SHA-256. The output remains sensitive and local.
+
+Before a reviewed replacement, preserve the old disk offline, bind the
+candidate exclusively to the same account and check the new checksum.
+Do not start both copies. Keep the guest isolated until its DNS, listener
+and egress policies have been verified. Use Merchant Chrome to reach
+Passwords and Keys. Unlock the existing login keyring, or create one
+named login only if missing. Set it as default and reopen Merchant Chrome.
+Check the original Chrome profile, policy status, login and a real passkey
+assertion before accepting the new disk. To roll back, stop the candidate
+and restore the original binding. Changes after the swap need separate
+reconciliation.
+
+The initial relay list covers only a login trial. Chrome 159.0.8154.112
+[enclave constants](https://github.com/chromium/chromium/blob/159.0.8154.112/device/fido/enclave/constants.cc)
+reference enclave.ua5v.com over WSS, cryptauthvault.googleapis.com and
+www.gstatic.com. [Chrome Sync](https://github.com/chromium/chromium/blob/159.0.8154.112/components/sync/base/sync_util.h)
+references clients4.google.com. These are candidates for separate network
+review and real-consumer tests. The upgrade does not grant network access.
