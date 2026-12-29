@@ -243,3 +243,51 @@ def test_projection_only_may_reach_private_authority():
         source["podSelector"]["matchLabels"]
         == cron["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]
     )
+
+
+def test_calendar_metadata_check_needs_no_event_access(monkeypatch):
+    contacts = "urn:ietf:params:jmap:contacts"
+    calendars = "urn:ietf:params:jmap:calendars"
+
+    def reply(url, auth, body=None):
+        if body is None:
+            return {
+                "accounts": {
+                    "own": {"isPersonal": True, "accountCapabilities": {contacts: {}}}
+                },
+                "primaryAccounts": {contacts: "own"},
+                "capabilities": {calendars: {}},
+                "apiUrl": p.ORIGIN + "/jmap",
+            }
+        assert body["methodCalls"] == [
+            [
+                "Calendar/get",
+                {"accountId": "own", "ids": [], "properties": ["id"]},
+                "probe",
+            ]
+        ]
+        return {
+            "methodResponses": [
+                [
+                    "Calendar/get",
+                    {"accountId": "own", "list": [], "state": "1"},
+                    "probe",
+                ]
+            ]
+        }
+
+    monkeypatch.setattr(p, "fetch", reply)
+    p.native_ready(
+        {"username": "work", "password": "synthetic", "accountID": "own"}, p.SCOPES
+    )
+
+
+def test_rotation_limit_is_not_an_approval():
+    _, identity, row, now = sample()
+    cap = row["expires"] + 90 * 86400
+    row["renew_until"] = cap
+    assert p.verified([row], identity, now)["expiresAt"] == p.utc(cap)
+    assert p.verified([row], identity, row["expires"]) is None
+    row["renew_until"] += 1
+    with pytest.raises(PermissionError):
+        p.verified([row], identity, now)

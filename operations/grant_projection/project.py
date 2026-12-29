@@ -64,6 +64,23 @@ def approved(tenant, subject, provider):
     )
 
 
+def renew(identity, native_end):
+    token = Path("/authority/BINDING_AUTHORITY_TOKEN").read_text().strip()
+    require(token)
+    return fetch(
+        RPC.rsplit("/", 1)[0] + "/renew_collaboration_lease",
+        "Bearer " + token,
+        {
+            "p_tenant": identity["tenant"],
+            "p_subject": identity["subject"],
+            "p_provider_ref": identity["providerCredentialRef"],
+            "p_tool_ref": TOOL,
+            "p_account_id": identity["accountID"],
+            "p_credential_expires": native_end,
+        },
+    )
+
+
 def native_ready(data, scopes):
     basic = base64.b64encode(
         (data["username"] + ":" + data["password"]).encode()
@@ -77,10 +94,41 @@ def native_ready(data, scopes):
             cap = "urn:ietf:params:jmap:" + (
                 "calendars" if kind == "calendar" else kind
             )
-            require(
-                session["primaryAccounts"].get(cap) == aid
-                and cap in account["accountCapabilities"]
-            )
+            if kind == "calendar" and cap not in session["primaryAccounts"]:
+                # Calendar/get can be enabled without calendar-event access.
+                # Verify the exact authorized account, without requesting events.
+                endpoint = session.get("apiUrl")
+                require(
+                    endpoint in (ORIGIN + "/jmap", ORIGIN + "/jmap/")
+                    and cap in session["capabilities"]
+                )
+                result = fetch(
+                    endpoint,
+                    "Basic " + basic,
+                    {
+                        "using": ["urn:ietf:params:jmap:core", cap],
+                        "methodCalls": [
+                            [
+                                "Calendar/get",
+                                {"accountId": aid, "ids": [], "properties": ["id"]},
+                                "probe",
+                            ]
+                        ],
+                    },
+                )
+                method, body, tag = result["methodResponses"][0]
+                require(
+                    method == "Calendar/get"
+                    and tag == "probe"
+                    and body["accountId"] == aid
+                    and body.get("list") == []
+                    and body.get("state")
+                )
+            else:
+                require(
+                    session["primaryAccounts"].get(cap) == aid
+                    and cap in account["accountCapabilities"]
+                )
 
 
 def verified(rows, identity, now):
@@ -98,6 +146,11 @@ def verified(rows, identity, now):
     until = int(row["expires"])
     if until <= now + 60:
         return None
+    renewal_cap = int(row.get("renew_until", until))
+    require(
+        renewal_cap == until
+        or (now + 14 * 86400 >= until and until < renewal_cap <= until + 90 * 86400)
+    )
     scopes = row["scopes"]
     require(isinstance(scopes, list) and len(scopes) == len(set(scopes)))
     # The service receives only the approved directory subset, never existing mail grants.
@@ -113,7 +166,7 @@ def verified(rows, identity, now):
         state="Ready",
         managedBy=OWNER,
         scopes=selected,
-        expiresAt=utc(until),
+        expiresAt=utc(renewal_cap),
         bindingRef=row["binding_ref"],
     )
 
@@ -151,7 +204,8 @@ def one(kube, provider, target, now):
         "accountID": data["accountID"],
         "providerCredentialRef": credential,
     }
-    grant = verified(approved(tenant, subject, credential), identity, now)
+    rows = approved(tenant, subject, credential)
+    grant = verified(rows, identity, now)
     current = (
         json.loads(data["collaborationGrant"])
         if data.get("collaborationGrant")
@@ -180,23 +234,31 @@ def one(kube, provider, target, now):
     if not grant:
         return "no_grant", None
     require(not data.get("predecessorCredentialID"))
-    until = min(
-        [
-            datetime.fromisoformat(d).timestamp()
-            for d in (grant["expiresAt"], data["expiresAt"])
-        ]
-        + [now + 300]
-    )
+    actual_end = int(datetime.fromisoformat(data["expiresAt"]).timestamp())
+    cutoff = int(rows[0]["expires"])
+    cap = int(rows[0].get("renew_until", cutoff))
+    until = min(cutoff, actual_end, now + 300)
     require(until > now + 60)
     native_ready(data, grant["scopes"])
     # Re-read authority after the provider round trip. Never publish a superseded credential.
+    fresh = approved(tenant, subject, credential)
     require(
-        verified(approved(tenant, subject, credential), identity, time.time()) == grant
+        verified(fresh, identity, time.time()) == grant
+        and int(fresh[0]["expires"]) == cutoff
     )
     require(
         kube.get("secrets", key, CUSTODY, "api/v1")["metadata"]["resourceVersion"]
         == source["metadata"]["resourceVersion"]
     )
+    if (
+        cutoff < actual_end <= cap
+        and actual_end <= now + 90 * 86400
+        and data.get("providerCredentialID")
+    ):
+        # An issuer-approved rotation ceiling never extends an access lease.
+        # The new deadline is usable only after the authority commits it and
+        # the next pass reads back the effective policy.
+        require(renew(identity, actual_end) == [{"expires": actual_end}])
     return "ready", {
         "Tenant": tenant,
         "Subject": subject,
