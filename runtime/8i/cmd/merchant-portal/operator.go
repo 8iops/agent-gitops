@@ -13,6 +13,7 @@ import (
 
 func (p *portal) operatorLabels() []string {
 	labels := p.labels[:len(p.labels):len(p.labels)]
+	labels = append(labels, p.recoveryLabels...)
 	if p.pilot != nil {
 		labels = append(labels, pilotLabel)
 	}

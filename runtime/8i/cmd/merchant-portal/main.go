@@ -37,15 +37,17 @@ type config struct {
 }
 type portal struct {
 	config
-	auth       eighti.Authenticator
-	identity   *http.Client
-	targets    map[string]*workspace
-	pilot      *workspace
-	codexOwner *workspace
-	labels     []string
-	mu         sync.Mutex
-	sessions   map[string]session
-	batchSlots chan struct{}
+	auth           eighti.Authenticator
+	identity       *http.Client
+	recovery       map[string]*workspace
+	recoveryLabels []string
+	targets        map[string]*workspace
+	pilot          *workspace
+	codexOwner     *workspace
+	labels         []string
+	mu             sync.Mutex
+	sessions       map[string]session
+	batchSlots     chan struct{}
 }
 
 func (c config) valid() bool {
@@ -76,7 +78,7 @@ func newPortal(c config, auth eighti.Authenticator, transport func(string) http.
 		}
 		name := "merchant-" + platform + "-" + account
 		p.labels = append(p.labels, label)
-		p.targets[label] = &workspace{platform: platform, account: account,
+		p.targets[label] = &workspace{control: &control{}, platform: platform, account: account,
 			host:   "https://" + name + "." + namespace + ".svc.cluster.local:8787",
 			client: &http.Client{Timeout: 23 * time.Second, Transport: transport(name + ".re8ch.com"), CheckRedirect: noRedirect}}
 	}
@@ -158,6 +160,11 @@ func main() {
 	})
 	if err != nil {
 		log.Fatal(err)
+	}
+	if mode := os.Getenv("MERCHANT_SHARED_PROFILE"); mode != "" {
+		if mode != "a" || !p.shareAccountA() {
+			log.Fatal("invalid shared merchant profile")
+		}
 	}
 	if os.Getenv("MERCHANT_CODEX_OWNER") == "true" {
 		p.enableCodexOwner()

@@ -85,7 +85,7 @@ func TestBatchBounded(t *testing.T) {
 		return nil, failed
 	})
 	for _, key := range []string{"x", "y", "z"} {
-		p.targets[key] = &workspace{client: p.targets["wed2c:a"].client, host: "https://example.org"}
+		p.targets[key] = &workspace{control: &control{}, client: p.targets["wed2c:a"].client, host: "https://example.org"}
 	}
 	done := make(chan []map[string]any, 2)
 	run := func(labels []string) { done <- p.batchStatus(context.Background(), labels, 500*time.Millisecond) }
