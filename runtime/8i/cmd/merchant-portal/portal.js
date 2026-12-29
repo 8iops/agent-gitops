@@ -1,15 +1,29 @@
 import {shortcuts,sendShortcut} from './shortcuts.js';
 import RFB from '@novnc/novnc';
-import {normalizeButtons,positionTablet} from './mouse.js';
+import {normalizeButtons,positionTablet,discretePointer} from './mouse.js';
 const el=id=>document.getElementById(id);
 const platform=el('platform'),account=el('account'),screen=el('view');
 for(const type of ['mousedown','mouseup'])screen.addEventListener(type,normalizeButtons,true);
 const names={chrome:'Chrome 独立桌面',wed2c:'WED2C',ebay:'eBay',amazon:'Amazon',jd:'京东',taobao:'淘宝',metricool:'Metricool',meta:'Meta',youtube:'YouTube',tiktok:'TikTok',instagram:'Instagram',cj:'CJ',admitad:'Admitad',hypersku:'HyperSKU',wiio:'Wiio',eprolo:'EPROLO',sourcinbox:'SourcinBox',litcommerce:'LitCommerce',channable:'Channable'};
 let labels=[],epoch=0,manual=false,desktop,pending=Promise.resolve();
 let retries=0;
-screen.addEventListener('mousedown',event=>{
- if(manual&&desktop&&current()==='chrome:agent001')positionTablet(event);
-},true);
+const pointerMode=el('pointerMode');
+let pointer;
+function cancelPointer(){pointer?.cancel();}
+function resetPointer(){
+ cancelPointer();pointer=null;
+ pointerMode.hidden=true;pointerMode.value='click';
+}
+for(const type of ['mousedown','mouseup','mousemove','click','dblclick']){
+ screen.addEventListener(type,event=>{
+  if(!manual||!pointer)return;
+  if(pointerMode.value==='click')pointer.handle(event);
+  else positionTablet(event);
+ },true);
+}
+pointerMode.onchange=()=>{cancelPointer();desktop?.focus();};
+for(const type of ['blur','resize','pagehide','pointercancel'])window.addEventListener(type,cancelPointer);
+screen.addEventListener('focusout',cancelPointer);
 for(const shortcut of shortcuts){
  const [name,,code,...mods]=shortcut;
  const b=document.createElement('button');
@@ -90,6 +104,7 @@ function accounts(){
 }
 platform.onchange=accounts;account.onchange=choose;
 function disconnect(){
+ resetPointer();
  el('paste').value='';el('tools').hidden=true;
  const old=desktop;
  desktop=null;
@@ -109,13 +124,16 @@ function connect(){
  rfb.resizeSession=false;
  rfb.addEventListener('connect',()=>{
   if(desktop!==rfb)return;
+  if(current()==='chrome:agent001'){
+   pointer=discretePointer(rfb);pointerMode.hidden=false;
+  }
   el('tools').hidden=false;el('error').textContent='';el('take').disabled=true;
   el('status').textContent='人工控制 · '+names[platform.value]+' '+account.value.toUpperCase();
  });
  rfb.addEventListener('credentialsrequired',()=>rfb.disconnect());
  rfb.addEventListener('disconnect',()=>{
   if(desktop!==rfb)return;
-  desktop=null;screen.hidden=true;el('tools').hidden=true;el('paste').value='';el('tip').hidden=false;
+  resetPointer();desktop=null;screen.hidden=true;el('tools').hidden=true;el('paste').value='';el('tip').hidden=false;
   if(manual&&!document.hidden&&retries<2){
    const version=epoch;
    el('status').textContent='正在重连…';
