@@ -167,15 +167,32 @@ func TestChromePilot(t *testing.T) {
 			t.Fatal("changed existing platform", k)
 		}
 	}
-	allow := []string{"accounts.google.com", "accounts.gstatic.com", "oauth2.googleapis.com", "www.gstatic.com"}
+	allow := []string{
+		"accounts.google.com", "accounts.gstatic.com", "oauth2.googleapis.com", "www.gstatic.com",
+		"enclave.ua5v.com", "cryptauthvault.googleapis.com", "clients4.google.com",
+	}
 	if !slices.Equal(enabled[port], allow) {
 		t.Fatal("unexpected Chrome hosts")
 	}
-	for _, name := range append(allow, "www.google.com", "www.googleapis.com", "app.metricool.com", "accounts.youtube.com", "accounts.google.com.invalid", "127.0.0.1", "[::1]", "169.254.169.254") {
+	for _, name := range append(allow, "ua5v.com", "other.ua5v.com", "enclave.ua5v.com.invalid", "cryptauthvault.googleapis.com.invalid", "clients4.google.com.invalid", "www.google.com", "www.googleapis.com", "app.metricool.com", "accounts.youtube.com", "accounts.google.com.invalid", "127.0.0.1", "[::1]", "169.254.169.254") {
 		raw := strings.ReplaceAll(request, host, name) + "\r\n"
 		_, err := destination(bufio.NewReader(strings.NewReader(raw)), enabled[port])
 		if (err == nil) != slices.Contains(allow, name) {
 			t.Errorf("unexpected Chrome destination verdict for %s", name)
+		}
+	}
+}
+
+func TestPilotGoogleTargetsStayOnPilotTLS(t *testing.T) {
+	for _, name := range []string{"enclave.ua5v.com", "cryptauthvault.googleapis.com", "clients4.google.com"} {
+		for port, allowed := range listeners("agent001") {
+			for _, destinationPort := range []string{"443", "80", "8443"} {
+				raw := strings.ReplaceAll(request, host+":443", name+":"+destinationPort) + "\r\n"
+				_, err := destination(bufio.NewReader(strings.NewReader(raw)), allowed)
+				if (err == nil) != (port == ":18086" && destinationPort == "443") {
+					t.Errorf("unexpected %s verdict for %s:%s", port, name, destinationPort)
+				}
+			}
 		}
 	}
 }

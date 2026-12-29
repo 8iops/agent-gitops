@@ -239,7 +239,10 @@ func serve(l net.Listener, hosts []string) {
 func listeners(pilot string) map[string][]string {
 	ports := maps.Clone(platforms)
 	if pilot == "agent001" {
-		ports[":18086"] = []string{"accounts.google.com", "accounts.gstatic.com", "oauth2.googleapis.com", "www.gstatic.com"}
+		ports[":18086"] = []string{
+			"accounts.google.com", "accounts.gstatic.com", "oauth2.googleapis.com", "www.gstatic.com",
+			"enclave.ua5v.com", "cryptauthvault.googleapis.com", "clients4.google.com",
+		}
 	}
 	return ports
 }
