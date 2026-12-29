@@ -40,7 +40,7 @@ func TestMetricoolScope(t *testing.T) {
 			case "metricool.com", "app.metricool.com", "static.metricool.com":
 				allowed = port == ":18085"
 			case "accounts.google.com", "www.gstatic.com":
-				allowed = port == ":18085" || port == ":18082"
+				allowed = port == ":18085" || port == ":18082" || port == ":18081"
 			case "accounts.youtube.com", "studio.youtube.com":
 				allowed = port == ":18082"
 			}
@@ -183,16 +183,26 @@ func TestChromePilot(t *testing.T) {
 	}
 }
 
-func TestPilotGoogleTargetsStayOnPilotTLS(t *testing.T) {
+func TestProfileTargetsStayOnMetaAndPilotTLS(t *testing.T) {
 	for _, name := range []string{"enclave.ua5v.com", "cryptauthvault.googleapis.com", "clients4.google.com"} {
 		for port, allowed := range listeners("agent001") {
 			for _, destinationPort := range []string{"443", "80", "8443"} {
 				raw := strings.ReplaceAll(request, host+":443", name+":"+destinationPort) + "\r\n"
 				_, err := destination(bufio.NewReader(strings.NewReader(raw)), allowed)
-				if (err == nil) != (port == ":18086" && destinationPort == "443") {
+				if (err == nil) != ((port == ":18086" || port == ":18081") && destinationPort == "443") {
 					t.Errorf("unexpected %s verdict for %s:%s", port, name, destinationPort)
 				}
 			}
+		}
+	}
+}
+
+func TestMetaProfile(t *testing.T) {
+	for _, name := range append(slices.Clone(chromeProfile), "business.facebook.com", "accounts.google.com.invalid", "169.254.169.254") {
+		raw := strings.ReplaceAll(request, host, name) + "\r\n"
+		_, err := destination(bufio.NewReader(strings.NewReader(raw)), listeners("")[":18081"])
+		if (err == nil) != (slices.Contains(chromeProfile, name) || name == "business.facebook.com") {
+			t.Errorf("unexpected Meta verdict: %s", name)
 		}
 	}
 }

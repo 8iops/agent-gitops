@@ -17,8 +17,13 @@ import (
 
 const upstream = "mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891"
 
+var chromeProfile = []string{
+	"accounts.google.com", "accounts.gstatic.com", "oauth2.googleapis.com", "www.gstatic.com",
+	"enclave.ua5v.com", "cryptauthvault.googleapis.com", "clients4.google.com",
+}
+
 var platforms = map[string][]string{
-	":18081": {"business.facebook.com", "connect.facebook.net", "static.xx.fbcdn.net", "www.facebook.com"},
+	":18081": slices.Concat([]string{"business.facebook.com", "connect.facebook.net", "static.xx.fbcdn.net", "www.facebook.com"}, chromeProfile),
 	":18082": {"accounts.google.com", "accounts.gstatic.com", "accounts.youtube.com", "i.ytimg.com", "studio.youtube.com", "www.gstatic.com", "www.youtube.com"},
 	":18083": {"static.cdninstagram.com", "www.facebook.com", "www.instagram.com"},
 	":18084": {"lf16-tiktok-web.ttwstatic.com", "sf16-website-login.neutral.ttwstatic.com", "www.tiktok.com"},
@@ -239,10 +244,7 @@ func serve(l net.Listener, hosts []string) {
 func listeners(pilot string) map[string][]string {
 	ports := maps.Clone(platforms)
 	if pilot == "agent001" {
-		ports[":18086"] = []string{
-			"accounts.google.com", "accounts.gstatic.com", "oauth2.googleapis.com", "www.gstatic.com",
-			"enclave.ua5v.com", "cryptauthvault.googleapis.com", "clients4.google.com",
-		}
+		ports[":18086"] = chromeProfile
 	}
 	return ports
 }

@@ -32,3 +32,6 @@ also lists shared endpoints such as www.google.com and www.googleapis.com.
 Those remain blocked because a CONNECT relay cannot constrain URL paths.
 Check sign-in, sync and passkey enrollment separately before rollout.
 Remove the flag and Service port after withdrawing the guest's network access.
+
+Meta (18081) also admits the seven Chrome Profile targets over TLS through
+the same Mihomos upstream. This does not grant access to the pilot listener.
