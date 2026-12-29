@@ -154,10 +154,17 @@ def contact(client, config):
     query = client.call(
         "contacts", action="search", addressBookId=book, text=config["email"]
     )
-    if query.get("mayHaveMore"):
+    # Search returns Go PageResult fields, while other providers use lower camel case.
+    if "Items" in query or "MayHaveMore" in query:
+        if "items" in query or "mayHaveMore" in query:
+            raise Pending("search_incomplete")
+        items, more = query.get("Items"), query.get("MayHaveMore")
+    else:
+        items, more = query.get("items"), query.get("mayHaveMore")
+    if not isinstance(items, list) or more is not False:
         raise Pending("search_incomplete")
-    if query["items"]:
-        item = unique(query["items"])
+    if items:
+        item = unique(items)
         if not any(
             x.get("address", "").casefold() == config["email"].casefold()
             for x in (item.get("emails") or {}).values()

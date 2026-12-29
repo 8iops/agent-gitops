@@ -85,7 +85,10 @@ class TestOwner(unittest.TestCase):
         self.client.call = Mock(
             side_effect=[
                 {"items": [{"id": "a", "isDefault": True}]},
-                {"items": [{"emails": {"x": {"address": self.p["email"]}}}]},
+                {
+                    "mayHaveMore": False,
+                    "items": [{"emails": {"x": {"address": self.p["email"]}}}],
+                },
             ]
         )
         self.assertEqual(c.contact(self.client, self.p), "existing")
@@ -142,3 +145,32 @@ class TestOwner(unittest.TestCase):
             with self.assertRaises(c.Pending):
                 c.calendar(self.client, self.p)
             self.client.write.assert_not_called()
+
+    def test_provider_contact_page(self):
+        books = {"items": [{"id": "a", "isDefault": True}]}
+        hit = {"emails": {"work": {"address": self.p["email"]}}}
+        self.client.write = Mock(return_value="verified")
+        for page in (
+            {},
+            {"Items": []},
+            {"MayHaveMore": False},
+            {"Items": [], "MayHaveMore": True},
+            {"Items": None, "MayHaveMore": False},
+            {"Items": [hit], "MayHaveMore": False, "items": []},
+        ):
+            self.client.call = Mock(side_effect=[books, page])
+            with self.assertRaises(c.Pending):
+                c.contact(self.client, self.p)
+        self.client.call = Mock(
+            side_effect=[books, {"Items": [hit], "MayHaveMore": False}]
+        )
+        self.assertEqual(c.contact(self.client, self.p), "existing")
+        self.client.write.assert_not_called()
+        for page in (
+            {"Items": [], "MayHaveMore": False},
+            {"items": [], "mayHaveMore": False},
+        ):
+            self.client.call = Mock(side_effect=[books, page])
+            self.client.write.reset_mock()
+            self.assertEqual(c.contact(self.client, self.p), "verified")
+            self.client.write.assert_called_once()
