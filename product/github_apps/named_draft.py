@@ -62,7 +62,8 @@ def process(target,number,delivery,collab):
     repo,rid,pin=target['repo'],target['id'],target['pin']
     need(type(number) is int and 0<number<2**31 and re.fullmatch('[a-f0-9]{40}',pin),'unapproved source')
     issue=str(number)
-    root='/repos/re8ch/'+repo
+    owner=target.get('owner','re8ch')
+    root='/repos/'+owner+'/'+repo
     def get(s):return delivery(root+s)
     ref='/git/ref/heads/8i-claims/issue-'+issue
     try:
@@ -120,7 +121,7 @@ def process(target,number,delivery,collab):
              and pr['body']==body and pr['title']==title,'PR drift')
         return pr['number']
     def existing():
-        prs=list(pages(get,'/pulls?state=all&head=re8ch:'+branch))
+        prs=list(pages(get,'/pulls?state=all&head='+owner+':'+branch))
         need(len(prs)<=1,'multiple PRs')
         return validate(prs[0]) if prs else None
     found=existing()
@@ -144,7 +145,7 @@ def process(target,number,delivery,collab):
          and not labels.intersection({'8i:ready','8i:product','agent:blocked','do not automate'}),'claim labels')
     task=hashlib.sha256((item['title']+'\n\n'+(item['body'] or '')).encode()).hexdigest()
     expected=dict(issue=int(issue),fence=fence,agent=worker[1],revision=base,multi=True,
-                  approval=str(item['id']),url='https://github.com/re8ch/'+repo+'/issues/'+issue,
+                  approval=str(item['id']),url='https://github.com/'+owner+'/'+repo+'/issues/'+issue,
                   task_sha256=task,run=str(runid),state='unconfirmed')
     need(all(state.get(k)==v for k,v in expected.items()) and
          re.fullmatch('[a-f0-9]{64}',state.get('consumed','')) and
@@ -166,18 +167,20 @@ def process(target,number,delivery,collab):
 
 
 def publish(slug, api, repository, target, issue):
-    from owner_wake import PINS
-    need(slug in ACTORS and re.fullmatch(r're8ch/id-[0-9]+', target)
-         and re.fullmatch(r're8ch/[a-zA-Z0-9_.-]+', repository), 'worker scope')
+    from owner_wake import workflow_pin
+    need(slug in ACTORS and re.fullmatch(r'[a-z0-9-]+/id-[1-9][0-9]{0,18}', target)
+         and re.fullmatch(r'[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+', repository)
+         and target.split('/')[0] == repository.split('/')[0].lower(), 'worker scope')
     rid = int(target.split('-')[-1])
-    need(rid in PINS and type(issue) is int and 0 < issue < 2**31, 'target')
+    need(type(issue) is int and 0 < issue < 2**31, 'target')
     root = '/repos/' + repository
     def call(path, data=None):
         need(path.startswith(root + '/') and '..' not in path, 'product path')
         need(data is None or path == root + '/pulls', 'draft only')
         return api('GET' if data is None else 'POST', path, data)
     need(call(root + '/branches/main')['protected'] is True, 'branch')
-    spec=dict(repo=repository.split('/')[1], id=rid, pin=PINS[rid], slug=slug)
+    pin=workflow_pin(repository, rid, lambda suffix: call(root + suffix))
+    spec=dict(owner=repository.split('/')[0], repo=repository.split('/')[1], id=rid, pin=pin, slug=slug)
     number=process(spec,issue,call,call)
     need(type(number) is int and number > 0, 'draft unconfirmed')
     return dict(number=number, actor=slug+'[bot]')

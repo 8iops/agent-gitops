@@ -11,12 +11,26 @@ import json
 
 FLOW = '.github/workflows/owner-dispatch.yml'
 # This workflow checks github.ref_protected before signing the handoff.
-PINS = {
-    1482162258: 'e7f4cec2b61b213331b052f253c9cbdebdaca17a',
-    1427102412: '58d7ad02ef6c91c57b5217601773a40c9635bc86',
-    1386797500: '46420fe7e1be976c1cd63f549dd2324e03f27690',
-    1461281689: 'd8573db9736e0b33327178aee169dfbbe65780f1',
-}
+# Trust reviewed workflow templates, binding the repository guard at runtime.
+TEMPLATES = frozenset({
+    '29a5de530976f737544db4e2542162e72888c64441d322e7ae7e02790f112805',
+    '3b4348bf7819ccccfd1caf2a570b9a50ab5aeb63784c044de3dcec53523f416e',
+    '5d145e3ebf1a7d4e0016c89bff70a82abf06d9eda7fe76f264cdda6a2c49c6c1',
+    'b2ad6398a4df8024b831f69514c1aac2fbf9e79f275830b1224897c5876853b9',
+})
+
+
+def workflow_pin(repository, rid, get):
+    import base64
+    _require(re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_.-]+', repository) and type(rid) is int and rid > 0)
+    row = get('/contents/' + FLOW + '?ref=main')
+    raw = base64.b64decode(''.join(row['content'].split()), validate=True)
+    guard = f"github.repository == '{repository}'".encode()
+    _require(raw.count(guard) == 1 and hashlib.sha256(
+        raw.replace(guard, b"github.repository == '@repository@'")).hexdigest() in TEMPLATES)
+    blob = hashlib.sha1(b'blob %d\0' % len(raw) + raw).hexdigest()
+    _require(row['sha'] == blob)
+    return blob
 
 
 def fresh(state):
@@ -24,11 +38,13 @@ def fresh(state):
 
 
 def notify(api, issue, state, oid, agent, deadline, home):
-    match = re.fullmatch(r're8ch/id-([1-9][0-9]{0,18})', api.scope)
+    match = re.fullmatch(r'[A-Za-z0-9-]+/id-([1-9][0-9]{0,18})', api.scope)
     if not match:
         return
     rid = int(match[1])
-    if (rid not in PINS or not re.fullmatch(r'/repos/re8ch/[a-zA-Z0-9_.-]+', api.root) or agent not in worker_identity.WORKERS
+    from owner_edits import PRODUCTS
+    owner = api.scope.split('/')[0]
+    if (api.scope not in PRODUCTS or not re.fullmatch(r'/repos/' + re.escape(owner) + r'/[a-zA-Z0-9_.-]+', api.root) or agent not in worker_identity.WORKERS
             or agent != state.get('agent') or os.getenv('AGENT_TOWN_AGENT_REF') != 'centurion-' + agent
             or not fresh(state)):
         return
@@ -63,7 +79,7 @@ def notify(api, issue, state, oid, agent, deadline, home):
              and record['event'] in ('schedule', 'issues', 'issue_comment', 'push', 'workflow_dispatch'))
     branch = get('/branches/main')
     _require(branch['protected'] is True and branch['commit']['sha'] == base
-             and get('/contents/' + FLOW + '?ref=' + base)['sha'] == PINS[rid])
+             and get('/contents/' + FLOW + '?ref=' + base)['sha'] == workflow_pin(api.root[7:], rid, get))
     jobs = get(route + '/attempts/' + attempt + '/jobs?per_page=100')
     _require(len(jobs['jobs']) == jobs['total_count'])
     marks = [job for job in jobs['jobs'] if job['name'].startswith('8i-receipt-v1 ')]
@@ -76,7 +92,7 @@ def notify(api, issue, state, oid, agent, deadline, home):
              and signed['commit']['verification']['verified'] is True
              and signed['commit']['message'].strip() == f'8i {agent} repair for #{n}\n\nReviewed patch SHA256 {digest}'
              and [p['sha'] for p in signed['parents']] == [base])
-    if get(f'/pulls?state=all&head=re8ch:8i/repair-{n}&per_page=1') != []:
+    if get(f'/pulls?state=all&head={owner}:8i/repair-{n}&per_page=1') != []:
         return
     item = get(f'/issues/{n}')
     labels = {x['name'].lower() for x in item['labels']}

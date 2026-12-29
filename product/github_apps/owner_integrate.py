@@ -7,14 +7,13 @@ import time
 from . import owner_queue as q, owner_identity as identity, owner_reconcile
 from .installer import github_api
 
-MOBILE = 're8ch/mobile-device-remote-operations'
-PRODUCTS = {
-    MOBILE: (1482162258, {'test', 'image'}),
-    're8ch/user-hub': (1386797500, {'build', 'dependency-review', 'security-compliance',
-                                   'Analyze (actions)', 'Analyze (javascript-typescript)', 'Analyze (python)', 'CodeQL'}),
-    're8ch/comfy-cloud': (1427102412, {'test'}),
-    're8ch/Emprico': (1461281689, {'validate', 'entry / context', 'Analyze (python)', 'Analyze (actions)', 'CodeQL'}),
-}
+def required_checks(api):
+    branch = api('GET', q.ROOT + '/branches/main', None)
+    q.require(branch['protected'] is True)
+    policy = branch.get('protection', {}).get('required_status_checks') or {}
+    return set(policy.get('contexts') or ()) | {c['context'] for c in policy.get('checks', [])}
+
+
 HOLD = re.compile(r'\[[ xX]\]|\b(epic|roadmap|milestone|umbrella|partial|phase|hold|follow.up|'
                   r'do not (merge|close)|keep open|manual approval|out of scope|billing|credential|'
                   r'password|authorization|security|migration|payment|deployment)\b|任务池|暂不|分阶段|勿合并', re.I)
@@ -25,7 +24,7 @@ HARDWARE = re.compile(
     r'|真机|实机|设备验收|手动验证', re.I)
 
 
-def green(repo, data, head):
+def green(required, data, head):
     checks = data['check_runs']
     if len(checks) != data['total_count']:
         return False
@@ -34,21 +33,22 @@ def green(repo, data, head):
         name = row['name']
         if row['head_sha'] != head or row['status'] != 'completed':
             return False
-        if (repo == MOBILE and name == 'publish-image' and row['conclusion'] == 'skipped'
+        if (name == 'publish-image' and row['conclusion'] == 'skipped'
                 and row['app']['id'] == 15368):
             continue
-        if row['conclusion'] == 'skipped' and repo != MOBILE and name in {'publish', 'report-production', 'entry'}:
+        if row['conclusion'] == 'skipped' and name in {'publish', 'report-production', 'entry'}:
             continue
         if row['conclusion'] != 'success':
             return False
-        if row['app']['id'] == (57789 if name == 'CodeQL' else 15368):
-            passed.add(name)
-    return PRODUCTS[repo][1] <= passed
+        if row['app']['id'] != (57789 if name == 'CodeQL' else 15368):
+            return False
+        passed.add(name)
+    return bool(required) and required <= passed
 
 
 def leaf(issue):
     from .multi_queue import REPAIR
-    if q.REPO == MOBILE and HARDWARE.search(issue['title'] + '\n' + (issue['body'] or '')):
+    if HARDWARE.search(issue['title'] + '\n' + (issue['body'] or '')):
         return False
     return (issue['state'] == 'open' and not issue.get('pull_request') and not issue['locked']
             and issue['user']['id'] == 61690719 and not issue['assignees'] and not issue['milestone']
@@ -129,12 +129,12 @@ def integrate(api, candidate):
                 and pr['base']['ref'] == 'main' and pr['commits'] == 1
                 and pr['title'] == signed['title'] and pr['body'] in (signed['body'], signed['body'] + f'\n\nCloses #{n}')
                 and identity.worker(pr['user'], state['agent'])
-                and all(pr[k]['repo']['id'] == PRODUCTS[q.REPO][0] for k in ('head', 'base'))
+                and all(pr[k]['repo']['id'] == int(os.environ['GITHUB_REPOSITORY_ID']) for k in ('head', 'base'))
                 and not any(pr[k] for k in ('comments', 'review_comments', 'assignees', 'labels',
                             'milestone', 'requested_reviewers', 'requested_teams', 'locked', 'auto_merge'))
                 and not list(q.pages(api, f'/pulls/{num}/reviews'))
                 and not list(q.pages(api, f'/issues/{num}/reactions'))
-                and green(q.REPO, api('GET', q.ROOT + f'/commits/{head}/check-runs?filter=latest&per_page=100', None), head)
+                and green(required_checks(api), api('GET', q.ROOT + f'/commits/{head}/check-runs?filter=latest&per_page=100', None), head)
                 and reviewed(api, state) and q.head(api, n) == state['oid']):
             return None
         return pr
@@ -165,7 +165,7 @@ def integrate(api, candidate):
 
 def main():
     env = os.environ
-    q.require(q.REPO in PRODUCTS and env['GITHUB_REPOSITORY_ID'] == str(PRODUCTS[q.REPO][0])
+    q.require(q.SCOPE == env['GITHUB_REPOSITORY'].split('/')[0].lower() + '/id-' + env['GITHUB_REPOSITORY_ID']
               and env['GITHUB_REF'] == 'refs/heads/main' and env['GITHUB_REF_PROTECTED'] == 'true'
               and env['GITHUB_EVENT_NAME'] in ('schedule', 'workflow_dispatch', 'workflow_run'))
     api = github_api(env.pop('GH_TOKEN'))

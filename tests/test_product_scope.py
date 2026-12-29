@@ -5,6 +5,7 @@ import pytest
 
 
 @pytest.mark.parametrize("rid,path", [
+    (92877355, "src/deep/nested/module.ts"),
     (1482162258, "agent/operations.js"),
     (1386797500, "scripts/example.cjs"),
     (1461281689, "scripts/sample.py"),
@@ -21,6 +22,6 @@ assert p.allowed(sys.argv[1]) and permitted(q.SCOPE, sys.argv[1])
 assert 'owner:"re8ch",name:"example"' in q.QUERY
 assert q.projects() == {'8i:product'}
 for bad in ['scripts/../x.py','scripts/publish_data.py','internal/cloud/catalog.go',
-            'runtime/agent-town/bridge.py','.github/workflows/x.yml','scripts/env.sh']:
+            'infra/keys.py','.github/workflows/x.yml','scripts/env.sh']:
     assert not p.allowed(bad)
 """, path], check=True, env=env)

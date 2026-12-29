@@ -106,8 +106,8 @@ def test_comfy_catalog_is_evidence_not_an_edit_target():
     assert set(p.context(scope, paths, 'Catalog cancellation failure')) == set(sources)
     assert not p.allowed(scope, catalog)
     assert not p.permitted(scope, catalog)
-    assert catalog not in p.context('re8ch/id-1386797500', paths, 'Catalog')
-    assert catalog not in p.context('re8ch/id-1461281689', paths, 'Catalog')
+    assert catalog in p.context('re8ch/id-1386797500', paths, 'Catalog')
+    assert catalog in p.context('re8ch/id-1461281689', paths, 'Catalog')
     changes = [dict(path=path, old='package cloud', new='package cloud // edited')
                for path in (impl, test, catalog)]
     proposal = dict(tokens=1, plan=['Fix and test'], changes=changes[:2])
@@ -135,6 +135,8 @@ def test_mobile_operations_scope():
     assert not p.test_file('agent/operations.js')
     assert p.allowed(scope, 'test/agent-client.test.js')
     assert p.test_file('test/agent-client.test.js')
-    for path in ('agent/client.js', 'test/agent-clientXtest.js', 'gateway/oidc.js',
-                 'gateway/server.js', 'test/../agent/operations.js', 'scripts/resolve-workload.mjs'):
+    for path in ('agent/client.js', 'test/agent-clientXtest.js', 'gateway/server.js',
+                 'scripts/resolve-workload.mjs'):
+        assert p.allowed(scope, path)
+    for path in ('test/../agent/operations.js', '.github/workflows/test.yml', 'secrets/key.js'):
         assert not p.allowed(scope, path)

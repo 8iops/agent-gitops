@@ -4,15 +4,6 @@ import re
 import owner_edits as edits
 from product.github_apps import owner_identity as identity
 
-_IDS = {
-    edits.REPO: 1435935941,
-    "re8ch/mobile-device-remote-operations": 1482162258,
-    "re8ch/user-hub": 1386797500,
-    "re8ch/emprico": 1461281689,
-    "re8ch/comfy-cloud": 1427102412,
-}
-
-
 def _check(ok):
     if not ok:
         raise ValueError("invalid GitHub handoff or receipt")
@@ -20,11 +11,11 @@ def _check(ok):
 
 def scope_for(repository):
     """Return only broker scopes already granted to the owner worker."""
-    _check(type(repository) is str and repository.isascii() and repository.lower() in _IDS)
+    _check(type(repository) is str and repository.isascii() and repository)
     slug = repository.lower()
     if slug == edits.REPO:
         return edits.REPO
-    scope = f"re8ch/id-{_IDS[slug]}"
+    scope = edits.scope_for(slug)
     _check(scope in edits.PRODUCTS)
     return scope
 
@@ -51,7 +42,7 @@ def send(client, target, body, request_key):
     root = getattr(client, "root", "/repos/" + edits.REPO)
     _check(type(root) is str and root.isascii() and root.lower() == "/repos/" + slug)
     repo = client("GET", root, None)
-    _check(isinstance(repo, dict) and repo.get("id") == _IDS[slug]
+    _check(isinstance(repo, dict) and repo.get("id") == (1435935941 if scope == edits.REPO else int(scope.rsplit('-', 1)[1]))
            and repo.get("full_name") == root[7:])
     path = f"{root}/issues/{number}"
     web = f"https://github.com/{root[7:]}/{'pull' if kind == 'pr' else 'issues'}/{number}"

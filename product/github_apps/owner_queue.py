@@ -22,11 +22,9 @@ PROJECT = 'project:runtime'
 if os.getenv('OWNER_PRODUCT') == '1':
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'runtime/agent-town'))
-    from owner_edits import PRODUCTS
-    SCOPE = 're8ch/id-' + os.environ['GITHUB_REPOSITORY_ID']
+    from owner_edits import register
     REPO = os.environ['GITHUB_REPOSITORY']
-    if SCOPE not in PRODUCTS or not re.fullmatch('re8ch/[a-zA-Z0-9_.-]+', REPO):
-        raise ValueError('unknown product')
+    SCOPE = register(REPO.split('/')[0].lower() + '/id-' + os.environ['GITHUB_REPOSITORY_ID'], REPO)
     PROJECT = '8i:product'
 ROOT = "/repos/" + REPO
 from .owner_identity import WORKERS
@@ -57,14 +55,19 @@ def valid_issue(number):
 
 
 def pages(api, path, **params):
-    for page in range(1, 101):
+    page, seen = 1, set()
+    while True:
         query = urlencode(dict(params, per_page=100, page=page))
         data = api("GET", ROOT + path + "?" + query, None)
         require(isinstance(data, list))
+        if data:
+            key = json.dumps(data[0], sort_keys=True)
+            require(key not in seen)
+            seen.add(key)
         yield from data
         if len(data) < 100:
             return
-    raise ValueError("incomplete pagination")
+        page += 1
 
 
 def projects():

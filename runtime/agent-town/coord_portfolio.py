@@ -120,6 +120,7 @@ def assess(snapshot, notes, home, lock, deadline):
                  dict(messages=notes, catalog=board))
     selected = list(dict.fromkeys(plan['repositories']))
     _require(set(selected) <= board.keys())
+    scan.save(home / '.portfolio-selected.json', selected)
     record.update(selected=selected, stage='reading')
     scan.save(dest, record)
     evidence = {}
@@ -148,11 +149,16 @@ def assess(snapshot, notes, home, lock, deadline):
 
 
 def watch(lock, deadline):
+    import os
+    import coord_scopes
     while True:
         try:
             if FEED.is_file():
                 snapshot = json.loads(FEED.read_bytes())
-                assess(snapshot, guidance(), Path('/owner'), lock, deadline)
+                home = Path('/owner')
+                assess(snapshot, guidance(), home, lock, deadline)
+                agent = os.environ['AGENT_TOWN_AGENT_REF'].removeprefix('centurion-')
+                coord_scopes.selected(home, agent, query)
         except Exception as exc:
             print('portfolio-observation', type(exc).__name__, flush=True)
         time.sleep(300)
