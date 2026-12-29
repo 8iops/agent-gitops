@@ -71,8 +71,10 @@ from the reviewed source directory with an existing owner-only output
 directory. Budget for a full disk copy if reflinks are unavailable. The
 script copies first, checks the copy against the approved digest and opens
 only the copy in a network-disabled appliance. It recognizes the original
-launcher or the current reviewed one. It installs only that launcher and
-the fixed relay overlay, retaining the primary identity policy and home.
+launcher or the current reviewed one. It installs the launcher, fixed relay overlay and a DHCPv4 networkd
+match for the single virtio_net NIC. Only the known builder netplan
+digest or that exact replacement is accepted. It retains the primary
+identity policy and home. Do not attach a second NIC.
 It publishes a private disk.img without overwriting existing files and
 prints its SHA-256. The output remains sensitive and local.
 

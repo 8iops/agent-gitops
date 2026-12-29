@@ -10,6 +10,8 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 LAUNCHER = "/usr/local/bin/merchant-chrome"
 ORIGINAL = "b8487fa645ed76c4ed81511876a128fbc9050cca707b885ee6e9f06d9555f26f"
+NETPLAN = "/etc/netplan/50-cloud-init.yaml"
+BUILD_NETPLAN = "83120f1029315cb58b41dbdec711599adbe4c0cd936537a9fbde6e28854021ab"
 POLICIES = "/etc/opt/chrome/policies/managed/"
 RELAY = POLICIES + "merchant-relay.json"
 
@@ -23,15 +25,18 @@ def digest(path):
 
 
 def update(guest):
+    network = HERE / "virtio-net.yaml"
     launcher, relay = HERE / "launcher", HERE / "merchant-relay.json"
-    for path in (POLICIES + "merchant.json", LAUNCHER, "/usr/bin/seahorse", "/usr/bin/notify-send"):
+    for path in (POLICIES + "merchant.json", LAUNCHER, NETPLAN, "/usr/bin/seahorse", "/usr/bin/notify-send"):
         if not guest.is_file(path) or guest.realpath(path) != path:
             raise ValueError("unexpected guest layout")
     if guest.checksum("sha256", LAUNCHER) not in (ORIGINAL, digest(launcher)):
         raise ValueError("unreviewed launcher")
+    if guest.checksum("sha256", NETPLAN) not in (BUILD_NETPLAN, digest(network)):
+        raise ValueError("unexpected guest network policy")
     if guest.is_symlink(RELAY) or guest.exists(RELAY) and guest.checksum("sha256", RELAY) != digest(relay):
         raise ValueError("unreviewed proxy configuration")
-    for src, path, mode in ((launcher, LAUNCHER, 0o755), (relay, RELAY, 0o644)):
+    for src, path, mode in ((launcher, LAUNCHER, 0o755), (relay, RELAY, 0o644), (network, NETPLAN, 0o600)):
         # Never truncate an existing inode that could have another hard link.
         guest.rm_f(path)
         guest.upload(str(src), path)
@@ -49,10 +54,13 @@ def patch_copy(image):
         guest.set_network(False)
         guest.add_drive_opts(str(image), format="raw", readonly=False)
         guest.launch()
-        roots = guest.inspect_os()
-        if len(roots) != 1 or guest.inspect_get_distro(roots[0]) != "debian" or guest.inspect_get_major_version(roots[0]) != 13:
-            raise ValueError("expected a single Debian 13 guest")
-        guest.mount_options("nosuid,nodev,noexec", roots[0], "/")
+        # The signed Debian base uses ext4 on partition 1, with BIOS and
+        # EFI partitions 14 and 15. Never run an OS-wide probe or GPT repair.
+        if guest.vfs_type("/dev/sda1") != "ext4":
+            raise ValueError("expected Debian ext4 root")
+        guest.mount_options("nosuid,nodev,noexec", "/dev/sda1", "/")
+        if not guest.cat("/etc/debian_version").strip().startswith("13."):
+            raise ValueError("expected Debian 13 guest")
         update(guest)
         guest.sync()
         guest.umount_all()

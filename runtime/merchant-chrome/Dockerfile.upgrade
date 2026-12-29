@@ -12,6 +12,6 @@ RUN set -eu; apt-get update; apt-get install -y --no-install-recommends \
 ENV LIBGUESTFS_PATH=/appliance LIBGUESTFS_BACKEND=direct LIBGUESTFS_BACKEND_SETTINGS=force_tcg \
     LIBGUESTFS_CACHEDIR=/tmp LIBGUESTFS_TMPDIR=/tmp TMPDIR=/tmp HOME=/tmp LC_ALL=C
 WORKDIR /app
-COPY launcher merchant-relay.json upgrade.py disk_job.py ./
+COPY launcher merchant-relay.json virtio-net.yaml upgrade.py disk_job.py ./
 USER 107:107
 ENTRYPOINT ["/usr/bin/python3","-B","/app/disk_job.py"]

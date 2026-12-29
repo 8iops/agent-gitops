@@ -1,0 +1,10 @@
+network:
+  version: 2
+  renderer: networkd
+  ethernets:
+    merchant:
+      match:
+        driver: virtio_net
+      dhcp4: true
+      dhcp6: false
+      accept-ra: false

@@ -1,0 +1,23 @@
+name: Merchant guest synthetic disk
+'on':
+  pull_request:
+    paths:
+      - runtime/merchant-chrome/**
+      - .github/workflows/merchant-guest-appliance.yml
+permissions:
+  contents: read
+jobs:
+  appliance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify unprivileged software emulation with synthetic data
+        working-directory: runtime/merchant-chrome
+        run: |
+          set -euo pipefail
+          if ! command -v sfdisk >/dev/null; then sudo apt-get update && sudo apt-get install -y fdisk; fi
+          docker build --platform linux/amd64 --file Dockerfile.upgrade --tag guest-fixture .
+          bash test-appliance.sh guest-fixture
