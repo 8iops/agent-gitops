@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {routes,sharedTask} from './tabs.mjs';
+import {routes,platformWindows} from './tabs.mjs';
 
 const env={PLATFORM:'meta',ACCOUNT:'a',MERCHANT_SHARED_PROFILE:'a'};
 function profile(platform,account){
@@ -28,32 +28,83 @@ test('only the designated profile accepts routed actions',()=>{
   assert.equal(legacy('open',{}).workspace,'B');
 });
 
-test('observe has no navigation, open focuses a matching tab, never replacing a manual tab',async()=>{
-  const tabs=[],calls=[];
-  function add(url){
-    const tab={url:()=>url,evaluate:async()=>'complete',sendCDP:async(method,params)=>{
-      calls.push(method);
-      if(params)url=params.url;
-      return {};
-    }};
-    tabs.push(tab);
-    return tab;
+const sites=Object.fromEntries(['instagram','meta','wed2c'].map(name=>[name,{home:profile(name,'a').address()}]));
+function browser() {
+  const calls=[],tabs=[];
+  let next=100,active;
+  function add(windowId,url){
+    const id="target-"+next++;
+    const page={windowId,href:url,targetId:()=>id,url:()=>page.href,evaluate:async()=>'complete',
+      sendCDP:async(method,params)=>{
+        assert.equal(method,'Page.navigate');
+        assert.equal(page.href,'about:blank');
+        calls.push(method);
+        page.href=params.url;
+        return {};
+      }};
+    tabs.push(page);
+    return page;
   }
-  const manual=add('https://accounts.google.test/signin');
-  add('https://instagram.test.evil.test/home');
-  add('https://meta.test/home');
-  const context={pages:()=>tabs,newPage:async()=>add('about:blank')};
-  const task=(action,observer)=>sharedTask(context,profile('instagram','a'),action,undefined,observer);
-  assert.equal((await task('observe')).health,'unknown');
-  assert.equal(tabs.length,3);
-  assert.equal((await task('open')).ready,'loading');
-  assert.equal((await task('home')).ready,'complete');
-  assert.equal((await task('observe',async page=>{
-    assert.equal(page.url(),'https://instagram.test/home');
-    return {health:'ready'};
-  })).health,'ready');
-  assert.deepEqual(calls,['Page.navigate','Page.bringToFront']);
-  tabs.pop();
-  assert.equal((await task('observe')).health,'unknown');
+  const conn={async send(method,{targetId,url,newWindow,bounds,windowId}){
+    const page=tabs.find(item=>item.targetId()===targetId);
+    if(method==='Browser.getWindowForTarget')
+      return {windowId:page.windowId,bounds:{windowState:page.state??'minimized'}};
+    if(method==='Browser.setWindowBounds'){
+      for(const item of tabs)if(item.windowId===windowId)item.state=bounds.windowState;
+      calls.push(bounds.windowState);
+    }
+    else if(method==='Target.activateTarget'){active=page.windowId;calls.push(method)}
+    else if(method==='Target.createTarget'){
+      calls.push(method);
+      return {targetId:add(newWindow?next++:active,url).targetId()};
+    } else assert.fail(method);
+    return {};
+  }};
+  return {add,conn,calls,pages:()=>tabs};
+}
+test('focus is scoped to explicit shared platforms',()=>{
+  assert.throws(()=>routes(profile,env)('focus',{}));
+  assert.throws(()=>routes(profile,env)('focus',{platform:'meta',windowId:3}));
+  assert.throws(()=>routes(profile,{PLATFORM:'meta',ACCOUNT:'a'})('focus',{platform:'meta'}));
+  assert.equal(routes(profile,env)('focus',{platform:'instagram'}).platform,'instagram');
+});
+test('focus restores existing windows, preserves mixed tabs, and observes without navigation',async()=>{
+  const ctx=browser();
+  ctx.add(1,sites.meta.home);
+  ctx.add(1,sites.instagram.home);
+  const manual=ctx.add(1,'https://accounts.google.test/signin');
+  ctx.add(2,'https://instagram.test.evil.test/home');
+  const task=platformWindows(ctx,sites);
+  const route=profile('instagram','a');
+  assert.equal((await task(route,'observe')).health,'unknown');
+  assert.deepEqual(ctx.calls,[]);
+  const first=await task(route,'focus');
+  assert.ok(first.windowId>2);
+  assert.equal(first.tabCount,1);
+  assert.equal((await task(profile('meta','a'),'focus')).windowId!==first.windowId,true);
+  const old=ctx.pages().find(p=>p.windowId===first.windowId);
+  old.href='https://instagram.test/login';old.state='minimized';
+  const state=await task(route,'focus');
+  assert.equal(state.windowId,first.windowId);
+  assert.equal(old.href,'https://instagram.test/login');
+  assert.deepEqual(ctx.calls.slice(-3),['normal','maximized','Target.activateTarget']);
+  const before=ctx.calls.length;
+  assert.equal((await task(route,'observe',undefined,async()=>({health:'login'}))).health,'login');
+  assert.equal(ctx.calls.length,before);
   assert.equal(manual.url(),'https://accounts.google.test/signin');
+  assert.equal(ctx.calls.filter(c=>c==='Page.navigate').length,2);
+});
+test('WED2C presets target one window, survive controller restart and recover window closure',async()=>{
+  const ctx=browser();
+  const route=profile('wed2c','a');
+  let task=platformWindows(ctx,sites);
+  const main=await task(route,'home');
+  const orders=await task(route,'open','orders');
+  assert.equal(orders.windowId,main.windowId);
+  assert.equal(orders.tabCount,2);
+  task=platformWindows(ctx,sites);
+  assert.equal((await task(route,'open','orders')).windowId,main.windowId);
+  assert.equal(ctx.pages().length,2);
+  ctx.pages().splice(0);
+  assert.notEqual((await task(route,'focus')).windowId,main.windowId);
 });

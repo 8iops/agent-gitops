@@ -4,8 +4,9 @@ export function routes(profile, {PLATFORM, ACCOUNT, MERCHANT_SHARED_PROFILE: sha
   if (shared !== undefined && !(shared === 'a' && ACCOUNT === 'a' && PLATFORM === 'meta'))
     throw Error('invalid shared profile');
   return (action, args) => {
+    if(action==='focus' && (!shared || !Object.hasOwn(args,'platform'))) throw Error('shared profile required');
     const allowed = action === 'open' ? ['page'] : [];
-    if (shared && ['open','home','observe'].includes(action)) allowed.push('platform');
+    if (shared && ['open','home','observe','focus'].includes(action)) allowed.push('platform');
     if (Object.keys(args).some(key => !allowed.includes(key))) throw Error('unsupported argument');
     let route = base;
     if (Object.hasOwn(args, 'platform')) {
@@ -17,35 +18,125 @@ export function routes(profile, {PLATFORM, ACCOUNT, MERCHANT_SHARED_PROFILE: sha
   };
 }
 
-function sameOrigin(href, origin) {
-  try {
-    const url = new URL(href);
-    return url.protocol === 'https:' && !url.username && !url.password && url.origin === origin;
-  } catch { return false; }
+// Only exact HTTPS origins may recover platform identity after a controller restart.
+// Shared sign-in services (e.g. Google) cannot identify a window by themselves.
+function originOwners(destinations) {
+  const owners = new Map();
+  for (const [platform, pages] of Object.entries(destinations)) {
+    for (const href of Object.values(pages)) owners.set(new URL(href).origin, platform);
+  }
+  for (const [host, platform] of Object.entries({
+    'passport.jd.com':'jd', 'passport.shop.jd.com':'jd', 'login.taobao.com':'taobao',
+    'signin.ebay.com':'ebay', 'www.facebook.com':'meta', 'admitad.com':'admitad',
+    'account.admitad.com':'admitad', 'www.admitad.com':'admitad',
+  })) if (Object.hasOwn(destinations,platform)) owners.set('https://'+host,platform);
+  return href => {
+    try {
+      const url = new URL(href);
+      if (!url.username && !url.password && url.protocol==='https:') return owners.get(url.origin);
+    } catch {}
+  };
 }
 
-// Resolve live tabs afresh after manual navigation, tab closure or controller restart.
-// Never repurpose an unrelated tab, including a Google sign-in in progress.
-export async function sharedTask(context, route, action, key, observe) {
-  const {platform,workspace,address,classify} = route;
-  const target = action === 'open' && key !== undefined ? key : 'home';
-  const url = address(target);
-  const origin = new URL(url).origin;
-  const candidates = context.pages().filter(page => sameOrigin(page.url(), origin));
-  const existing = candidates.find(page => classify(page.url()) === target);
-  if (action === 'observe') {
-    const page = existing ?? candidates[0];
-    const unknown = {platform,workspace,page:'launcher',ready:'complete',health:'unknown'};
-    if (!page) return unknown;
-    const state = await observe(page, classify);
-    return sameOrigin(page.url(), origin) ? {platform,workspace,...state} : unknown;
+export function platformWindows(context, destinations) {
+  const owner = originOwners(destinations);
+  const assigned = new Map();
+  const send = (method, params) => context.conn.send(method,params);
+  const locate = targetId => send('Browser.getWindowForTarget',{targetId});
+
+  async function inventory() {
+    const groups = new Map();
+    const pages = context.pages();
+    const bounds = await Promise.all(pages.map(page => locate(page.targetId()).catch(()=>null)));
+    for (const [i,page] of pages.entries()) {
+      if (!bounds[i]) continue; // tab closed during enumeration
+      const {windowId} = bounds[i];
+      if (!groups.has(windowId)) groups.set(windowId,[]);
+      groups.get(windowId).push(page);
+    }
+    for (const [key,id] of assigned) if (!groups.has(id)) assigned.delete(key);
+    for (const [id,tabs] of groups) {
+      if ([...assigned.values()].includes(id)) continue;
+      const owners = new Set(tabs.map(page => owner(page.url())).filter(Boolean));
+      // A mixed pre-migration window is a fallback. Never navigate or close its tabs.
+      if (owners.size!==1) continue;
+      const [platform]=owners;
+      if (!assigned.has(platform)) assigned.set(platform,id);
+    }
+    return groups;
   }
-  if (existing) {
-    await existing.sendCDP('Page.bringToFront');
-    return {platform,workspace,page:target,ready:await existing.evaluate(() => document.readyState)};
+
+  async function activate(targetId, windowId) {
+    const win = await locate(targetId);
+    if (win.windowId!==windowId) throw Error('window changed');
+    const state = win.bounds.windowState;
+    const set = windowState => send('Browser.setWindowBounds',{windowId,bounds:{windowState}});
+    if (state==='minimized') {
+      await set('normal');
+      for (let i=0; i<20 && (await locate(targetId)).bounds.windowState==='minimized'; i++)
+        await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    if (state!=='maximized' && state!=='fullscreen') await set('maximized');
+    await send('Target.activateTarget',{targetId});
   }
-  const page = await context.newPage();
-  const result = await page.sendCDP('Page.navigate',{url});
-  if (result.errorText) throw Error('navigation failed');
-  return {platform,workspace,page:target,ready:'loading'};
+
+  return async (route, action, key, observe) => {
+    const {platform,workspace,address,classify}=route;
+    const groups=await inventory();
+    let windowId=assigned.get(platform);
+    const tabs=groups.get(windowId)??[];
+    const target=action==='open' && key!==undefined ? key : 'home';
+    const url=address(target);
+    const candidates=tabs.filter(page=>owner(page.url())===platform);
+    const exact=candidates.find(page=>classify(page.url())===target);
+    const state={platform,workspace,...(tabs.length?{windowId,tabCount:tabs.length}:{})};
+    if (action==='observe') {
+      const page=exact??candidates[0];
+      const unknown={...state,page:'launcher',ready:'complete',health:'unknown'};
+      if (!page) return unknown;
+      const info=await observe(page,classify);
+      return owner(page.url())===platform ? {...state,...info} : unknown;
+    }
+
+    // Focus preserves a redirect or ongoing sign-in. Explicit open/home target a preset.
+    let existing=exact;
+    if (action==='focus' && tabs.length) {
+      existing=candidates[0]??tabs[0];
+      if (candidates.length>1) {
+        const visible=await Promise.all(candidates.map(page=>
+          page.evaluate(()=>document.visibilityState==='visible').catch(()=>false)));
+        existing=candidates[visible.indexOf(true)]??existing;
+      }
+    }
+    if (existing) {
+      await activate(existing.targetId(),windowId);
+      const page=owner(existing.url())===platform ? classify(existing.url()) : 'private';
+      const ready=owner(existing.url())===platform
+        ? await existing.evaluate(()=>document.readyState).catch(()=>'loading') : 'loading';
+      return {...state,page,ready};
+    }
+
+    const newWindow=!tabs.length;
+    if (!newWindow) await activate(tabs[0].targetId(),windowId);
+    // Chrome places new tabs in the last active window. Verify placement before navigation.
+    const {targetId}=await send('Target.createTarget',{url:'about:blank',newWindow});
+    const created=await locate(targetId);
+    if (newWindow ? groups.has(created.windowId) : created.windowId!==windowId)
+      throw Error('unexpected window placement');
+    windowId=created.windowId;
+    assigned.set(platform,windowId);
+    await activate(targetId,windowId);
+    const deadline=Date.now()+5000;
+    let page;
+    do {
+      page=context.pages().find(item=>item.targetId()===targetId);
+      if (page) break;
+      await new Promise(resolve=>setTimeout(resolve,25));
+    } while (Date.now()<deadline);
+    if (!page || page.url()!=='about:blank' || (await locate(targetId)).windowId!==windowId)
+      throw Error('new tab unavailable');
+    const result=await page.sendCDP('Page.navigate',{url});
+    if (result.errorText) throw Error('navigation failed');
+    return {platform,workspace,windowId,tabCount:tabs.length+1,page:target,ready:'loading'};
+  };
 }
