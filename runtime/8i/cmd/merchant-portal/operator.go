@@ -12,10 +12,14 @@ import (
 )
 
 func (p *portal) operatorLabels() []string {
-	if p.pilot == nil {
-		return p.labels
+	labels := p.labels[:len(p.labels):len(p.labels)]
+	if p.pilot != nil {
+		labels = append(labels, pilotLabel)
 	}
-	return append(p.labels[:len(p.labels):len(p.labels)], pilotLabel)
+	if p.codexOwner != nil {
+		labels = append(labels, codexOwnerLabel)
+	}
+	return labels
 }
 
 func (p *portal) operator(w http.ResponseWriter, r *http.Request) {

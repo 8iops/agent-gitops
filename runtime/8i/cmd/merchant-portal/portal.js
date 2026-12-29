@@ -4,7 +4,7 @@ import {normalizeButtons,positionTablet,discretePointer} from './mouse.js';
 const el=id=>document.getElementById(id);
 const platform=el('platform'),account=el('account'),screen=el('view');
 for(const type of ['mousedown','mouseup'])screen.addEventListener(type,normalizeButtons,true);
-const names={chrome:'Chrome 独立桌面',wed2c:'WED2C',ebay:'eBay',amazon:'Amazon',jd:'京东',taobao:'淘宝',metricool:'Metricool',meta:'Meta',youtube:'YouTube',tiktok:'TikTok',instagram:'Instagram',cj:'CJ',admitad:'Admitad',hypersku:'HyperSKU',wiio:'Wiio',eprolo:'EPROLO',sourcinbox:'SourcinBox',litcommerce:'LitCommerce',channable:'Channable'};
+const names={owner:'Codex 云端登录',chrome:'Chrome 独立桌面',wed2c:'WED2C',ebay:'eBay',amazon:'Amazon',jd:'京东',taobao:'淘宝',metricool:'Metricool',meta:'Meta',youtube:'YouTube',tiktok:'TikTok',instagram:'Instagram',cj:'CJ',admitad:'Admitad',hypersku:'HyperSKU',wiio:'Wiio',eprolo:'EPROLO',sourcinbox:'SourcinBox',litcommerce:'LitCommerce',channable:'Channable'};
 let labels=[],epoch=0,manual=false,desktop,pending=Promise.resolve();
 let retries=0;
 const pointerMode=el('pointerMode');
@@ -81,9 +81,10 @@ async function call(action,payload){
  return response.status===204?null:response.json();
 }
 function report(err){el('error').textContent=err.message;}
+const humanOnly=()=>platform.value==='chrome'||platform.value==='owner';
 function choose(){
  clear();el('pages').replaceChildren();
- const human=platform.value==='chrome';
+ const human=humanOnly();
  el('resume').textContent=human?'断开桌面':'交还 Agent';
  el('tip').textContent=human?'点击「人工接管」打开独立桌面，仅供本人登录。':'点击「人工接管」后显示远程画面。接管期间 Agent 暂停操作。';
  el('restoreBrowser').hidden=el('paste').parentElement.hidden=el('send').hidden=human;
@@ -142,7 +143,7 @@ function connect(){
   }
   el('take').disabled=false;
   el('status').textContent='连接已断开';
-  report(Error(platform.value==='chrome'?'请重新接管独立桌面。':'请重新接管，或点击「交还 Agent」。'));
+  report(Error(humanOnly()?'请重新接管独立桌面。':'请重新接管，或点击「交还 Agent」。'));
  });
 }
 async function control(action){
@@ -158,7 +159,7 @@ async function control(action){
    manual=true;el('take').disabled=true;el('resume').disabled=false;
    for(const b of el('pages').children)b.disabled=false;
    connect();
-  }else{el('status').textContent=platform.value==='chrome'?'桌面已断开':'已交还 Agent';}
+  }else{el('status').textContent=humanOnly()?'桌面已断开':'已交还 Agent';}
  }catch(err){clear();report(err);}
  finally{platform.disabled=account.disabled=false;}
 }

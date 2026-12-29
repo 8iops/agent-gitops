@@ -93,3 +93,12 @@ successful observation and manual takeover separately. The Go test
 `TestMerchantCloudConsumer` uses the MCP SDK over TLS with a fixture identity
 and controller. Only observation in a connected cloud session establishes
 production acceptance.
+
+### Codex owner sign-in
+
+Enable `MERCHANT_CODEX_OWNER=true` only after verifying the dedicated ClusterIP
+accepts TCP 5900 solely from the portal and runs RFB 3.8 with security type
+None, clipboard disabled and no recording or shared directory. Transport on
+this private hop is plaintext. The existing authenticated operator page then
+offers `owner:codex` to the configured re8ch admin subject. Disconnect before
+leaving the page. The display has no agent registry entry or new public route.

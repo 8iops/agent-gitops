@@ -41,6 +41,7 @@ type portal struct {
 	identity   *http.Client
 	targets    map[string]*workspace
 	pilot      *workspace
+	codexOwner *workspace
 	labels     []string
 	mu         sync.Mutex
 	sessions   map[string]session
@@ -157,6 +158,9 @@ func main() {
 	})
 	if err != nil {
 		log.Fatal(err)
+	}
+	if os.Getenv("MERCHANT_CODEX_OWNER") == "true" {
+		p.enableCodexOwner()
 	}
 	if os.Getenv("MERCHANT_KUBEVIRT_PILOT") == "true" {
 		if err := p.enablePilot(pilotMount); err != nil {
