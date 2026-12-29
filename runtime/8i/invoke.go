@@ -115,15 +115,21 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	copy.Header.Set("Authorization", "Bearer "+t.token)
 	return t.base.RoundTrip(copy)
 }
+
+type invocationRequest struct {
+	Server    string         `json:"serverRef"`
+	Revision  string         `json:"revisionRef"`
+	Tool      string         `json:"toolName"`
+	Arguments map[string]any `json:"arguments"`
+}
+
 func (r *Runtime) invokeCatalog(ctx context.Context, req *http.Request, p Principal) (any, error) {
-	var in struct {
-		Server    string         `json:"serverRef"`
-		Revision  string         `json:"revisionRef"`
-		Tool      string         `json:"toolName"`
-		Arguments map[string]any `json:"arguments"`
-	}
+	var in invocationRequest
 	if e := decode(req, &in); e != nil {
 		return nil, e
+	}
+	if len(req.Header.Values("X-8i-Invocation")) > 0 {
+		return r.invokeInstalled(ctx, req, p, in)
 	}
 	var definitionRaw, toolRaw []byte
 	var owner string
@@ -142,16 +148,8 @@ func (r *Runtime) invokeCatalog(ctx context.Context, req *http.Request, p Princi
 	if json.Unmarshal(definitionRaw, &definition) != nil || json.Unmarshal(toolRaw, &tool) != nil {
 		return nil, fail(503, "publication_invalid")
 	}
-	c := newCatalogCompiler()
-	if !localSchema(tool.InputSchema) || c.AddResource("urn:eighti:arguments", tool.InputSchema) != nil {
-		return nil, fail(503, "publication_invalid")
-	}
-	compiled, e := c.Compile("urn:eighti:arguments")
-	if e != nil {
-		return nil, fail(503, "publication_invalid")
-	}
-	if compiled.Validate(in.Arguments) != nil {
-		return nil, fail(400, "invalid_tool_arguments")
+	if err := validateCatalogArguments(tool, in); err != nil {
+		return nil, err
 	}
 	// Meta operations must pass the local plan and grant checks, even for old revisions.
 	if definition.Class == "integration.mcp.meta" {
@@ -197,6 +195,23 @@ func (r *Runtime) invokeCatalog(ctx context.Context, req *http.Request, p Princi
 		return nil, fail(503, "upstream_identity_unavailable")
 	}
 
+	return callUpstream(ctx, in, tool, binding, token)
+}
+func validateCatalogArguments(tool CatalogTool, in invocationRequest) error {
+	c := newCatalogCompiler()
+	if !localSchema(tool.InputSchema) || c.AddResource("urn:eighti:arguments", tool.InputSchema) != nil {
+		return fail(503, "publication_invalid")
+	}
+	compiled, e := c.Compile("urn:eighti:arguments")
+	if e != nil {
+		return fail(503, "publication_invalid")
+	}
+	if compiled.Validate(in.Arguments) != nil {
+		return fail(400, "invalid_tool_arguments")
+	}
+	return nil
+}
+func callUpstream(ctx context.Context, in invocationRequest, tool CatalogTool, binding UpstreamBinding, token string) (any, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	if binding.CAFile != "" {

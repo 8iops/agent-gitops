@@ -89,6 +89,11 @@ func main() {
 			log.Fatal(e)
 		}
 	}
+	if path := os.Getenv("EIGHTI_INSTALLED_CATALOG"); path != "" {
+		if err := r.ConfigureInstalledCatalog(path, os.Getenv("EIGHTI_DIRECTORY_AUTHORITY")); err != nil {
+			log.Fatal(err)
+		}
+	}
 	addr := os.Getenv("EIGHTI_LISTEN")
 	if addr == "" {
 		addr = ":8080"
