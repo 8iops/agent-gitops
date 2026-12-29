@@ -79,7 +79,7 @@ func TestWindowFocus(t *testing.T) {
 	}
 }
 
-func TestSharedSocialShortcuts(t *testing.T) {
+func TestSharedPlatformShortcuts(t *testing.T) {
 	p, err := newPortal(config{origin, "test", user, "re8ch-merchant", "meta:a,wed2c:a"}, auth{}, func(string) http.RoundTripper { return nil })
 	if err != nil || !p.shareAccountA() {
 		t.Fatal(err)
@@ -88,10 +88,13 @@ func TestSharedSocialShortcuts(t *testing.T) {
 	h := p.handler()
 	listed := rpc(h, "list", "{}").Body.String()
 	schema := post(h, "/mcp", "", "good", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`).Body.String()
-	if len(p.labels) != 5 || len(p.recovery) != 1 {
+	if len(p.labels) != 18 || len(p.recovery) != 1 {
 		t.Fatal(p.labels)
 	}
-	for _, platform := range []string{"x", "linkedin", "threads"} {
+	for _, platform := range []string{
+		"x", "linkedin", "threads", "shopify", "tiktokshop", "etsy", "walmart", "1688", "pdd",
+		"pinterest", "googlemerchant", "googleads", "ga4", "searchconsole", "impact", "awin",
+	} {
 		label := platform + ":a"
 		if !strings.Contains(listed, label) || strings.Count(schema, label) < 5 || strings.Contains(schema, platform+":legacy-a") {
 			t.Fatal(label, schema)

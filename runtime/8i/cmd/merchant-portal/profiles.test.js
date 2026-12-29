@@ -25,8 +25,10 @@ test('only aliases of one shared desktop can switch platforms in place', () => {
   assert.ok(!switchInPlace(profileMenu(['ebay:a','meta:a']), 'meta:a', 'ebay:a'));
 });
 test('virtual shortcuts reuse only account A without legacy profiles',()=>{
-  const menu=profileMenu([...labels,'x:a','linkedin:a','threads:a']);
-  for(const name of ['x','linkedin','threads']){
+  const virtual=['x','linkedin','threads','shopify','tiktokshop','etsy','walmart','1688','pdd',
+    'pinterest','googlemerchant','googleads','ga4','searchconsole','impact','awin'];
+  const menu=profileMenu([...labels,...virtual.map(name=>name+':a')]);
+  for(const name of virtual){
     assert.ok(switchInPlace(menu,'meta:a',name+':a'));
     assert.ok(!switchInPlace(menu,'meta:a',name+':legacy-a'));
   }
