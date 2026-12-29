@@ -53,7 +53,7 @@ function browser() {
       for(const item of tabs)if(item.windowId===windowId)item.state=bounds.windowState;
       calls.push(bounds.windowState);
     }
-    else if(method==='Target.activateTarget'){active=page.windowId;calls.push(method)}
+    else if(method==='Target.activateTarget'){active=page.windowId;page.activated=true;calls.push(method)}
     else if(method==='Target.createTarget'){
       calls.push(method);
       return {targetId:add(newWindow?next++:active,url).targetId()};
@@ -107,4 +107,17 @@ test('WED2C presets target one window, survive controller restart and recover wi
   assert.equal(ctx.pages().length,2);
   ctx.pages().splice(0);
   assert.notEqual((await task(route,'focus')).windowId,main.windowId);
+});
+test('restore precedes selection and keeps a visible third-party login active',async()=>{
+  const ctx=browser();
+  const home=ctx.add(28,sites.instagram.home);
+  const login=ctx.add(28,'https://accounts.google.test/login');
+  home.evaluate=async()=>false;
+  login.evaluate=async()=>login.state==='maximized';
+  const result=await platformWindows(ctx,sites)(profile('instagram','a'),'focus');
+  assert.equal(result.page,'private');
+  assert.equal(result.tabCount,2);
+  assert.equal(login.activated,true);
+  assert.equal(home.activated,undefined);
+  assert.equal(ctx.calls.includes('Page.navigate'),false);
 });

@@ -66,7 +66,7 @@ export function platformWindows(context, destinations) {
     return groups;
   }
 
-  async function activate(targetId, windowId) {
+  async function restore(targetId, windowId) {
     const win = await locate(targetId);
     if (win.windowId!==windowId) throw Error('window changed');
     const state = win.bounds.windowState;
@@ -77,6 +77,10 @@ export function platformWindows(context, destinations) {
         await new Promise(resolve=>setTimeout(resolve,25));
     }
     if (state!=='maximized' && state!=='fullscreen') await set('maximized');
+  }
+
+  async function activate(targetId, windowId) {
+    await restore(targetId,windowId);
     await send('Target.activateTarget',{targetId});
   }
 
@@ -102,10 +106,13 @@ export function platformWindows(context, destinations) {
     let existing=exact;
     if (action==='focus' && tabs.length) {
       existing=candidates[0]??tabs[0];
-      if (candidates.length>1) {
-        const visible=await Promise.all(candidates.map(page=>
+      if (tabs.length>1) {
+        // A minimized window reports every tab hidden. Restore before looking for
+        // the selected tab, which can be a third-party authorization surface.
+        await restore(existing.targetId(),windowId);
+        const visible=await Promise.all(tabs.map(page=>
           page.evaluate(()=>document.visibilityState==='visible').catch(()=>false)));
-        existing=candidates[visible.indexOf(true)]??existing;
+        existing=tabs[visible.indexOf(true)]??existing;
       }
     }
     if (existing) {
