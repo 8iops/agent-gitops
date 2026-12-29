@@ -1,0 +1,52 @@
+import json
+from pathlib import Path
+import re
+import runpy
+import subprocess
+from unittest.mock import patch
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1] / "runtime"
+CHROME = ROOT / "merchant-chrome"
+build = runpy.run_path(str(CHROME / "guest.py"))["build"]
+unlocked = runpy.run_path(str(CHROME / "launcher"))["unlocked"]
+
+
+def test_dedicated_google_identity():
+    identity = "a.1@shop.example"
+    seed = build(identity)
+    files = {file["path"]: file for file in seed["write_files"]}
+    policy = json.loads(files["/etc/opt/chrome/policies/managed/merchant.json"]["content"])
+    match = re.compile(policy["RestrictSigninToPattern"]).fullmatch
+    assert match(identity)
+    for other in ("aX1@shop.example", "a.1@shop-example", "a.1@shop.example.org", "b@shop.example"):
+        assert not match(other)
+    for key in ("BrowserAddPersonEnabled", "BrowserGuestModeEnabled", "RemoteDebuggingAllowed"):
+        assert policy[key] is False
+    existing = json.loads((ROOT / "merchant-browser/policy.json").read_text())
+    for key, value in existing.items():
+        if key != "DownloadDirectory":
+            assert policy[key] == value
+    assert all(f["owner"] == "root:root" for f in files.values())
+    assert seed["users"] == [] and not seed["ssh_pwauth"] and seed["disable_root"]
+    assert seed["runcmd"] == [["bash", "/run/provision.sh"]]
+    subprocess.run(["bash", "-n"], input=files["/run/provision.sh"]["content"], text=True, check=True)
+
+
+@pytest.mark.parametrize("bad", ["", ".*@shop.example", "foo@bar.example\nother@shop.example", "foo@x", "a|b@shop.example"])
+def test_reject_arbitrary_policy(bad):
+    with pytest.raises(ValueError):
+        build(bad)
+
+
+@pytest.mark.parametrize("collection,locked,expected", [
+    ("/", "(<false>,)", False),
+    ("/org/freedesktop/secrets/collection/session", "(<false>,)", False),
+    ("/org/freedesktop/secrets/collection/login", "(<true>,)", False),
+    ("/org/freedesktop/secrets/collection/login", "(<false>,)", True),
+])
+def test_requires_unlocked_login_collection(collection, locked, expected):
+    with patch("subprocess.check_output", side_effect=[f"(objectpath '{collection}',)", locked]) as call:
+        assert unlocked() is expected
+        assert all("GetSecrets" not in str(c) for c in call.call_args_list)
