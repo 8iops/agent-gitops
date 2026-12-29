@@ -16,7 +16,7 @@ STEP = "guards"
 SOURCE = Path("/original/disk.img")
 WORK = Path("/work/merchant-v1")
 UID = GID = 107
-SIZE = 12 << 30
+SIZE = 16_234_053_632
 BLOCK = 1 << 20
 
 
@@ -28,6 +28,26 @@ def require(condition):
 def verify_layout(path):
     meta = path.lstat()
     require(stat.S_ISREG(meta.st_mode) and meta.st_nlink == 1 and meta.st_size == SIZE)
+    if path == SOURCE:
+        require(meta.st_uid == UID and meta.st_gid == GID and stat.S_IMODE(meta.st_mode) == 0o660)
+
+
+def partition_metadata(path):
+    # KubeVirt may extend the file without moving the backup GPT. Inspect
+    # only partition metadata and never ask a partition tool to repair it.
+    with path.open("rb") as disk:
+        first = disk.read(34 * 512)
+        if first[512:520] != b"EFI PART":
+            require(first[510:512] == b"\x55\xaa" and first[450] != 0xEE)
+            return "mbr", first[:512], b""
+        lba = int.from_bytes(first[544:552], "little")
+        require(67 <= lba < SIZE // 512)
+        disk.seek((lba - 32) * 512)
+        backup = disk.read(33 * 512)
+        require(backup[-512:-504] == b"EFI PART")
+        require(int.from_bytes(backup[-488:-480], "little") == lba)
+        require(int.from_bytes(backup[-480:-472], "little") == 1)
+        return ("gpt-end" if lba == SIZE // 512 - 1 else "gpt-pre-expansion"), first, backup
 
 
 def receipt():
@@ -35,6 +55,7 @@ def receipt():
     require(not WORK.is_symlink() and WORK.stat().st_uid == UID and WORK.stat().st_gid == GID and WORK.stat().st_mode & 0o007 == 0)
     for path in paths.values():
         verify_layout(path)
+    require(partition_metadata(paths["backup"]) == partition_metadata(paths["candidate"]))
     return {key: digest(path) for key, path in paths.items()}
 
 
@@ -49,6 +70,8 @@ def prepare():
         os.fsync(stream.fileno())
     approved = digest(SOURCE)
     require(digest(backup) == approved)
+    STEP = "partition_metadata"
+    partition_metadata(backup)
     STEP = "appliance"
     candidate = stage(backup, approved, WORK)
     with (WORK / "disk.img").open("rb") as stream:
@@ -65,7 +88,7 @@ def prepare():
 
 
 def replace_blocks(target, source, expected):
-    # The original volume has no space for a second 12 GiB image.
+    # No space for a second expanded image on the original volume.
     with source.open("rb") as stream:
         for offset in range(0, SIZE, BLOCK):
             block = stream.read(BLOCK)
@@ -127,7 +150,7 @@ def main():
         # Keep third-party appliance diagnostics out of the Job logs.
         os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
         result = execute(phase, args)
-        print(json.dumps({"phase": phase, "bytes": SIZE, **result}, sort_keys=True))
+        print(json.dumps({"phase": phase, "bytes": SIZE, "partition": partition_metadata(WORK / "backup.img")[0], **result}, sort_keys=True))
     except Exception:
         print(json.dumps({"phase": phase, "step": STEP, "outcome": "failed"}))
         sys.exit(1)

@@ -31,6 +31,7 @@ jobs:
         image="ghcr.io/8iops/merchant-guest-upgrade:source-${GITHUB_SHA}"
         cd runtime/merchant-chrome
         docker build --platform linux/amd64 --file Dockerfile.upgrade --tag "$image" .
+        if ! command -v sfdisk >/dev/null; then sudo apt-get update && sudo apt-get install -y fdisk; fi
         bash test-appliance.sh "$image"
         docker push "$image"
         digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image" | cut -d@ -f2)

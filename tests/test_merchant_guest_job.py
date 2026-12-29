@@ -16,6 +16,8 @@ IMAGE = "ghcr.io/8iops/merchant-guest-upgrade@sha256:" + "0" * 64
 def disks(tmp_path, monkeypatch):
     source = tmp_path / "original.img"
     source.write_bytes(b"abcdefgh")
+    source.chmod(0o660)
+    monkeypatch.setattr(disk_job, "partition_metadata", lambda _: ("mock", b"", b""))
     monkeypatch.setattr(disk_job, "SOURCE", source)
     monkeypatch.setattr(disk_job, "WORK", tmp_path / "work")
     monkeypatch.setattr(disk_job, "SIZE", 8)
@@ -107,3 +109,27 @@ def test_bounded_job(phase):
         render(IMAGE, "apply")
     with pytest.raises(ValueError):
         render("latest", phase, **digests)
+
+
+@pytest.mark.parametrize("end", [(12 << 30) // 512 - 1, 16_234_053_632 // 512 - 1])
+def test_expanded_gpt_position_without_repair(tmp_path, end):
+    assert disk_job.SIZE == 16_234_053_632
+    path = tmp_path / "disk.img"
+    with path.open("wb") as image:
+        image.truncate(disk_job.SIZE)
+        image.seek(512)
+        image.write(b"EFI PART")
+        image.seek(544)
+        image.write(end.to_bytes(8, "little"))
+        image.seek(end * 512)
+        image.write(b"EFI PART")
+        image.seek(end * 512 + 24)
+        image.write(end.to_bytes(8, "little") + (1).to_bytes(8, "little"))
+    expected = "gpt-end" if end == disk_job.SIZE // 512 - 1 else "gpt-pre-expansion"
+    assert disk_job.partition_metadata(path)[0] == expected
+    assert path.stat().st_size == disk_job.SIZE
+    with path.open("r+b") as image:
+        image.seek(end * 512)
+        image.write(b"bad")
+    with pytest.raises(ValueError):
+        disk_job.partition_metadata(path)

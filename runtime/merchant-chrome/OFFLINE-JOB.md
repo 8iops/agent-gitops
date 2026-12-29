@@ -7,7 +7,7 @@ publishing. The appliance receives only a copy of the disk.
 
 An external authorized executor must verify the re8ch-desktop namespace,
 the current PVC identities, the exact Job and the namespace deny policy.
-Confirm the 12 GiB raw disk, the 40 GiB empty upgrade volume, no other
+Confirm the 16,234,053,632-byte raw disk (107:107, 0660, one link), the 40 GiB empty upgrade volume, no other
 volume consumers and an exclusive maintenance window that keeps the VM
 halted until the last verification completes. The container has no API
 token and cannot perform those checks. A local advisory lock cannot
@@ -37,3 +37,9 @@ Remove completed Job objects through the same controlled interface before
 reusing a phase name. Never delete the backup as a side effect of Job
 cleanup. Restoring after login can discard subsequent profile changes,
 so keep this workflow within the offline maintenance window.
+
+The original 12 GiB is the pre-expansion image size. Never truncate the
+expanded PVC image. Receipts distinguish a backup GPT at the current
+end from one that remains at an earlier boundary. The Job compares the
+partition metadata on the backup and candidate and refuses any drift.
+No partition resize, filesystem resize or GPT repair is performed.
