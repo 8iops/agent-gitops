@@ -54,8 +54,12 @@ def test_installation_only_receives_its_dedicated_rotating_projection():
  assert auth['issuer']=='https://kubernetes.default.svc.cluster.local'
  assert auth['organization']=='re8ch'
  assert pod['volumes']==[{'name':'installation-identity','projected':{'defaultMode':0o400,'sources':[
-  {'serviceAccountToken':{'audience':'urn:biziops:installation:identity:re8ch:eighti-runtime','expirationSeconds':3600,'path':'token'}}]}}]
- assert container['volumeMounts']==[{'name':'installation-identity','mountPath':'/var/run/eighti/identity','readOnly':True}]
+  {'serviceAccountToken':{'audience':'urn:biziops:installation:identity:re8ch:eighti-runtime','expirationSeconds':3600,'path':'token'}}]}},
+  {'name':'catalog-bindings','secret':{'secretName':'eighti-catalog-issued-invocations','optional':True,
+  'defaultMode':0o444,'items':[{'key':'upstream-bindings.json','path':'upstream-bindings.json'}]}}]
+ assert next(e['value'] for e in container['env'] if e['name']=='EIGHTI_UPSTREAM_BINDINGS_FILE')=='/var/run/eighti/catalog/upstream-bindings.json'
+ assert container['volumeMounts']==[{'name':'installation-identity','mountPath':'/var/run/eighti/identity','readOnly':True},
+  {'name':'catalog-bindings','mountPath':'/var/run/eighti/catalog','readOnly':True}]
 
 
 def test_customer_directory_bindings_and_public_keys():
