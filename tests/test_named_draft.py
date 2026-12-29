@@ -1,5 +1,5 @@
 import unittest, json, time, hashlib
-from product.github_apps.named_draft import process,FLOW,HTTPError
+from product.github_apps.named_draft import process,FLOW,HTTPError,binding,public_summary
 class Test(unittest.TestCase):
     def setUp(self):
         self.posts=[]
@@ -10,10 +10,13 @@ class Test(unittest.TestCase):
         self.run=dict(id=55,repository=repo,head_repository=repo,path=FLOW,head_branch='main',head_sha=self.base,status='completed',conclusion='success',event='schedule',run_attempt=1)
         self.receipt=dict(run_id=55,run_attempt=1,name=f'8i-receipt-v1 287 {self.head} '+('d'*64)+' '+('e'*32),conclusion='success')
         self.commit=dict(sha=self.head,author=dict(id=41898282,login='github-actions[bot]'),commit=dict(verification=dict(verified=True),message='8i solaris repair for #287\n\nReviewed patch SHA256 '+'d'*64),parents=[dict(sha=self.base)])
+        self.commit['files']=[dict(filename='tests/test_dataset.py'),dict(filename='scripts/collect.py')]
         self.prs=[]
         self.issue=dict(number=287,id=100,user=dict(id=1,type='User',login='owner'),state='open',updated_at='today',labels=[dict(name='agent:working')],title='A',body='B',locked=False,assignees=[])
         order=dict(issue=287,handoff=dict(head=self.head,digest='d'*64,attempt='1'),approval='100',url='https://github.com/re8ch/fixture/issues/287',agent='solaris',revision=self.base,fence='e'*32,multi=True,
                    task_sha256=hashlib.sha256(b'A\n\nB').hexdigest(),run='55',state='unconfirmed',consumed='f'*64,consumed_at=int(time.time()))
+        order['summary']='Reject malformed repository names before fetching.'
+        order['binding']=binding(order)
         self.order=dict(sha='9'*40,message='8i owner queue v1\n'+json.dumps(order))
         self.db={'/installation/repositories?per_page=2':dict(total_count=1,repositories=[repo]),
           '/actions/runs/55':self.run,'/contents/'+FLOW+'?ref='+self.base:dict(sha=self.pin),
@@ -40,6 +43,25 @@ class Test(unittest.TestCase):
         self.assertEqual(self.execute(),291)
         self.assertEqual(self.execute(),291)
         self.assertEqual(len(self.posts),1)
+        self.assertEqual(self.posts[0]['body'],
+            'Reject malformed repository names before fetching.\n\nUpdated `scripts/collect.py`.\n\n'
+            'Regression coverage in `tests/test_dataset.py`.\n\nRefs #287')
+        self.prs[0]['body'] += '\n\nCloses #999'
+        with self.assertRaises(ValueError):self.execute()
+
+    def test_ignore_unsafe_or_internal_summary(self):
+        for text in ['Fixes #555', 'notify @user', 'Receipt: 123/1', 'Worker: solaris',
+                     'Base: ' + self.base, 'Patch SHA256: ' + 'd'*64, '[link](other)']:
+            self.assertEqual(public_summary([text, 'Handle empty input.']), 'Handle empty input.')
+
+    def test_modified_summary(self):
+        prefix='8i owner queue v1\n'
+        state=json.loads(self.order['message'][len(prefix):])
+        state['summary']='Take a different action.'
+        self.order['message']=prefix+json.dumps(state)
+        with self.assertRaises(ValueError):self.execute()
+        self.assertFalse(self.posts)
+
     def test_race(self):
         self.race=True
         self.assertEqual(self.execute(),291)

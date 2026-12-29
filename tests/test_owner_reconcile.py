@@ -74,13 +74,16 @@ def central(repo, monkeypatch):
     import hashlib
     api, state, issue, pr, event, commit, writes = repo
     state.pop('receipt')
-    state.update(multi=True, state="unconfirmed", run="123",
+    commit['files'] = [dict(filename='main.go'), dict(filename='main_test.go')]
+    state.update(multi=True, state="unconfirmed", run="123", consumed="d"*64,
                  task_sha256=hashlib.sha256(b"Title\n\nTest").hexdigest(),
                  handoff=dict(head=SHA, digest=DIGEST, attempt="1"))
+    state["summary"] = "Reject invalid dates."
+    state["binding"] = h.binding(state)
     issue.update(title="Title", body="Test", locked=False)
     pr.update(title='8i solaris repair for #7', user=dict(login='solaris-of-8i[bot]', id=368899376, type='Bot'),
               draft=True, state='open',
-              body=f"Refs #7\n\nWorker: solaris\n\nBase: `{REV}`\n\nPatch SHA256: `{DIGEST}`\n\nReceipt: 123/1")
+              body="Reject invalid dates.\n\nUpdated `main.go`.\n\nRegression coverage in `main_test.go`.\n\nRefs #7")
     pr["base"].update(repo=dict(full_name=q.REPO))
     monkeypatch.setenv("OWNER_PEER","1")
     monkeypatch.setattr(q, "require_trusted_workflow", lambda:None)
@@ -109,6 +112,9 @@ def test_collect_once(central):
     lambda s,i,p,e,c:p['base']['repo'].update(full_name='elsewhere'),
     lambda s,i,p,e,c:s['handoff'].update(head=REV),
     lambda s,i,p,e,c:s['handoff'].update(attempt='2'),
+    lambda s,i,p,e,c:s.update(run='999'),
+    lambda s,i,p,e,c:s.update(summary='Other'),
+    lambda s,i,p,e,c:c['files'][0].update(filename='other.go'),
     lambda s,i,p,e,c:s['handoff'].update(digest='e'*64),
     lambda s,i,p,e,c:c['commit']['verification'].update(verified=False),
     lambda s,i,p,e,c:i.update(title='edited'),
@@ -121,7 +127,8 @@ def test_reject_drift(central,change):
     assert central[1]['state']=='unconfirmed' and not central[-1]
 
 
-def test_receipt_requires_live_fence(central,tmp_path,monkeypatch):
+@pytest.mark.parametrize('plan', [['Reject invalid dates.'], ['超长摘要'*1000]])
+def test_receipt_requires_live_fence(central,tmp_path,monkeypatch,plan):
     from product.github_apps import owner_handoff as h, repair_publish
     state=central[1]
     state.pop("handoff")
@@ -132,10 +139,12 @@ def test_receipt_requires_live_fence(central,tmp_path,monkeypatch):
                         GITHUB_OUTPUT=str(out)).items():
         monkeypatch.setenv(key,val)
     job=repair_publish.Job(7,"solaris",REV,DIGEST)
-    h.record(central[0],state,job,SHA)
+    h.record(central[0],state,job,SHA,plan)
+    assert state['binding'] == h.binding(state)
+    assert state['summary'] == ('Reject invalid dates.' if len(plan[0]) < 100 else '')
     assert out.read_text()==f"receipt=8i-receipt-v1 7 {SHA} {DIGEST} "+state["fence"]+"\n"
     with pytest.raises(ValueError):
-        h.record(central[0],state,job,SHA)
+        h.record(central[0],state,job,SHA,plan)
 
 
 def test_collect_ready_does_not_redraft(central):

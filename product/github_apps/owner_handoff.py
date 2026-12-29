@@ -1,14 +1,16 @@
 """Opt-in receipt for a separate, least-privilege GitHub App draft publisher."""
 import hashlib
+import json
 import os
 import re
 import time
 
 from . import owner_queue as q
+from .named_draft import binding, description, public_summary
 from . import owner_identity as identity
 
 
-def record(api, state, job, head):
+def record(api, state, job, head, plan):
     q.require(q.SCOPE != q.REPO and os.getenv("OWNER_PEER") == "1"
               and os.getenv("OWNER_CENTRAL") == "1" and os.getenv("GITHUB_REF_PROTECTED") == "true")
     q.require(state["state"] == "unconfirmed" and state.get("multi") is True
@@ -24,17 +26,29 @@ def record(api, state, job, head):
     q.require(re.fullmatch("[1-9][0-9]*", attempt))
     data = dict(head=head, digest=job.sha256, attempt=attempt)
     q.require("handoff" not in state and q.head(api, job.issue) == state["oid"])
-    saved = q.advance(api, state, dict(state, handoff=data))
+    claim = dict(state, handoff=data, summary=public_summary(plan))
+    claim['binding'] = binding(claim)
+    # Leave space for the optional confirmation and final receipt in the queue record.
+    def fits():
+        final = dict(claim, receipt=job.sha256, reconfirmed_at=int(time.time()))
+        return len(q.PREFIX + json.dumps(final)) < 2000
+
+    if not fits():
+        claim['summary'] = ''
+        claim['binding'] = binding(claim)
+        q.require(fits())
+    saved = q.advance(api, state, claim)
     q.require(saved and saved["handoff"] == data and q.head(api, job.issue) == saved["oid"])
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as out:
         print("receipt=8i-receipt-v1", job.issue, head, job.sha256, state["fence"], file=out)
 
 
-def matches(state, pr):
+def matches(state, pr, commit):
     h = state["handoff"]
     n, agent = state["issue"], state["agent"]
-    body = (f"Refs #{n}\n\nWorker: {agent}\n\nBase: `{state['revision']}`\n\n"
-            f"Patch SHA256: `{h['digest']}`\n\nReceipt: {state['run']}/{h['attempt']}")
+    if not state.get("binding") or state["binding"] != binding(state):
+        return False
+    body = description(n, (f["filename"] for f in commit["files"]), state["summary"])
     return (identity.worker(pr["user"], agent)
             and pr["head"]["sha"] == h["head"] and pr["base"]["repo"]["full_name"] == q.REPO
             and pr["title"] == f"8i {agent} repair for #{n}" and pr["body"] == body

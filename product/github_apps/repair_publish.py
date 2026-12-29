@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 
 from .installer import github_api
+from .named_draft import description, public_summary
 
 from .owner_queue import REPO, SCOPE, PROJECT, AGENTS
 ROOT = '/repos/' + REPO
@@ -121,11 +122,12 @@ def publish(api, job, files):
             state = mq.q.status(api, job.issue)
             check(mq.valid(api, state) and state['run'] == os.environ['GITHUB_RUN_ID']
                   and state['state'] == 'unconfirmed', 'stale owner order')
-            return
+            return issue
         labels = {x['name'] for x in issue['labels']}
         check(issue['state'] == 'open' and 'pull_request' not in issue and
               {'8i:ready', 'agent:working', PROJECT} <= labels and
               not labels.intersection({'project:governance', 'project:other'}), 'issue not eligible')
+        return issue
 
     ready()
     # A missing ref is the only reason to create one. Never reset a ref.
@@ -160,24 +162,24 @@ def publish(api, job, files):
     check(len(commit['files']) == len(files) and
           {f['filename']: f['sha'] for f in commit['files'] if f['status'] == 'modified'} == expected,
           'published files differ from tested files')
-    ready()
+    issue = ready()
     check(branch_sha() == head, 'branch drift')
     found = get('/pulls?state=all&head=' + REPO.split('/')[0] + ':' + job.branch + '&per_page=2')
     check(len(found) <= 1, 'duplicate PRs')
     if os.getenv("OWNER_CENTRAL") == "1":
         check(SCOPE != REPO and os.getenv("OWNER_PEER") == "1" and not found, "invalid central handoff")
         return dict(head=head)
+    reference = 'Refs' if SCOPE != REPO and os.environ.get('OWNER_PEER') == '1' else 'Closes'
+    body = description(job.issue, files, public_summary([issue['title']]), reference)
     if not found:
-        reference = 'Refs' if SCOPE != REPO and os.environ.get('OWNER_PEER') == '1' else 'Closes'
-        body = (f'{reference} #{job.issue}\n\nWorker: {job.agent}\n\n'
-                f'Base: `{job.base}`\n\nPatch SHA256: `{job.sha256}`')
         pr = api('POST', ROOT + '/pulls', dict(head=job.branch, base='main', title=job.title,
                                              body=body, draft=True))
     else:
         pr = found[0]
     check(type(pr['number']) is int and pr['number'] > 0, 'invalid pull number')
     pr = get('/pulls/' + str(pr['number']))
-    check(pr['state'] == 'open' and pr['head']['sha'] == head and pr['head']['ref'] == job.branch and
+    check(pr['body'] == body and pr['title'] == job.title and pr['state'] == 'open' and
+          pr['head']['sha'] == head and pr['head']['ref'] == job.branch and
           pr['head']['repo']['id'] == REPO_ID and pr['base']['ref'] == 'main' and
           pr['base']['sha'] == job.base and pr['user']['login'] == BOT, 'PR drift')
     return dict(pr='https://github.com/' + REPO + '/pull/' + str(pr['number']), head=head)

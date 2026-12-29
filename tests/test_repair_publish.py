@@ -112,7 +112,7 @@ def published():
         if path == pub.ROOT + '/git/ref/heads/main':
             return {'object': {'sha': state['main']}}
         if path == pub.ROOT + '/issues/123':
-            return dict(state='open', labels=[dict(name=x) for x in state['labels']])
+            return dict(state='open', title='Handle an empty response.', labels=[dict(name=x) for x in state['labels']])
         if path == pub.ROOT + '/git/ref/heads/' + job.branch:
             if not state['ref']:
                 raise RuntimeError('GitHub GET failed (404)')
@@ -136,8 +136,10 @@ def published():
         if path.startswith(pub.ROOT + '/pulls?state=all&head=8iops:'):
             return [state['pr']] if state['pr'] else []
         if method == 'POST' and path == pub.ROOT + '/pulls':
-            assert body['head'] == job.branch and body['draft'] and body['body'].startswith('Closes #123\n')
-            state['pr'] = dict(number=46, state='open', user=dict(login=pub.BOT),
+            assert body['head'] == job.branch and body['draft']
+            assert body['body'] == ('Handle an empty response.\n\n'
+                                    'Regression coverage in `tests/test_centurion_native.py`.\n\nCloses #123')
+            state['pr'] = dict(title=body['title'], body=body['body'], number=46, state='open', user=dict(login=pub.BOT),
                                head=dict(ref=job.branch, sha=state['ref'], repo=dict(id=pub.REPO_ID)),
                                base=dict(ref='main', sha=job.base))
             return state['pr']

@@ -21,11 +21,7 @@ def delivery(api, claim):
         return None
     pr = rows[0]
     sha = pr["head"]["sha"]
-    if "handoff" in claim:
-        from .owner_handoff import matches
-        if not matches(claim, pr):
-            return None
-    elif pr["user"]["login"] != BOT:
+    if "handoff" not in claim and pr["user"]["login"] != BOT:
         return None
     if (pr["head"]["ref"] != branch
             or (pr["head"].get("repo") or {}).get("full_name") != q.REPO
@@ -37,6 +33,10 @@ def delivery(api, claim):
             and commit["commit"]["verification"]["verified"] is True
             and commit["commit"]["message"].strip() == expected
             and [p["sha"] for p in commit["parents"]] == [claim["revision"]]):
+        if "handoff" in claim:
+            from .owner_handoff import matches
+            if not matches(claim, pr, commit):
+                return None
         return pr
     return None
 

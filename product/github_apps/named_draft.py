@@ -9,6 +9,39 @@ MARK=r'8i-receipt-v1 ([1-9][0-9]{0,9}) ([a-f0-9]{40}) ([a-f0-9]{64}) ([a-f0-9]{3
 def need(ok,reason):
     if not ok: raise ValueError(reason)
 
+def public_summary(plan):
+    """Reuse the reviewed public explanation, never arbitrary Markdown or closing directives."""
+    for step in plan:
+        text = ' '.join(step.split())
+        if text and not re.search(r'[@#<>]|://|\]\s*\(|\b(?:worker|base|patch sha256|receipt)\s*:|\b[a-f0-9]{40,64}\b', text, re.I):
+            return text
+    return ''
+
+
+def description(issue, paths, summary='', reference='Refs'):
+    """Render only what changed in the signed commit, plus the intended issue link."""
+    need(public_summary([summary]) == summary, 'invalid summary')
+    files = sorted(paths)
+    need(files and all(re.fullmatch(r'[A-Za-z0-9_./-]+', path) for path in files), 'invalid PR paths')
+    changes, tests = [], []
+    for path in files:
+        group = tests if path.startswith(('tests/', 'test/')) or path.endswith('_test.go') else changes
+        group.append(f'`{path}`')
+    parts = [summary]
+    if changes:
+        parts.append('Updated ' + ', '.join(changes) + '.')
+    if tests:
+        parts.append('Regression coverage in ' + ', '.join(tests) + '.')
+    parts.append(f'{reference} #{issue}')
+    return '\n\n'.join(filter(None, parts))
+
+
+def binding(state):
+    """Keep run/attempt and reviewed prose bound to the existing claim, outside the PR."""
+    fields = [state[k] for k in ('issue', 'agent', 'revision', 'run', 'fence', 'consumed', 'handoff', 'summary')]
+    return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
+
+
 def pages(call,path,key=None):
     """Use only fixed paths. Never forward authorization to Link URLs."""
     sep='&' if '?' in path else '?'
@@ -111,7 +144,8 @@ def process(target,number,delivery,collab):
          and commit['author']['id']==41898282 and commit['author']['login']=='github-actions[bot]'
          and commit['commit']['verification']['verified'] is True
          and [x['sha'] for x in commit['parents']]==[base],'signed commit')
-    body=f'Refs #{issue}\n\nWorker: {worker[1]}\n\nBase: `{base}`\n\nPatch SHA256: `{digest}`\n\nReceipt: {runid}/{r["run_attempt"]}'
+    need(state.get('binding') and state['binding'] == binding(state), 'claim drift')
+    body=description(issue, (f['filename'] for f in commit['files']), state['summary'])
     def validate(pr):
         need(pr['state']=='open' and type(pr.get('draft')) is bool and pr['user']['login']==target['slug']+'[bot]' and pr['user']['id']==ACTORS[target['slug']]
              and pr['head']['repo']['id']==pr['base']['repo']['id']==rid

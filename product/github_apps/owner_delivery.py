@@ -61,7 +61,7 @@ def main():
     published = publisher.main()
     if os.getenv("OWNER_CENTRAL") == "1":
         from .owner_handoff import record
-        record(api, state, job, published["head"])
+        record(api, state, job, published["head"], result["solution"]["plan"])
         return
     queue.require(queue.finish(api, job.agent, job.issue, order['fence'], job.sha256)['finished'])
 
