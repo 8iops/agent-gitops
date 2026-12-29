@@ -1,0 +1,10 @@
+{
+  "BrowserSignin": 1,
+  "PasswordManagerEnabled": true,
+  "PasswordManagerPasskeysEnabled": true,
+  "ProxySettings": {
+    "ProxyMode": "fixed_servers",
+    "ProxyServer": "http://merchant-relay.re8ch-merchant.svc.cluster.local:18086"
+  },
+  "QuicAllowed": false
+}

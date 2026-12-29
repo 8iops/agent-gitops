@@ -6,7 +6,7 @@ src=$(cd "$(dirname "$0")" && pwd)
 stage=$(mktemp -d ./desktop.XXXXXXXX)
 cd "$stage"
 mkdir seed
-python3 -B "$src/guest.py" >seed/user-data
+python3 -B "$src/guest.py" "$@" >seed/user-data
 echo 'instance-id: merchant-build' >seed/meta-data
 
 download() { curl --proto '=https' --retry 3 --fail --silent --show-error --location --max-time 600 "$1" -o "$2"; }
