@@ -141,3 +141,48 @@ test('social shortcuts restore separate windows and preserve article drafts',asy
   assert.equal(windows.size,3);
   assert.equal(ctx.pages().length,3);
 });
+test('occluded focus remembers manual selection across switching, opening, creating and closing tabs',async()=>{
+  const ctx=browser(), task=platformWindows(ctx,sites);
+  const wed=profile('wed2c','a'), ig=profile('instagram','a');
+  const home=ctx.add(31,wed.address('home'));
+  const orders=ctx.add(31,wed.address('orders'));
+  let visible;
+  for(const page of [home,orders])page.evaluate=async fn=>
+    fn.toString().includes('visibilityState')?visible===page:'complete';
+  await task(wed,'focus');
+  for(const action of ['focus','open','home']){
+    visible=orders;
+    await task(ig,action);
+    visible=undefined;
+    assert.equal((await task(wed,'focus')).page,'orders');
+    await task(wed,'home');
+    assert.equal((await task(wed,'focus')).page,'home');
+  }
+  await task(wed,'open','orders');
+  await task(ig,'focus');
+  assert.equal((await task(wed,'focus')).page,'orders');
+  ctx.pages().splice(ctx.pages().indexOf(orders),1);
+  assert.equal((await task(wed,'focus')).page,'home');
+});
+test('incremental restore rechecks mixed windows and prefers dedicated tabs',async()=>{
+  const ctx=browser(), task=platformWindows(ctx,sites);
+  const route=profile('instagram','a');
+  ctx.add(1,sites.instagram.home);
+  assert.equal((await task(route,'focus')).windowId,1);
+  ctx.add(1,sites.meta.home);
+  ctx.add(2,sites.instagram.home);
+  ctx.add(2,'https://accounts.google.test/signin');
+  ctx.add(3,sites.instagram.home);
+  assert.equal((await task(route,'focus')).windowId,3);
+  assert.equal((await task(profile('meta','a'),'focus')).windowId!==1,true);
+  assert.equal(ctx.pages().filter(page=>page.windowId===1).length,2);
+});
+test('a partial recovery with one recognized tab among nine is never adopted',async()=>{
+  const ctx=browser(), task=platformWindows(ctx,sites);
+  ctx.add(9,sites.instagram.home);
+  for(let i=0;i<8;i++) ctx.add(9,'about:blank');
+  const result=await task(profile('instagram','a'),'focus');
+  assert.notEqual(result.windowId,9);
+  assert.equal(result.tabCount,1);
+  assert.equal(ctx.pages().filter(page=>page.windowId===9).length,9);
+});

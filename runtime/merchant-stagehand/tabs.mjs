@@ -66,6 +66,8 @@ function originOwners(destinations) {
 export function platformWindows(context, destinations) {
   const owner = originOwners({...destinations,...shortcuts});
   const assigned = new Map();
+  const selected = new Map();
+  const mixed = new Set();
   const send = (method, params) => context.conn.send(method,params);
   const locate = targetId => send('Browser.getWindowForTarget',{targetId});
 
@@ -79,14 +81,37 @@ export function platformWindows(context, destinations) {
       if (!groups.has(windowId)) groups.set(windowId,[]);
       groups.get(windowId).push(page);
     }
-    for (const [key,id] of assigned) if (!groups.has(id)) assigned.delete(key);
+    // Chrome restores targets incrementally. Recheck every claim, including
+    // windows provisionally identified when only their first tab was visible.
+    for (const id of mixed) if (!groups.has(id)) mixed.delete(id);
+    const matches=new Map();
     for (const [id,tabs] of groups) {
-      if ([...assigned.values()].includes(id)) continue;
-      const owners = new Set(tabs.map(page => owner(page.url())).filter(Boolean));
-      // A mixed pre-migration window is a fallback. Never navigate or close its tabs.
-      if (owners.size!==1) continue;
+      const known=tabs.map(page=>owner(page.url())).filter(Boolean);
+      const owners=new Set(known);
+      if (owners.size>1) mixed.add(id);
+      if (mixed.has(id) || owners.size!==1) continue;
       const [platform]=owners;
+      // A lone recovered origin among many unresolved tabs is not a reliable
+      // identity for an old migration window. Do not adopt it on first contact.
+      if (known.length===1 && tabs.length>2 && !selected.has(id)) continue;
+      const previous=matches.get(platform);
+      if (!previous || tabs.length<groups.get(previous).length ||
+          (tabs.length===groups.get(previous).length && assigned.get(platform)===id))
+        matches.set(platform,id);
+    }
+    for (const [key,id] of assigned) {
+      const tabs=groups.get(id);
+      if (!tabs || mixed.has(id) || tabs.some(tab=>owner(tab.url())))
+        assigned.delete(key);
+    }
+    // Keep a live redirect in its own window. For recovered matches, prefer
+    // the dedicated single tab over a partially restored mixed window.
+    for (const [platform,id] of matches) {
       if (!assigned.has(platform)) assigned.set(platform,id);
+    }
+    for (const [id,targetId] of selected) {
+      if (![...assigned.values()].includes(id) ||
+          !groups.get(id)?.some(tab=>tab.targetId()===targetId)) selected.delete(id);
     }
     return groups;
   }
@@ -104,9 +129,16 @@ export function platformWindows(context, destinations) {
     if (state!=='maximized' && state!=='fullscreen') await set('maximized');
   }
 
+  async function visibleTab(tabs) {
+    const visible=await Promise.all(tabs.map(page=>
+      page.evaluate(()=>document.visibilityState==='visible').catch(()=>false)));
+    return tabs[visible.indexOf(true)];
+  }
+
   async function activate(targetId, windowId) {
     await restore(targetId,windowId);
     await send('Target.activateTarget',{targetId});
+    selected.set(windowId,targetId);
   }
 
   return async (route, action, key, observe) => {
@@ -127,6 +159,15 @@ export function platformWindows(context, destinations) {
       return owner(page.url())===platform ? {...state,...info} : unknown;
     }
 
+    // Once covered by a maximized window Chrome can mark all its tabs hidden.
+    // Remember manual selection before raising a different platform.
+    await Promise.all([...assigned.values()].map(async id=>{
+      const pages=groups.get(id);
+      if (id===windowId || pages.length<2) return;
+      const active=await visibleTab(pages);
+      if (active) selected.set(id,active.targetId());
+    }));
+
     // Focus preserves a redirect or ongoing sign-in. Explicit open/home target a preset.
     let existing=exact;
     if (action==='focus' && tabs.length) {
@@ -135,9 +176,7 @@ export function platformWindows(context, destinations) {
         // A minimized window reports every tab hidden. Restore before looking for
         // the selected tab, which can be a third-party authorization surface.
         await restore(existing.targetId(),windowId);
-        const visible=await Promise.all(tabs.map(page=>
-          page.evaluate(()=>document.visibilityState==='visible').catch(()=>false)));
-        existing=tabs[visible.indexOf(true)]??existing;
+        existing=await visibleTab(tabs)??tabs.find(tab=>tab.targetId()===selected.get(windowId))??existing;
       }
     }
     if (existing) {
