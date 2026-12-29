@@ -33,7 +33,12 @@ def reconcile(api, apply):
             item = match[0]
             require(item["app_slug"].split("/")[-1] == slug and item.get("app_id", app_id) == app_id
                     and not item.get("suspended_at") and item["permissions"] == rights
-                    and item["repository_selection"] == "selected")
+                    and item["repository_selection"] in ("selected", "all"))
+            if item["repository_selection"] == "all":
+                require(item.get("app_id", app_id) == app_id and item.get("client_id", app["client_id"]) == app["client_id"]
+                        and (item.get("app_id") == app_id or item.get("client_id") == app["client_id"]))
+                print(agent, "covered by enterprise installation", flush=True)
+                continue
         else:
             # Reinstalling a deliberately removed identity needs explicit owner dispatch.
             require(os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch")
