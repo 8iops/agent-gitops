@@ -149,6 +149,8 @@ def run(lock, deadline):
     ref = os.environ['AGENT_TOWN_AGENT_REF']
     _require(ref in identity.REFS)
     agent = ref.split('-')[1]
+    import coord_portfolio
+    coord_portfolio.start(lock, deadline)
     sessions = {}
     scopes = list(edits.PRODUCTS)
     if agent in ('zenith', 'solaris'):
