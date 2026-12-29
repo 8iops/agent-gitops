@@ -49,7 +49,7 @@ func (w *workspace) request(ctx context.Context, path string, args map[string]an
 		return nil, invalid
 	}
 	// Paths and payloads are reconstructed from closed operation vocabularies.
-	if w.shared && (strings.HasPrefix(path, "/agent/") || path == "/operator/open") {
+	if w.shared && (strings.HasPrefix(path, "/agent/") || path == "/operator/open" || path == "/operator/focus") {
 		args["platform"] = w.platform
 	}
 	body, err := json.Marshal(args)
@@ -79,12 +79,13 @@ func (w *workspace) request(ctx context.Context, path string, args map[string]an
 	}
 	var v struct {
 		Platform, Workspace, Page, Ready, Health string
+		WindowID, TabCount                       int32
 	}
 	if json.Unmarshal(b, &v) != nil {
 		return nil, failed
 	}
 	out := map[string]any{"workspace": w.platform + ":" + w.account}
-	if strings.HasPrefix(path, "/agent/") {
+	if strings.HasPrefix(path, "/agent/") || path == "/operator/focus" {
 		if v.Platform != w.platform || v.Workspace != strings.ToUpper(w.account) {
 			return nil, failed
 		}
@@ -95,6 +96,12 @@ func (w *workspace) request(ctx context.Context, path string, args map[string]an
 			return nil, failed
 		}
 		out["page"], out["ready"] = v.Page, v.Ready
+		if w.shared && (v.WindowID != 0 || v.TabCount != 0 || strings.HasSuffix(path, "/focus")) {
+			if v.WindowID <= 0 || v.TabCount <= 0 {
+				return nil, failed
+			}
+			out["windowId"], out["tabCount"] = v.WindowID, v.TabCount
+		}
 		if path == "/agent/observe" {
 			switch v.Health {
 			case "network_error", "challenge", "login", "loading", "unknown", "ready":
@@ -109,7 +116,14 @@ func (w *workspace) request(ctx context.Context, path string, args map[string]an
 func (w *workspace) agentCall(ctx context.Context, action, page string) (map[string]any, error) {
 	args := map[string]any{}
 	switch action {
+	case "focus":
+		if !w.shared || page != "" {
+			return nil, invalid
+		}
 	case "open":
+		if w.shared && page == "" {
+			action = "focus"
+		}
 		if page != "" {
 			if !w.allowed(page) {
 				return nil, invalid
@@ -185,6 +199,10 @@ func operatorArgs(action string, raw map[string]any, w *workspace) (map[string]a
 	switch action {
 	case "take", "resume":
 		if len(raw) == 0 {
+			return raw, nil
+		}
+	case "focus":
+		if w.shared && len(raw) == 0 {
 			return raw, nil
 		}
 	case "open":

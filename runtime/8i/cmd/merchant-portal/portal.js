@@ -7,7 +7,7 @@ const platform=el('platform'),account=el('account'),screen=el('view');
 for(const type of ['mousedown','mouseup'])screen.addEventListener(type,normalizeButtons,true);
 const names={owner:'Codex 云端登录',chrome:'Chrome 独立桌面',wed2c:'WED2C',ebay:'eBay',amazon:'Amazon',jd:'京东',taobao:'淘宝',metricool:'Metricool',meta:'Meta',youtube:'YouTube',tiktok:'TikTok',instagram:'Instagram',cj:'CJ',admitad:'Admitad',hypersku:'HyperSKU',wiio:'Wiio',eprolo:'EPROLO',sourcinbox:'SourcinBox',litcommerce:'LitCommerce',channable:'Channable'};
 let menu,selected,epoch=0,manual=false,desktop,pending=Promise.resolve();
-let retries=0;
+let retries=0,focusing=false;
 const pointerMode=el('pointerMode');
 let pointer;
 function cancelPointer(){pointer?.cancel();}
@@ -84,7 +84,7 @@ async function call(action,payload){
 function report(err){el('error').textContent=err.message;}
 const humanOnly=()=>platform.value==='chrome'||platform.value==='owner'||account.value==='legacy-a';
 const shared=()=>sharedTarget(menu,platform.value,account.value);
-const statusText=()=>shared()?'人工控制 · 共享账号 A':'人工控制 · '+names[platform.value]+' '+account.selectedOptions[0].text;
+const statusText=()=>shared()?'人工控制 · '+names[platform.value]+' 窗口 · A':'人工控制 · '+names[platform.value]+' '+account.selectedOptions[0].text;
 const selectionKey='merchant.selection';
 function choose(){
  const next=current();
@@ -97,7 +97,7 @@ function choose(){
  el('resume').textContent=human?'断开桌面':shared()?'将账号 A 交还 Agent':'交还 Agent';
  el('tip').textContent=account.value==='legacy-a'?'仅用于找回原平台资料，独立于共享账号 A。':
   human?'点击「人工接管」打开独立桌面，仅供本人登录。':
-  shared()?'接管后点「平台首页」打开标签。切换平台沿用同一 Chrome，账号 A 的所有平台暂停 Agent 操作。':
+  shared()?'接管后进入所选平台窗口。每个平台保留自己的标签页，账号 A 的所有平台暂停 Agent 操作。':
   '点击「人工接管」后显示远程画面。接管期间 Agent 暂停操作。';
  el('restoreBrowser').hidden=el('paste').parentElement.hidden=el('send').hidden=human;
  if(human)return;
@@ -108,7 +108,7 @@ function choose(){
  }
  if(sameDesktop){
   el('paste').value='';el('error').textContent='';
-  input('open',{page:'home'});
+  focusWindow();
  }
 }
 function platforms(preferred){
@@ -128,6 +128,41 @@ function disconnect(){
  desktop=null;
  old?.disconnect();
  screen.replaceChildren();
+}
+// Wait for the controller to confirm the selected window before accepting input.
+async function focusWindow(){
+ if(focusing)return;
+ focusing=true;
+ const version=epoch,workspace=current(),rfb=desktop;
+ if(rfb)rfb.viewOnly=true;
+ el('tools').hidden=true;
+ el('status').textContent='正在切换到 '+names[platform.value]+'…';
+ platform.disabled=account.disabled=el('resume').disabled=true;
+ for(const b of el('pages').children)b.disabled=true;
+ try{
+  await pending;
+  if(version!==epoch||!manual)return;
+  await call('focus',{workspace});
+  if(version!==epoch||!manual)return;
+  if(rfb&&desktop===rfb){
+   rfb.viewOnly=false;
+   el('tools').hidden=false;
+   el('status').textContent=statusText();
+  }else connect();
+ }catch(err){
+  if(version!==epoch)return;
+  clear();
+  el('resume').disabled=false;
+  el('status').textContent='窗口切换失败，Agent 已暂停';
+  report(err);
+ }finally{
+  focusing=false;
+  platform.disabled=account.disabled=false;
+  if(version===epoch&&manual){
+   el('resume').disabled=false;
+   for(const b of el('pages').children)b.disabled=false;
+  }
+ }
 }
 function connect(){
  if(!manual||desktop||document.hidden)return;
@@ -155,7 +190,7 @@ function connect(){
   if(manual&&!document.hidden&&retries<2){
    const version=epoch;
    el('status').textContent='正在重连…';
-   setTimeout(()=>{if(version===epoch)connect();},1000*++retries);
+   setTimeout(()=>{if(version===epoch)reconnect();},1000*++retries);
    return;
   }
   el('take').disabled=false;
@@ -175,7 +210,7 @@ async function control(action){
   if(action==='take'){
    manual=true;el('take').disabled=true;el('resume').disabled=false;
    for(const b of el('pages').children)b.disabled=false;
-   connect();
+   if(shared())await focusWindow();else connect();
   }else{el('status').textContent=humanOnly()?'桌面已断开':shared()?'账号 A 已交还 Agent':'已交还 Agent';}
  }catch(err){clear();report(err);}
  finally{platform.disabled=account.disabled=false;}
@@ -183,10 +218,14 @@ async function control(action){
 el('take').onclick=()=>control('take');
 el('resume').onclick=()=>control('resume');
 el('logout').onclick=async()=>{try{sessionStorage.removeItem(selectionKey);}catch{}signedOut();try{await call('logout',{});}catch{report(Error('退出请求失败，请重新登录后再退出。'));}};
+function reconnect(){
+ if(!manual||desktop||document.hidden)return;
+ if(shared())focusWindow();else connect();
+}
 document.addEventListener('visibilitychange',()=>{
  if(!manual)return;
  if(document.hidden){disconnect();screen.hidden=true;}
- else connect();
+ else reconnect();
 });
 function input(action,params){
  if(!manual)return;

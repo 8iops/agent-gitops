@@ -68,8 +68,11 @@ guest sockets, forward user headers or record frames, keystrokes or tokens.
 | `merchant_list` | None | Lists configured workspace IDs. Use these exact IDs for subsequent calls. |
 | `merchant_batch_status` | Optional `workspaces` | Observes all configured workspaces when omitted. An explicit list must be nonempty and unique. |
 | `merchant_observe` | `workspace` | Reads the active page category, DOM readiness and health. |
-| `merchant_home` | `workspace` | Navigates the active tab to the platform homepage. |
-| `merchant_open` | `workspace`, optional `page` | Opens a fixed destination. All platforms support `home`. WED2C also supports `orders`, `share` and `store`. |
+| `merchant_focus_window` | Shared `workspace` | Restore the platform window and its selected tab. Create it when absent. |
+| `merchant_home` | `workspace` | Open the selected platform homepage. |
+| `merchant_open` | `workspace`, optional `page` | Omit `page` on shared accounts to focus the window. Supply `page` to open a fixed destination. All platforms support `home`. WED2C also supports `orders`, `share` and `store`. |
+
+Shared windows may report numeric `windowId` and `tabCount`. Window IDs are transient diagnostics only. Always address a platform by its configured workspace ID. Taking control of a shared desktop pauses all its platform aliases.
 
 [Batch results](batch.go) preserve request order under `structuredContent.workspaces`. The Portal shares three concurrent batch slots across callers, with a three-second probe deadline and a 24-second batch deadline. Each row describes one workspace, regardless of tab count. Check `status` first.
 
