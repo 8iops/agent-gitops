@@ -97,6 +97,7 @@ def render(image, revision, directory=None):
     key = 'upstream-bindings.json'
     env.append({'name':'EIGHTI_UPSTREAM_BINDINGS_FILE','value':bindings_dir+'/'+key})
     if directory is not None:
+        env.append({'name':'EIGHTI_INSTALLED_CATALOG','value':'/var/run/eighti/publications/installed.json'})
         env.append({'name':'EIGHTI_DIRECTORY_AUTHORITY','value':json.dumps(directory_authority(directory), sort_keys=True, separators=(',',':'))})
         if CUSTOMER.get('pluginMCP') is True:
             env.append({'name':'EIGHTI_PLUGIN_MCP','value':'true'})
@@ -119,6 +120,14 @@ def render(image, revision, directory=None):
         'defaultMode':0o444,'items':[{'key':key,'path':key}]}})
     pod['containers'][0]['volumeMounts'].append({
         'name':'catalog-bindings','mountPath':bindings_dir,'readOnly':True})
+    if directory is not None:
+        # Metadata is projected independently from identity. Never mount a token
+        # or subPath here. ConfigMap changes become visible without a rollout.
+        pod['volumes'].append({'name':'catalog-publications','configMap':{
+            'name':'eighti-installed-catalog','optional':True,'defaultMode':0o444,
+            'items':[{'key':'installed.json','path':'installed.json'}]}})
+        pod['containers'][0]['volumeMounts'].append({
+            'name':'catalog-publications','mountPath':'/var/run/eighti/publications','readOnly':True})
     c=yaml.safe_load((ROOT/'contracts/agent-runtime-exact-tenant-control-controller.yaml').read_text())
     c['metadata']['name']=RID;s=c['spec'];s['source']['path']='releases/'+RID
     s['authorization']={'fieldManager':'re8ch-release/'+RID,'resources':['apps/Deployment','core/Service','core/ServiceAccount','gateway.networking.k8s.io/HTTPRoute'],'objectNames':[NAME],'allowClusterScoped':False,'requireExisting':False}

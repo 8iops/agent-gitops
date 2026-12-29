@@ -34,3 +34,17 @@ owner and audience against a single live grant, then checks the same revision
 again when recording usage. Revoke the live grant to stop reads immediately.
 Remove its configuration entry on the next deployment. Configuration alone
 does not publish a tool, create an entitlement, or grant access.
+
+## Installed providers
+
+From the reviewed and signed deployment checkout, run
+`python3 operations/catalog-directory/project_installation.py`. The resulting
+single ConfigMap is published through the existing installation operator's
+resource preview and apply operation. Confirm the returned SHA-256 and the
+consumer's catalog before invoking anything. Projecting an empty array withdraws
+all installed entries. Tenant-managed SQL publications remain independent.
+
+The installation map is mounted as an optional directory. Every request
+reopens the file. No restart or image replacement is needed for changes to
+approved provider metadata. Scope approval, short-lived invocation issuance,
+and provider credential custody stay outside this ConfigMap.
