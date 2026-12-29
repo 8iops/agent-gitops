@@ -104,7 +104,16 @@ func TestHumanConsole(t *testing.T) {
 	if post(h, "/operator/open", "owner", "", payload).Code != 400 {
 		t.Fatal("unsupported operation")
 	}
-	srv := httptest.NewServer(h)
+	// Client EOF can precede deferred upstream close and stream release.
+	// Synchronize on the original handler returning before the next handshake.
+	ownerDone := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cookie, err := r.Cookie(sessionCookie)
+		if err == nil && cookie.Value == "owner" {
+			defer close(ownerDone)
+		}
+		h.ServeHTTP(w, r)
+	}))
 	defer srv.Close()
 	dial := func(id string, status int) *websocket.Conn {
 		t.Helper()
@@ -134,6 +143,11 @@ func TestHumanConsole(t *testing.T) {
 	}
 	if _, _, err = c.Read(ctx); err == nil || ctx.Err() != nil {
 		t.Fatal("stream survived logout")
+	}
+	select {
+	case <-ownerDone:
+	case <-ctx.Done():
+		t.Fatal("owner handler did not release the console after logout")
 	}
 	if post(h, "/operator/take", "other", "", payload).Code != 200 {
 		t.Fatal("stale owner")
