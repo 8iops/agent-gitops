@@ -107,3 +107,38 @@ class TestOwner(unittest.TestCase):
         with patch.object(c, "Catalog") as factory:
             self.assertEqual(c.run({"enabled": False}), {"state": "paused"})
             factory.assert_not_called()
+
+    def test_shared_calendar_handle(self):
+        handle = "shared-" + "a" * 64
+        row = {"name": self.p["calendar"], "id": handle, "isSubscribed": False}
+        for state in (True, False):
+            self.client.call = Mock(
+                return_value={"items": [dict(row, isSubscribed=state)]}
+            )
+            self.client.write = Mock(return_value="unchanged")
+            self.assertEqual(c.calendar(self.client, self.p), "unchanged")
+            self.client.write.assert_called_once_with(
+                "subscribe", {"calendarId": handle}
+            )
+
+    def test_unreadable_or_ambiguous_calendar(self):
+        row = {
+            "name": self.p["calendar"],
+            "id": "shared-" + "b" * 64,
+            "isSubscribed": False,
+        }
+        self.client.write = Mock()
+        for rows in (
+            [dict(row, id="personal")],
+            [dict(row, id="shared-personal")],
+            [dict(row, name=self.p["calendar"] + " ")],
+            [dict(row, isSubscribed=0)],
+            [dict(row, myRights={"mayReadItems": False})],
+            [dict(row, myRights=None)],
+            [{"name": row["name"], "id": row["id"]}],
+            [row, dict(row, id="local", myRights={"mayReadItems": True})],
+        ):
+            self.client.call = Mock(return_value={"items": rows})
+            with self.assertRaises(c.Pending):
+                c.calendar(self.client, self.p)
+            self.client.write.assert_not_called()

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -169,13 +170,26 @@ def contact(client, config):
     )
 
 
+def readable_calendar(row):
+    if "myRights" in row:
+        rights = row["myRights"]
+        return isinstance(rights, dict) and rights.get("mayReadItems") is True
+    # sharedList checks mayReadItems before returning an opaque calendar handle.
+    handle = row.get("id")
+    return (
+        isinstance(handle, str)
+        and re.fullmatch(r"shared-[0-9a-f]{64}", handle) is not None
+        and isinstance(row.get("isSubscribed"), bool)
+    )
+
+
 def calendar(client, config):
     rows = client.call("calendars", action="list")["items"]
     chosen = unique(
         [
             c["id"]
             for c in rows
-            if c["name"] == config["calendar"] and c["myRights"].get("mayReadItems")
+            if c["name"] == config["calendar"] and readable_calendar(c)
         ]
     )
     return client.write("subscribe", {"calendarId": chosen})
