@@ -20,12 +20,31 @@ def service(path, method, *args):
     ], text=True, timeout=6).strip()
 
 
-def unlocked():
+def keyring_state():
     alias = service("/org/freedesktop/secrets", "org.freedesktop.Secret.Service.ReadAlias", "default")
     match = re.fullmatch(r"\(objectpath '(/org/freedesktop/secrets/collection/[A-Za-z0-9_]+)',\)", alias)
-    return bool(match and match[1].endswith("/login") and service(
+    if not match or not match[1].endswith("/login"):
+        return "setup"
+    locked = service(
         match[1], "org.freedesktop.DBus.Properties.Get", "org.freedesktop.Secret.Collection", "Locked"
-    ) == "(<false>,)")
+    )
+    return "ready" if locked == "(<false>,)" else "locked"
+
+
+def prepare_keyring():
+    state = keyring_state()
+    if state == "ready":
+        return True
+    if state == "setup":
+        action = ("在“密码和密钥”中选择已有的 login 密钥环并设为默认。"
+                  "如果尚未建立，请点击 + → Password Keyring，名称填 login，使用非空密码。"
+                  "不要删除原密钥环。")
+    else:
+        action = "在“密码和密钥”中右键点击 login，选择 Unlock（解锁）。"
+    subprocess.run(["/usr/bin/notify-send", "--expire-time=0", "Merchant Chrome · 密钥环",
+                    action + "解锁后重新打开 Merchant Chrome。"], check=False)
+    subprocess.Popen(["/usr/bin/seahorse"], close_fds=True)
+    return False
 
 
 def main():
@@ -38,8 +57,8 @@ def main():
     policy = json.loads(POLICY.read_text())
     if POLICY.stat().st_uid or POLICY.stat().st_mode & 0o022 or not policy.get("RestrictSigninToPattern") or policy.get("RemoteDebuggingAllowed") is not False:
         raise RuntimeError("managed Chrome policy required")
-    if not unlocked():
-        raise RuntimeError("unlock the desktop login keyring first")
+    if not prepare_keyring():
+        return
     os.umask(0o077)
     profile = home / ".merchant-chrome"
     profile.mkdir(mode=0o700, exist_ok=True)

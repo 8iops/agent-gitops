@@ -10,7 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1] / "runtime"
 CHROME = ROOT / "merchant-chrome"
 build = runpy.run_path(str(CHROME / "guest.py"))["build"]
-unlocked = runpy.run_path(str(CHROME / "launcher"))["unlocked"]
+prepare_keyring = runpy.run_path(str(CHROME / "launcher"))["prepare_keyring"]
 
 
 def test_dedicated_google_identity():
@@ -48,7 +48,15 @@ def test_reject_arbitrary_policy(bad):
 ])
 def test_requires_unlocked_login_collection(collection, locked, expected):
     with patch("subprocess.check_output", side_effect=[f"(objectpath '{collection}',)", locked]) as call:
-        assert unlocked() is expected
+        with patch("subprocess.run") as notify, patch("subprocess.Popen") as open_ui:
+            assert prepare_keyring() is expected
+            if expected:
+                notify.assert_not_called()
+                open_ui.assert_not_called()
+            else:
+                open_ui.assert_called_once_with(["/usr/bin/seahorse"], close_fds=True)
+                message = notify.call_args.args[0][-1]
+                assert ("Unlock" if collection.endswith("/login") else "Password Keyring") in message
         assert all("GetSecrets" not in str(c) for c in call.call_args_list)
 
 
