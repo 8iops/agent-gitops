@@ -1,7 +1,8 @@
+//go:build providerqa
+
 package eighti
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -160,23 +161,6 @@ func JSONStatus(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(value)
-}
-
-type componentResponse struct {
-	header   http.Header
-	Code     int
-	Body     bytes.Buffer
-	overflow bool
-}
-
-func (w *componentResponse) Header() http.Header    { return w.header }
-func (w *componentResponse) WriteHeader(status int) { w.Code = status }
-func (w *componentResponse) Write(raw []byte) (int, error) {
-	if w.Body.Len()+len(raw) > 8<<20 {
-		w.overflow = true
-		return 0, errors.New("response limit")
-	}
-	return w.Body.Write(raw)
 }
 
 func componentError(w http.ResponseWriter, status int, id, code string) {

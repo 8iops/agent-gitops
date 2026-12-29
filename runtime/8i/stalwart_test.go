@@ -1,3 +1,5 @@
+//go:build providerqa
+
 package eighti
 
 import (
