@@ -7,9 +7,9 @@ PREFIX = "catalog-662f6c7993fb8e3fe5802b98"
 def render(image, phase, *, current=None, backup=None, candidate=None):
     if not re.fullmatch(r"ghcr.io/8iops/merchant-guest-upgrade@sha256:[0-9a-f]{64}", image):
         raise ValueError("approved guest upgrade image required")
-    if phase not in ("prepare", "verify", "apply", "verify-after", "restore", "verify-restored", "verify-recovery"):
+    if phase not in ("diagnose", "diagnose-after", "prepare", "verify", "apply", "verify-after", "restore", "verify-restored", "verify-recovery"):
         raise ValueError("unknown phase")
-    args = ["verify" if phase.startswith("verify-") else phase]
+    args = [phase.split("-", 1)[0]]
     writing = phase in ("apply", "restore")
     for field, value in (("current", current), ("backup", backup), ("candidate", candidate)):
         if writing:
@@ -21,7 +21,9 @@ def render(image, phase, *, current=None, backup=None, candidate=None):
     if phase == "apply" and current != backup:
         raise ValueError("original disk must match the verified backup")
     mounts, volumes = [], []
-    for name, suffix, readonly in (("original", "linux", not writing), ("work", "upgrade", phase != "prepare")):
+    for name, suffix, readonly in (("original", "linux", not writing), ("work", "upgrade-v2", phase != "prepare")):
+        if name == "work" and args[0] == "diagnose":
+            continue
         mounts.append({"name": name, "mountPath": "/" + name, "readOnly": readonly})
         volumes.append({"name": name, "persistentVolumeClaim": {"claimName": PREFIX + "-" + suffix, "readOnly": readonly}})
     mounts.append({"name": "tmp", "mountPath": "/tmp"})
@@ -37,6 +39,6 @@ def render(image, phase, *, current=None, backup=None, candidate=None):
                                "seccompProfile": {"type": "RuntimeDefault"}}}
     labels = {"app": "merchant-guest-upgrade", "tenancy.re8ch.com/tenant": "re8ch"}
     return {"apiVersion": "batch/v1", "kind": "Job",
-            "metadata": {"name": "merchant-guest-" + phase, "namespace": "re8ch-desktop", "labels": labels},
+            "metadata": {"name": "merchant-guest-" + phase + "-v2", "namespace": "re8ch-desktop", "labels": labels},
             "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 3600,
                      "template": {"metadata": {"labels": labels.copy()}, "spec": pod}}}

@@ -6,5 +6,8 @@ network:
       match:
         driver: virtio_net
       dhcp4: true
+      dhcp4-overrides:
+        use-hostname: false
+        send-hostname: false
       dhcp6: false
       accept-ra: false

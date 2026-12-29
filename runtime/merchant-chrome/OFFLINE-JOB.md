@@ -17,8 +17,15 @@ Render each operation with job.py. Never overlap Jobs. Capture the
 success exit status and the JSON checksum receipt for each phase. Check
 the digests against the approved receipts outside the container.
 
+First run diagnose. It mounts only the original PVC read-only and
+uses a read-only appliance with ext4 journal replay disabled. It returns
+fixed LightDM categories and configuration booleans. Review these before
+authorizing a new backup. The v2 Jobs use the separate upgrade-v2 PVC,
+leaving the first upgrade volume untouched. Keep the same exclusive window
+for all phases. No sign-in, address, keyring or raw log output is required.
+
 1. Prepare opens the original read-only and writes backup.img and disk.img
-   in the private merchant-v1 directory on the upgrade volume. An existing
+   in the private merchant-v2 directory on the upgrade volume. An existing
    directory stops this phase. Do not overwrite a backup on retry.
 2. Verify opens both volumes read-only. Require identical receipts from
    prepare and verify, with current equal to backup. Inspect only the
