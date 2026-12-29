@@ -1,3 +1,28 @@
+// Virtual destinations on the nominated shared desktop only. They never
+// produce standalone profile claims or accept operator-provided URLs.
+const shortcuts = {
+  x: {home:'https://x.com/compose/articles'},
+  linkedin: {home:'https://www.linkedin.com/feed/'},
+  threads: {home:'https://www.threads.com/'},
+};
+
+function socialRoute(platform) {
+  const home = new URL(shortcuts[platform].home);
+  return {
+    platform, workspace:'A',
+    address(key='home') {
+      if (key!=='home') throw Error('unknown shortcut');
+      return home.href;
+    },
+    classify(href) {
+      if (href==='about:blank') return 'launcher';
+      const url=new URL(href);
+      return !url.username && !url.password && url.origin===home.origin &&
+        url.pathname===home.pathname ? 'home' : 'private';
+    },
+  };
+}
+
 // Only the explicitly nominated account can route multiple platform labels.
 export function routes(profile, {PLATFORM, ACCOUNT, MERCHANT_SHARED_PROFILE: shared}) {
   const base = profile(PLATFORM, ACCOUNT);
@@ -11,7 +36,7 @@ export function routes(profile, {PLATFORM, ACCOUNT, MERCHANT_SHARED_PROFILE: sha
     let route = base;
     if (Object.hasOwn(args, 'platform')) {
       if (typeof args.platform !== 'string') throw Error('invalid platform');
-      route = profile(args.platform, ACCOUNT);
+      route = Object.hasOwn(shortcuts,args.platform) ? socialRoute(args.platform) : profile(args.platform, ACCOUNT);
     }
     if (action === 'open') route.address(args.page);
     return route;
@@ -39,7 +64,7 @@ function originOwners(destinations) {
 }
 
 export function platformWindows(context, destinations) {
-  const owner = originOwners(destinations);
+  const owner = originOwners({...destinations,...shortcuts});
   const assigned = new Map();
   const send = (method, params) => context.conn.send(method,params);
   const locate = targetId => send('Browser.getWindowForTarget',{targetId});

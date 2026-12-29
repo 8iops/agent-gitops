@@ -243,5 +243,13 @@ func (p *portal) shareAccountA() bool {
 		p.recovery[key] = w
 		p.targets[label] = &workspace{platform: w.platform, account: "a", control: root.control, host: root.host, client: root.client}
 	}
+	// Virtual shortcuts have no legacy desktop, transport or independent lock.
+	if root.host == "https://merchant-meta-a.re8ch-merchant.svc.cluster.local:8787" {
+		for _, platform := range []string{"x", "linkedin", "threads"} {
+			label := platform + ":a"
+			p.labels = append(p.labels, label)
+			p.targets[label] = &workspace{platform: platform, account: "a", control: root.control, host: root.host, client: root.client}
+		}
+	}
 	return true
 }

@@ -24,3 +24,10 @@ test('only aliases of one shared desktop can switch platforms in place', () => {
   assert.ok(!switchInPlace(menu, 'wed2c:legacy-a', 'ebay:legacy-a'));
   assert.ok(!switchInPlace(profileMenu(['ebay:a','meta:a']), 'meta:a', 'ebay:a'));
 });
+test('virtual shortcuts reuse only account A without legacy profiles',()=>{
+  const menu=profileMenu([...labels,'x:a','linkedin:a','threads:a']);
+  for(const name of ['x','linkedin','threads']){
+    assert.ok(switchInPlace(menu,'meta:a',name+':a'));
+    assert.ok(!switchInPlace(menu,'meta:a',name+':legacy-a'));
+  }
+});

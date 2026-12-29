@@ -5,7 +5,7 @@ import {normalizeButtons,positionTablet,discretePointer} from './mouse.js';
 const el=id=>document.getElementById(id);
 const platform=el('platform'),account=el('account'),screen=el('view');
 for(const type of ['mousedown','mouseup'])screen.addEventListener(type,normalizeButtons,true);
-const names={owner:'Codex 云端登录',chrome:'Chrome 独立桌面',wed2c:'WED2C',ebay:'eBay',amazon:'Amazon',jd:'京东',taobao:'淘宝',metricool:'Metricool',meta:'Meta',youtube:'YouTube',tiktok:'TikTok',instagram:'Instagram',cj:'CJ',admitad:'Admitad',hypersku:'HyperSKU',wiio:'Wiio',eprolo:'EPROLO',sourcinbox:'SourcinBox',litcommerce:'LitCommerce',channable:'Channable'};
+const names={owner:'Codex 云端登录',chrome:'Chrome 独立桌面',wed2c:'WED2C',ebay:'eBay',amazon:'Amazon',jd:'京东',taobao:'淘宝',metricool:'Metricool',meta:'Meta',youtube:'YouTube',tiktok:'TikTok',instagram:'Instagram',x:'X',linkedin:'LinkedIn',threads:'Threads',cj:'CJ',admitad:'Admitad',hypersku:'HyperSKU',wiio:'Wiio',eprolo:'EPROLO',sourcinbox:'SourcinBox',litcommerce:'LitCommerce',channable:'Channable'};
 let menu,selected,epoch=0,manual=false,desktop,pending=Promise.resolve();
 let retries=0,focusing=false;
 const pointerMode=el('pointerMode');

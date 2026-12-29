@@ -121,3 +121,23 @@ test('restore precedes selection and keeps a visible third-party login active',a
   assert.equal(home.activated,undefined);
   assert.equal(ctx.calls.includes('Page.navigate'),false);
 });
+test('social shortcuts restore separate windows and preserve article drafts',async()=>{
+  const ctx=browser(), resolve=routes(profile,env);
+  const draft=ctx.add(38,'https://x.com/compose/articles/edit/123');
+  const task=platformWindows(ctx,sites);
+  const x=resolve('focus',{platform:'x'});
+  assert.equal((await task(x,'focus')).windowId,38);
+  assert.equal(draft.href,'https://x.com/compose/articles/edit/123');
+  assert.equal(x.classify(draft.href),'private');
+  assert.equal(x.address(),'https://x.com/compose/articles');
+  assert.throws(()=>resolve('open',{platform:'x',page:'https://example.test/'}));
+  const windows=new Set([38]);
+  for (const platform of ['linkedin','threads']) {
+    const route=resolve('focus',{platform});
+    const win=await task(route,'focus');
+    windows.add(win.windowId);
+    assert.equal((await platformWindows(ctx,sites)(route,'focus')).windowId,win.windowId);
+  }
+  assert.equal(windows.size,3);
+  assert.equal(ctx.pages().length,3);
+});

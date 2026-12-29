@@ -105,3 +105,13 @@ None, clipboard disabled and no recording or shared directory. Transport on
 this private hop is plaintext. The existing authenticated operator page then
 offers `owner:codex` to the configured re8ch admin subject. Disconnect before
 leaving the page. The display has no agent registry entry or new public route.
+
+### Shared social shortcuts
+
+On the shared Meta A desktop in `re8ch-merchant`, `x:a` opens the X Articles
+editor index, `linkedin:a` the LinkedIn feed and `threads:a` the Threads home.
+These virtual labels share the desktop handoff lock and have no legacy slots.
+Install the matching Stagehand image before the Portal image. Verify the
+labels in both `merchant_list` and the MCP tool schemas after release.
+Focus preserves an open draft. Neither focus nor navigation verifies the
+signed-in account or publishes content.
