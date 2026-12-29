@@ -28,10 +28,14 @@ type workspace struct {
 	ownerDial                             func(context.Context) (net.Conn, error)
 	platform, account, host, consoleToken string
 	client                                *http.Client
-	mu, manual                            sync.Mutex
-	owner                                 string
-	stream                                context.CancelFunc
-	paused, operatorBusy, agentBusy       bool
+	*control
+}
+type control struct {
+	shared                          bool
+	mu, manual                      sync.Mutex
+	owner                           string
+	stream                          context.CancelFunc
+	paused, operatorBusy, agentBusy bool
 }
 
 func (w *workspace) allowed(page string) bool {
@@ -45,6 +49,9 @@ func (w *workspace) request(ctx context.Context, path string, args map[string]an
 		return nil, invalid
 	}
 	// Paths and payloads are reconstructed from closed operation vocabularies.
+	if w.shared && (strings.HasPrefix(path, "/agent/") || path == "/operator/open") {
+		args["platform"] = w.platform
+	}
 	body, err := json.Marshal(args)
 	if err != nil {
 		return nil, invalid
@@ -192,4 +199,31 @@ func operatorArgs(action string, raw map[string]any, w *workspace) (map[string]a
 		}
 	}
 	return nil, invalid
+}
+
+// Recovery labels are intentionally absent from the MCP registry.
+func (p *portal) shareAccountA() bool {
+	root := p.targets["meta:a"]
+	if root == nil || root.shared {
+		return false
+	}
+	for _, label := range p.labels {
+		w := p.targets[label]
+		if w.account == "legacy-a" || (w.account == "a" && strings.TrimPrefix(w.host, "https://merchant-"+w.platform+"-a.") != strings.TrimPrefix(root.host, "https://merchant-meta-a.")) {
+			return false
+		}
+	}
+	p.recovery = map[string]*workspace{}
+	root.shared = true
+	for _, label := range p.labels {
+		w := p.targets[label]
+		if w.account != "a" || w == root {
+			continue
+		}
+		key := w.platform + ":legacy-a"
+		p.recoveryLabels = append(p.recoveryLabels, key)
+		p.recovery[key] = w
+		p.targets[label] = &workspace{platform: w.platform, account: "a", control: root.control, host: root.host, client: root.client}
+	}
+	return true
 }

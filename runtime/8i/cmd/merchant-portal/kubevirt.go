@@ -31,6 +31,9 @@ func (p *portal) operatorTarget(label string) *workspace {
 	if label == pilotLabel {
 		return p.pilot
 	}
+	if saved := p.recovery[label]; saved != nil {
+		return saved
+	}
 	return p.targets[label]
 }
 
@@ -40,7 +43,7 @@ func (p *portal) enablePilot(dir string) error {
 	if err != nil || !roots.AppendCertsFromPEM(pem) {
 		return failed
 	}
-	w := &workspace{
+	w := &workspace{control: &control{},
 		platform: "chrome", account: "agent001",
 		consoleToken: dir + "token", host: pilotAPI,
 		client: &http.Client{

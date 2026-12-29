@@ -16,7 +16,7 @@ const codexOwnerAddress = "catalog-8730a939f4e5fc173bc9b708.re8ch-merchant-owner
 
 // This display is deliberately absent from the agent registry.
 func (p *portal) enableCodexOwner() {
-	p.codexOwner = &workspace{platform: "owner", account: "codex", ownerDial: func(ctx context.Context) (net.Conn, error) {
+	p.codexOwner = &workspace{control: &control{}, platform: "owner", account: "codex", ownerDial: func(ctx context.Context) (net.Conn, error) {
 		d := net.Dialer{Timeout: 5 * time.Second}
 		return d.DialContext(ctx, "tcp", codexOwnerAddress)
 	}}

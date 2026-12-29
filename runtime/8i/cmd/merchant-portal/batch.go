@@ -43,6 +43,7 @@ func (p *portal) registerBatch(server *mcp.Server) {
 func (p *portal) batchStatus(ctx context.Context, labels []string, timeout time.Duration) []map[string]any {
 	rows := make([]map[string]any, len(labels))
 	var wg sync.WaitGroup
+	serial := make(chan struct{}, 1)
 	for i, label := range labels {
 		rows[i] = map[string]any{"workspace": label, "status": "timeout", "health": "unknown"}
 		select {
@@ -51,6 +52,14 @@ func (p *portal) batchStatus(ctx context.Context, labels []string, timeout time.
 				defer func() { <-p.batchSlots }()
 				if ctx.Err() != nil {
 					return
+				}
+				if p.targets[label].shared {
+					select {
+					case serial <- struct{}{}:
+						defer func() { <-serial }()
+					case <-ctx.Done():
+						return
+					}
 				}
 				probe, cancel := context.WithTimeout(ctx, timeout)
 				defer cancel()
