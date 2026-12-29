@@ -25,13 +25,8 @@ ElementTree.SubElement(defaults, 'property', name='<Primary><Alt>b', type='strin
                        value='/usr/local/bin/desktop restore')
 tree.write(path, encoding='UTF-8', xml_declaration=True)
 
-# The unprivileged session has no system power manager or host audio service.
+# Replace host power actions with a session-local show desktop control.
 panel = Path('/defaults/xfce/xfce4-panel.xml')
 tree = ElementTree.parse(panel)
-plugins = tree.find("./property[@name='plugins']")
-ids = tree.find(".//property[@name='plugin-ids']")
-for index in (8, 11, 13):
-    plugins.remove(plugins.find(f"./property[@name='plugin-{index}']"))
-    ids.remove(ids.find(f"./value[@value='{index}']"))
-plugins.find("./property[@name='plugin-14']").set('value', 'showdesktop')
+tree.find(".//property[@value='actions']").set('value', 'showdesktop')
 tree.write(panel, encoding='UTF-8', xml_declaration=True)
