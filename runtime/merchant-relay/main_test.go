@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -147,5 +148,34 @@ func TestTunnel(t *testing.T) {
 	b, err := io.ReadAll(conn)
 	if err != nil || !strings.HasSuffix(string(b), "ok") {
 		t.Fatal("invalid TLS roundtrip", err)
+	}
+}
+
+func TestChromePilot(t *testing.T) {
+	const port = ":18086"
+	enabled := listeners("agent001")
+	for _, flag := range []string{"", "true", "agent002", "agent001 "} {
+		if _, ok := listeners(flag)[port]; ok {
+			t.Fatal("unexpected pilot listener")
+		}
+	}
+	if len(enabled) != len(platforms)+1 {
+		t.Fatal("pilot must be additive")
+	}
+	for k, v := range platforms {
+		if !slices.Equal(enabled[k], v) {
+			t.Fatal("changed existing platform", k)
+		}
+	}
+	allow := []string{"accounts.google.com", "accounts.gstatic.com", "oauth2.googleapis.com", "www.gstatic.com"}
+	if !slices.Equal(enabled[port], allow) {
+		t.Fatal("unexpected Chrome hosts")
+	}
+	for _, name := range append(allow, "www.google.com", "www.googleapis.com", "app.metricool.com", "accounts.youtube.com", "accounts.google.com.invalid", "127.0.0.1", "[::1]", "169.254.169.254") {
+		raw := strings.ReplaceAll(request, host, name) + "\r\n"
+		_, err := destination(bufio.NewReader(strings.NewReader(raw)), enabled[port])
+		if (err == nil) != slices.Contains(allow, name) {
+			t.Errorf("unexpected Chrome destination verdict for %s", name)
+		}
 	}
 }

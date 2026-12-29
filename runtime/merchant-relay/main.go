@@ -7,7 +7,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"maps"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -233,8 +235,17 @@ func serve(l net.Listener, hosts []string) {
 		}
 	}
 }
+
+func listeners(pilot string) map[string][]string {
+	ports := maps.Clone(platforms)
+	if pilot == "agent001" {
+		ports[":18086"] = []string{"accounts.google.com", "accounts.gstatic.com", "oauth2.googleapis.com", "www.gstatic.com"}
+	}
+	return ports
+}
+
 func main() {
-	for address, hosts := range platforms {
+	for address, hosts := range listeners(os.Getenv("MERCHANT_CHROME_PILOT")) {
 		l, err := net.Listen("tcp", address)
 		if err != nil {
 			panic("listener unavailable")
