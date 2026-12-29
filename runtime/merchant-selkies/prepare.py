@@ -24,3 +24,14 @@ defaults = tree.find("./property[@name='commands']/property[@name='default']")
 ElementTree.SubElement(defaults, 'property', name='<Primary><Alt>b', type='string',
                        value='/usr/local/bin/desktop restore')
 tree.write(path, encoding='UTF-8', xml_declaration=True)
+
+# The unprivileged session has no system power manager or host audio service.
+panel = Path('/defaults/xfce/xfce4-panel.xml')
+tree = ElementTree.parse(panel)
+plugins = tree.find("./property[@name='plugins']")
+ids = tree.find(".//property[@name='plugin-ids']")
+for index in (8, 11, 13):
+    plugins.remove(plugins.find(f"./property[@name='plugin-{index}']"))
+    ids.remove(ids.find(f"./value[@value='{index}']"))
+plugins.find("./property[@name='plugin-14']").set('value', 'showdesktop')
+tree.write(panel, encoding='UTF-8', xml_declaration=True)
