@@ -40,6 +40,7 @@ const { chromium } = require('playwright-core'),
     const api = {
       logout: {},
       nodes: {
+        organizationRef,
         nodes: [
           {
             nodeRef: 'mac',
@@ -55,12 +56,6 @@ const { chromium } = require('playwright-core'),
         organizationRef,
         routes,
         messages,
-        channels: [
-          { from: routes[0].agentRef, to: routes[1].agentRef, protocol: 'Mailbox' },
-          { from: routes[0].agentRef, to: 'local:mac:codex', protocol: 'Plugin' },
-          { from: routes[2].agentRef, to: routes[3].agentRef, protocol: 'A2A' },
-          { from: 'hidden', to: routes[1].agentRef, protocol: 'Mailbox' },
-        ],
       },
       directory: {
         organizationRef,
@@ -98,7 +93,8 @@ const { chromium } = require('playwright-core'),
     );
     for (const protocol of ['Plugin', 'Mailbox', 'A2A']) {
       await p.selectOption('#channel', protocol);
-      assert.ok((await p.innerText('#channelNote')).startsWith(protocol + ' · '));
+      assert.match(await p.innerText('#channelNote'), /没有可验证/);
+      assert.equal(await p.locator('canvas[data-transfers]').count(),0);
     }
     await p.selectOption('#channel', '');
     await p.selectOption('#deviceScope', 'local:mac');

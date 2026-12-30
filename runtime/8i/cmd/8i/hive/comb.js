@@ -60,7 +60,11 @@ export function mount(box, onPick) {
   const root = document.documentElement;
   let look = THEMES[root.dataset.theme] || THEMES.dark;
 
+  const paths = new Map();
+  const edgeKey = (from,to,protocol) => JSON.stringify([from,to,protocol]);
   function dispose() {
+    paths.clear();
+    delete canvas.dataset.transfers;
     world.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
     world.clear();
   }
@@ -78,6 +82,7 @@ export function mount(box, onPick) {
       edges.material.color.set(look.states.work); edges.material.opacity = 1;
     }
     shell.userData.ref = c.ref;
+    shell.userData.filtered = !c.pass;
     shells.push(shell);
     const base = new T.Mesh(new T.BoxGeometry(SIDE, 0.08, SIDE),
       new T.MeshBasicMaterial({color: c.local ? look.touch : look.plate, transparent: true, opacity: 0.29 * dim, depthWrite: false}));
@@ -169,6 +174,7 @@ export function mount(box, onPick) {
       bend.addScaledVector(offset,0.44);
       const curve = new T.QuadraticBezierCurve3(a,bend,b);
       path(curve,style[0],0.94);
+      paths.set(edgeKey(from,to,protocol),curve);
       const arrow = new T.Mesh(new T.ConeGeometry(0.095,0.28,8),new T.MeshBasicMaterial({color:style[0]}));
       arrow.position.copy(curve.getPoint(0.64));
       arrow.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),curve.getTangent(0.64));
@@ -210,9 +216,6 @@ export function mount(box, onPick) {
     near.points.push(new T.Vector3(x, -1.6, z + 1));
     const orbit = new T.CatmullRomCurve3(at, true);
     path(orbit, look.wire, 0.3);
-    const bead = new T.Mesh(new T.SphereGeometry(0.08, 12, 12), new T.MeshBasicMaterial({color: look.solid}));
-    world.add(bead);
-    pulses.push({bead, curve: orbit, offset: 0});
   }
 
   // The delivery loop runs around the clusters. A step's turn is its place on the circle
@@ -240,15 +243,11 @@ export function mount(box, onPick) {
       for (const [x, y] of [[-1, 0], [1, 0], [0, 0.6], [0, -1.1]]) bounds.push(at.clone().add(new T.Vector3(x, y, 0)));
       tag(s.name, 'step', at.clone().add(new T.Vector3(0, -0.75, 0)));
     }
-    loop.links.forEach(([from, to, kind], n) => {
+    loop.links.forEach(([from, to, kind]) => {
       const a = steps.get(from), b = steps.get(to), end = b.turn < a.turn ? b.turn + 1 : b.turn;
       const curve = new T.CatmullRomCurve3(Array.from({length: 25}, (_, i) =>
         spot(a.turn + (end - a.turn) * i / 24, a.lift + (b.lift - a.lift) * i / 24)));
       path(curve, ...look.paths[kind], DASHES[kind]);
-      if (kind !== 'auto') return;
-      const bead = new T.Mesh(new T.SphereGeometry(0.11, 12, 12), new T.MeshBasicMaterial({color: look.paths.auto[0]}));
-      world.add(bead);
-      pulses.push({bead, curve, offset: n * 0.29});
     });
     return stops;
   }
@@ -306,6 +305,31 @@ export function mount(box, onPick) {
     aim(distance / zoom);
   }
 
+  function pulse(changes) {
+    if (!changes.length || calm.matches || document.hidden || !box.clientWidth) return;
+    const now = performance.now();
+    const lit = new Set();
+    for (const {from,to,protocol,state,returning} of changes) {
+      const curve = paths.get(edgeKey(from,to,protocol));
+      const color = ['failed','interrupted','expired','declined','deferred','cancelled'].includes(state)
+        ? look.states.late : state === 'completed' ? look.states.on : look.states.work;
+      for (const shell of shells) {
+        const ref = shell.userData.ref;
+        if (ref !== to && !(curve && ref === from)) continue;
+        if (shell.userData.filtered || lit.has(shell)) continue;
+        lit.add(shell);
+        shell.material.emissive.set(color);
+        pulses.push({shell,start:now});
+      }
+      if (!curve || lit.has(curve)) continue;
+      lit.add(curve);
+      const bead = new T.Mesh(new T.SphereGeometry(0.13,12,10),new T.MeshBasicMaterial({color}));
+      world.add(bead);
+      pulses.push({bead,curve,returning,start:now});
+    }
+    draw();
+  }
+
   function paint(now) {
     frame = 0;
     bounds = near && close ? near.points : whole;
@@ -323,7 +347,21 @@ export function mount(box, onPick) {
     camera.updateProjectionMatrix();
     frameAll();
     if (full > w) camera.setViewOffset(w, h, 0, 0, full, h);
-    for (const p of pulses) p.bead.position.copy(p.curve.getPoint(calm.matches ? 0.6 : (now / 2200 + p.offset) % 1));
+    pulses = pulses.filter(p => {
+      const t = calm.matches ? 1 : Math.min(1,Math.max(0,(now - p.start) / 1350));
+      if (p.shell) {
+        p.shell.material.emissiveIntensity = t === 1 ? 0 : 2.8 * Math.sin(Math.PI * t);
+      } else if (t < 1) {
+        p.bead.position.copy(p.curve.getPointAt(p.returning ? 1 - t : t));
+      } else {
+        world.remove(p.bead);
+        p.bead.geometry.dispose();
+        p.bead.material.dispose();
+      }
+      return t < 1;
+    });
+    if (pulses.length) canvas.dataset.transfers = String(pulses.length);
+    else delete canvas.dataset.transfers;
     renderer.render(scene, camera);
     const point = new T.Vector3(), scale = h / (2 * Math.tan(camera.fov * Math.PI / 360));
     const icons = [];
@@ -343,7 +381,7 @@ export function mount(box, onPick) {
       node.style.zIndex = String(1000 - Math.round(point.z * 900));
     }
     declutter(icons);
-    // With no task in flight and no loop the comb is still, so it costs nothing while open.
+    // One-shot transfers are the only continuous frame source.
     if (pulses.length && !calm.matches && !document.hidden) draw();
   }
   // In a crowded view a name gives way to the icons and names it would cover. The nearest
@@ -395,7 +433,7 @@ export function mount(box, onPick) {
   });
   themed.observe(root, {attributes: true, attributeFilter: ['data-theme']});
   return {
-    update,
+    update, pulse,
     zoom(by) { zoom = by ? Math.min(3, Math.max(0.6, zoom * by)) : 1; if (!by) { yaw = HOME_YAW; pitch = start(); close = false; } draw(); },
     dispose() {
       alive = false;

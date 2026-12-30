@@ -193,7 +193,7 @@ function rowFor(m, x) {
     b.dataset.message = x.messageRef;
     title.append(el('small','',ago(t)));
     title.lastChild.title = fullTime(t);
-    info.append(el('span','subject',x.body),el('small',needsReview(x) ? 'alert' : x.state === 'working' ? 'running' : '',messageStates[x.state] || x.state));
+    info.append(el('span','subject',x.body),el('small',needsReview(x) ? 'alert' : x.state === 'working' ? 'running' : '',(x.protocol ? x.protocol + ' · ' : '') + (messageStates[x.state] || x.state)));
   } else {
     const [cls,label] = status(m);
     const open = openTasks(m);
@@ -586,6 +586,30 @@ function scopeOptions() {
     if (devices.has(prior)) picker.value = prior;
   }
 }
+// The first authenticated snapshot is a baseline. Refreshing a view, retrying a
+// report, or updating its timestamp alone must never replay a transfer.
+function observations() {
+  const events = new Map();
+  for (const m of members) for (const x of messagesFor(m)) {
+    const from = x.sourceAgentRef || null;
+    const key = JSON.stringify([m.ref,x.messageRef]);
+    events.set(key,{from,to:m.ref,protocol:x.protocol,state:x.state,ack:!!x.ackedAt,created:x.createdAt});
+  }
+  return events;
+}
+function playChanges(before) {
+  if (!before || !comb || document.hidden || showsLoop()) return;
+  const changes = [];
+  for (const [id,event] of observations()) {
+    const old = before.get(id);
+    if (old && old.state === event.state && old.ack === event.ack) continue;
+    if (!old && !(age(event.created) >= -5000 && age(event.created) < 60000)) continue;
+    if ($('channel').value && event.protocol !== $('channel').value) continue;
+    changes.push({...event,returning:!!old && (event.ack || settled(event))});
+  }
+  comb.pulse(changes);
+}
+
 function sceneGroups() {
   if (!data) return visitors.length ? [{label:'Centurion', cells:visitors.map(v => ({ref:v.ref,name:v.name,face:glyph(portraits[v.name]),
     state:v.available ? 'on' : '',stateLabel:v.available ? '可用' : '状态未知',memory:0,pass:true,active:false}))}] : [];
@@ -613,10 +637,16 @@ async function renderScene() {
   const groups = sceneGroups(), box = $('scene');
   const visible = new Set(groups.flatMap(g => g.cells.filter(c => c.pass).map(c => c.ref)));
   const protocol = $('channel').value;
-  const links = (data?.channels || []).filter(c => visible.has(c.from) && visible.has(c.to) &&
-    c.from !== c.to && ['Plugin','Mailbox','A2A'].includes(c.protocol) && (!protocol || c.protocol === protocol));
+  const routes = new Map();
+  for (const {from,to,protocol:kind} of observations().values()) {
+    if (!visible.has(to) || !['Plugin','Mailbox','A2A'].includes(kind) || (protocol && kind !== protocol)) continue;
+    if (from && !visible.has(from)) continue;
+    routes.set(JSON.stringify([from,to,kind]),{from,to,protocol:kind});
+  }
+  const links = [...routes.values()];
   $('channelNote').hidden = !data || (!protocol && !links.length) || showsLoop();
-  $('channelNote').textContent = links.length ? links.map(c => c.protocol + ' · ' + member(c.from).name + ' → ' + member(c.to).name).join('　') :
+  $('channelNote').textContent = links.length ? links.map(c => c.protocol + ' · ' +
+    (c.from ? member(c.from).name + ' → ' : '接收方 ') + member(c.to).name).join('　') :
     '当前视图没有可验证的 ' + protocol + ' 渠道记录';
   $('loopKey').hidden = $('partKey').hidden = !showsLoop();
   if (!groups.length) {
@@ -763,8 +793,11 @@ async function refresh() {
     if (agents.status === 'fulfilled' && agents.value.organizationRef === context.organizationRef) {
       directory = agents.value; partial = !!directory.directoryPartial;
     } else partial = true;
+    const before = data && observations();
     // An installation without local nodes answers 404, and the page then hides them.
-    if (own.status === 'fulfilled') nodes = own.value; else if (own.reason.message === 'HTTP 404') nodes = null;
+    if (own.status === 'fulfilled') {
+      nodes = own.value.organizationRef === context.organizationRef ? own.value : null;
+    } else if (own.reason.message === 'HTTP 404') nodes = null;
     const first = !data;
     // Retry a failed history fetch on the next refresh, never during its own redraw.
     for (const [ref,entry] of activity) if (entry.failed) activity.delete(ref);
@@ -774,6 +807,7 @@ async function refresh() {
     $('sync').textContent = new Date().toLocaleTimeString('zh-CN') + ' 更新' + (partial ? '，组织目录暂时不完整' : '');
     if (first) { restoreDrafts(); restoreTask(); $('body').value = drafts.get(draftKey()) || ''; }
     render();
+    playChanges(before);
   } catch (e) {
     if (e.message !== '请登录') $(data ? 'sync' : 'signinStatus').textContent = '刷新失败 · ' + e.message;
     if (!data) await loadVisitors();
@@ -798,11 +832,14 @@ function deliver(item) {
   return m?.local ? api('node-send', {nodeRef:m.local.nodeRef,agent:m.cli.id,requestKey:item.requestKey,body:item.body}) : api('send', item);
 }
 async function refreshNodes() {
-  const rev = epoch;
+  const rev = epoch, prior = nodes;
+  if (busy || document.hidden) return;
   try {
     const own = await api('nodes');
-    if (rev !== epoch || !data) return;
+    if (rev !== epoch || !data || busy || prior !== nodes || own.organizationRef !== data.organizationRef) return;
+    const before = nodes && observations();
     nodes = own; buildMembers(); render();
+    playChanges(before);
   } catch {}
 }
 async function removeNode(node) {

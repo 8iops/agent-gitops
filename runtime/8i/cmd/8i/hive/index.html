@@ -76,7 +76,7 @@
   </section>
   <div class="stagefoot">
    <label id="loopToggle" hidden><input type="checkbox" id="showLoop">代码环</label>
-   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>每个立方体代表一位 agent，实线为云端，虚线为本地。选择设备可展开晶格。棱线表示状态，内部薄片表示任务记录（最多 5 片）。蓝线为 Plugin，金线为 Mailbox，绿线为 A2A。只显示有记录且双方可见的渠道，未显示连线不能说明无法通信。</p><p id="loopKey" hidden>外圈是代码环：<span class="way auto">自动触发</span><span class="way hand">手动推动</span><span class="way none">还没接通</span><span class="way touched">你派给这个 agent 的任务涉及这一步。</span>连线表示工作经过的路径，不表示访问权限。</p><p id="partKey" hidden>点开一个 agent，它周围的六个点是那次运行的环境：实线表示已记录，虚线表示只记录了一部分，橙色虚线表示没有记录。</p></details>
+   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>每个立方体代表一位 agent，实线为云端，虚线为本地。选择设备可展开晶格。棱线表示状态，内部薄片表示任务记录（最多 5 片）。蓝线为 Plugin，金线为 Mailbox，绿线为 A2A。连线只显示双方可见的记录。刷新时，新消息和任务状态变化会点亮晶体，确认与完成信号沿线返回。看不到发送方时只点亮接收方。确认收取不代表任务完成。</p><p id="loopKey" hidden>外圈是代码环：<span class="way auto">自动触发</span><span class="way hand">手动推动</span><span class="way none">还没接通</span><span class="way touched">你派给这个 agent 的任务涉及这一步。</span>连线表示工作经过的路径，不表示访问权限。</p><p id="partKey" hidden>点开一个 agent，它周围的六个点是那次运行的环境：实线表示已记录，虚线表示只记录了一部分，橙色虚线表示没有记录。</p></details>
    <span class="grow"></span><span id="sync" role="status"></span><button id="refresh" aria-label="刷新">↻</button>
    <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
   </div>
