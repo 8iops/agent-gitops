@@ -68,6 +68,16 @@ func Open(ctx context.Context, dsn string) (*Runtime, error) {
 		db.Close()
 		return nil, errors.New("8i product schema is not initialized")
 	}
-	return &Runtime{s: &server{db: &database{db}}}, nil
+	r := &Runtime{s: &server{db: &database{db}}}
+	// During a rolling upgrade the old schema must still accept deliveries.
+	e = db.QueryRowContext(ctx, `SELECT
+  count(*) FILTER (WHERE table_name='inbox_messages' AND column_name IN ('hive_protocol','hive_source'))=2,
+  count(*) FILTER (WHERE table_name='node_tasks' AND column_name='hive_protocol')=1
+  FROM information_schema.columns WHERE table_schema='eighti'`).Scan(&r.inboxOrigin, &r.nodeOrigin)
+	if e != nil {
+		db.Close()
+		return nil, e
+	}
+	return r, nil
 }
 func (r *Runtime) Close() error { return r.s.db.Close() }

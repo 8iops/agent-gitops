@@ -84,7 +84,7 @@ operation('/v1/catalog/invoke','post','invokeCatalog','Invocation',obj({"serverR
 operation('/v1/operations/{operationId}','get','getOperation','Operation',parameters=[{"name":"operationId","in":"path","required":True,"schema":ID}])
 nullableString={"type":["string","null"]}
 hiveRoutes=obj({"routeRef":text,"agentRef":text,"label":text,"seenAt":nullableString,"expiresAt":text})
-hiveMessages=obj({"routeRef":text,"messageRef":text,"body":text,"createdAt":text,"ackedAt":nullableString,"state":text,"updatedAt":nullableString,"reply":nullableString,"tools":{"type":["array","null"],"items":text}})
+hiveMessages=obj({"protocol":{"enum":["Plugin","Mailbox","A2A",None]},"sourceAgentRef":nullableString,"routeRef":text,"messageRef":text,"body":text,"createdAt":text,"ackedAt":nullableString,"state":text,"updatedAt":nullableString,"reply":nullableString,"tools":{"type":["array","null"],"items":text}})
 resultTypes["HiveContext"]=obj({"organizationRef":text,"routes":{"type":"array","items":hiveRoutes},"messages":{"type":"array","items":hiveMessages}},("organizationRef","routes","messages"))
 resultTypes["HiveAccepted"]=obj({"accepted":{"type":"boolean"}},("accepted",))
 operation("/v1/hive/context","get","getHiveContext","HiveContext")

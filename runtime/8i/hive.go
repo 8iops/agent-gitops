@@ -84,20 +84,16 @@ func (r *Runtime) hiveContext(ctx context.Context, req *http.Request, p Principa
  ), recent AS (
  SELECT m.*,t.reply,t.tools,t.state,t.updated_at FROM routes r JOIN eighti.inbox_messages m USING(route_ref)
  LEFT JOIN eighti.hive_turns t USING(message_ref)
- WHERE m.tenant=$1 AND m.sender=$2 ORDER BY m.created_at DESC,m.message_ref DESC LIMIT 100), channels AS (
- SELECT DISTINCT src.agent_ref AS source,dst.agent_ref AS destination
- FROM recent m JOIN routes dst ON dst.route_ref=m.route_ref
- JOIN routes src ON src.recipient=m.sender
- WHERE src.route_ref='direct:'||src.agent_ref AND dst.route_ref='direct:'||dst.agent_ref
- AND src.agent_ref<>dst.agent_ref
- AND (SELECT count(*) FROM routes WHERE recipient=m.sender AND route_ref='direct:'||agent_ref)=1)
+ WHERE m.tenant=$1 AND m.sender=$2 ORDER BY m.created_at DESC,m.message_ref DESC LIMIT 100), visible AS (
+ SELECT m.*,to_jsonb(m)->>'hive_protocol' AS protocol,src.agent_ref AS source
+ FROM recent m LEFT JOIN routes src ON src.recipient=m.sender AND src.route_ref='direct:'||src.agent_ref
+ AND src.agent_ref=to_jsonb(m)->>'hive_source' AND src.route_ref<>m.route_ref)
  SELECT jsonb_build_object('organizationRef',$1::text,
- 'channels',coalesce((SELECT jsonb_agg(jsonb_build_object('from',source,'to',destination,'protocol','Mailbox')
- ORDER BY source,destination) FROM channels),'[]'),'routes',coalesce((SELECT jsonb_agg(jsonb_build_object(
+ 'routes',coalesce((SELECT jsonb_agg(jsonb_build_object(
  'routeRef',route_ref,'agentRef',agent_ref,'label',label,'seenAt',seen_at,'expiresAt',expiry) ORDER BY agent_ref) FROM routes),'[]'),
  'messages',coalesce((SELECT jsonb_agg(jsonb_build_object('routeRef',route_ref,'messageRef',message_ref,
- 'body',body,'createdAt',created_at,'ackedAt',acked_at,'state',coalesce(state,CASE WHEN acked_at IS NULL THEN 'queued' ELSE 'received' END),
- 'updatedAt',updated_at,'reply',reply,'tools',tools) ORDER BY created_at,message_ref) FROM recent),'[]'))`, p.Organization, p.Subject).Scan(&raw)
+ 'protocol',protocol,'sourceAgentRef',source,'body',body,'createdAt',created_at,'ackedAt',acked_at,'state',coalesce(state,CASE WHEN acked_at IS NULL THEN 'queued' ELSE 'received' END),
+ 'updatedAt',updated_at,'reply',reply,'tools',tools) ORDER BY created_at,message_ref) FROM visible),'[]'))`, p.Organization, p.Subject).Scan(&raw)
 	if err != nil {
 		return nil, err
 	}

@@ -30,6 +30,8 @@ def build_client():
         req = urllib.request.Request(url, method=method, data=data, headers={
             "Authorization": "Bearer " + token, "X-RE8CH-Tenant": "re8ch",
             "Content-Type": "application/json", "Accept": "application/json"})
+        if path == "/v1/inbox/send":
+            req.add_header("X-8i-Channel", "A2A")
         try:
             with transport.open(req, timeout=20) as response:
                 if response.geturl() != url or response.status != 200:

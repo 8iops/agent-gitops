@@ -5710,6 +5710,20 @@
             "items": {
               "type": "object",
               "properties": {
+                "protocol": {
+                  "enum": [
+                    "Plugin",
+                    "Mailbox",
+                    "A2A",
+                    null
+                  ]
+                },
+                "sourceAgentRef": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "routeRef": {
                   "type": "string"
                 },
