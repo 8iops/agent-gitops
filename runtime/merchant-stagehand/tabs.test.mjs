@@ -219,3 +219,32 @@ test('merchant redirects recover only their own windows and never claim shared G
   assert.equal((await task(resolve('observe',{platform:'googleads'}),'observe')).windowId,undefined);
   assert.equal(ctx.calls.includes('Page.navigate'),false);
 });
+test('1688 handoff stays distinct from Taobao through focus and restart',async()=>{
+  const ctx=browser(),destinations={...sites,taobao:{home:'https://qn.taobao.com/'}};
+  const seller=routes(profile,env)('focus',{platform:'1688'});
+  const taobao={...seller,platform:'taobao',address:()=>destinations.taobao.home};
+  const login='https://login.taobao.com/?redirectURL=';
+  const handoff=login+encodeURIComponent('https://login.1688.com/member/jump.htm?target=https%3A%2F%2Fwork.1688.com');
+  const page=ctx.add(1,seller.address());
+  ctx.add(2,login+encodeURIComponent(destinations.taobao.home));
+  let task=platformWindows(ctx,destinations);
+  assert.equal((await task(seller,'focus')).windowId,1);
+  page.href=handoff;
+  assert.equal((await task(seller,'focus')).windowId,1);
+  task=platformWindows(ctx,destinations);
+  assert.equal((await task(taobao,'focus')).windowId,2);
+  assert.equal((await task(seller,'observe',undefined,async()=>({health:'login'}))).windowId,1);
+  assert.equal(ctx.calls.includes('Page.navigate'),false);
+  ctx.add(1,destinations.taobao.home);
+  assert.notEqual((await task(seller,'focus')).windowId,1);
+  assert.equal(page.href,handoff);
+});
+test('only an unambiguous HTTPS 1688 login callback identifies a seller window',async()=>{
+  const ctx=browser(),task=platformWindows(ctx,sites);
+  const seller=routes(profile,env)('observe',{platform:'1688'});
+  for(const [i,target] of ['http://login.1688.com/member/jump.htm','https://login.1688.com.evil.test/member/jump.htm',
+    'https://user@login.1688.com/member/jump.htm','https://login.1688.com/other',
+    'https://login.1688.com/member/jump.htm&redirectURL=x'].entries())
+    ctx.add(i+1,'https://login.taobao.com/?redirectURL='+target);
+  assert.equal((await task(seller,'observe')).windowId,undefined);
+});

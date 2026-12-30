@@ -75,6 +75,17 @@ function originOwners(destinations) {
       if (url.username || url.password || url.protocol!=='https:') return;
       if (url.origin==='https://business.google.com' && /^\/(?:[a-z-]+\/)?merchant-center(?:\/|$)/.test(url.pathname))
         return 'googlemerchant';
+      // 1688 authenticates on Taobao. Inspect the callback only for window
+      // recovery; navigation still uses the fixed platform destinations.
+      if (url.origin==='https://login.taobao.com') {
+        const callbacks=url.searchParams.getAll('redirectURL');
+        if (callbacks.length===1 && URL.canParse(callbacks[0])) {
+          const callback=new URL(callbacks[0]);
+          if (callback.protocol==='https:' && callback.origin==='https://login.1688.com' &&
+              !callback.username && !callback.password && callback.pathname==='/member/jump.htm')
+            return '1688';
+        }
+      }
       return owners.get(url.origin);
     } catch {}
   };
