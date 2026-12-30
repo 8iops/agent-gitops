@@ -114,7 +114,10 @@ The same account also supports `shopify:a`, `tiktokshop:a`, `etsy:a`, `walmart:a
 `1688:a`, `pdd:a`, `pinterest:a`, `googlemerchant:a`, `googleads:a`, `ga4:a`,
 `searchconsole:a`, `impact:a` and `awin:a`. Each window opens on demand.
 These virtual labels share the desktop handoff lock and have no legacy slots.
-Install the matching Stagehand image before the Portal image. Verify the
-labels in both `merchant_list` and the MCP tool schemas after release.
+Install the matching Stagehand image before the Portal image. Discover the
+current workspace IDs with `merchant_list`. The portal checks each ID against
+its live registry. Clients caching an older workspace enum must refresh their
+tool definitions once after upgrading. Verify the newly listed IDs using
+`merchant_observe` before changing focus.
 Focus preserves an open draft. Neither focus nor navigation verifies the
 signed-in account or publishes content.

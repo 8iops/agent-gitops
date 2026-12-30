@@ -19,13 +19,16 @@ func (p *portal) registerBatch(server *mcp.Server) {
 		Name:        "merchant_batch_status",
 		Description: "Observe selected workspaces or all configured workspaces when omitted. Skips manual or busy workspaces. Health describes the current page, never proof of login.",
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-			"workspaces": map[string]any{"type": "array", "minItems": 1, "maxItems": len(p.labels), "uniqueItems": true, "items": map[string]any{"type": "string", "enum": p.labels}},
+			"workspaces": map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "items": workspaceSchema()},
 		}},
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: &no, OpenWorldHint: &no},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input batchInput) (*mcp.CallToolResult, any, error) {
 		labels := input.Workspaces
 		if labels == nil {
 			labels = p.labels
+		}
+		if len(labels) > len(p.labels) {
+			return nil, nil, invalid
 		}
 		for _, label := range labels {
 			if p.targets[label] == nil {

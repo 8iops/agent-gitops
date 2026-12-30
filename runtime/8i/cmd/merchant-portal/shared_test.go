@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -96,7 +97,7 @@ func TestSharedPlatformShortcuts(t *testing.T) {
 		"pinterest", "googlemerchant", "googleads", "ga4", "searchconsole", "impact", "awin",
 	} {
 		label := platform + ":a"
-		if !strings.Contains(listed, label) || strings.Count(schema, label) < 5 || strings.Contains(schema, platform+":legacy-a") {
+		if !strings.Contains(listed, label) || strings.Contains(schema, label) || strings.Contains(schema, platform+":legacy-a") {
 			t.Fatal(label, schema)
 		}
 		w := p.targets[platform+":a"]
@@ -107,5 +108,43 @@ func TestSharedPlatformShortcuts(t *testing.T) {
 		if _, err := w.agentCall(context.Background(), "open", ""); !errors.Is(err, blocked) {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestMCPWorkspaceRegistry(t *testing.T) {
+	var labels []string
+	for platform := range platforms {
+		labels = append(labels, platform+":a")
+	}
+	calls := 0
+	p, err := newPortal(config{origin, "test", user, "re8ch-merchant", strings.Join(labels, ",")}, auth{}, func(string) http.RoundTripper {
+		return route(func(r *http.Request) (*http.Response, error) {
+			calls++
+			var args map[string]string
+			if r.URL.Path != "/agent/focus" || json.NewDecoder(r.Body).Decode(&args) != nil || len(args) != 1 {
+				t.Error("unexpected dispatch")
+			}
+			return reply(fmt.Sprintf(`{"workspace":"A","platform":%q,"page":"private","ready":"complete","windowId":7,"tabCount":1}`, args["platform"])), nil
+		})
+	})
+	if err != nil || !p.shareAccountA() {
+		t.Fatal(err)
+	}
+	h := p.handler()
+	schema := post(h, "/mcp", "", "good", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`).Body.String()
+	if strings.Count(schema, `"pattern":`) != 5 || strings.Count(schema, `"enum":`) != 1 || strings.Contains(schema, "maxItems") {
+		t.Fatal(schema)
+	}
+	for _, label := range p.labels {
+		res := rpc(h, "open", fmt.Sprintf(`{"workspace":%q}`, label)).Body.String()
+		if !strings.Contains(res, fmt.Sprintf(`"workspace":%q`, label)) || !strings.Contains(res, `"windowId":7`) {
+			t.Fatal(label, res)
+		}
+	}
+	for _, label := range []string{"meta:legacy-a", "unknown:a", "1688:b", "owner:codex", "https://example.org"} {
+		rpc(h, "open", fmt.Sprintf(`{"workspace":%q}`, label))
+	}
+	if calls != len(p.labels) {
+		t.Fatal(calls, p.labels)
 	}
 }
