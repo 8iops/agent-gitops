@@ -21,26 +21,36 @@ const { chromium } = require('playwright-core'),
         seenAt: new Date(Date.now() - i * 35000).toISOString(),
         expiresAt: '2099-01-01',
       }));
-    const messages = routes
-      .slice(0, 6)
-      .map(({ routeRef }, i) => ({
-        routeRef,
-        messageRef: 'm' + i,
-        body: [
-          '检查登录授权流程',
-          '审查移动端样式',
-          '同步交付记录',
-          '检查消息队列',
-          '核对存储告警',
-          '更新接口说明',
-        ][i],
-        state: ['working', 'deferred', 'queued', 'completed', 'completed', 'completed'][i],
-        createdAt: new Date(Date.now() - i * 95000).toISOString(),
-        tools: [],
-      }));
+    const messages = routes.slice(0, 6).map(({ routeRef }, i) => ({
+      routeRef,
+      messageRef: 'm' + i,
+      body: [
+        '检查登录授权流程',
+        '审查移动端样式',
+        '同步交付记录',
+        '检查消息队列',
+        '核对存储告警',
+        '更新接口说明',
+      ][i],
+      state: ['working', 'deferred', 'queued', 'completed', 'completed', 'completed'][i],
+      createdAt: new Date(Date.now() - i * 95000).toISOString(),
+      tools: [],
+    }));
     const organizationRef = 'RE8CH';
     const api = {
       logout: {},
+      nodes: {
+        nodes: [
+          {
+            nodeRef: 'mac',
+            name: 'MacBook',
+            online: true,
+            seenAt: new Date().toISOString(),
+            agents: [{ id: 'codex' }, { id: 'agy' }],
+          },
+        ],
+        tasks: [],
+      },
       context: { organizationRef, routes, messages },
       directory: {
         organizationRef,
@@ -65,6 +75,23 @@ const { chromium } = require('playwright-core'),
     await p.goto('http://localhost/hive/');
     await p.waitForSelector('#roster button');
 
+    await p.waitForSelector('.tag.group.local');
+    const positions = () =>
+      p.locator('.tag.cell').evaluateAll((rows) => rows.map((row) => row.style.transform));
+    const before = await positions();
+    assert.equal(before.length, 12);
+    await p.click('[data-pass=open]');
+    assert.deepEqual(await positions(), before);
+    await p.click('[data-pass=all]');
+    for (const [option, theme] of [
+      ['light', 'light'],
+      ['dark', 'dark'],
+      ['auto', 'dark'],
+    ]) {
+      await p.selectOption('#appearance', option);
+      assert.equal(await p.getAttribute('html', 'data-theme'), theme);
+      assert.equal(await p.locator('.tag.group').count(), 2);
+    }
     await p.click('[data-stream=issues]');
     assert.equal(await p.locator('#eventsList button').count(), 1);
     await p.click('#eventsList button');
@@ -84,6 +111,7 @@ const { chromium } = require('playwright-core'),
     await p.click('#multi');
     await p.setViewportSize({ width: 390, height: 840 });
     await p.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    await p.waitForSelector('html[data-theme=light]');
     await p.click('[data-view=team]');
     await p.click('#roster button');
     await p.click('#back');

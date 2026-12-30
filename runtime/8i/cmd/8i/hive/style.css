@@ -338,3 +338,14 @@ kbd{font:12px system-ui;margin-left:16px}
  #who h1{max-width:95px}
  #pulse{gap:3px 10px;padding:7px 12px}
 }
+#appearance{padding:6px 8px;font-size:13px;color:var(--soft);border-color:var(--line)}
+#scene{
+ background:radial-gradient(circle at center,color-mix(in srgb,var(--amber-9) 6%,transparent),transparent 69%),
+ radial-gradient(circle,color-mix(in srgb,var(--sand-9) 25%,transparent) .8px,transparent 1px) center / 22px 22px;
+}
+.tag.cell .name{color:var(--ink);background:var(--base);border:1px solid var(--line);font-weight:500}
+.tag.cell .mark{box-shadow:0 0 0 3px var(--base),0 0 0 5px var(--ring),0 0 30px 8px color-mix(in srgb,var(--ring) 16%,transparent)}
+.tag.hub,.tag.group{padding:4px 12px;border-radius:20px;background:var(--base);border:1px solid var(--edge);color:var(--ink);text-shadow:none}
+.tag.hub{color:var(--accent);border-color:var(--amber-7)}
+.tag.cell.work{--ring:var(--amber-10)}
+.tag.group.local{color:var(--link);border-color:currentColor;border-style:dashed}

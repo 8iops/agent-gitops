@@ -481,7 +481,7 @@ const duties = {Coordinator:'统筹',Planning:'统筹',Research:'统筹',Reporti
 const openTasks = m => messagesFor(m).filter(x => !settled(x)).length;
 const classifiers = {
   duty: m => duties[m.role] || '其他',
-  place: () => '托管',
+  place: () => '云端',
 };
 const filters = {
   all: () => true,
@@ -567,7 +567,7 @@ function sceneGroups() {
   const groups = new Map();
   for (const m of members.filter(x => x.route)) {
     // Agents of one computer share it, so each computer is a group under its own name.
-    const label = m.local ? m.local.name : classifiers[classify](m), key = m.local ? m.local.nodeRef : label, [state, stateLabel] = status(m);
+    const label = m.local ? '本地 · ' + m.local.name : classifiers[classify](m), key = m.local ? m.local.nodeRef : label, [state, stateLabel] = status(m);
     if (!groups.has(key)) groups.set(key, {label, cells:[]});
     groups.get(key).cells.push({ref:m.ref,name:m.short || m.name,title:m.name,face:portrait(m),state,stateLabel,memory:messagesFor(m).length,open:openTasks(m) > 0,
       linked:enabled(m),local:!!m.local,pass:filters[pass](m),active:selected.has(m.ref),

@@ -12,6 +12,7 @@
 <header>
  <a class="brand" href="/hive/"><svg width="28" height="29" viewBox="0 0 34 36" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M17 2 30 9.5v15L17 32 4 24.5v-15Z M4 10l13 7 13-7M17 17v15M10 6.5l13 7.5v14M10.5 28V14L23.5 6.5"/></svg>8i <b>Hive</b></a>
  <span class="grow"></span>
+ <select id="appearance" aria-label="外观主题"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select>
  <button id="jump" aria-keyshortcuts="Meta+K Control+K" aria-label="搜索成员或任务" hidden><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34" />
   <circle cx="11" cy="11" r="8" />
 </svg><span>搜索成员或任务</span><kbd>⌘ K</kbd></button>
@@ -62,7 +63,7 @@
    <p id="signinStatus" role="status"></p>
   </section>
   <div class="stagefoot">
-   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>图标是 agent，外圈颜色是它的状态。六角外壳是隔离边界：实线是托管 agent，各有独立的 pod；虚线是你自己电脑上的 agent，同一台电脑上的几个共用这台电脑，离线时变灰。下方薄片是你在该 agent 中的任务记录（最多画 5 片）。底座表示分组，罩子只包住符合筛选的 agent。从收件箱出发的连线通向可派发的 agent。agent 之间互不相连。</p><p id="loopKey" hidden>外圈是代码环：<span class="way auto">自动触发</span><span class="way hand">手动推动</span><span class="way none">还没接通</span><span class="way touched">你派给这个 agent 的任务涉及这一步。</span>连线表示工作经过的路径，不表示访问权限。</p><p id="partKey" hidden>点开一个 agent，它周围的六个点是那次运行的环境：实线表示已记录，虚线表示只记录了一部分，橙色虚线表示没有记录。</p></details>
+   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>图标是 agent，外圈颜色是它的状态。六角外壳是隔离边界：实线是托管 agent，各有独立的 pod；虚线是你自己电脑上的 agent，同一台电脑上的几个共用这台电脑，离线时变灰。下方薄片是你在该 agent 中的任务记录（最多画 5 片）。每个分支代表一个分组，筛选时不匹配的节点变淡。从收件箱出发的连线通向可派发的 agent。agent 之间互不相连。</p><p id="loopKey" hidden>外圈是代码环：<span class="way auto">自动触发</span><span class="way hand">手动推动</span><span class="way none">还没接通</span><span class="way touched">你派给这个 agent 的任务涉及这一步。</span>连线表示工作经过的路径，不表示访问权限。</p><p id="partKey" hidden>点开一个 agent，它周围的六个点是那次运行的环境：实线表示已记录，虚线表示只记录了一部分，橙色虚线表示没有记录。</p></details>
    <span class="grow"></span><span id="sync" role="status"></span><button id="refresh" aria-label="刷新">↻</button>
    <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
   </div>
