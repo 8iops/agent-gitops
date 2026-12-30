@@ -148,6 +148,7 @@ default privileges as well as direct grants.
 | 008_hive.sql | SELECT, INSERT and UPDATE on `hive_presence` and `hive_turns`. | Requires inbox routes and scoped sender grants. |
 | 009_history.sql | SELECT and INSERT on `hive_events`. | Retains authorized task timelines. Agent routes and sender grants must remain valid. |
 | 010_nodes.sql | SELECT, INSERT and UPDATE on `nodes` and `node_tasks`. | Needed only with `EIGHTI_NODE_AUTHORITY`. Identity must first release the node device tokens. |
+| 011_hive_origin.sql | Existing table grants. | Apply after 006 and optional 010, then restart the runtime. Reapply if nodes are added later. Until then sends remain available without origin attribution. |
 
 Direct Agent routes use kind `agent` and an empty `thread_ref`. A `thread`
 route requires a verified thread binding. Expire old routes before replacing

@@ -42,6 +42,7 @@ class ClientTest(unittest.TestCase):
                 ("POST", "/v1/inbox/receipt", dict(messageRef="m"))):
             self.assertEqual(self.client(method, path, data)["operationId"], "op")
             req = self.op.call_args.args[0]
+            self.assertEqual(req.get_header("X-8i-channel"), "A2A" if path == "/v1/inbox/send" else None)
             self.assertEqual(req.full_url, "https://eighti.service.re8ch.com" + path)
             self.assertEqual(req.get_header("Authorization"), "Bearer offline-bearer")
             self.assertEqual(json.loads(req.data) if req.data else None, data)

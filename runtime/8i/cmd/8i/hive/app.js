@@ -134,6 +134,7 @@ function choose(ref) {
   // A visitor has no inbox, so the only next step is to sign in.
   if (!data) { $('login').focus(); return; }
   if (multi && !enabled(member(ref))) return;
+  if ($('deviceScope').value && member(ref) && deviceOf(member(ref)) !== $('deviceScope').value) $('deviceScope').value = '';
   chosenRun = '';
   select(() => {
     if (!multi) selected = new Set([ref]);
@@ -171,11 +172,131 @@ function address() {
     history.replaceState(history.state, '', location.pathname + location.search + hash);
   }
 }
+if (!/Mac|iPhone|iPad/.test(navigator.platform)) $('jump').querySelector('kbd').textContent = 'Ctrl K';
+let stream = 'all';
+const needsReview = x => ['deferred','failed','interrupted','expired','declined'].includes(x.state);
+const roleName = m => m.local ? m.local.name : roles[m.role] || m.role || '成员';
+const eventTime = x => x.updatedAt || x.ackedAt || x.createdAt;
+function recentEvents() {
+  return members.flatMap(m => messagesFor(m).map(x => ({m,x})))
+    .sort((a,b) => Date.parse(eventTime(b.x)) - Date.parse(eventTime(a.x)));
+}
+
+function rowFor(m, x) {
+  const b = el('button','person'), info = el('span','identity');
+  b.dataset.ref = m.ref;
+  b.append(face(m), info);
+  const title = el('strong','',m.name);
+  info.append(title);
+  if (x) {
+    const t = eventTime(x);
+    b.dataset.message = x.messageRef;
+    title.append(el('small','',ago(t)));
+    title.lastChild.title = fullTime(t);
+    info.append(el('span','subject',x.body),el('small',needsReview(x) ? 'alert' : x.state === 'working' ? 'running' : '',(x.protocol ? x.protocol + ' · ' : '') + (messageStates[x.state] || x.state)));
+  } else {
+    const [cls,label] = status(m);
+    const open = openTasks(m);
+    info.append(el('small','',roleName(m) + (open ? ' · ' + open + ' 项进行中' : '')));
+    b.append(el('span','state '+(cls === 'work' ? 'on' : cls),['on','work'].includes(cls) ? '在线' : label));
+    b.setAttribute('aria-pressed',selected.has(m.ref));
+  }
+  b.disabled = sending || (multi && (!enabled(m) || !!x));
+  b.onclick = () => {
+    if (sending || !member(m.ref)) return;
+    $('finder').close();
+    if (x) { tab = 'talk'; resetHistory(); summaryOpen = false; renderSummary(); }
+    choose(m.ref);
+    if (x) {
+      const target = [...$('feed').children].find(n => n.dataset.message === x.messageRef);
+      target?.scrollIntoView({block:'center'});
+      target?.focus({preventScroll:true});
+    }
+  };
+  return b;
+}
+
+// Keep keyboard focus and scroll position across periodic workspace refreshes.
+function replaceRows(box, rows, empty) {
+  const prior = document.activeElement;
+  const restore = box.contains(prior);
+  const top = box.scrollTop;
+  box.replaceChildren(...(rows.length ? rows : [el('p','muted',empty)]));
+  if (restore) rows.find(b => b.dataset.ref === prior.dataset.ref && b.dataset.message === prior.dataset.message)?.focus({preventScroll:true});
+  box.scrollTop = top;
+}
+function renderStream() {
+  const events = recentEvents().filter(({x}) => stream === 'all' || (stream === 'open' ? !settled(x) : needsReview(x)));
+  replaceRows($('eventsList'),events.map(({m,x}) => rowFor(m,x)),stream === 'all' ? '派发任务后，这里会显示你的最近进展。' : '没有符合条件的动态');
+}
+function findRows() {
+  const q = $('query').value.trim().toLowerCase();
+  const match = (...fields) => fields.join(' ').toLowerCase().includes(q);
+  const people = members.filter(m => match(m.name,m.ref,m.role,roleName(m))).map(m => rowFor(m));
+  const tasks = multi ? [] : recentEvents().filter(({m,x}) => match(m.name,x.body,x.reply)).map(({m,x}) => rowFor(m,x));
+  replaceRows($('matches'),people.concat(tasks),'没有找到成员或任务');
+}
+function renderRails() {
+  for (const id of ['jump','team','views','updates']) $(id).hidden = !data;
+  if (!data) {
+    $('finder').close();
+    $('query').value = '';
+    $('hive').dataset.view = 'map';
+    for (const item of $('views').children) item.setAttribute('aria-pressed',item.dataset.view === 'map');
+    for (const id of ['matches','roster','eventsList','teamCount']) $(id).replaceChildren();
+    return;
+  }
+  $('teamCount').textContent = members.length;
+  replaceRows($('roster'),members.map(m => rowFor(m)),'当前组织没有成员');
+  renderStream();
+  if ($('finder').open) findRows();
+}
+$('jump').onclick = () => {
+  $('query').value = '';
+  findRows();
+  $('finder').showModal();
+  $('query').focus();
+};
+$('finder').onclose = () => {
+  $('matches').replaceChildren();
+  $('query').value = '';
+};
+$('dismiss').onclick = () => $('finder').close();
+$('query').oninput = () => { findRows(); $('matches').scrollTop = 0; };
+$('finder').onkeydown = e => {
+  if (e.isComposing) return;
+  const rows = [...$('matches').querySelectorAll('button:enabled')];
+  if (e.key === 'Enter' && e.target === $('query')) rows[0]?.click();
+  if (!['ArrowDown','ArrowUp'].includes(e.key)) return;
+  e.preventDefault();
+  const i = rows.indexOf(e.target);
+  (rows[i + (e.key === 'ArrowDown' ? 1 : -1)] || $('query')).focus();
+};
+document.addEventListener('keydown', e => {
+  if (data && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
+    e.preventDefault();
+    $('jump').click();
+  }
+});
+for (const b of document.querySelectorAll('[data-stream]')) b.onclick = () => {
+  stream = b.dataset.stream;
+  for (const item of $('streamFilters').children) item.setAttribute('aria-pressed',item === b);
+  renderStream();
+  $('eventsList').scrollTop = 0;
+};
+for (const b of $('views').children) b.onclick = () => {
+  $('hive').dataset.view = b.dataset.view;
+  for (const item of $('views').children) item.setAttribute('aria-pressed',item === b);
+  if (panelOpen) closePanel();
+};
+
 function renderStage() {
+  renderRails();
   const list = data ? members.filter(m => m.route) : visitors;
   const up = data ? list.filter(m => ['on','work'].includes(status(m)[0])) : list.filter(m => m.available);
   $('org').textContent = data ? data.organizationRef : 'Centurion';
-  $('stat').textContent = list.length ? up.length + ' / ' + list.length + ' 可用' : '';
+  $('stat').textContent = list.length ? up.length + ' / ' + list.length + ' 在线' : '';
+  if (data && list.length) $('stat').textContent += ' · ' + list.filter(m => messagesFor(m).some(x => x.state === 'working')).length + ' 位处理中';
   $('multi').setAttribute('aria-pressed', multi);
   $('multi').textContent = multi ? '结束多选' : '选择多位';
   $('multi').disabled = $('all').disabled = $('none').disabled = sending;
@@ -187,12 +308,19 @@ function renderDetail() {
   const group = picked(), m = group.length === 1 && !multi ? group[0] : null;
   const who = $('who'), signals = $('signals');
   who.replaceChildren(); signals.replaceChildren();
+  const pulse = $('pulse');
+  pulse.replaceChildren();
+  pulse.hidden = !m;
   $('summary').hidden = $('tabs').hidden = $('toggleSummary').hidden = !m;
   if (m) {
     const title = el('div');
     const [cls, label] = status(m);
     title.append(el('h1', '', m.name), el('small', '', m.local ? '本地' : roles[m.role] || m.role));
-    who.append(face(m), title, el('span', 'state ' + cls, label));
+    who.append(face(m), title);
+    const online = ['on','work'].includes(cls);
+    pulse.append(el('span','state ' + (online ? 'on' : cls),online ? '在线' : label),
+      el('span','',checkin(m)),el('span','',task(m)));
+    if (!enabled(m)) pulse.append(el('span','alert','不可派发'));
     const rows = m.local ? [['连接', checkin(m)], ['任务', task(m)], ['电脑', m.local.name], ['CLI 版本', m.cli.version || '未知'], ['派发权限', '只有你能看到和派发']] :
       [['签到', checkin(m)], ['任务', task(m)], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权'], ['标识', m.ref]];
     for (const [k, v] of rows) { const box = el('div'); box.append(el('dt', '', k), el('dd', '', v)); signals.append(box); }
@@ -230,6 +358,7 @@ function renderFeed(m, group) {
   if (f.dataset.shown === shown && f.children.length) { if (m && enabled(m)) loadActivity(m); return; }
   f.dataset.shown = shown;
   const bottom = f.scrollHeight - f.scrollTop - f.clientHeight < 36;
+  const focused = f.contains(document.activeElement) && document.activeElement.dataset.message;
   f.replaceChildren();
   if (!group.length) explain(f, '选择收件人', '在蜂巢中点击要派发的 agent。');
   else if (m?.local && !m.cli.id) m.local.seenAt ? explain(f, '这台电脑上没有找到 CLI', '安装并登录 Codex、Claude Code 或 agy，8i 会在 10 分钟内发现它。') :
@@ -251,6 +380,7 @@ function renderFeed(m, group) {
   }
   f.scrollTop = bottom || f.dataset.key !== key ? f.scrollHeight : old;
   f.dataset.key = key;
+  if (focused) [...f.children].find(n => n.dataset.message === focused)?.focus({preventScroll:true});
 }
 
 // Execution steps come from the agent's retained history and are joined to a message
@@ -274,7 +404,7 @@ async function loadActivity(m) {
       if (!next) break;
     }
     entry.events = events; entry.done = true;
-  } catch { entry.failed = true; entry.version = ''; }
+  } catch { entry.failed = true; }
   if (rev === epoch && data && panelOpen && tab === 'talk') { renderDetail(); renderScene(); }
 }
 function stepsFor(m, message) {
@@ -290,6 +420,8 @@ function took(ms) {
 const stepNames = {CommandExecution:'运行命令',McpToolCall:'调用工具',FileChange:'修改文件',WebSearch:'搜索网页',Plan:'更新计划'};
 function turn(m, message, named) {
   const box = el('section', 'turn'), mine = el('div', 'bubble', message.body);
+  box.dataset.message = message.messageRef;
+  box.tabIndex = -1;
   box.append(mine);
   if (named) mine.before(el('small', 'to', '发给 ' + m.name));
   const steps = stepsFor(m, message), tools = steps.filter(e => e.kind === 'tool');
@@ -350,7 +482,7 @@ const duties = {Coordinator:'统筹',Planning:'统筹',Research:'统筹',Reporti
 const openTasks = m => messagesFor(m).filter(x => !settled(x)).length;
 const classifiers = {
   duty: m => duties[m.role] || '其他',
-  place: () => '托管',
+  place: () => '云端',
 };
 const filters = {
   all: () => true,
@@ -370,7 +502,8 @@ const loop = {
 };
 const linkNames = {auto:'自动触发',hand:'手动推动',none:'还没接通'};
 // Only the organizations that build 8i have this loop; another customer has its own.
-const showsLoop = () => ['8iops','re8ch'].includes(data?.organizationRef);
+const hasLoop = () => ['8iops','re8ch'].includes(data?.organizationRef);
+const showsLoop = () => hasLoop() && $('showLoop').checked && !$('deviceScope').value && !$('channel').value;
 // The steps an agent's tasks touched: work orders it received, and what its replies link.
 function stepsTouched(m) {
   const messages = messagesFor(m), kinds = new Set([...githubLinks(messages.map(x => x.reply).join('\n')).values()].map(x => x.kind));
@@ -382,7 +515,7 @@ const kept = {auto:'已记录',hand:'只记录了一部分',none:'没有记录'}
 let chosenRun = '';
 const runsOf = m => m.local ? [] : messagesFor(m).filter(x => settled(x) || x.state === 'working').reverse();
 function environment(m) {
-  const runs = showsLoop() ? runsOf(m) : [], run = runs.find(x => x.messageRef === chosenRun) || runs[0];
+  const runs = hasLoop() ? runsOf(m) : [], run = runs.find(x => x.messageRef === chosenRun) || runs[0];
   if (!run) return null;
   const events = stepsFor(m, run), read = activity.get(m.ref);
   if (!events.length) return {run, runs, parts:null, note:read?.failed ? '执行记录读取失败' : read?.done ? '最近的执行记录里没有这次运行' : '正在读取执行记录'};
@@ -430,28 +563,91 @@ function renderEnvironment(m) {
   box.replaceChildren(el('h2', '', '这次运行的环境'), pick, list, el('p', '', end));
 }
 function closeComb() { comb?.dispose(); comb = null; }
+// Strip only the decorative backing from bundled SVGs, never rewrite a remote avatar.
+const glyphs = new Map();
+function glyph(src) {
+  if (!src?.startsWith('data:image/svg+xml;base64,')) return src;
+  if (!glyphs.has(src)) {
+    const svg = atob(src.split(',')[1]).replace(/<rect width="200" height="200" fill="url\(#sky\)"\/><circle cx="100" cy="100" r="94"[^>]*\/>/, '')
+      .replace(/<circle cx="24" cy="24" r="24"[^>]*\/>/, '');
+    glyphs.set(src,'data:image/svg+xml;base64,' + btoa(svg));
+  }
+  return glyphs.get(src);
+}
+const deviceOf = m => m.local ? 'local:' + m.local.nodeRef : 'cloud';
+function scopeOptions() {
+  const picker = $('deviceScope'), prior = picker.value;
+  const devices = new Map();
+  for (const m of members) if (m.route) devices.set(deviceOf(m),m.local ? '本地 · ' + m.local.name : '云端');
+  const key = JSON.stringify([...devices]);
+  if (picker.dataset.options !== key) {
+    picker.dataset.options = key;
+    picker.replaceChildren(new Option('全部设备',''), ...[...devices].map(([id,name]) => new Option(name,id)));
+    if (devices.has(prior)) picker.value = prior;
+  }
+}
+// The first authenticated snapshot is a baseline. Refreshing a view, retrying a
+// report, or updating its timestamp alone must never replay a transfer.
+function observations() {
+  const events = new Map();
+  for (const m of members) for (const x of messagesFor(m)) {
+    const from = x.sourceAgentRef || null;
+    const key = JSON.stringify([m.ref,x.messageRef]);
+    events.set(key,{from,to:m.ref,protocol:x.protocol,state:x.state,ack:!!x.ackedAt,created:x.createdAt});
+  }
+  return events;
+}
+function playChanges(before) {
+  if (!before || !comb || document.hidden || showsLoop()) return;
+  const changes = [];
+  for (const [id,event] of observations()) {
+    const old = before.get(id);
+    if (old && old.state === event.state && old.ack === event.ack) continue;
+    if (!old && !(age(event.created) >= -5000 && age(event.created) < 60000)) continue;
+    if ($('channel').value && event.protocol !== $('channel').value) continue;
+    changes.push({...event,returning:!!old && (event.ack || settled(event))});
+  }
+  comb.pulse(changes);
+}
+
 function sceneGroups() {
-  if (!data) return visitors.length ? [{label:'Centurion', cells:visitors.map(v => ({ref:v.ref,name:v.name,face:portraits[v.name],
-    state:v.available ? 'on' : '',stateLabel:v.available ? '可用' : '状态未知',memory:0,open:false,linked:false,pass:true,active:false}))}] : [];
+  if (!data) return visitors.length ? [{label:'Centurion', cells:visitors.map(v => ({ref:v.ref,name:v.name,face:glyph(portraits[v.name]),
+    state:v.available ? 'on' : '',stateLabel:v.available ? '可用' : '状态未知',memory:0,pass:true,active:false}))}] : [];
   const groups = new Map();
   for (const m of members.filter(x => x.route)) {
+    if ($('deviceScope').value && deviceOf(m) !== $('deviceScope').value) continue;
     // Agents of one computer share it, so each computer is a group under its own name.
-    const label = m.local ? m.local.name : classifiers[classify](m), key = m.local ? m.local.nodeRef : label, [state, stateLabel] = status(m);
-    if (!groups.has(key)) groups.set(key, {label, cells:[]});
-    groups.get(key).cells.push({ref:m.ref,name:m.short || m.name,title:m.name,face:portrait(m),state,stateLabel,memory:messagesFor(m).length,open:openTasks(m) > 0,
-      linked:enabled(m),local:!!m.local,pass:filters[pass](m),active:selected.has(m.ref),
+    const label = m.local ? '本地 · ' + m.local.name : classifiers[classify](m), key = m.local ? m.local.nodeRef : label, [state, stateLabel] = status(m);
+    if (!groups.has(key)) groups.set(key, {label, expanded:!!$('deviceScope').value, cells:[]});
+    groups.get(key).cells.push({ref:m.ref,name:m.short || m.name,title:m.name,face:glyph(portrait(m)),state,stateLabel,memory:messagesFor(m).length,local:!!m.local,pass:filters[pass](m),active:selected.has(m.ref),
       ...(showsLoop() ? {steps:stepsTouched(m)} : {}),
       ...(panelOpen && !multi && selected.has(m.ref) && environment(m)?.parts ? {parts:environment(m).parts.map(({name, value, kept}) => ({name, value, kept}))} : {})});
   }
   return [...groups.values()];
 }
+$('showLoop').onchange = $('deviceScope').onchange = $('channel').onchange = () => { comb?.zoom(0); renderScene(); };
 async function renderScene() {
+  scopeOptions();
+  $('loopToggle').hidden = !hasLoop() || !!$('deviceScope').value || !!$('channel').value;
   document.querySelectorAll('[data-classify]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.classify === classify)));
   for (const b of document.querySelectorAll('[data-pass]')) {
     b.setAttribute('aria-pressed', String(b.dataset.pass === pass));
-    b.lastElementChild.textContent = members.filter(m => m.route && filters[b.dataset.pass](m)).length;
+    b.lastElementChild.textContent = members.filter(m => m.route && (!$('deviceScope').value || deviceOf(m) === $('deviceScope').value) && filters[b.dataset.pass](m)).length;
   }
   const groups = sceneGroups(), box = $('scene');
+  const visible = new Set(groups.flatMap(g => g.cells.filter(c => c.pass).map(c => c.ref)));
+  const protocol = $('channel').value;
+  const routes = new Map();
+  for (const {from,to,protocol:kind} of observations().values()) {
+    if (!visible.has(to) || !['Plugin','Mailbox','A2A'].includes(kind) || (protocol && kind !== protocol)) continue;
+    if (from && !visible.has(from)) continue;
+    routes.set(JSON.stringify([from,to,kind]),{from,to,protocol:kind});
+  }
+  const links = [...routes.values()];
+  $('channelNote').hidden = !data || (!protocol && !links.length) || showsLoop();
+  $('channelNote').textContent = links.length ? links.map(c => c.protocol + ' · ' +
+    (c.from ? member(c.from).name + ' → ' : '接收方 ') + member(c.to).name).join('　') :
+    '当前视图没有可验证的 ' + protocol + ' 渠道记录';
   $('loopKey').hidden = $('partKey').hidden = !showsLoop();
   if (!groups.length) {
     closeComb();
@@ -467,7 +663,7 @@ async function renderScene() {
     return;
   }
   if (flat) return renderFlat(groups);
-  if (comb) return comb.update(groups, !!data, showsLoop() ? loop : null);
+  if (comb) return comb.update(groups, showsLoop() ? [] : links, showsLoop() ? loop : null);
   if (combLoading) return;
   combLoading = true;
   try { comb = (await import('/hive/comb.js')).mount(box, choose); } catch { flat = true; }
@@ -531,10 +727,12 @@ function clear() {
   resetHistory();
   epoch++;
   data = directory = catalog = nodes = null;
+  $('channel').value = $('deviceScope').value = '';
+  $('showLoop').checked = false;
   members = []; selected = new Set(); multi = false; panelOpen = false; tab = 'talk'; drafts.clear();
   activity.clear(); openTurns.clear(); delete $('feed').dataset.shown;
   $('body').value = $('notice').textContent = $('preview').textContent = $('sync').textContent = '';
-  for (const id of ['feed','who','signals','outputs','tools']) $(id).replaceChildren();
+  for (const id of ['feed','who','signals','outputs','tools','pulse']) $(id).replaceChildren();
   $('confirm').close(); $('catalog').close(); $('pairing').close();
   render();
 }
@@ -595,15 +793,21 @@ async function refresh() {
     if (agents.status === 'fulfilled' && agents.value.organizationRef === context.organizationRef) {
       directory = agents.value; partial = !!directory.directoryPartial;
     } else partial = true;
+    const before = data && observations();
     // An installation without local nodes answers 404, and the page then hides them.
-    if (own.status === 'fulfilled') nodes = own.value; else if (own.reason.message === 'HTTP 404') nodes = null;
+    if (own.status === 'fulfilled') {
+      nodes = own.value.organizationRef === context.organizationRef ? own.value : null;
+    } else if (own.reason.message === 'HTTP 404') nodes = null;
     const first = !data;
+    // Retry a failed history fetch on the next refresh, never during its own redraw.
+    for (const [ref,entry] of activity) if (entry.failed) activity.delete(ref);
     data = context;
     buildMembers();
     $('signinStatus').textContent = '';
     $('sync').textContent = new Date().toLocaleTimeString('zh-CN') + ' 更新' + (partial ? '，组织目录暂时不完整' : '');
     if (first) { restoreDrafts(); restoreTask(); $('body').value = drafts.get(draftKey()) || ''; }
     render();
+    playChanges(before);
   } catch (e) {
     if (e.message !== '请登录') $(data ? 'sync' : 'signinStatus').textContent = '刷新失败 · ' + e.message;
     if (!data) await loadVisitors();
@@ -628,11 +832,14 @@ function deliver(item) {
   return m?.local ? api('node-send', {nodeRef:m.local.nodeRef,agent:m.cli.id,requestKey:item.requestKey,body:item.body}) : api('send', item);
 }
 async function refreshNodes() {
-  const rev = epoch;
+  const rev = epoch, prior = nodes;
+  if (busy || document.hidden) return;
   try {
     const own = await api('nodes');
-    if (rev !== epoch || !data) return;
+    if (rev !== epoch || !data || busy || prior !== nodes || own.organizationRef !== data.organizationRef) return;
+    const before = nodes && observations();
     nodes = own; buildMembers(); render();
+    playChanges(before);
   } catch {}
 }
 async function removeNode(node) {
@@ -729,10 +936,11 @@ function growBody() {
   body.style.height = Math.min(body.scrollHeight, 220) + 'px';
 }
 const chrome = new ResizeObserver(() => {
-  const top = document.querySelector('header').getBoundingClientRect().bottom + scrollY;
+  const top = document.querySelector('header').getBoundingClientRect().bottom + scrollY + $('views').offsetHeight;
   document.documentElement.style.setProperty('--chrome', Math.round(top) + 'px');
 });
 chrome.observe($('navigator'));
+chrome.observe($('views'));
 chrome.observe(document.querySelector('header'));
 
 let historyEpoch = 0, archiveEvents = [], activeTask = '', archiveAgent = '', renderedTask = '', searchTimer;

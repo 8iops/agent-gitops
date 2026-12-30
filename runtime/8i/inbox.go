@@ -95,10 +95,30 @@ func (r *Runtime) inboxSend(ctx context.Context, req *http.Request, p Principal)
 			return nil, fail(403, "reply_denied")
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO eighti.inbox_messages
+	args := []any{randomID("msg_"), p.Organization, p.Subject, in.RequestKey, in.RouteRef, recipient, thread, in.Body, in.ReplyTo}
+	insert := `INSERT INTO eighti.inbox_messages
  (message_ref,tenant,sender,request_key,route_ref,recipient,thread_ref,body,reply_to)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (tenant,sender,request_key) DO NOTHING`,
-		randomID("msg_"), p.Organization, p.Subject, in.RequestKey, in.RouteRef, recipient, thread, in.Body, in.ReplyTo)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`
+	if r.inboxOrigin {
+		// A2A intent alone cannot identify a sender. Require one live direct binding
+		// for this authenticated subject and a different, authorized direct target.
+		protocol := "Mailbox"
+		if fromPlugin(ctx) {
+			protocol = "Plugin"
+		} else if req.Header.Get("X-8i-Channel") == "A2A" {
+			protocol = "A2A"
+		}
+		args = append(args, protocol)
+		insert = `INSERT INTO eighti.inbox_messages
+ (message_ref,tenant,sender,request_key,route_ref,recipient,thread_ref,body,reply_to,hive_protocol,hive_source)
+ SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,
+ CASE WHEN $10='A2A' AND (src IS NULL OR $3=$6 OR NOT EXISTS (
+ SELECT 1 FROM eighti.inbox_routes WHERE tenant=$2 AND route_ref=$5 AND route_kind='agent'
+ AND route_ref='direct:'||agent_ref)) THEN 'Mailbox' ELSE $10 END,src
+ FROM (SELECT CASE WHEN count(*)=1 THEN min(agent_ref) END AS src FROM eighti.inbox_routes
+ WHERE tenant=$2 AND recipient=$3 AND route_kind='agent' AND route_ref='direct:'||agent_ref AND expires_at>now()) origin`
+	}
+	_, err = tx.ExecContext(ctx, insert+` ON CONFLICT (tenant,sender,request_key) DO NOTHING`, args...)
 	if err != nil {
 		return nil, err
 	}

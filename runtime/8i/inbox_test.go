@@ -53,7 +53,7 @@ func TestPostgreSQLInbox(t *testing.T) {
 		}
 		return Principal{Organization: org, Subject: sub, Role: role}, nil
 	}))
-	call := func(path, who, body string, status int) map[string]any {
+	call := func(path, who, body string, status int, channel ...string) map[string]any {
 		t.Helper()
 		method := "POST"
 		if strings.HasPrefix(path, "routes") || path == "/v1/hive/context" {
@@ -64,6 +64,9 @@ func TestPostgreSQLInbox(t *testing.T) {
 		}
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+who)
+		if len(channel) > 0 {
+			req.Header.Set("X-8i-Channel", channel[0])
+		}
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 		if w.Code != status {
@@ -84,6 +87,42 @@ func TestPostgreSQLInbox(t *testing.T) {
 	}
 	if _, err = db.Exec(`INSERT INTO eighti.inbox_grants VALUES ('re8ch','a','owner',now()+interval '1 hour')`); err != nil {
 		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO eighti.inbox_routes VALUES
+ ('channels','direct:one','sender','',now()+interval '1 hour','one','agent','One'),
+ ('channels','direct:two','receiver','',now()+interval '1 hour','two','agent','Two');
+ INSERT INTO eighti.inbox_grants VALUES
+ ('channels','direct:one','sender',now()+interval '1 hour'),
+ ('channels','direct:two','sender',now()+interval '1 hour'),
+ ('channels','direct:two','observer',now()+interval '1 hour')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("send", "channels/sender", `{"routeRef":"direct:two","requestKey":"channel-check","body":"hi"}`, 200)
+	handoff := `{"routeRef":"direct:two","requestKey":"coord","body":"handoff"}`
+	call("send", "channels/sender", handoff, 200, "A2A")
+	call("send", "channels/sender", handoff, 200, "Plugin")
+	messagesFor := func(subject string) []any {
+		return call("/v1/hive/context", "channels/"+subject, "", 200)["messages"].([]any)
+	}
+	channelRows := messagesFor("sender")
+	if len(channelRows) != 2 || channelRows[0].(map[string]any)["protocol"] != "Mailbox" || channelRows[1].(map[string]any)["protocol"] != "A2A" || channelRows[1].(map[string]any)["sourceAgentRef"] != "one" {
+		t.Fatal(channelRows)
+	}
+	if len(messagesFor("observer")) != 0 {
+		t.Fatal("cross-sender disclosure")
+	}
+	call("send", "channels/observer", handoff, 200, "A2A")
+	if row := messagesFor("observer")[0].(map[string]any); row["protocol"] != "Mailbox" || row["sourceAgentRef"] != nil {
+		t.Fatal(row)
+	}
+	if _, err = db.Exec(`UPDATE eighti.inbox_grants SET expires_at=now() WHERE tenant='channels' AND route_ref='direct:one'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range messagesFor("sender") {
+		if row.(map[string]any)["sourceAgentRef"] != nil {
+			t.Fatal("expired channel")
+		}
 	}
 	testDeviceReview(t, db, r)
 	const history = "/internal/hive/history"

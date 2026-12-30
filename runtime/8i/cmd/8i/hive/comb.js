@@ -1,79 +1,41 @@
-// The 3D comb. It draws what app.js gives it and decides nothing about access.
-//
-// One cell is one agent: the hexagonal shell is its isolation boundary, the icon
-// is the agent with its state as a ring, and the plates are task records. Cells never touch or link to each
-// other. Edges run from the caller's inbox to cells the caller may dispatch to and, when
-// the page passes a loop, along the delivery steps around the comb and from a step to the
-// cells whose tasks touched it. An edge shows a path that work takes, never access.
-//
-// A cell may carry the environment of one run. Its parts then stand around the model in
-// the core, and the camera moves there until the person resets the view.
+// Overview packs cubes face to face within each device. Focusing one device
+// opens the lattice without changing membership, permissions or routing.
 import * as T from './three.module.min.js';
 
 // A canvas cannot read the stylesheet, so each theme has its own colors here.
 const THEMES = {
   dark: {
     states: {on: 0x6cdcb0, work: 0xffbf40, late: 0xff9a76, '': 0x8f8e95}, faint: 1,
-    tints: [0x7aa2ff, 0xc79bff, 0x5fd0d8, 0xf0a36b, 0x9fce6a, 0xe58fb4],
     // How a delivery step starts the next one: by an event, by hand, or not at all yet.
     paths: {auto: [0x6cdcb0, 0.8], hand: [0xb8bccb, 0.5], none: [0xff9a76, 0.75]},
     shell: 0xdfe6f5, plate: 0xaeb8cf, solid: 0xf3f1ed, glow: 0x666666, wire: 0xb8bccb, touch: 0x7aa2ff,
   },
   light: {
     states: {on: 0x12805a, work: 0xc98500, late: 0xb8401a, '': 0x85858c}, faint: 1.7,
-    tints: [0x3f6fd8, 0x8a55cf, 0x1b8f98, 0xc06a24, 0x5b8a1f, 0xb84a7a],
     paths: {auto: [0x12805a, 0.9], hand: [0x6d7488, 0.75], none: [0xb8401a, 0.8]},
     shell: 0x6f86b5, plate: 0x8d9bbb, solid: 0x5a6274, glow: 0x000000, wire: 0x7b8398, touch: 0x2f62d0,
   },
 };
 const DASHES = {hand: [0.32, 0.22], none: [0.12, 0.2]};
-const SHELL = 1, STEP = SHELL * Math.sqrt(3) + 0.1;
+const SIDE = 2.1;
+const HOME_YAW = -0.42;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-// Axial hex coordinates, nearest first, so any count packs into one round cluster.
-function spiral(count) {
-  const spots = [];
-  for (let q = -6; q <= 6; q++) for (let r = -6; r <= 6; r++) {
-    const x = STEP * (q + r / 2), z = STEP * r * Math.sqrt(3) / 2;
-    spots.push([x, z, Math.round(Math.hypot(x, z) * 1e4), Math.atan2(z, x)]);
-  }
-  return spots.sort((a, b) => a[2] - b[2] || a[3] - b[3]).slice(0, count);
-}
-
-// Rounded outline around a set of cells: the hull of a circle drawn at every centre.
-function outline(points, radius) {
-  const all = points.flatMap(([x, z]) => Array.from({length: 24}, (_, i) =>
-    [x + radius * Math.cos(i * Math.PI / 12), z + radius * Math.sin(i * Math.PI / 12)]));
-  all.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const half = list => {
-    const out = [];
-    for (const p of list) {
-      while (out.length > 1) {
-        const [a, b] = out.slice(-2);
-        if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
-        out.pop();
-      }
-      out.push(p);
+function lattice(count, expanded, narrow) {
+  let columns = Math.ceil(Math.sqrt(count));
+  // Prefer complete faces when a rectangular packing fits the viewport.
+  if (!expanded) {
+    for (let n = columns; n <= Math.sqrt(count * 3); n++) {
+      if (count % n === 0) { columns = n; break; }
     }
-    return out.slice(0, -1);
-  };
-  return [...half(all), ...half([...all].reverse())];
-}
-
-function envelope(points, radius, bottom, height, color, opacity) {
-  const ring = outline(points, radius), group = new T.Group();
-  const shape = new T.Shape(ring.map(([x, z]) => new T.Vector2(x, -z)));
-  const body = new T.Mesh(new T.ExtrudeGeometry(shape, {depth: height, bevelEnabled: false}),
-    new T.MeshBasicMaterial({color, transparent: true, opacity, depthWrite: false, side: T.DoubleSide}));
-  body.rotation.x = -Math.PI / 2;
-  body.position.y = bottom;
-  group.add(body);
-  for (const y of [bottom, bottom + height]) {
-    const line = new T.LineLoop(new T.BufferGeometry().setFromPoints(ring.map(([x, z]) => new T.Vector3(x, y, z))),
-      new T.LineBasicMaterial({color, transparent: true, opacity: 0.55}));
-    group.add(line);
   }
-  return group;
+  if (narrow && columns > 3) columns = Math.ceil(count / columns);
+  const rows = Math.ceil(count / columns);
+  const pitch = expanded ? SIDE * 1.65 : SIDE;
+  return Array.from({length: count}, (_,i) => [
+    (i % columns - (columns - 1) / 2) * pitch,
+    (Math.floor(i / columns) - (rows - 1) / 2) * pitch,
+  ]);
 }
 
 export function mount(box, onPick) {
@@ -90,50 +52,58 @@ export function mount(box, onPick) {
   sun.position.set(-4, 9, 6);
   scene.add(sun);
 
-  const start = () => layout() === 'row' ? 1.02 : 1.08;
-  let yaw = -0.18, pitch = 0, zoom = 1, bounds = [], shape = '', latest = [], drag = null, frame = 0, alive = true;
-  let tags = [], pulses = [], shells = [], signature = '', inbox = true, ring = null;
+  const start = () => layout() === 'row' ? 0.91 : 0.98;
+  let yaw = HOME_YAW, pitch = 0, zoom = 1, bounds = [], shape = '', latest = [], drag = null, frame = 0, alive = true;
+  let tags = [], pulses = [], shells = [], signature = '', channels = [], ring = null;
   let whole = [], near = null, close = true;
   const sizes = new WeakMap();
   const root = document.documentElement;
   let look = THEMES[root.dataset.theme] || THEMES.dark;
 
+  const paths = new Map();
+  const edgeKey = (from,to,protocol) => JSON.stringify([from,to,protocol]);
   function dispose() {
+    paths.clear();
+    delete canvas.dataset.transfers;
     world.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
     world.clear();
   }
 
   function cell(c, x, z) {
     const color = look.states[c.state], group = new T.Group(), dim = c.pass ? 1 : 0.3;
-    const hex = new T.CylinderGeometry(SHELL, SHELL, 1.5, 6);
-    const shell = new T.Mesh(hex, new T.MeshStandardMaterial({color: look.shell, transparent: true, opacity: 0.1 * dim * look.faint, roughness: 0.2, depthWrite: false}));
+    const cube = new T.BoxGeometry(SIDE, SIDE, SIDE);
+    const shell = new T.Mesh(cube, new T.MeshStandardMaterial({color: look.shell, transparent: true, opacity: 0.14 * dim * look.faint, roughness: 0.2, depthWrite: false}));
     // A dashed shell is a personal computer: its owner, not the platform, isolates it.
-    const line = {color, transparent: true, opacity: 0.85 * dim};
-    const edges = new T.LineSegments(new T.EdgesGeometry(hex), c.local ? new T.LineDashedMaterial({...line, dashSize: 0.13, gapSize: 0.1}) : new T.LineBasicMaterial(line));
+    const line = {color, transparent: true, opacity: 0.74 * dim};
+    const edges = new T.LineSegments(new T.EdgesGeometry(cube), c.local ? new T.LineDashedMaterial({...line, dashSize: 0.13, gapSize: 0.1}) : new T.LineBasicMaterial(line));
     if (c.local) edges.computeLineDistances();
     if (c.active) {
       shell.material.color.set(look.states.work); shell.material.opacity = 0.3;
       edges.material.color.set(look.states.work); edges.material.opacity = 1;
     }
     shell.userData.ref = c.ref;
+    shell.userData.filtered = !c.pass;
     shells.push(shell);
-    group.add(shell, edges);
+    const base = new T.Mesh(new T.BoxGeometry(SIDE, 0.08, SIDE),
+      new T.MeshBasicMaterial({color: c.local ? look.touch : look.plate, transparent: true, opacity: 0.29 * dim, depthWrite: false}));
+    base.position.y = -SIDE / 2 + 0.04;
+    group.add(base, shell, edges);
     for (let i = 0; i < Math.min(c.memory, 5); i++) {
-      const plate = new T.Mesh(new T.CylinderGeometry(0.62, 0.62, 0.06, 6),
-        new T.MeshStandardMaterial({color: look.plate, transparent: true, opacity: 0.8 * dim, roughness: 0.5}));
-      plate.position.y = -0.64 + i * 0.12;
+      const plate = new T.Mesh(new T.BoxGeometry(1.48, 0.08, 1.48),
+        new T.MeshStandardMaterial({color: look.plate, transparent: true, opacity: 0.52 * dim, roughness: 0.5}));
+      plate.position.y = -0.78 + i * 0.13;
       group.add(plate);
     }
-    group.position.set(x, c.pass ? 0 : -0.5, z);
+    group.position.set(x, 0, z);
     return {group};
   }
 
-  const layout = () => box.clientWidth > box.clientHeight * 1.3 ? 'row' : 'stagger';
-  function update(groups, linked = true, loop = null) {
-    latest = groups; inbox = linked; ring = loop;
+  const layout = () => box.clientWidth > box.clientHeight * 1.05 ? 'row' : 'stagger';
+  function update(groups, links = [], loop = null) {
+    latest = groups; channels = links; ring = loop;
     if (shape !== layout()) pitch = start();
     shape = layout();
-    const next = shape + inbox + JSON.stringify([groups, loop]);
+    const next = shape + JSON.stringify([groups, links, loop]);
     if (next === signature) return;
     signature = next;
     const focused = document.activeElement?.dataset?.cell, opened = near?.ref;
@@ -142,79 +112,75 @@ export function mount(box, onPick) {
     pulses = []; tags = []; bounds = []; shells = [];
     labels.replaceChildren();
     const clusters = groups.map(g => {
-      // Cells inside the filter come first, so its membrane is one closed volume.
-      const list = [...g.cells].sort((a, b) => b.pass - a.pass), spots = spiral(list.length);
+      const list = [...g.cells].sort((a,b) => a.ref.localeCompare(b.ref));
+      const spots = lattice(list.length, g.expanded, shape === 'stagger');
       return {...g, list, spots, size: Math.max(...spots.map(s => Math.hypot(s[0], s[1]))) + 1.45};
     });
-    // A wide view sets the clusters side by side, every second one forward, so they fill
-    // the page instead of forming a thin line. A narrow one
-    // staggers them in depth, each just clear of the ones before it.
+    // Fit the actual footprint, including
+    // compact local groups with only one or two CLIs.
     const centres = [];
-    if (shape === 'row') {
-      let x = 0;
-      clusters.forEach((g, i) => { x += i ? (clusters[i - 1].size + g.size + 0.5) * 0.76 : 0; centres.push([x, 0]); });
-      const forward = Math.max(...clusters.map(g => g.size)) * 1.3;
-      centres.forEach((c, i) => { c[0] -= x / 2; if (centres.length > 1) c[1] = (i % 2 ? 0.5 : -0.5) * forward; });
-    } else {
-      clusters.forEach((g, i) => {
-        const x = clusters.length > 1 ? (i % 2 ? 2.4 : -2.4) : 0;
-        const z = centres.reduce((far, [px, pz], j) => {
-          const gap = clusters[j].size + g.size + 0.4;
-          return Math.max(far, pz + Math.sqrt(Math.max(0, gap ** 2 - (x - px) ** 2)));
-        }, 0);
-        centres.push([x, z]);
+    let depth = 0;
+    const columns = shape === 'row' ? Math.ceil(Math.sqrt(clusters.length)) : 1;
+    for (let i = 0; i < clusters.length; i += columns) {
+      const row = clusters.slice(i, i + columns);
+      const widths = row.map(g => Math.max(...g.spots.map(([x]) => Math.abs(x))) * 2 + 3.8);
+      let left = -widths.reduce((a,b) => a + b, 0) / 2;
+      const half = Math.max(...row.flatMap(g => g.spots.map(([,z]) => Math.abs(z))));
+      row.forEach((g,j) => {
+        centres.push([left + widths[j] / 2, depth + half]);
+        left += widths[j];
       });
-      const depth = centres.at(-1)[1];
-      for (const c of centres) c[1] -= depth / 2;
+      depth += 2 * half + 6.8;
     }
-    const top = new T.Vector3(shape === 'row' ? 0 : 1.5, 4, shape === 'row' ? -3.5 : centres[0][1] - 2);
-    if (inbox) {
-      const hub = new T.Mesh(new T.OctahedronGeometry(0.34), new T.MeshStandardMaterial({color: look.solid, emissive: look.glow, roughness: 0.4}));
-      hub.position.copy(top);
-      world.add(hub);
-      bounds.push(top.clone().add(new T.Vector3(0, 1.1, 0)));
-      tag('我的收件箱', 'hub', top.clone().add(new T.Vector3(0, 0.55, 0)));
-    }
-
+    for (const c of centres) c[1] -= (depth - 6.8) / 2;
+    const anchors = new Map();
     const stops = loop ? circuit(loop, clusters, centres) : null;
 
     clusters.forEach((g, i) => {
       const [cx, cz] = centres[i];
       const at = g.spots.map(([x, z]) => [cx + x, cz + z]);
-      const tint = look.tints[i % look.tints.length];
-      world.add(envelope(at, 1.38, -1.1, 0.16, tint, 0.16));
-      const passing = at.filter((_, n) => g.list[n].pass);
-      if (passing.length) world.add(envelope(passing, 1.16, -0.9, 2.05, tint, 0.05));
-      const front = at.reduce((best, p) => p[1] > best[1] ? p : best);
-      tag(g.label + ' ' + g.list.length, 'group', new T.Vector3(cx, -1.1, front[1] + 1.85));
-      for (let k = 0; k < 8; k++) for (const y of [-1.3, 1.2]) {
-        bounds.push(new T.Vector3(cx + (g.size + 0.3) * Math.cos(k * Math.PI / 4), y, cz + (g.size + 0.3) * Math.sin(k * Math.PI / 4)));
+      const fork = new T.Vector3(cx, 2.1, Math.min(...at.map(p => p[1])) - 1.84);
+      const local = g.list[0].local;
+      tag(g.label + ' · ' + g.list.length, local ? 'group local' : 'group', fork);
+      bounds.push(fork.clone().add(new T.Vector3(0, 0, -0.8)));
+      for (const [x,z] of at) {
+        bounds.push(new T.Vector3(x - 1.28, 1.2, z - 1.3), new T.Vector3(x + 1.28, -1.25, z + 1.9));
       }
       g.list.forEach((c, n) => {
         const [x, z] = at[n], made = cell(c, x, z);
         world.add(made.group);
-        tag(c.name, 'cell ' + c.state, new T.Vector3(x, made.group.position.y + 0.4, z), c);
+        tag(c.name, 'cell ' + c.state, new T.Vector3(x, 0.82, z), c);
         if (c.parts) {
           surround(c, x, z);
           if (c.ref !== opened) close = true;
         }
         for (const step of stops && c.steps || []) {
-          const from = stops.get(step), to = new T.Vector3(x, made.group.position.y + 0.4, z);
+          const from = stops.get(step), to = new T.Vector3(x, 0.82, z);
           const middle = from.clone().lerp(to, 0.5).setY(Math.max(from.y, to.y) + 1.6);
           path(new T.QuadraticBezierCurve3(from, middle, to), look.touch, c.pass ? 1 : 0.2);
         }
-        if (!c.linked) return;
-        const end = new T.Vector3(x, made.group.position.y + 0.75, z);
-        const curve = new T.QuadraticBezierCurve3(top, new T.Vector3(x * 0.8, top.y, z * 0.8), end);
-        world.add(new T.Line(new T.BufferGeometry().setFromPoints(curve.getPoints(28)),
-          new T.LineBasicMaterial({color: c.open ? look.states.work : look.wire, transparent: true, opacity: (c.open ? 0.75 : 0.22 * look.faint) * (c.pass ? 1 : 0.3)})));
-        if (c.open && c.pass) {
-          const bead = new T.Mesh(new T.SphereGeometry(0.09, 12, 12), new T.MeshBasicMaterial({color: look.states.work}));
-          world.add(bead);
-          pulses.push({bead, curve, offset: n * 0.37});
-        }
+        if (c.pass) anchors.set(c.ref, new T.Vector3(x, SIDE / 2, z));
       });
     });
+    // Only draw reported channels whose two endpoints are visible in this view.
+    for (const {from,to,protocol} of channels) {
+      const a = anchors.get(from), b = anchors.get(to);
+      if (!a || !b || from === to) continue;
+      const style = {Plugin:[look.touch,1.2], Mailbox:[look.states.work,1.95], A2A:[look.states.on,2.7]}[protocol];
+      if (!style) continue;
+      const bend = a.clone().lerp(b,0.5);
+      bend.y += style[1];
+      const offset = b.clone().sub(a).cross(new T.Vector3(0,1,0)).normalize();
+      bend.addScaledVector(offset,0.44);
+      const curve = new T.QuadraticBezierCurve3(a,bend,b);
+      path(curve,style[0],0.94);
+      paths.set(edgeKey(from,to,protocol),curve);
+      const arrow = new T.Mesh(new T.ConeGeometry(0.095,0.28,8),new T.MeshBasicMaterial({color:style[0]}));
+      arrow.position.copy(curve.getPoint(0.64));
+      arrow.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),curve.getTangent(0.64));
+      world.add(arrow);
+      bounds.push(curve.getPoint(0.5));
+    }
     whole = bounds;
     if (focused) labels.querySelector(`[data-cell="${CSS.escape(focused)}"]`)?.focus({preventScroll: true});
     // A covered window gets no frames, and new labels without one would all lie in the corner.
@@ -232,7 +198,7 @@ export function mount(box, onPick) {
 
   // The parts of one run around its model. A line shows how well the part is recorded.
   function surround(c, x, z) {
-    const core = new T.Vector3(x, 0.4, z), at = [];
+    const core = new T.Vector3(x, 0.82, z), at = [];
     near = {ref: c.ref, points: []};
     c.parts.forEach((part, i) => {
       const angle = (i + 0.5) * Math.PI * 2 / c.parts.length - Math.PI / 2;
@@ -250,9 +216,6 @@ export function mount(box, onPick) {
     near.points.push(new T.Vector3(x, -1.6, z + 1));
     const orbit = new T.CatmullRomCurve3(at, true);
     path(orbit, look.wire, 0.3);
-    const bead = new T.Mesh(new T.SphereGeometry(0.08, 12, 12), new T.MeshBasicMaterial({color: look.solid}));
-    world.add(bead);
-    pulses.push({bead, curve: orbit, offset: 0});
   }
 
   // The delivery loop runs around the clusters. A step's turn is its place on the circle
@@ -280,15 +243,11 @@ export function mount(box, onPick) {
       for (const [x, y] of [[-1, 0], [1, 0], [0, 0.6], [0, -1.1]]) bounds.push(at.clone().add(new T.Vector3(x, y, 0)));
       tag(s.name, 'step', at.clone().add(new T.Vector3(0, -0.75, 0)));
     }
-    loop.links.forEach(([from, to, kind], n) => {
+    loop.links.forEach(([from, to, kind]) => {
       const a = steps.get(from), b = steps.get(to), end = b.turn < a.turn ? b.turn + 1 : b.turn;
       const curve = new T.CatmullRomCurve3(Array.from({length: 25}, (_, i) =>
         spot(a.turn + (end - a.turn) * i / 24, a.lift + (b.lift - a.lift) * i / 24)));
       path(curve, ...look.paths[kind], DASHES[kind]);
-      if (kind !== 'auto') return;
-      const bead = new T.Mesh(new T.SphereGeometry(0.11, 12, 12), new T.MeshBasicMaterial({color: look.paths.auto[0]}));
-      world.add(bead);
-      pulses.push({bead, curve, offset: n * 0.29});
     });
     return stops;
   }
@@ -346,6 +305,31 @@ export function mount(box, onPick) {
     aim(distance / zoom);
   }
 
+  function pulse(changes) {
+    if (!changes.length || calm.matches || document.hidden || !box.clientWidth) return;
+    const now = performance.now();
+    const lit = new Set();
+    for (const {from,to,protocol,state,returning} of changes) {
+      const curve = paths.get(edgeKey(from,to,protocol));
+      const color = ['failed','interrupted','expired','declined','deferred','cancelled'].includes(state)
+        ? look.states.late : state === 'completed' ? look.states.on : look.states.work;
+      for (const shell of shells) {
+        const ref = shell.userData.ref;
+        if (ref !== to && !(curve && ref === from)) continue;
+        if (shell.userData.filtered || lit.has(shell)) continue;
+        lit.add(shell);
+        shell.material.emissive.set(color);
+        pulses.push({shell,start:now});
+      }
+      if (!curve || lit.has(curve)) continue;
+      lit.add(curve);
+      const bead = new T.Mesh(new T.SphereGeometry(0.13,12,10),new T.MeshBasicMaterial({color}));
+      world.add(bead);
+      pulses.push({bead,curve,returning,start:now});
+    }
+    draw();
+  }
+
   function paint(now) {
     frame = 0;
     bounds = near && close ? near.points : whole;
@@ -363,7 +347,21 @@ export function mount(box, onPick) {
     camera.updateProjectionMatrix();
     frameAll();
     if (full > w) camera.setViewOffset(w, h, 0, 0, full, h);
-    for (const p of pulses) p.bead.position.copy(p.curve.getPoint(calm.matches ? 0.6 : (now / 2200 + p.offset) % 1));
+    pulses = pulses.filter(p => {
+      const t = calm.matches ? 1 : Math.min(1,Math.max(0,(now - p.start) / 1350));
+      if (p.shell) {
+        p.shell.material.emissiveIntensity = t === 1 ? 0 : 2.8 * Math.sin(Math.PI * t);
+      } else if (t < 1) {
+        p.bead.position.copy(p.curve.getPointAt(p.returning ? 1 - t : t));
+      } else {
+        world.remove(p.bead);
+        p.bead.geometry.dispose();
+        p.bead.material.dispose();
+      }
+      return t < 1;
+    });
+    if (pulses.length) canvas.dataset.transfers = String(pulses.length);
+    else delete canvas.dataset.transfers;
     renderer.render(scene, camera);
     const point = new T.Vector3(), scale = h / (2 * Math.tan(camera.fov * Math.PI / 360));
     const icons = [];
@@ -371,7 +369,7 @@ export function mount(box, onPick) {
       // An icon is as large as the space inside its shell, and never too small to tell or press.
       let anchor = '-50%';
       if (cell) {
-        const size = Math.round(Math.min(84, Math.max(24, 0.72 * scale / camera.position.distanceTo(at))));
+        const size = Math.round(Math.min(84, Math.max(24, 0.87 * scale / camera.position.distanceTo(at))));
         if (node.dataset.size !== String(size)) { node.dataset.size = size; node.style.setProperty('--size', size + 'px'); }
         anchor = -size / 2 + 'px';
         icons.push({node, size});
@@ -383,7 +381,7 @@ export function mount(box, onPick) {
       node.style.zIndex = String(1000 - Math.round(point.z * 900));
     }
     declutter(icons);
-    // With no task in flight and no loop the comb is still, so it costs nothing while open.
+    // One-shot transfers are the only continuous frame source.
     if (pulses.length && !calm.matches && !document.hidden) draw();
   }
   // In a crowded view a name gives way to the icons and names it would cover. The nearest
@@ -423,7 +421,7 @@ export function mount(box, onPick) {
     draw();
   };
   canvas.onlostpointercapture = () => { drag = null; };
-  const watch = new ResizeObserver(() => { if (latest.length && layout() !== shape) update(latest, inbox, ring); else draw(); });
+  const watch = new ResizeObserver(() => { if (latest.length && layout() !== shape) update(latest, channels, ring); else draw(); });
   watch.observe(box); watch.observe(canvas);
   const wake = () => draw();
   document.addEventListener('visibilitychange', wake);
@@ -431,12 +429,12 @@ export function mount(box, onPick) {
     const next = THEMES[root.dataset.theme] || THEMES.dark;
     if (next === look) return;
     look = next; signature = '';
-    if (latest.length) update(latest, inbox, ring);
+    if (latest.length) update(latest, channels, ring);
   });
   themed.observe(root, {attributes: true, attributeFilter: ['data-theme']});
   return {
-    update,
-    zoom(by) { zoom = by ? Math.min(3, Math.max(0.6, zoom * by)) : 1; if (!by) { yaw = -0.18; pitch = start(); close = false; } draw(); },
+    update, pulse,
+    zoom(by) { zoom = by ? Math.min(3, Math.max(0.6, zoom * by)) : 1; if (!by) { yaw = HOME_YAW; pitch = start(); close = false; } draw(); },
     dispose() {
       alive = false;
       cancelAnimationFrame(frame);

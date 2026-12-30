@@ -199,6 +199,12 @@ def test_promoted_artifact_keeps_platform_execution_and_contract_evidence_separa
         data=json.loads((ROOT/file).read_text())
         def digest(contract):
             return hashlib.sha256(json.dumps(contract,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+        if family == 'core':
+            # The signed installer predates the two optional Hive origin fields.
+            assert digest(data) == '224f3ef7ee476e4c35a9abbc29aecb32b27c53a83bc9ecd1104524c9f6aee8d8'
+            fields = data['components']['schemas']['HiveContext']['properties']['messages']['items']['properties']
+            assert fields.pop('protocol') == {'enum': ['Plugin', 'Mailbox', 'A2A', None]}
+            assert fields.pop('sourceAgentRef') == {'type': ['string', 'null']}
         if family == 'provider':
             # Source has four additive operations pending independent artifact
             # promotion. Verify both complete contracts without claiming the
