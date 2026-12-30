@@ -1,5 +1,4 @@
 """A full organization installation should never become a full writer polling loop."""
-import base64
 import hashlib
 import json
 from pathlib import Path
@@ -24,13 +23,14 @@ def registration(monkeypatch):
         data = template.replace(b"@repository@", f'org/r{n}'.encode())
         if n == 101:
             data += b"do-not-expose"
-        return dict(sha=hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest(),
-                    content=base64.b64encode(data).decode())
+        return dict(oid=hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest(),
+                    text=data.decode(), isTruncated=n == 15, isBinary=False)
 
     class App:
         minted = []
         revoked = []
-        files = []
+        overrides = {}
+        full = False
         queried = []
         fail = False
         def auth(self, method, path, payload):
@@ -53,20 +53,17 @@ def registration(monkeypatch):
                     for i in range(start+1, min(225,start+100)+1)])
             if method == "POST":
                 assert path == '/graphql'
+                assert 'oid text isTruncated isBinary' in payload['query']
                 ids = payload['variables']['ids']
                 self.queried.append(len(ids))
                 if self.fail:
                     return dict(errors=[dict(message='permission denied')],data=dict(nodes=[]))
                 return dict(data=dict(nodes=[dict(
                     databaseId=int(i[1:]), id=i, nameWithOwner="org/"+i,
-                    object=dict(oid=file(int(i[1:]))["sha"]) if i in ('r101','r225','r15') else None)
+                    object=self.overrides.get(i, file(int(i[1:])))
+                    if self.full or i in ('r101','r225','r15') else None)
                     for i in ids]))
-            assert path.endswith('/contents/.github/workflows/owner-dispatch.yml?ref=main')
-            n = int(path.split('/')[3][1:])
-            self.files.append(n)
-            if n == 15:
-                raise RuntimeError('private-value')
-            return file(n)
+            raise AssertionError("Discovery must not issue per-repository contents requests")
 
         def run(self):
             return broker._discover(self.auth, {3}, app)
@@ -80,7 +77,6 @@ def test_full_installation_uses_one_ephemeral_reader_and_only_approved_workers(r
     result = registration.run()
     assert registration.queried == [100,100,25]
     assert registration.minted == registration.revoked == [7]
-    assert registration.files == [15,101,225]
     active = coord_scopes.inventory(tmp_path, result)
     assert coord_scopes.catalog(active) == {'org/id-225':'org/r225'}
     report = json.loads((tmp_path / coord_scopes.REPORT).read_bytes())
@@ -116,3 +112,30 @@ def test_bulk_misses_stay_private_explicit_selection_still_checks(registration, 
     lookup = Mock()
     coord_follow.follow(tmp_path, 'zenith', lookup, Lock(), Mock())
     inspect.assert_called_once_with('org/r1', lookup)
+
+
+def test_all_registered_repositories_require_only_three_batch_queries(registration):
+    registration.full = True
+    result = registration.run()
+    assert len(result['approved']) == 223
+    assert len(result['missing']) == 2
+    assert registration.queried == [100, 100, 25]
+    assert registration.minted == registration.revoked == [7]
+
+
+@pytest.mark.parametrize('changes, reason', [
+    ({'oid': '0' * 40}, 'unverified'),
+    ({'text': None}, 'unavailable'),
+    ({'text': 'wrong bytes'}, 'unverified'),
+    ({'isBinary': True}, 'unverified'),
+    ({'isTruncated': True}, 'unavailable'),
+])
+def test_incomplete_or_spoofed_inline_blob_does_not_register(registration, changes, reason):
+    data = b"github.repository == 'org/r225'\n"
+    blob = dict(oid=hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest(),
+                text=data.decode(), isTruncated=False, isBinary=False)
+    registration.overrides['r225'] = {**blob, **changes}
+    result = registration.run()
+    assert not result['approved']
+    assert [r['reason'] for r in result['missing'] if r['scope'] == 'org/id-225'] == [reason]
+    assert registration.minted == registration.revoked == [7]
