@@ -78,6 +78,27 @@ func TestPostgreSQLPublicAgents(t *testing.T) {
 	if err = r.ConfigurePublicDirectory(PublicDirectory{"public-test", []string{"8iops/open"}}); err != nil {
 		t.Fatal(err)
 	}
+	legacy := directoryReader(func(context.Context, string) ([]directoryRow, bool) {
+		return []directoryRow{{Ref: "centurion-here", Role: "Coordinator", State: "offline", Activity: "coding", Work: "https://github.com/old", Status: "old"}, {Ref: "centurion-late", State: "working"}}, true
+	})
+	for _, readCtx := range []context.Context{ctx, context.WithValue(ctx, directoryKey{}, legacy)} {
+		v, e := r.agents(readCtx, Principal{Organization: "public-test"})
+		if e != nil {
+			t.Fatal(e)
+		}
+		list := v.(map[string]any)["agents"].([]map[string]any)
+		states := map[string]string{}
+		for _, a := range list {
+			ref := a["agentRef"].(string)
+			states[ref] = a["state"].(string)
+			if ref == "centurion-here" && (a["publicWorkUrl"] != nil || a["publicStatusUrl"] != nil || a["heartbeatAt"] == nil || a["activityCategory"] != "none" || (readCtx != ctx && a["roleTitle"] != "Coordinator")) {
+				t.Fatal(a)
+			}
+		}
+		if len(list) != 3 || states["centurion-here"] != "idle" || states["centurion-late"] != "offline" || states["centurion-never"] != "offline" {
+			t.Fatal(list)
+		}
+	}
 	agents, err := r.publicAgents(ctx)
 	if err != nil || len(agents) != 3 {
 		t.Fatalf("%v %+v", err, agents)
