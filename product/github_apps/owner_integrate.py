@@ -9,12 +9,12 @@ from . import owner_queue as q, owner_identity as identity, owner_reconcile
 from .installer import github_api
 
 def required_checks(api):
-    branch = api('GET', q.ROOT + '/branches/main', None)
+    branch = api('GET', q.ROOT + '/branches/' + q.BRANCH_PARAM, None)
     q.require(branch['protected'] is True)
     policy = branch.get('protection', {}).get('required_status_checks') or {}
     extra = os.environ.get('OWNER_REQUIRED_CHECK')
     required = set(policy.get('contexts') or ()) | {c['context'] for c in policy.get('checks', [])}
-    for rule in api('GET', q.ROOT + '/rules/branches/main', None):
+    for rule in api('GET', q.ROOT + '/rules/branches/' + q.BRANCH_PARAM, None):
         if rule['type'] == 'required_status_checks':
             required.update(c['context'] for c in rule['parameters']['required_status_checks'])
     if extra:
@@ -164,7 +164,7 @@ def integrate(api, candidate):
         pr = api('GET', path, None)
         if not (signed and signed['number'] == num and pr['state'] == 'open'
                 and pr['head']['sha'] == head and pr['base']['sha'] == state['revision']
-                and pr['base']['ref'] == 'main' and pr['commits'] == 1
+                and pr['base']['ref'] == q.DEFAULT_BRANCH and pr['commits'] == 1
                 and pr['title'] == signed['title'] and pr['body'] in (signed['body'], signed['body'] + f'\n\nCloses #{n}')
                 and identity.worker(pr['user'], state['agent'])
                 and all(pr[k]['repo']['id'] == int(os.environ['GITHUB_REPOSITORY_ID']) for k in ('head', 'base'))
@@ -190,7 +190,7 @@ def integrate(api, candidate):
             return 'hold after marking ready'
     if pr['mergeable'] is not True or pr['mergeable_state'] != 'clean':
         return 'waiting on branch policy'
-    if api('GET', q.ROOT + '/git/ref/heads/main', None)['object']['sha'] != state['revision']:
+    if api('GET', q.ROOT + '/git/ref/heads/' + q.BRANCH_PARAM, None)['object']['sha'] != state['revision']:
         return 'base changed'
     result = api('PUT', path + '/merge', dict(sha=head, merge_method='squash'))
     q.require(result['merged'] is True and re.fullmatch(q.HEX40, result['sha']))
@@ -204,11 +204,11 @@ def integrate(api, candidate):
 def main():
     env = os.environ
     q.require(q.SCOPE == env['GITHUB_REPOSITORY'].split('/')[0].lower() + '/id-' + env['GITHUB_REPOSITORY_ID']
-              and env['GITHUB_REF'] == 'refs/heads/main' and env['GITHUB_REF_PROTECTED'] == 'true'
+              and env['GITHUB_REF'] == 'refs/heads/' + q.DEFAULT_BRANCH and env['GITHUB_REF_PROTECTED'] == 'true'
               and env['GITHUB_EVENT_NAME'] in ('schedule', 'workflow_dispatch', 'workflow_run'))
     api = github_api(env.pop('GH_TOKEN'))
     errors = 0
-    for pr in q.pages(api, '/pulls', state='open', base='main'):
+    for pr in q.pages(api, '/pulls', state='open', base=q.DEFAULT_BRANCH):
         if not identity.event_actor(pr['user']) or not re.fullmatch('8i/repair-[1-9][0-9]*', pr['head']['ref']):
             continue
         try:

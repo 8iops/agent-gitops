@@ -4,6 +4,7 @@ import json
 import os
 import re
 
+from .owner_links import branch_param
 from .centurion import _installations, pages
 from .hosted import assertion
 from .installer import CATALOG, github_api, require
@@ -15,7 +16,7 @@ def digest(oid, slug, rid):
 
 def eligible(api, repo, pin):
     if (repo.get("archived") or repo.get("disabled") or repo.get("fork")
-            or repo.get("has_issues") is False or repo["default_branch"] != "main"
+            or repo.get("has_issues") is False
             or not repo.get("open_issues_count")):
         return False
     slug = repo["full_name"]
@@ -26,8 +27,8 @@ def eligible(api, repo, pin):
         return api("GET", root + path, None)
 
     try:
-        pin(slug, repo["id"], get)
-        if not get("/branches/main")["protected"]:
+        pin(slug, repo["id"], get, repo["default_branch"])
+        if not get("/branches/" + branch_param(repo["default_branch"]))["protected"]:
             return False
     except RuntimeError as exc:
         if str(exc) == "GitHub GET failed (404)":

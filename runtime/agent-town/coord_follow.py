@@ -1,5 +1,6 @@
 """Recheck private access requests, without public comments or self-grants."""
 import base64
+from product.github_apps.owner_links import branch_param
 import json
 import os
 import re
@@ -9,9 +10,9 @@ import owner_multi as model
 import scan_runtime as scan
 
 QUERY = """query($o:String!,$r:String!){repository(owner:$o,name:$r){
- nameWithOwner databaseId isArchived isDisabled isFork
+ nameWithOwner databaseId defaultBranchRef{name} isArchived isDisabled isFork
  issues(first:1,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number}}
- object(expression:"main:.github/workflows/owner-dispatch.yml"){... on Blob{oid text}}
+ object(expression:"HEAD:.github/workflows/owner-dispatch.yml"){... on Blob{oid text}}
 }}"""
 HELP = {
     "workflow": "主分支还没有可核验的自动修复流程。需要仓库维护者接入受信任的 owner-dispatch.yml，并保留这个项目自己的回归测试。",
@@ -24,13 +25,13 @@ def get(slug, path):
     return scan.call(slug, "gh", "api", "/repos/" + slug + path)
 
 
-def runner_blocked(slug, rid):
+def runner_blocked(slug, rid, default='main'):
     """Identify an actual startup failure. Test failures alone are not missing infrastructure."""
-    runs = get(slug, "/actions/workflows/owner-dispatch.yml/runs?branch=main&per_page=1")["workflow_runs"]
+    runs = get(slug, "/actions/workflows/owner-dispatch.yml/runs?branch=" + branch_param(default) + "&per_page=1")["workflow_runs"]
     if not runs:
         return False
     run = runs[0]
-    edits._require(run["repository"]["id"] == rid and run["head_branch"] == "main"
+    edits._require(run["repository"]["id"] == rid and run["head_branch"] == default
                    and run["path"] == ".github/workflows/owner-dispatch.yml"
                    and type(run["id"]) is int and run["id"] > 0)
     if run["status"] != "completed":
@@ -71,12 +72,13 @@ def inspect(slug, lookup):
             return row, "workflow", False
     else:
         return row, "workflow", False
-    if get(slug, "/branches/main")["protected"] is not True:
+    default = repo["defaultBranchRef"]["name"]
+    if get(slug, "/branches/" + branch_param(default))["protected"] is not True:
         return row, "protection", False
     scope = edits.scope_for(slug)
     if not scope or not scope.endswith("/id-" + str(rid)):
         return row, "installation", False
-    blocked = runner_blocked(slug, rid)
+    blocked = runner_blocked(slug, rid, default)
     return row, "runner" if blocked else None, blocked is None
 
 

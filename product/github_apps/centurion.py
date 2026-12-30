@@ -61,7 +61,7 @@ def _installations(auth, orgs, slug=_DISCOVERY):
 # installation metadata maps to one GraphQL query, not one token per repository.
 _DISPATCH = """query($ids:[ID!]!) {nodes(ids:$ids) {
  ... on Repository {id databaseId nameWithOwner
- object(expression:"main:.github/workflows/owner-dispatch.yml") { ... on Blob {oid text isTruncated isBinary} }}
+ object(expression:"HEAD:.github/workflows/owner-dispatch.yml") { ... on Blob {oid text isTruncated isBinary} }}
 }}"""
 
 
@@ -215,6 +215,8 @@ def resolve(auth, orgs, target, write=False, *, slug=_DISCOVERY, draft=False):
                     result = {"token": scoped["token"]}
                     if alias:
                         result["repository"] = repo["full_name"]
+                        if repo.get("default_branch"):
+                            result["default_branch"] = repo["default_branch"]
                     if write:
                         result["actor"] = slug + "[bot]"
                     return result

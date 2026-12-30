@@ -3,6 +3,7 @@ import json, re, hashlib, time
 from urllib.error import HTTPError
 
 FLOW='.github/workflows/owner-dispatch.yml'
+from .owner_links import branch_name, branch_param
 from .owner_identity import WORKERS, AGENT_BOTS
 ACTORS={a+'-of-8i':AGENT_BOTS[a] for a in WORKERS}
 MARK=r'8i-receipt-v1 ([1-9][0-9]{0,9}) ([a-f0-9]{40}) ([a-f0-9]{64}) ([a-f0-9]{32})'
@@ -61,6 +62,7 @@ def fresh_receipt(get,claim,state,prefix):
 def process(target,number,delivery,collab):
     repo,rid,pin=target['repo'],target['id'],target['pin']
     need(type(number) is int and 0<number<2**31 and re.fullmatch('[a-f0-9]{40}',pin),'unapproved source')
+    default = branch_name(target.get('default_branch', 'main'))
     issue=str(number)
     owner=target.get('owner','re8ch')
     root='/repos/'+owner+'/'+repo
@@ -88,7 +90,7 @@ def process(target,number,delivery,collab):
     need(str(r['run_attempt'])==handoff['attempt'],'run attempt')
     if r['status']!='completed':return 'pending'
     need(r['repository']['id']==r['head_repository']['id']==rid and r['id']==int(runid)
-         and r['path']==FLOW and r['head_branch']=='main' and r['status']=='completed'
+         and r['path']==FLOW and r['head_branch']==default and r['status']=='completed'
          and r['conclusion']=='success' and r['event'] in ('schedule','issues','issue_comment','push','workflow_dispatch'),'run')
     base=r['head_sha']
     need(re.fullmatch('[a-f0-9]{40}',base) and get('/contents/'+FLOW+'?ref='+base)['sha']==pin,'workflow drift')
@@ -117,7 +119,7 @@ def process(target,number,delivery,collab):
         need(pr['state']=='open' and type(pr.get('draft')) is bool and pr['user']['login']==target['slug']+'[bot]' and pr['user']['id']==ACTORS[target['slug']]
              and pr['head']['repo']['id']==pr['base']['repo']['id']==rid
              and pr['head']['sha']==head and pr['head']['ref']==branch
-             and pr['base']['sha']==base and pr['base']['ref']=='main'
+             and pr['base']['sha']==base and pr['base']['ref']==default
              and pr['body']==body and pr['title']==title,'PR drift')
         return pr['number']
     def existing():
@@ -154,9 +156,9 @@ def process(target,number,delivery,collab):
          collab(root+'/issues/'+issue)['updated_at']==item['updated_at'],'claim changed')
     live=get(run)
     need(live['run_attempt']==r['run_attempt'] and live['conclusion']=='success' and live['status']=='completed','run drift')
-    need(get('/git/ref/heads/main')['object']['sha']==base and get('/git/ref/heads/'+branch)['object']['sha']==head,'stale')
+    need(get('/git/ref/heads/' + branch_param(default))['object']['sha']==base and get('/git/ref/heads/'+branch)['object']['sha']==head,'stale')
     try:
-        made=delivery(root+'/pulls',dict(head=branch,base='main',title=title,body=body,draft=True))
+        made=delivery(root+'/pulls',dict(head=branch,base=default,title=title,body=body,draft=True))
     except HTTPError as exc:
         if exc.code!=422:raise
         found=existing()
@@ -178,9 +180,12 @@ def publish(slug, api, repository, target, issue):
         need(path.startswith(root + '/') and '..' not in path, 'product path')
         need(data is None or path == root + '/pulls', 'draft only')
         return api('GET' if data is None else 'POST', path, data)
-    need(call(root + '/branches/main')['protected'] is True, 'branch')
-    pin=workflow_pin(repository, rid, lambda suffix: call(root + suffix))
-    spec=dict(owner=repository.split('/')[0], repo=repository.split('/')[1], id=rid, pin=pin, slug=slug)
+    metadata = api('GET', root, None)
+    need(metadata['id'] == rid and metadata['full_name'] == repository, 'repository')
+    default = branch_name(metadata['default_branch'])
+    need(call(root + '/branches/' + branch_param(default))['protected'] is True, 'branch')
+    pin=workflow_pin(repository, rid, lambda suffix: call(root + suffix), default)
+    spec=dict(default_branch=default, owner=repository.split('/')[0], repo=repository.split('/')[1], id=rid, pin=pin, slug=slug)
     number=process(spec,issue,call,call)
     need(type(number) is int and number > 0, 'draft unconfirmed')
     return dict(number=number, actor=slug+'[bot]')

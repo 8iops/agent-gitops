@@ -97,7 +97,7 @@ def review(api, number, working, previous=None):
     branch, item = repo["defaultBranchRef"], repo["issue"]
     if (not item or item["url"] != url or item["state"] != "OPEN"
             or item["assignees"]["totalCount"]
-            or item["closedByPullRequestsReferences"]["totalCount"] or branch["name"] != "main"):
+            or item["closedByPullRequestsReferences"]["totalCount"] or branch["name"] != q.DEFAULT_BRANCH):
         return None
     if item["lastEditedAt"] is not None:
         # A maintainer correcting their own report is still the sole author.

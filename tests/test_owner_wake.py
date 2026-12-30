@@ -19,7 +19,7 @@ PINS = {
 @pytest.fixture(params=sorted(PINS))
 def case(monkeypatch, tmp_path, request):
     rid = request.param
-    monkeypatch.setattr(w, 'workflow_pin', lambda repository, target, get: PINS[target])
+    monkeypatch.setattr(w, 'workflow_pin', lambda repository, target, get, default: PINS[target])
     monkeypatch.setenv('AGENT_TOWN_AGENT_REF', 'centurion-zenith')
     monkeypatch.setattr(w.time, 'time', lambda: 9000)
     root = '/repos/re8ch/example'
@@ -118,4 +118,21 @@ def test_reject_other_product_pin(case):
 def test_unknown_scope_never_notifies(case):
     case['api'].scope = 're8ch/id-999'
     case['process']()
+    case['submit'].assert_not_called()
+
+
+@pytest.mark.parametrize('name', ['master', 'ops/bootstrap'])
+def test_wake_uses_protected_default(case, name):
+    from urllib.parse import quote
+    case['api'].default_branch = name
+    case['run']['head_branch'] = name
+    case['responses']['/branches/' + quote(name, safe='')] = case['responses'].pop('/branches/main')
+    case['process']()
+    case['submit'].assert_called_once_with(case['api'].scope, 46)
+
+
+def test_wake_rejects_old_default(case):
+    case['api'].default_branch = 'master'
+    with pytest.raises(worker.edits.Rejected):
+        case['process']()
     case['submit'].assert_not_called()

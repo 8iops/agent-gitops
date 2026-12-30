@@ -11,7 +11,7 @@ def terms(text):
 def examples(api, task):
     from owner_edits import SENSITIVE
     from owner_peer import allowed
-    rows = api('GET', q.ROOT + '/pulls?state=closed&base=main&per_page=50&sort=updated&direction=desc', None)
+    rows = api('GET', q.ROOT + '/pulls?state=closed&base=' + q.BRANCH_PARAM + '&per_page=50&sort=updated&direction=desc', None)
     candidates = []
     for row in rows:
         if not row.get('merged_at') or row['user']['login'] != 'Woomou':

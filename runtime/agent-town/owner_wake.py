@@ -1,5 +1,6 @@
 """Submit a verified repair to the local GitHub App broker."""
 import hashlib
+from product.github_apps.owner_links import session_branch, branch_param
 import os
 from product.github_apps import owner_identity as worker_identity
 import re
@@ -27,10 +28,10 @@ TEMPLATES = frozenset({
 })
 
 
-def workflow_pin(repository, rid, get):
+def workflow_pin(repository, rid, get, default='main'):
     import base64
     _require(re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_.-]+', repository) and type(rid) is int and rid > 0)
-    row = get('/contents/' + FLOW + '?ref=main')
+    row = get('/contents/' + FLOW + '?ref=' + branch_param(default))
     raw = base64.b64decode(''.join(row['content'].split()), validate=True)
     guard = f"github.repository == '{repository}'".encode()
     _require(raw.count(guard) == 1 and hashlib.sha256(
@@ -75,18 +76,19 @@ def notify(api, issue, state, oid, agent, deadline, home):
     def get(path):
         return api('GET', api.root + path, None)
 
+    default = session_branch(api)
     route = '/actions/runs/' + run
     record = get(route)
     if record['status'] != 'completed' or record['conclusion'] != 'success':
         return
     _require(record['id'] == int(run) and record['run_attempt'] == int(attempt)
              and record['repository']['id'] == record['head_repository']['id'] == rid
-             and record['head_sha'] == base and record['head_branch'] == 'main'
+             and record['head_sha'] == base and record['head_branch'] == default
              and record['path'] == FLOW
              and record['event'] in ('schedule', 'issues', 'issue_comment', 'push', 'workflow_dispatch'))
-    branch = get('/branches/main')
+    branch = get('/branches/' + branch_param(default))
     _require(branch['protected'] is True and branch['commit']['sha'] == base
-             and get('/contents/' + FLOW + '?ref=' + base)['sha'] == workflow_pin(api.root[7:], rid, get))
+             and get('/contents/' + FLOW + '?ref=' + base)['sha'] == workflow_pin(api.root[7:], rid, get, default))
     jobs = get(route + '/attempts/' + attempt + '/jobs?per_page=100')
     _require(len(jobs['jobs']) == jobs['total_count'])
     marks = [job for job in jobs['jobs'] if job['name'].startswith('8i-receipt-v1 ')]
