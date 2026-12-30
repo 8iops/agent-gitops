@@ -22,6 +22,7 @@ spec:
       labels: *id001
       annotations:
         products.8iops.com/source-revision: 9c899c1ebd708ce0d3e3989289ded446a008b45c
+        products.8iops.com/hive-schema: '011'
     spec:
       nodeSelector:
         kubernetes.io/arch: amd64
