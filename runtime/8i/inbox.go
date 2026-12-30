@@ -72,12 +72,18 @@ func (r *Runtime) inboxSend(ctx context.Context, req *http.Request, p Principal)
 	}
 	defer tx.Rollback()
 	var recipient, thread string
-	err = tx.QueryRowContext(ctx, `SELECT min(r.route_ref), min(r.recipient), min(r.thread_ref) FROM eighti.inbox_routes r
+	var source sql.NullString
+	var direct bool
+	err = tx.QueryRowContext(ctx, `SELECT min(r.route_ref), min(r.recipient), min(r.thread_ref),
+ bool_and(r.route_kind='agent' AND r.route_ref='direct:'||r.agent_ref),
+ (SELECT CASE WHEN count(*)=1 THEN min(agent_ref) END FROM eighti.inbox_routes
+ WHERE tenant=$1 AND recipient=$3 AND route_kind='agent' AND route_ref='direct:'||agent_ref AND expires_at>now())
+ FROM eighti.inbox_routes r
  JOIN eighti.inbox_grants g USING (tenant,route_ref)
  WHERE r.tenant=$1 AND g.sender=$3
  AND (($4='' AND r.route_ref=$2) OR ($4<>'' AND r.route_kind='agent' AND r.agent_ref=$4))
  AND r.expires_at>now() AND g.expires_at>now()
- HAVING count(*)=1`, p.Organization, in.RouteRef, p.Subject, agent).Scan(&in.RouteRef, &recipient, &thread)
+ HAVING count(*)=1`, p.Organization, in.RouteRef, p.Subject, agent).Scan(&in.RouteRef, &recipient, &thread, &direct, &source)
 	if err == sql.ErrNoRows {
 		return nil, fail(403, "route_denied")
 	}
@@ -99,24 +105,17 @@ func (r *Runtime) inboxSend(ctx context.Context, req *http.Request, p Principal)
 	insert := `INSERT INTO eighti.inbox_messages
  (message_ref,tenant,sender,request_key,route_ref,recipient,thread_ref,body,reply_to)
  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`
+	protocol := "Mailbox"
+	if fromPlugin(ctx) {
+		protocol = "Plugin"
+	} else if req.Header.Get("X-8i-Channel") == "A2A" && source.Valid && p.Subject != recipient && direct {
+		protocol = "A2A"
+	}
 	if r.inboxOrigin {
-		// A2A intent alone cannot identify a sender. Require one live direct binding
-		// for this authenticated subject and a different, authorized direct target.
-		protocol := "Mailbox"
-		if fromPlugin(ctx) {
-			protocol = "Plugin"
-		} else if req.Header.Get("X-8i-Channel") == "A2A" {
-			protocol = "A2A"
-		}
-		args = append(args, protocol)
+		args = append(args, protocol, source)
 		insert = `INSERT INTO eighti.inbox_messages
  (message_ref,tenant,sender,request_key,route_ref,recipient,thread_ref,body,reply_to,hive_protocol,hive_source)
- SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,
- CASE WHEN $10='A2A' AND (src IS NULL OR $3=$6 OR NOT EXISTS (
- SELECT 1 FROM eighti.inbox_routes WHERE tenant=$2 AND route_ref=$5 AND route_kind='agent'
- AND route_ref='direct:'||agent_ref)) THEN 'Mailbox' ELSE $10 END,src
- FROM (SELECT CASE WHEN count(*)=1 THEN min(agent_ref) END AS src FROM eighti.inbox_routes
- WHERE tenant=$2 AND recipient=$3 AND route_kind='agent' AND route_ref='direct:'||agent_ref AND expires_at>now()) origin`
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`
 	}
 	_, err = tx.ExecContext(ctx, insert+` ON CONFLICT (tenant,sender,request_key) DO NOTHING`, args...)
 	if err != nil {
@@ -132,7 +131,11 @@ func (r *Runtime) inboxSend(ctx context.Context, req *http.Request, p Principal)
 	if err != nil {
 		return nil, err
 	}
-	return receipt, tx.Commit()
+	err = tx.Commit()
+	if err == nil && !r.inboxOrigin && receipt.MessageRef == args[0] {
+		r.live.record(p, receipt.MessageRef, protocol, source.String)
+	}
+	return receipt, err
 }
 
 const activeInbox = `m.tenant=$1 AND m.recipient=$2

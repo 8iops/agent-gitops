@@ -503,8 +503,8 @@ func (r *Runtime) listNodes(ctx context.Context, _ *http.Request, p Principal) (
  'nodes',coalesce((SELECT jsonb_agg(jsonb_build_object('nodeRef',node_ref,'name',name,'platform',platform,'agents',agents,'seenAt',seen_at,
   'online',coalesce(seen_at>now()-make_interval(secs=>$3),false)) ORDER BY created_at,node_ref) FROM mine),'[]'),
  'tasks',coalesce((SELECT jsonb_agg(jsonb_build_object('nodeRef',node_ref,'taskRef',task_ref,'agent',agent,'body',body,'state',state,
-  'reply',reply,'steps',steps,'createdAt',created_at,'updatedAt',updated_at,'protocol',to_jsonb(recent)->>'hive_protocol') ORDER BY created_at,task_ref) FROM recent),'[]'))`,
-		p.Organization, p.Subject, nodeOnline.Seconds()).Scan(&raw)
+  'reply',reply,'steps',steps,'createdAt',created_at,'updatedAt',updated_at,'protocol',coalesce(to_jsonb(recent)->>'hive_protocol',$4::jsonb->task_ref->>0)) ORDER BY created_at,task_ref) FROM recent),'[]'))`,
+		p.Organization, p.Subject, nodeOnline.Seconds(), r.live.snapshot(p, r.nodeOrigin)).Scan(&raw)
 	return json.RawMessage(raw), err
 }
 
@@ -537,14 +537,18 @@ func (r *Runtime) sendNode(ctx context.Context, req *http.Request, p Principal) 
 	if r.nodeOrigin && fromPlugin(ctx) {
 		insert = `INSERT INTO eighti.node_tasks(task_ref,node_ref,request_key,agent,body,hive_protocol) VALUES($1,$2,$3,$4,$5,'Plugin')`
 	}
+	taskID := randomID("task_")
 	if _, err = r.s.db.ExecContext(ctx, insert+` ON CONFLICT(node_ref,request_key) DO NOTHING`,
-		randomID("task_"), in.Node, in.Key, in.Agent, in.Body); err != nil {
+		taskID, in.Node, in.Key, in.Agent, in.Body); err != nil {
 		return nil, err
 	}
 	var ref string
 	err = r.s.db.QueryRowContext(ctx, `SELECT task_ref FROM eighti.node_tasks WHERE node_ref=$1 AND request_key=$2 AND agent=$3 AND body=$4`, in.Node, in.Key, in.Agent, in.Body).Scan(&ref)
 	if err == sql.ErrNoRows {
 		return nil, fail(409, "request_key_reused")
+	}
+	if err == nil && ref == taskID && !r.nodeOrigin && fromPlugin(ctx) {
+		r.live.record(p, ref, "Plugin", "")
 	}
 	return map[string]string{"taskRef": ref}, err
 }
