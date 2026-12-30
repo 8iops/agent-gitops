@@ -5,7 +5,8 @@ final class Companion: NSObject, NSApplicationDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("8i")
     private let state = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
-        "Library/Containers/fyi.8i.mac/Data/Library/Application Support/8i")
+        "Library/Application Support/8i Companion")
+    private var pairingCode: String?
     private var worker: Process?
     private var input = Pipe()
     private var buffer = Data()
@@ -21,12 +22,11 @@ final class Companion: NSObject, NSApplicationDelegate {
 
     @objc private func start() {
         guard worker == nil else { return }
-        guard FileManager.default.fileExists(atPath: state.appendingPathComponent("node.json").path) else {
-            connection = "请先在 8i 中配对这台 Mac"; render(); return
-        }
+        buffer.removeAll()
+        pairingCode = nil
         let process = Process(), output = Pipe()
         process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/eighti")
-        process.arguments = ["node", "run", "--attached", "--folder", folder.path, "--state", state.path]
+        process.arguments = ["node", "run", "--attached", "--name", "Macmini · Companion", "--folder", folder.path, "--state", state.path]
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("EIGHTI_") }
         env["EIGHTI_COMPANION"] = "1"
         process.environment = env
@@ -47,10 +47,11 @@ final class Companion: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 guard let self, self.worker === child else { return }
                 self.worker = nil
+                self.pairingCode = nil
                 self.agents = []
                 self.waiting.removeAll()
                 self.active.removeAll()
-                self.connection = "连接已停止 · 请检查配对或退出重复运行的 8i"
+                if self.connection != "配对码过期 · 请重新连接" { self.connection = "连接已停止 · 请重新连接" }
                 self.render()
             }
         }
@@ -73,6 +74,15 @@ final class Companion: NSObject, NSApplicationDelegate {
             buffer.removeSubrange(...end)
             guard let event = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
             switch event["event"] as? String {
+            case "pairing":
+                pairingCode = event["userCode"] as? String
+                connection = "在 Hive 的“连接电脑”中输入配对码"
+            case "paired":
+                pairingCode = nil
+                connection = "已配对 · 正在检测 CLI"
+            case "pairingExpired":
+                pairingCode = nil
+                connection = "配对码过期 · 请重新连接"
             case "agents":
                 agents = event["agents"] as? [[String: Any]] ?? []
             case "inventory":
@@ -112,6 +122,7 @@ final class Companion: NSObject, NSApplicationDelegate {
             menu.addItem(entry)
         }
         row(connection)
+        if let code = pairingCode { row("配对码  " + code) }
         for agent in agents {
             let id = agent["id"] as? String ?? ""
             let name = id == "agy" ? "Agy" : "Codex"

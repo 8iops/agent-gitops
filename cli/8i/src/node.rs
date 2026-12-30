@@ -1204,7 +1204,6 @@ pub async fn cli(args: Vec<String>) -> Result<()> {
         "run" => {
             let folder = check_folder(&folder.context(USAGE)?)?;
             if !state.paired {
-                ensure!(!node_agents::companion(), "Pair this Mac in 8i first");
                 let name = name.unwrap_or_else(|| "My computer".into());
                 let waiting = pair(&store, &name);
                 state = if attached {
