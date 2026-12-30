@@ -13,6 +13,8 @@ FLOW = '.github/workflows/owner-dispatch.yml'
 # This workflow checks github.ref_protected before signing the handoff.
 # Trust reviewed workflow templates, binding the repository guard at runtime.
 TEMPLATES = frozenset({
+    # product/github_apps/templates/owner-dispatch.yml.in
+    '1c9934fead6502ccc0d054aa469101285a15b3b1feff9f410ec7365f0ce6549a',
     '20e4f6423cc6e0894d0d290b7354f71529c52780e1dc529a893ad49537a69926',
     '415215ef9245ec1d6afba0bcd214224cea1a6fc1c38d57edf1403f6bbbcc799e',
     'c5e295d31278e5b88a8fe93b9f4e752f65586727396efe6d8ed0d3f3ce1dec6a',
