@@ -32,3 +32,24 @@ def inactive(api, repository, state):
         raise ValueError("unexpected slot record")
     slot = json.loads(message[len(SLOT_PREFIX):])
     return slot["issue"] != number or slot["fence"] != state["fence"]
+
+
+def branch_name(value):
+    """Accept a GitHub-sourced branch only, never an issue or model field."""
+    if (not isinstance(value, str) or value in ('', '@') or value.startswith('-')
+            or any(c.isspace() or not c.isprintable() or c in '~^:?*[\\' for c in value)
+            or '..' in value or '@{' in value or value.endswith('.')
+            or any(not part or part.startswith('.') or part.endswith('.lock') for part in value.split('/'))):
+        raise ValueError('invalid default branch')
+    return value
+
+
+def branch_param(value):
+    from urllib.parse import quote
+    return quote(branch_name(value), safe='')
+
+
+def session_branch(api):
+    # Legacy trusted transports only supported main; the new broker sets this
+    # once per repository session from installation metadata.
+    return branch_name(vars(api).get('default_branch', 'main'))

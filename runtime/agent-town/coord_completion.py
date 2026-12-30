@@ -6,11 +6,12 @@ import re
 import owner_edits as edits
 import owner_multi as model
 import scan_runtime as scan
+from product.github_apps.owner_links import branch_param
 from product.github_apps.owner_identity import WORKERS
 
 LINK = """query($id:ID!){node(id:$id){... on Issue{
  id url lastEditedAt closedByPullRequestsReferences(first:1){totalCount nodes{
- number url mergedAt mergeCommit{oid} baseRefName baseRepository{nameWithOwner}
+ number url mergedAt mergeCommit{oid} baseRefName baseRepository{nameWithOwner defaultBranchRef{name}}
  title body updatedAt
  }}}}}"""
 # The runner can establish automated regression coverage, not external acceptance.
@@ -33,11 +34,11 @@ def complete_page(get, path, field):
     return rows
 
 
-def checks(get, head):
-    runs = complete_page(get, '/actions/runs?branch=main&event=push&head_sha=' + head, 'workflow_runs')
+def checks(get, head, default='main'):
+    runs = complete_page(get, '/actions/runs?branch=' + branch_param(default) + '&event=push&head_sha=' + head, 'workflow_runs')
     evidence = []
     for run in runs:
-        if (run['head_sha'] != head or run['head_branch'] != 'main' or run['event'] != 'push'
+        if (run['head_sha'] != head or run['head_branch'] != default or run['event'] != 'push'
                 or run['status'] != 'completed' or run['conclusion'] != 'success'):
             return
         rid = run['id']
@@ -71,7 +72,8 @@ def evidence(api, item):
     if refs['totalCount'] != 1:
         return
     pr, = refs['nodes']
-    if (not pr['mergedAt'] or pr['baseRefName'] != 'main'
+    default = pr['baseRepository']['defaultBranchRef']['name']
+    if (not pr['mergedAt'] or pr['baseRefName'] != default
             or pr['baseRepository']['nameWithOwner'] != repo
             or node['url'] != url or node['id'] != item['node_id']
             or pr['url'] != f"https://github.com/{repo}/pull/{pr['number']}"):
@@ -91,7 +93,7 @@ def evidence(api, item):
     if EXTERNAL.search(json.dumps([task, pr], ensure_ascii=False)):
         return
     oid = pr['mergeCommit']['oid']
-    head = get('/git/ref/heads/main')['object']['sha']
+    head = get('/git/ref/heads/' + branch_param(default))['object']['sha']
     edits._require(all(re.fullmatch('[a-f0-9]{40}', s) for s in [oid, head]))
     files = list(pages(api, f"{api.root}/pulls/{pr['number']}/files"))
     if not files or len(files) != get(f"/pulls/{pr['number']}")['changed_files']:
@@ -104,7 +106,7 @@ def evidence(api, item):
         if (diff['status'] != 'ahead' or diff['behind_by'] != 0 or len(diff['files']) >= 300
                 or any(f.get(k) in changed for f in diff['files'] for k in ('filename', 'previous_filename'))):
             return
-    ci = checks(get, head)
+    ci = checks(get, head, default)
     if not ci:
         return
     current = get(f'/issues/{n}')

@@ -68,7 +68,7 @@ def test_selected_portfolio_triggers_request_without_self_grant(tmp_path, monkey
     import json
     name = "another/product"
     (tmp_path / ".portfolio-selected.json").write_text(json.dumps([name]))
-    lookup = Mock(return_value=dict(nameWithOwner=name, databaseId=71, isArchived=False,
+    lookup = Mock(return_value=dict(nameWithOwner=name, databaseId=71, defaultBranchRef=dict(name="main"), isArchived=False,
                                     isDisabled=False, isFork=False, issues=dict(nodes=[dict(number=1)]),
                                     object=dict(oid='a'*40, text='fixture')))
     monkeypatch.setattr(owner_wake, "workflow_pin", lambda *args:'a'*40)
@@ -173,7 +173,7 @@ def test_private_followup_no_spam_rechecks_after_selection_changes(tmp_path, mon
     name = "another/product"
     choice = tmp_path / ".portfolio-selected.json"
     choice.write_text(json.dumps([name]))
-    repo = dict(nameWithOwner=name, databaseId=71, isArchived=False, isDisabled=False,
+    repo = dict(nameWithOwner=name, databaseId=71, defaultBranchRef=dict(name="main"), isArchived=False, isDisabled=False,
                 isFork=False, issues=dict(nodes=[dict(number=3)]), object=None)
     lookup = Mock(return_value=repo)
     monkeypatch.setenv('AGENT_MAIL_CLI', '/fixture')

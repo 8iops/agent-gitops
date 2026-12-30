@@ -1,5 +1,6 @@
 """Refresh the current Agent's installed App scope independently of its read feed."""
 import http.client
+from product.github_apps.owner_links import branch_param, session_branch
 import json
 from pathlib import Path
 import re
@@ -87,7 +88,7 @@ def trusted(api, home):
     slug = api.root.removeprefix('/repos/')
     edits._require(edits.repository_for(api.scope).lower() == slug.lower())
     try:
-        row = api('GET', api.root + '/contents/' + WORKFLOW + '?ref=main', None)
+        row = api('GET', api.root + '/contents/' + WORKFLOW + '?ref=' + branch_param(session_branch(api)), None)
     except RuntimeError as exc:
         if str(exc) != 'GitHub GET failed (404)':
             raise

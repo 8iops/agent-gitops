@@ -46,7 +46,7 @@ class Repo:
             n = body["variables"]["number"]
             slot = self.objects.get(self.refs.get(m.SLOT))
             return dict(data=dict(repository=dict(ref=dict(target=slot), defaultBranchRef=dict(
-                name="main", target=dict(oid=self.rev)), issue=dict(
+                name=getattr(self, "default_branch", "main"), target=dict(oid=self.rev)), issue=dict(
                     state=self.items[n]["state"].upper(), url=q.valid_issue(n), lastEditedAt=None,
                     assignees=dict(totalCount=0), closedByPullRequestsReferences=dict(totalCount=self.prs if n == 1 else 0)))))
         assert path.startswith(q.ROOT)
@@ -921,3 +921,23 @@ def test_recovery_never_replays_defer_without_fresh_peer_evidence(backlog):
     new = d.recover_nominations(backlog)
     assert new["resumed_from"] == old["oid"] and new["evidence_sha256"] == key
     assert new["fence"] != old["fence"] and len(backlog.comments) == 2
+
+
+@pytest.mark.parametrize('name', ['master', 'ops/bootstrap'])
+def test_claim_requires_repository_default(monkeypatch, name):
+    api = Repo()
+    monkeypatch.setattr(q, 'DEFAULT_BRANCH', name)
+    assert choose(api, 'zenith') is None
+    assert not api.comments and not api.refs
+    api.default_branch = name
+    state = choose(api, 'zenith')
+    assert m.valid(api, state)
+    api.default_branch = 'main'
+    assert not m.valid(api, state)
+
+
+@pytest.mark.parametrize('name', ['', 'heads/../main', 'heads//main', 'a?ref=b', 'a b', '/main', 'master.lock'])
+def test_branch_values_do_not_change_rest_path(name):
+    from product.github_apps.owner_links import branch_param
+    with pytest.raises(ValueError):
+        branch_param(name)

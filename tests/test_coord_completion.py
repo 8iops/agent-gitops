@@ -21,7 +21,7 @@ def repo(tmp_path, monkeypatch):
         agent = c.actor(scope, 17)
         item = issue
         pr = dict(number=19, url='https://github.com/example/product/pull/19', mergedAt='2026-10-02T06:00:00Z',
-                  mergeCommit=dict(oid='a'*40), baseRefName='main', baseRepository=dict(nameWithOwner='example/product'),
+                  mergeCommit=dict(oid='a'*40), baseRefName='main', baseRepository=dict(nameWithOwner='example/product', defaultBranchRef=dict(name='main')),
                   title='Fix retries', body='Closes #17')
         timeline = [dict(event='cross-referenced', created_at='2026-10-02T03:00:00Z')]
         run = dict(head_sha='b'*40, head_branch='main', event='push', status='completed', conclusion='success',
@@ -44,9 +44,11 @@ def repo(tmp_path, monkeypatch):
                 self.writes.append(body)
                 return dict(self.item, **body)
             assert method == 'GET'
+            if path == '/actions/runs':
+                assert 'branch=' + self.run['head_branch'].replace('/', '%2F') + '&' in route
             return {
                 '/issues/17/timeline': self.timeline, '/issues/17': self.item,
-                '/git/ref/heads/main': dict(object=dict(sha='b'*40)),
+                '/git/ref/heads/' + self.run['head_branch'].replace('/', '%2F'): dict(object=dict(sha='b'*40)),
                 '/pulls/19/files': self.patch, '/pulls/19': dict(changed_files=len(self.patch)),
                 '/compare/'+'a'*40+'...'+'b'*40: dict(status='ahead', behind_by=0, files=self.changed),
                 '/actions/runs': dict(total_count=1, workflow_runs=[self.run]),
@@ -119,3 +121,14 @@ def test_human_intervention_during_inference(repo):
     repo.infer.side_effect = decide
     repo.go()
     assert repo.infer.call_count == 1 and not repo.writes
+
+
+@pytest.mark.parametrize('branch', ['master', 'ops/bootstrap'])
+def test_completion_tracks_current_repository_default(repo, branch):
+    repo.pr['baseRepository']['defaultBranchRef']['name'] = branch
+    repo.run['head_branch'] = branch
+    repo.go()
+    assert not repo.writes
+    repo.pr['baseRefName'] = branch
+    repo.go()
+    assert repo.writes == [dict(state='closed', state_reason='completed')]

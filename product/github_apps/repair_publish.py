@@ -18,7 +18,7 @@ import tempfile
 
 from .installer import github_api
 
-from .owner_queue import REPO, SCOPE, PROJECT, AGENTS
+from .owner_queue import REPO, SCOPE, PROJECT, AGENTS, DEFAULT_BRANCH, BRANCH_PARAM
 ROOT = '/repos/' + REPO
 REPO_ID = 1435935941 if SCOPE == REPO else int(SCOPE.split('-')[-1])
 BOT = 'github-actions[bot]'
@@ -114,7 +114,7 @@ def publish(api, job, files):
         return get(ref)['object']['sha']
 
     def ready():
-        check(get('/git/ref/heads/main')['object']['sha'] == job.base, 'main has advanced')
+        check(get('/git/ref/heads/' + BRANCH_PARAM)['object']['sha'] == job.base, 'default branch has advanced')
         issue = get('/issues/' + str(job.issue))
         if SCOPE != REPO and os.environ.get('OWNER_PEER') == '1':
             from . import multi_queue as mq
@@ -171,14 +171,14 @@ def publish(api, job, files):
         reference = 'Refs' if SCOPE != REPO and os.environ.get('OWNER_PEER') == '1' else 'Closes'
         body = (f'{reference} #{job.issue}\n\nWorker: {job.agent}\n\n'
                 f'Base: `{job.base}`\n\nPatch SHA256: `{job.sha256}`')
-        pr = api('POST', ROOT + '/pulls', dict(head=job.branch, base='main', title=job.title,
+        pr = api('POST', ROOT + '/pulls', dict(head=job.branch, base=DEFAULT_BRANCH, title=job.title,
                                              body=body, draft=True))
     else:
         pr = found[0]
     check(type(pr['number']) is int and pr['number'] > 0, 'invalid pull number')
     pr = get('/pulls/' + str(pr['number']))
     check(pr['state'] == 'open' and pr['head']['sha'] == head and pr['head']['ref'] == job.branch and
-          pr['head']['repo']['id'] == REPO_ID and pr['base']['ref'] == 'main' and
+          pr['head']['repo']['id'] == REPO_ID and pr['base']['ref'] == DEFAULT_BRANCH and
           pr['base']['sha'] == job.base and pr['user']['login'] == BOT, 'PR drift')
     return dict(pr='https://github.com/' + REPO + '/pull/' + str(pr['number']), head=head)
 
@@ -201,7 +201,7 @@ def main():
     if not args.check:
         check(token and os.getenv('GITHUB_ACTIONS') == 'true' and os.getenv('GITHUB_REPOSITORY') == REPO
               and os.getenv('GITHUB_REPOSITORY_ID') == str(REPO_ID) and os.getenv('GITHUB_SHA') == job.base
-              and os.getenv('GITHUB_REF') == 'refs/heads/main' and os.getenv('GITHUB_REF_PROTECTED') == 'true'
+              and os.getenv('GITHUB_REF') == 'refs/heads/' + DEFAULT_BRANCH and os.getenv('GITHUB_REF_PROTECTED') == 'true'
               and (os.getenv('GITHUB_EVENT_NAME') in ('workflow_dispatch', 'schedule', 'issues', 'issue_comment') or
                  (SCOPE != REPO and os.getenv("OWNER_PEER") == "1" and os.getenv("GITHUB_EVENT_NAME") == "push")),
               'requires a trusted main workflow and dedicated delivery token')

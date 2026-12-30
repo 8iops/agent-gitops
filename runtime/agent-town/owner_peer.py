@@ -11,6 +11,7 @@ import time
 from owner_edits import _require, _unique, permitted, PRODUCTS
 import owner_multi as model
 import coord_message
+from product.github_apps.owner_links import session_branch, branch_param
 from product.github_apps import owner_identity as identity
 from product.github_apps.owner_links import inactive
 
@@ -179,7 +180,7 @@ def live(api, issue, wake=None):
     item = api('GET', route, None)
     _require(item['state'] == 'open' and not item['assignees'] and not item['locked']
              and 'agent:working' in {x['name'] for x in item['labels']})
-    _require(api('GET', api.root + '/git/ref/heads/main', None)['object']['sha'] == state['revision'])
+    _require(api('GET', api.root + '/git/ref/heads/' + branch_param(session_branch(api)), None)['object']['sha'] == state['revision'])
     order, solution, verdict = read(pages(api, route + '/comments'), state)
     if not order or verdict or model.deferred(solution):
         return None

@@ -15,9 +15,11 @@ import time
 from urllib.parse import urlencode
 
 from .installer import github_api
+from .owner_links import branch_name, branch_param
 
 REPO = "8iops/agent-gitops"
 SCOPE = REPO
+DEFAULT_BRANCH = "main"
 PROJECT = 'project:runtime'
 if os.getenv('OWNER_PRODUCT') == '1':
     import sys
@@ -26,6 +28,9 @@ if os.getenv('OWNER_PRODUCT') == '1':
     REPO = os.environ['GITHUB_REPOSITORY']
     SCOPE = register(REPO.split('/')[0].lower() + '/id-' + os.environ['GITHUB_REPOSITORY_ID'], REPO)
     PROJECT = '8i:product'
+    # The signed product workflow binds this to github.event.repository.default_branch.
+    DEFAULT_BRANCH = branch_name(os.environ.get("OWNER_DEFAULT_BRANCH", "main"))
+BRANCH_PARAM = branch_param(DEFAULT_BRANCH)
 ROOT = "/repos/" + REPO
 from .owner_identity import WORKERS
 AGENTS = WORKERS
@@ -84,7 +89,7 @@ def eligible(api, number, working=False):
     require(not response.get("errors"))
     repo = response["data"]["repository"]
     branch, issue = repo["defaultBranchRef"], repo["issue"]
-    require(branch["name"] == "main" and re.fullmatch(HEX40, branch["target"]["oid"]))
+    require(branch["name"] == DEFAULT_BRANCH and re.fullmatch(HEX40, branch["target"]["oid"]))
     if (not issue or issue["url"] != url or issue["state"] != "OPEN"
             or issue["assignees"]["totalCount"] or issue["closedByPullRequestsReferences"]["totalCount"]):
         return None
@@ -241,7 +246,7 @@ def finish(api, agent, issue, fence, receipt):
 
 def require_trusted_workflow():
     require(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("GITHUB_REPOSITORY") == REPO
-            and os.getenv("GITHUB_REF") == "refs/heads/main"
+            and os.getenv("GITHUB_REF") == "refs/heads/" + DEFAULT_BRANCH
             and (os.getenv("GITHUB_EVENT_NAME") in ("schedule", "workflow_dispatch", "issues", "issue_comment") or
                  (SCOPE != REPO and os.getenv("OWNER_PEER") == "1" and os.getenv("GITHUB_EVENT_NAME") == "push")))
 

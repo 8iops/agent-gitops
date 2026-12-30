@@ -29,7 +29,7 @@ def delivery(api, claim):
         return None
     if (pr["head"]["ref"] != branch
             or (pr["head"].get("repo") or {}).get("full_name") != q.REPO
-            or pr["base"]["ref"] != "main" or not re.fullmatch(q.HEX40, sha)):
+            or pr["base"]["ref"] != q.DEFAULT_BRANCH or not re.fullmatch(q.HEX40, sha)):
         return None
     commit = api("GET", q.ROOT + "/commits/" + sha, None)
     expected = f"8i {claim['agent']} repair for #{n}\n\nReviewed patch SHA256 {claim['receipt']}"
@@ -85,7 +85,7 @@ def reconcile(api):
 
 def main():
     q.require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("OWNER_PRODUCT") == "1"
-              and os.environ.get("GITHUB_REF") == "refs/heads/main"
+              and os.environ.get("GITHUB_REF") == "refs/heads/" + q.DEFAULT_BRANCH
               and os.environ.get("GITHUB_REPOSITORY") == q.REPO
               and os.environ.get("GITHUB_EVENT_NAME") in (
                   "push", "schedule", "workflow_dispatch", "issue_comment", "issues"))

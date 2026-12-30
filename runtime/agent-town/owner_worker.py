@@ -39,6 +39,7 @@ def connect(scope=edits.REPO):
             _require(data['repository'].lower() == edits.repository_for(scope).lower())
             api.root = '/repos/' + data['repository']
             api.scope = scope
+            api.default_branch = data.get('default_branch', 'main')
         return api
     finally:
         conn.close()

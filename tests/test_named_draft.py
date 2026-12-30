@@ -36,6 +36,17 @@ class Test(unittest.TestCase):
         if getattr(self,'race',False):raise HTTPError('',422,'',{},None)
         return pr
     def execute(self):return process(dict(slug='solaris-of-8i',repo='fixture',id=999,pin=self.pin),287,self.call,self.call)
+    def test_nested_default_branch(self):
+        target = dict(slug='solaris-of-8i', repo='fixture', id=999, pin=self.pin,
+                      default_branch='ops/bootstrap')
+        with self.assertRaises(ValueError):
+            process(target, 287, self.call, self.call)
+        self.assertFalse(self.posts)
+        self.run['head_branch'] = target['default_branch']
+        self.db['/git/ref/heads/ops%2Fbootstrap'] = self.db.pop('/git/ref/heads/main')
+        self.assertEqual(process(target, 287, self.call, self.call), 291)
+        self.assertEqual(self.posts[0]['base'], 'ops/bootstrap')
+
     def test_draft_replay(self):
         self.assertEqual(self.execute(),291)
         self.assertEqual(self.execute(),291)
