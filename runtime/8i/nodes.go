@@ -325,8 +325,10 @@ func (r *Runtime) nodeHive(ctx context.Context, req *http.Request) (any, error) 
 }
 
 type nodeAgent struct {
-	ID      string `json:"id"`
-	Version string `json:"version"`
+	ID       string `json:"id"`
+	Version  string `json:"version"`
+	SignedIn *bool  `json:"signedIn,omitempty"`
+	Running  *bool  `json:"running,omitempty"`
 }
 type nodeTask struct {
 	Ref     string    `json:"taskRef"`
@@ -369,7 +371,8 @@ func (r *Runtime) syncNode(ctx context.Context, req *http.Request) (any, error) 
 	}
 	agents, _ := json.Marshal(in.Agents)
 	active := strings.Join(in.Active, ",")
-	if _, err = r.s.db.ExecContext(ctx, `UPDATE eighti.nodes SET seen_at=now(),agents=$2::jsonb WHERE node_ref=$1`, ref, string(agents)); err != nil {
+	var reported []byte
+	if err = r.s.db.QueryRowContext(ctx, `UPDATE eighti.nodes SET seen_at=now(),agents=$2::jsonb WHERE node_ref=$1 AND revoked_at IS NULL RETURNING agents`, ref, string(agents)).Scan(&reported); err != nil {
 		return nil, err
 	}
 	// A task that waited a day for an offline computer should not start by surprise.
@@ -383,7 +386,7 @@ func (r *Runtime) syncNode(ctx context.Context, req *http.Request) (any, error) 
 			return nil, err
 		}
 		if len(tasks) > 0 || len(cancel) > 0 || !in.Wait || time.Now().After(deadline) {
-			return map[string]any{"tasks": tasks, "cancel": cancel}, nil
+			return map[string]any{"tasks": tasks, "cancel": cancel, "reportedAgents": json.RawMessage(reported)}, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -522,7 +525,7 @@ func (r *Runtime) sendNode(ctx context.Context, req *http.Request, p Principal) 
 		in.Key = pluginTaskKey + in.Key
 	}
 	var known bool
-	err := r.s.db.QueryRowContext(ctx, `SELECT agents @> jsonb_build_array(jsonb_build_object('id',$4::text)) FROM eighti.nodes
+	err := r.s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM jsonb_array_elements(agents) a WHERE a->>'id'=$4 AND a->>'signedIn' IS DISTINCT FROM 'false') FROM eighti.nodes
  WHERE node_ref=$1 AND tenant=$2 AND owner=$3 AND revoked_at IS NULL`, in.Node, p.Organization, p.Subject, in.Agent).Scan(&known)
 	if err == sql.ErrNoRows {
 		return nil, fail(403, "node_denied")

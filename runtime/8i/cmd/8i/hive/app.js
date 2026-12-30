@@ -47,14 +47,14 @@ function buildMembers() {
   // Agents on the caller's own computers. The server lists them to nobody else.
   for (const n of nodes?.nodes || []) for (const a of n.agents.length ? n.agents : [{id:''}]) {
     const ref = 'local:' + n.nodeRef + ':' + a.id;
-    const short = localAgents[a.id] || (n.seenAt ? '没有找到 CLI' : '正在连接');
+    const short = localAgents[a.id] || (n.seenAt ? '未上报 CLI' : '正在连接');
     members.push({ref, short, name:short + ' · ' + n.name, role:'', local:n, cli:a,
       route:{routeRef:ref, seenAt:n.seenAt, expiresAt:a.id ? '9999-12-31T00:00:00Z' : 0}});
   }
   for (const ref of selected) if (!member(ref)) selected.delete(ref);
 }
 const member = ref => members.find(m => m.ref === ref || m.route?.routeRef === ref);
-const enabled = m => !!m?.route && Date.parse(m.route.expiresAt) > Date.now();
+const enabled = m => !!m?.route && m.cli?.signedIn !== false && Date.parse(m.route.expiresAt) > Date.now();
 const localTasks = m => nodes.tasks.filter(t => t.nodeRef === m.local.nodeRef && t.agent === m.cli.id).map(t => ({...t, messageRef:t.taskRef}));
 const messagesFor = m => m.local ? localTasks(m) : m.route ? data.messages.filter(x => x.routeRef === m.route.routeRef) : [];
 const picked = () => [...selected].map(member);
@@ -77,7 +77,13 @@ function task(m) {
 }
 function status(m) {
   // A closed laptop is normal, so an offline computer turns grey and is not a fault.
-  if (m.local) return !m.local.online ? ['', '离线'] : messagesFor(m).some(x => x.state === 'working') ? ['work', '处理中'] : ['on', '在线'];
+  if (m.local) {
+    if (!m.local.online) return ['', m.local.seenAt ? '离线' : '正在连接'];
+    if (!m.cli.id) return ['late', '待检查'];
+    if (messagesFor(m).some(x => x.state === 'working')) return ['work', '处理中'];
+    if (m.cli.signedIn === false) return ['late', '待登录'];
+    return ['on', m.cli.signedIn === true ? '可派发' : '登录未确认'];
+  }
   const seen = m.route ? m.route.seenAt : m.entry.heartbeatAt;
   const fresh = seen && age(seen) < FRESH;
   if (fresh && messagesFor(m).some(x => x.state === 'working')) return ['work', '处理中'];
@@ -318,10 +324,13 @@ function renderDetail() {
     title.append(el('h1', '', m.name), el('small', '', m.local ? '本地' : roles[m.role] || m.role));
     who.append(face(m), title);
     const online = ['on','work'].includes(cls);
-    pulse.append(el('span','state ' + (online ? 'on' : cls),online ? '在线' : label),
+    pulse.append(el('span','state ' + (online ? 'on' : cls),online && !m.local ? '在线' : label),
       el('span','',checkin(m)),el('span','',task(m)));
     if (!enabled(m)) pulse.append(el('span','alert','不可派发'));
-    const rows = m.local ? [['连接', checkin(m)], ['任务', task(m)], ['电脑', m.local.name], ['CLI 版本', m.cli.version || '未知'], ['派发权限', '只有你能看到和派发']] :
+    const rows = m.local ? [['连接', checkin(m)], ['任务', task(m)], ['电脑', m.local.name], ['CLI 版本', m.cli.version || '未上报'],
+      ['本机进程', !m.local.online || m.cli.running == null ? '未确认' : m.cli.running ? '运行中' : '未运行'],
+      ['CLI 登录', !m.local.online || m.cli.signedIn == null ? '未确认' : m.cli.signedIn ? '已登录' : '待登录'],
+      ['任务派发', !enabled(m) ? '暂不可派发' : m.local.online ? '仅你可派发' : '离线排队']] :
       [['签到', checkin(m)], ['任务', task(m)], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权'], ['标识', m.ref]];
     for (const [k, v] of rows) { const box = el('div'); box.append(el('dt', '', k), el('dd', '', v)); signals.append(box); }
     if (m.local) { const b = el('button', 'quiet', '移除这台电脑'); b.onclick = () => removeNode(m.local); signals.append(b); }
@@ -342,7 +351,7 @@ function renderDetail() {
   });
   const allowed = group.length > 0 && group.every(enabled);
   $('body').disabled = sending || !allowed;
-  $('body').placeholder = !group.length ? '先选择 agent' : !allowed ? '没有派发权限' : m ? (messagesFor(m).length ? '继续向 ' : '向 ') + m.name + ' 提出要求' : '向所选 agent 提出同一要求';
+  $('body').placeholder = !group.length ? '先选择 agent' : m?.cli?.signedIn === false ? '等待本机 CLI 登录' : !allowed ? '没有派发权限' : m ? (messagesFor(m).length ? '继续向 ' : '向 ') + m.name + ' 提出要求' : '向所选 agent 提出同一要求';
   $('recipient').textContent = m ? m.name : group.length ? group.length + ' 位收件人' : '';
   const pickup = !m?.local ? '约 5 分钟内收取' : m.local.online ? '默认要在那台电脑上批准后才运行' : '电脑离线，24 小时内上线才会收取';
   $('hint').textContent = !allowed ? '' : touch.matches ? pickup : pickup + ' · Shift + Enter 换行';
@@ -354,14 +363,14 @@ function renderDetail() {
 function renderFeed(m, group) {
   const f = $('feed'), key = draftKey(), old = f.scrollTop;
   // Redrawing an unchanged thread would drop the reader's text selection.
-  const shown = JSON.stringify([key, multi, group.map(x => [x.ref, enabled(x), messagesFor(x), activity.get(x.ref)?.events.length, activity.get(x.ref)?.failed])]);
+  const shown = JSON.stringify([key, multi, group.map(x => [x.ref, enabled(x), x.cli?.signedIn, x.local?.online, messagesFor(x), activity.get(x.ref)?.events.length, activity.get(x.ref)?.failed])]);
   if (f.dataset.shown === shown && f.children.length) { if (m && enabled(m)) loadActivity(m); return; }
   f.dataset.shown = shown;
   const bottom = f.scrollHeight - f.scrollTop - f.clientHeight < 36;
   const focused = f.contains(document.activeElement) && document.activeElement.dataset.message;
   f.replaceChildren();
   if (!group.length) explain(f, '选择收件人', '在蜂巢中点击要派发的 agent。');
-  else if (m?.local && !m.cli.id) m.local.seenAt ? explain(f, '这台电脑上没有找到 CLI', '安装并登录 Codex、Claude Code 或 agy，8i 会在 10 分钟内发现它。') :
+  else if (m?.local && !m.cli.id) m.local.seenAt ? explain(f, '电脑尚未上报可用的 CLI', '请检查 8i Companion 是否运行，以及它是否有权限启动本机 CLI。') :
     explain(f, '正在连接这台电脑', '它第一次连上后，这里会列出它的 agent。');
   else if (m && !m.route) {
     const blank = explain(f, '这个会话不接收任务', '它只在组织目录中登记了状态。');
@@ -374,7 +383,8 @@ function renderFeed(m, group) {
   } else {
     const messages = group.flatMap(x => messagesFor(x).map(message => [x, message])).sort((a, b) => Date.parse(a[1].createdAt) - Date.parse(b[1].createdAt));
     for (const [x, message] of messages) f.append(turn(x, message, !m));
-    if (!messages.length && m?.local) explain(f, '还没有对话', '任务在 ' + m.local.name + ' 上你选定的文件夹里运行，使用那里已登录的 ' + localAgents[m.cli.id] + '。');
+    if (m?.local && m.cli.signedIn === false) explain(f, '请在 ' + m.local.name + ' 登录 ' + m.short, '桌面应用与 CLI 的登录状态可能不同。请在 8i Companion 中打开 CLI 登录，完成后刷新检测。');
+    else if (!messages.length && m?.local) explain(f, '还没有对话', '任务在 ' + m.local.name + ' 上你选定的文件夹里运行，使用那里的 ' + localAgents[m.cli.id] + '。');
     else if (!messages.length) explain(f, '还没有对话', 'Agent 约每 5 分钟检查一次收件箱。这里只显示你自己发出的消息和回复。');
     if (m && enabled(m)) loadActivity(m);
   }
@@ -487,7 +497,7 @@ const classifiers = {
 const filters = {
   all: () => true,
   open: m => openTasks(m) > 0,
-  attention: m => !m.local && !!m.route && (!enabled(m) || !['on','work'].includes(status(m)[0]) || messagesFor(m).some(x => x.state === 'deferred')),
+  attention: m => m.local ? (m.local.online && (!m.cli.id || m.cli.signedIn === false)) : !!m.route && (!enabled(m) || !['on','work'].includes(status(m)[0]) || messagesFor(m).some(x => x.state === 'deferred')),
 };
 // The path one change takes from an idea to the cluster and back, as the repository's
 // workflows run it today. `auto` starts by an event, `hand` waits for a person or an agent

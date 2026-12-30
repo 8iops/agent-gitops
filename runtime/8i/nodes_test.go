@@ -120,6 +120,15 @@ func TestPostgreSQLNodes(t *testing.T) {
 	}
 	poll(token, nil, false, 200)
 	task := M{"nodeRef": node, "agent": "claude", "requestKey": "k1", "body": "run the tests"}
+	agents[0]["running"] = true
+	agents[0]["signedIn"] = false
+	inventory := poll(token, nil, false, 200)["reportedAgents"].([]any)[0].(M)
+	if inventory["running"] != true || inventory["signedIn"] != false {
+		t.Fatal(inventory)
+	}
+	call(hive+"node-send", owner, task, true, 409)
+	agents[0]["signedIn"] = true
+	poll(token, nil, false, 200)
 	call(hive+"node-send", owner, task, false, 403)
 	call(hive+"node-send", admin2, task, true, 403)
 	call(hive+"node-send", "elsewhere/"+neo, task, true, 403)

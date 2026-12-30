@@ -1,5 +1,13 @@
 # 8i for Mac
 
+## Local Companion
+
+Build with `bash apps/mac/Companion/build.sh` on the destination Mac. This creates a separate, locally signed menu bar app in `apps/mac/dist`. Keep the store app installed and quit it before starting Companion. The worker opens the existing pairing in place under the same exclusive lock. It never copies the key or signs in to a desktop account. The menu shows CLI status and opens each CLI’s own sign-in. Review incoming tasks there before execution in `~/8i`. Quit Companion before returning to the store app.
+
+The worker prefers the Codex and Agy binaries bundled with ChatGPT and Gemini. It reports version and optional login and process flags only after a server acknowledges inventory support. A running desktop process alone does not establish CLI sign-in.
+
+## Desktop app
+
 The app runs `eighti node run` from `cli/8i` and shows its events. It lives in
 the menu bar, so the Mac stays connected after the window closes. The node
 program holds the key, the queue and the rules. See "Local nodes" in

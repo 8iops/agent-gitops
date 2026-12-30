@@ -552,6 +552,7 @@ struct Node {
     state: State,
     options: Options,
     agents: Vec<Agent>,
+    inventory_ack: bool,
     events: mpsc::UnboundedSender<Event>,
     waiting: BTreeMap<String, Task>,
     approved: VecDeque<Task>,
@@ -578,15 +579,18 @@ impl Node {
             .collect()
     }
     fn sync(&self, wait: bool, pause: Duration) {
-        let agents: Vec<_> = self
-            .agents
-            .iter()
-            .map(|a| json!({"id":a.id,"version":a.version}))
-            .collect();
-        let body = json!({"agents":agents,"active":self.held(),"wait":wait});
+        let local = self.agents.clone();
+        let detailed = self.inventory_ack && node_agents::companion();
+        let active = self
+            .held()
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
         let (api, events) = (self.api.clone(), self.events.clone());
         tokio::spawn(async move {
             sleep(pause).await;
+            let agents = node_agents::inventory(&local, detailed).await;
+            let body = json!({"agents":agents,"active":active,"wait":wait});
             let _ = events.send(Event::Synced(api.runtime("sync", &body).await));
         });
     }
@@ -950,7 +954,9 @@ impl Node {
             }
             None => {}
         }
-        let _ = self.store.save(&self.state);
+        if !node_agents::companion() {
+            let _ = self.store.save(&self.state);
+        }
         // A refused report means that the owner cancelled the task in Hive.
         let state = if done.is_err() {
             "cancelled"
@@ -1008,6 +1014,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
         state,
         options,
         agents,
+        inventory_ack: false,
         events,
         waiting: BTreeMap::new(),
         approved: VecDeque::new(),
@@ -1070,6 +1077,10 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
                 node.act(acts);
             }
             Event::Synced(Ok(work)) => {
+                node.inventory_ack = work["reportedAgents"].is_array();
+                if node.inventory_ack && node_agents::companion() {
+                    emit(json!({"event":"inventory","reported":work["reportedAgents"]}));
+                }
                 pause = 2;
                 if shown != "online" {
                     shown = "online";
@@ -1084,7 +1095,10 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
                     node.receive(task);
                 }
                 // CLIs come, go and update while the app stays open.
-                if checked.elapsed() > Duration::from_secs(600) && node.running.is_empty() {
+                if checked.elapsed()
+                    > Duration::from_secs(if node_agents::companion() { 120 } else { 600 })
+                    && node.running.is_empty()
+                {
                     checked = Instant::now();
                     node.agents = node_agents::discover().await;
                     show_agents(&node.agents);
@@ -1097,8 +1111,10 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
             }
             Event::Synced(Err(Refusal::Gone)) => {
                 halt(&node.running, &mut inbox).await;
-                node.api.leave().await;
-                node.store.forget()?;
+                if !node_agents::companion() {
+                    node.api.leave().await;
+                    node.store.forget()?;
+                }
                 status("removed");
                 return Ok(());
             }
@@ -1188,6 +1204,7 @@ pub async fn cli(args: Vec<String>) -> Result<()> {
         "run" => {
             let folder = check_folder(&folder.context(USAGE)?)?;
             if !state.paired {
+                ensure!(!node_agents::companion(), "Pair this Mac in 8i first");
                 let name = name.unwrap_or_else(|| "My computer".into());
                 let waiting = pair(&store, &name);
                 state = if attached {

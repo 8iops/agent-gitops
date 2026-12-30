@@ -106,6 +106,10 @@ fn bundled(id: &str, home: &Path) -> Option<PathBuf> {
             .map(|d| d.join("ChatGPT.app/Contents/Resources/codex-cli/bin/codex"))
             .into_iter()
             .find(|p| executable(p)),
+        "agy" => [PathBuf::from("/Applications"), home.join("Applications")]
+            .map(|d| d.join("Gemini.app/Contents/Helpers/agy"))
+            .into_iter()
+            .find(|p| executable(p)),
         // Claude keeps each version as claude-code/VERSION/HASH and removes old ones.
         "claude" => {
             let folders = |d: &Path| {
@@ -139,61 +143,132 @@ async fn signed_in(id: &str, path: &Path, search: &str) -> Option<bool> {
     let args = match id {
         "codex" => ["login", "status"],
         "claude" => ["auth", "status"],
+        "agy" => ["usage", "--json"],
         _ => return None,
     };
     let asked = Command::new(path)
         .args(args)
         .env("PATH", search)
         .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let out = timeout(Duration::from_secs(8), asked).await.ok()?.ok()?;
+    if id == "claude" {
+        return serde_json::from_slice::<Value>(&out.stdout).ok()?["loggedIn"].as_bool();
+    }
+    if out.status.success() {
+        return Some(true);
+    }
+    // Network failures and unsupported commands are not sign-out signals.
+    let message = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+    (message.contains("please sign in") || message.contains("not logged in")).then_some(false)
+}
+
+pub fn companion() -> bool {
+    cfg!(target_os = "macos")
+        && std::env::var_os("EIGHTI_COMPANION").as_deref() == Some(std::ffi::OsStr::new("1"))
+}
+
+async fn probe(id: &'static str, path: PathBuf, search: &str) -> Option<Agent> {
+    let asked = Command::new(&path)
+        .arg("--version")
+        .env("PATH", search)
+        .stdin(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .output();
-    let out = timeout(Duration::from_secs(15), asked).await.ok()?.ok()?;
-    if id == "codex" {
-        return Some(out.status.success());
+    let out = timeout(Duration::from_secs(5), asked).await.ok()?.ok()?;
+    if !out.status.success() {
+        return None;
     }
-    serde_json::from_slice::<Value>(&out.stdout).ok()?["loggedIn"].as_bool()
+    let version: String = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .next()?
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || " ._()+-".contains(*c))
+        .take(60)
+        .collect();
+    if version.trim().is_empty() {
+        return None;
+    }
+    let signed_in = signed_in(id, &path, search).await;
+    Some(Agent {
+        id,
+        version,
+        path,
+        signed_in,
+        search: search.to_string(),
+    })
 }
+
+async fn first_working(id: &'static str, paths: Vec<PathBuf>, search: &str) -> Option<Agent> {
+    let mut tried = std::collections::HashSet::new();
+    for path in paths {
+        if executable(&path) && tried.insert(path.clone()) {
+            if let Some(agent) = probe(id, path, search).await {
+                return Some(agent);
+            }
+        }
+    }
+    None
+}
+
 pub async fn discover() -> Vec<Agent> {
     let search = search_path().await;
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut found = vec![];
     for id in ["codex", "claude", "agy"] {
-        let Some(path) = std::env::split_paths(&search)
-            .map(|d| d.join(id))
-            .find(|p| executable(p))
-            .or_else(|| bundled(id, home.as_deref()?))
-        else {
+        if companion() && id == "claude" {
             continue;
-        };
-        let asked = Command::new(&path)
-            .arg("--version")
-            .env("PATH", &search)
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .output();
-        let version = match timeout(Duration::from_secs(15), asked).await {
-            Ok(Ok(out)) if out.status.success() => String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || " ._()+-".contains(*c))
-                .take(60)
-                .collect(),
-            // A binary that cannot say its version cannot run a task either.
-            _ => continue,
-        };
-        found.push(Agent {
-            id,
-            version,
-            signed_in: signed_in(id, &path, &search).await,
-            path,
-            search: search.clone(),
-        });
+        }
+        let mut paths: Vec<_> = std::env::split_paths(&search).map(|d| d.join(id)).collect();
+        if let Some(program) = home.as_deref().and_then(|h| bundled(id, h)) {
+            if companion() {
+                paths.insert(0, program)
+            } else {
+                paths.push(program)
+            }
+        }
+        if let Some(agent) = first_working(id, paths, &search).await {
+            found.push(agent)
+        }
     }
     found
+}
+
+// Never transmit a process list, arguments, paths, or account identifiers.
+pub async fn inventory(agents: &[Agent], detailed: bool) -> Vec<Value> {
+    let processes = if detailed && cfg!(target_os = "macos") {
+        let query = Command::new("/bin/ps")
+            .args(["-U", &unsafe { libc::getuid() }.to_string(), "-o", "comm="])
+            .kill_on_drop(true)
+            .output();
+        timeout(Duration::from_secs(2), query)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    } else {
+        None
+    };
+    agents
+        .iter()
+        .map(|a| {
+            let mut row = serde_json::json!({"id":a.id,"version":a.version});
+            if detailed {
+                if let Some(login) = a.signed_in {
+                    row["signedIn"] = Value::Bool(login)
+                }
+                if let Some(list) = &processes {
+                    row["running"] = Value::Bool(list.lines().any(|s| {
+                        Path::new(s.trim()).file_name() == Some(std::ffi::OsStr::new(a.id))
+                    }));
+                }
+            }
+            row
+        })
+        .collect()
 }
 
 /// How a run may act and what it leaves behind.
