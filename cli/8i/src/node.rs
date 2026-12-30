@@ -1235,7 +1235,7 @@ async fn closed_input() {
     loop {
         let mut fd = libc::pollfd {
             fd: 0,
-            events: 0,
+            events: libc::POLLIN,
             revents: 0,
         };
         let ready = unsafe { libc::poll(&mut fd, 1, 0) };
