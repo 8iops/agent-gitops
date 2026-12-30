@@ -1,4 +1,4 @@
-import {shortcuts,sendShortcut} from './shortcuts.js';
+import {shortcuts,sendShortcut,sendPaste} from './shortcuts.js';
 import {profileMenu,sharedTarget,switchInPlace} from './profiles.js';
 import RFB from '@novnc/novnc';
 import {normalizeButtons,positionTablet,discretePointer} from './mouse.js';
@@ -28,25 +28,24 @@ for(const type of ['mousedown','mouseup','mousemove','click','dblclick']){
 pointerMode.onchange=()=>{cancelPointer();desktop?.focus();};
 for(const type of ['blur','resize','pagehide','pointercancel'])window.addEventListener(type,cancelPointer);
 screen.addEventListener('focusout',cancelPointer);
+const paste=el('paste');
+const clearPaste=()=>{paste.value='';};
+paste.onfocus=()=>{paste.readOnly=false;};
+paste.onblur=()=>{paste.readOnly=true;};
+window.addEventListener('pagehide',clearPaste);
 for(const shortcut of shortcuts){
  const [name,,code,...mods]=shortcut;
  const b=document.createElement('button');
  b.textContent=name;
  b.title=[...mods,code.replace('Key','')].join('+');
  if(code==='KeyB')b.id='restoreBrowser';
- b.onclick=()=>{if(manual)sendShortcut(desktop,shortcut)};
+ b.onclick=()=>{clearPaste();if(manual)sendShortcut(desktop,shortcut)};
  el('keys').append(b);
 }
 el('send').onclick=()=>{
- const text=el('paste').value;
- el('paste').value='';
- if(!desktop||!text)return;
+ if(!manual||focusing||humanOnly()||el('tools').hidden){clearPaste();return;}
  el('error').textContent='';
- for(const ch of text){
-  const n=ch.codePointAt(0);
-  if(n>=32 && !(n>=127&&n<160))desktop.sendKey(n<=255?n:0x01000000|n,'Unidentified');
- }
- desktop.focus();
+ sendPaste(desktop,paste);
 };
 const desk=el('desk');
 function fullLabel(){
@@ -90,6 +89,7 @@ const shared=()=>sharedTarget(menu,platform.value,account.value);
 const statusText=()=>shared()?'人工控制 · '+names[platform.value]+' 窗口 · A':'人工控制 · '+names[platform.value]+' '+account.selectedOptions[0].text;
 const selectionKey='merchant.selection';
 function choose(){
+ clearPaste();
  const next=current();
  const sameDesktop=manual&&switchInPlace(menu,selected,next);
  selected=next;
@@ -102,7 +102,7 @@ function choose(){
   human?'点击「人工接管」打开独立桌面，仅供本人登录。':
   shared()?'接管后进入所选平台窗口。每个平台保留自己的标签页，账号 A 的所有平台暂停 Agent 操作。':
   '点击「人工接管」后显示远程画面。接管期间 Agent 暂停操作。';
- el('restoreBrowser').hidden=el('paste').parentElement.hidden=el('send').hidden=human;
+ el('restoreBrowser').hidden=paste.parentElement.hidden=el('send').hidden=human;
  if(human)return;
  for(const [page,name] of Object.entries({home:'平台首页',orders:'订单',share:'推广',store:'店铺'})){
   if(platform.value!=='wed2c'&&page!=='home')continue;
@@ -110,7 +110,7 @@ function choose(){
   b.onclick=()=>input('open',{page});el('pages').append(b);
  }
  if(sameDesktop){
-  el('paste').value='';el('error').textContent='';
+  el('error').textContent='';
   focusWindow();
  }
 }
@@ -126,7 +126,7 @@ account.onchange=()=>platforms();
 platform.onchange=choose;
 function disconnect(){
  resetPointer();
- el('paste').value='';el('tools').hidden=true;
+ clearPaste();el('tools').hidden=true;
  const old=desktop;
  desktop=null;
  old?.disconnect();
@@ -189,7 +189,7 @@ function connect(){
  rfb.addEventListener('credentialsrequired',()=>rfb.disconnect());
  rfb.addEventListener('disconnect',()=>{
   if(desktop!==rfb)return;
-  resetPointer();desktop=null;screen.hidden=true;el('tools').hidden=true;el('paste').value='';el('tip').hidden=false;
+  resetPointer();desktop=null;screen.hidden=true;el('tools').hidden=true;clearPaste();el('tip').hidden=false;
   if(manual&&!document.hidden&&retries<2){
    const version=epoch;
    el('status').textContent='正在重连…';
@@ -202,6 +202,7 @@ function connect(){
  });
 }
 async function control(action){
+ clearPaste();
  const version=epoch,workspace=current();
  el('take').disabled=el('resume').disabled=platform.disabled=account.disabled=true;
  try{
@@ -231,6 +232,7 @@ document.addEventListener('visibilitychange',()=>{
  else reconnect();
 });
 function input(action,params){
+ clearPaste();
  if(!manual)return;
  const version=epoch,workspace=current();
  pending=pending.then(()=>{if(version===epoch&&manual)return call(action,{workspace,...params});}).catch(err=>{if(version===epoch)report(err);});

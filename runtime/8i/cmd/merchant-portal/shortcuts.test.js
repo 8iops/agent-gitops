@@ -1,6 +1,7 @@
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {sendShortcut, shortcuts} from './shortcuts.js';
+import {sendShortcut, shortcuts, sendPaste} from './shortcuts.js';
 
 function events(name, fail = false) {
   const result = [];
@@ -38,4 +39,36 @@ test('release modifiers on interrupted sends and ignore disconnected controls', 
     assert.deepEqual(out.filter(x => x[2]).map(x => x[1]).reverse(),
                      out.filter(x => !x[2]).map(x => x[1]));
   }
+});
+
+test('manual paste clears before sending printable Unicode exactly once', () => {
+  const field = {value:'a\n\t中😀'};
+  const keys = [];
+  const desktop = {
+    sendKey(key) { assert.equal(field.value, ''); keys.push(key); },
+    focus() { keys.push('focus'); },
+  };
+  sendPaste(desktop, field);
+  sendPaste(desktop, field);
+  assert.deepEqual(keys, [97, 0x1004e2d, 0x101f600, 'focus']);
+});
+
+test('offline, view-only and interrupted paste cannot retain input', () => {
+  const field = {value:'test'};
+  sendPaste(null, field);
+  assert.equal(field.value, '');
+  field.value = 'test';
+  sendPaste({viewOnly:true}, field);
+  assert.equal(field.value, '');
+  field.value = 'test';
+  assert.throws(() => sendPaste({sendKey(){throw Error('offline');}}, field), /offline/);
+  assert.equal(field.value, '');
+});
+
+test('manual entry starts masked and read-only without autocomplete', () => {
+  const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
+  const field = html.match(/<input [^>]*id="paste"[^>]*>/)[0];
+  assert.match(field, /type="password"/);
+  assert.match(field, /autocomplete="off"/);
+  assert.match(field, /\breadonly\b/);
 });
