@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -22,6 +23,16 @@ func result(v any) (*mcp.CallToolResult, any, error) {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}, StructuredContent: v}, nil, nil
 }
 
+// Connectors cache tool schemas across releases. Resolve the live allowlist
+// through merchant_list and validate membership in p.targets on every call.
+func workspaceSchema() map[string]any {
+	return map[string]any{
+		"type":        "string",
+		"description": "Exact workspace ID returned by merchant_list for this operator.",
+		"pattern":     "^[a-z0-9-]+:[a-z][a-z0-9-]{0,15}$",
+	}
+}
+
 func (p *portal) agent() http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "merchant-portal", Version: "1.0.0"}, nil)
 	p.registerBatch(server)
@@ -36,21 +47,14 @@ func (p *portal) agent() http.Handler {
 		"home":    "Open the selected platform homepage.",
 		"focus":   "Activate or create the shared Chrome window for this platform. Restore its selected tab without navigating away.",
 	} {
-		labels := p.labels
 		name := "merchant_" + action
 		if action == "focus" {
 			name = "merchant_focus_window"
-			labels = nil
-			for _, label := range p.labels {
-				if p.targets[label].shared {
-					labels = append(labels, label)
-				}
-			}
-			if len(labels) == 0 {
+			if !slices.ContainsFunc(p.labels, func(label string) bool { return p.targets[label].shared }) {
 				continue
 			}
 		}
-		properties := map[string]any{"workspace": map[string]any{"type": "string", "enum": labels}}
+		properties := map[string]any{"workspace": workspaceSchema()}
 		if action == "open" {
 			properties["page"] = map[string]any{"type": "string", "enum": []string{"home", "orders", "store", "share"}}
 		}
