@@ -138,3 +138,32 @@ fn a_mac_with_only_the_claude_app_uses_its_newest_program() {
     std::fs::create_dir_all(versions.join("2.1.400/bbbb")).unwrap();
     assert_eq!(bundled("claude", home.path()), Some(newest));
 }
+
+#[tokio::test]
+async fn skips_broken_shims_and_preserves_unknown_login() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let bad = dir.path().join("broken");
+    let good = dir.path().join("good");
+    std::fs::write(&bad, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::write(
+        &good,
+        "#!/bin/sh\n[ \"$1\" = --version ] || exit 1\necho 1.5.31\n",
+    )
+    .unwrap();
+    for p in [&bad, &good] {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let agent = first_working("agy", vec![bad, good.clone()], "/usr/bin")
+        .await
+        .unwrap();
+    assert_eq!(agent.path, good);
+    assert_eq!(agent.signed_in, None);
+    let old = inventory(std::slice::from_ref(&agent), false).await;
+    assert_eq!(old, vec![json!({"id":"agy","version":"1.5.31"})]);
+    let mut agent = agent;
+    agent.signed_in = Some(false);
+    let report = inventory(&[agent], true).await;
+    assert_eq!(report[0]["signedIn"], false);
+    assert!(report[0].get("path").is_none());
+}
