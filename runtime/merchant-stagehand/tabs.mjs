@@ -78,7 +78,7 @@ function originOwners(destinations) {
       // 1688 authenticates on Taobao. Inspect the callback only for window
       // recovery; navigation still uses the fixed platform destinations.
       if (url.origin==='https://login.taobao.com') {
-        const callbacks=url.searchParams.getAll('redirectURL');
+        const callbacks=url.searchParams.getAll('redirect_url');
         if (callbacks.length===1 && URL.canParse(callbacks[0])) {
           const callback=new URL(callbacks[0]);
           if (callback.protocol==='https:' && callback.origin==='https://login.1688.com' &&
