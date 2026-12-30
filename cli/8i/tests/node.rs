@@ -98,7 +98,11 @@ struct App {
 }
 impl App {
     fn start(home: &Path, base: &str, plugin: &str) -> Self {
+        Self::launch(home, base, plugin, false)
+    }
+    fn launch(home: &Path, base: &str, plugin: &str, companion: bool) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_eighti"))
+            .env("EIGHTI_COMPANION", if companion { "1" } else { "0" })
             .args(["node", "run", "--attached", "--name", "Test Mac"])
             .arg("--folder")
             .arg(home.join("work"))
@@ -732,4 +736,22 @@ async fn a_kept_sign_in_outlives_the_app_and_a_plan_waits_for_approval() {
     app.until(json!({"event":"cloudKeep","secret":""})).await;
     let files = std::fs::read_to_string(home.join("state/node.json")).unwrap();
     assert!(!files.contains(ACCESS_CANARY) && !files.contains(RENEWED_CANARY));
+}
+
+#[tokio::test]
+async fn closing_companion_before_approval_leaves_no_enrollment() {
+    let dir = tempfile::tempdir().unwrap();
+    furnish(dir.path());
+    let (cloud, base) = cloud().await;
+    let mut app = App::launch(dir.path(), &base, &base, true);
+    app.until(json!({"event":"pairing","userCode":"BCDF-GHJK"}))
+        .await;
+    drop(app.input);
+    let exit = tokio::time::timeout(Duration::from_secs(5), app.child.wait())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(exit.success());
+    assert!(!dir.path().join("state/node.json").exists());
+    assert!(cloud.lock().unwrap().synced.is_empty());
 }

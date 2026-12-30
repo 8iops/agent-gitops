@@ -1204,7 +1204,6 @@ pub async fn cli(args: Vec<String>) -> Result<()> {
         "run" => {
             let folder = check_folder(&folder.context(USAGE)?)?;
             if !state.paired {
-                ensure!(!node_agents::companion(), "Pair this Mac in 8i first");
                 let name = name.unwrap_or_else(|| "My computer".into());
                 let waiting = pair(&store, &name);
                 state = if attached {
@@ -1236,7 +1235,7 @@ async fn closed_input() {
     loop {
         let mut fd = libc::pollfd {
             fd: 0,
-            events: 0,
+            events: libc::POLLIN,
             revents: 0,
         };
         let ready = unsafe { libc::poll(&mut fd, 1, 0) };
