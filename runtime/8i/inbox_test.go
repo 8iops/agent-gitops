@@ -85,6 +85,34 @@ func TestPostgreSQLInbox(t *testing.T) {
 	if _, err = db.Exec(`INSERT INTO eighti.inbox_grants VALUES ('re8ch','a','owner',now()+interval '1 hour')`); err != nil {
 		t.Fatal(err)
 	}
+	_, err = db.Exec(`INSERT INTO eighti.inbox_routes VALUES
+ ('channels','direct:one','sender','',now()+interval '1 hour','one','agent','One'),
+ ('channels','direct:two','receiver','',now()+interval '1 hour','two','agent','Two');
+ INSERT INTO eighti.inbox_grants VALUES
+ ('channels','direct:one','sender',now()+interval '1 hour'),
+ ('channels','direct:two','sender',now()+interval '1 hour'),
+ ('channels','direct:two','observer',now()+interval '1 hour')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("send", "channels/sender", `{"routeRef":"direct:two","requestKey":"channel-check","body":"hi"}`, 200)
+	edges := call("/v1/hive/context", "channels/sender", "", 200)["channels"].([]any)
+	if len(edges) != 1 {
+		t.Fatal(edges)
+	}
+	edge := edges[0].(map[string]any)
+	if edge["from"] != "one" || edge["to"] != "two" || edge["protocol"] != "Mailbox" {
+		t.Fatal(edge)
+	}
+	if len(call("/v1/hive/context", "channels/observer", "", 200)["channels"].([]any)) != 0 {
+		t.Fatal("cross-sender channel")
+	}
+	if _, err = db.Exec(`UPDATE eighti.inbox_grants SET expires_at=now() WHERE tenant='channels' AND route_ref='direct:one'`); err != nil {
+		t.Fatal(err)
+	}
+	if len(call("/v1/hive/context", "channels/sender", "", 200)["channels"].([]any)) != 0 {
+		t.Fatal("expired channel")
+	}
 	testDeviceReview(t, db, r)
 	const history = "/internal/hive/history"
 	const appendPath = "/internal/hive/append"

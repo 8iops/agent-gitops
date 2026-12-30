@@ -51,7 +51,17 @@ const { chromium } = require('playwright-core'),
         ],
         tasks: [],
       },
-      context: { organizationRef, routes, messages },
+      context: {
+        organizationRef,
+        routes,
+        messages,
+        channels: [
+          { from: routes[0].agentRef, to: routes[1].agentRef, protocol: 'Mailbox' },
+          { from: routes[0].agentRef, to: 'local:mac:codex', protocol: 'Plugin' },
+          { from: routes[2].agentRef, to: routes[3].agentRef, protocol: 'A2A' },
+          { from: 'hidden', to: routes[1].agentRef, protocol: 'Mailbox' },
+        ],
+      },
       directory: {
         organizationRef,
         agents: routes.map((r) => ({
@@ -78,6 +88,23 @@ const { chromium } = require('playwright-core'),
     await p.waitForSelector('.tag.group.local');
     const positions = () =>
       p.locator('.tag.cell').evaluateAll((rows) => rows.map((row) => row.style.transform));
+    assert.equal(await p.locator('.tag.hub').count(), 0);
+    assert.equal(
+      await p
+        .locator('.tag.cell .mark')
+        .first()
+        .evaluate((e) => getComputedStyle(e).boxShadow),
+      'none',
+    );
+    for (const protocol of ['Plugin', 'Mailbox', 'A2A']) {
+      await p.selectOption('#channel', protocol);
+      assert.ok((await p.innerText('#channelNote')).startsWith(protocol + ' · '));
+    }
+    await p.selectOption('#channel', '');
+    await p.selectOption('#deviceScope', 'local:mac');
+    assert.equal((await positions()).length, 2);
+    assert.equal(await p.locator('#channelNote').isVisible(), false);
+    await p.selectOption('#deviceScope', '');
     const before = await positions();
     assert.equal(before.length, 12);
     const canvas = await p.locator('#scene canvas').boundingBox();
@@ -85,9 +112,15 @@ const { chromium } = require('playwright-core'),
     await p.mouse.down();
     await p.mouse.move(canvas.x + 100, canvas.y + 50, { steps: 5 });
     await p.mouse.up();
-    await p.waitForFunction((home) => document.querySelector('.tag.cell').style.transform !== home, before[0]);
+    await p.waitForFunction(
+      (home) => document.querySelector('.tag.cell').style.transform !== home,
+      before[0],
+    );
     await p.click('[data-zoom="0"]');
-    await p.waitForFunction((home) => document.querySelector('.tag.cell').style.transform === home, before[0]);
+    await p.waitForFunction(
+      (home) => document.querySelector('.tag.cell').style.transform === home,
+      before[0],
+    );
     assert.deepEqual(await positions(), before);
     await p.click('[data-pass=open]');
     assert.deepEqual(await positions(), before);
