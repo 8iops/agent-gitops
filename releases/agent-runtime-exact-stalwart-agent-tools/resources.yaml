@@ -1,0 +1,162 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: tenant-infrastructure
+  name: stalwart-agent-tools
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: tenant-infrastructure
+  name: stalwart-agent-tools
+spec:
+  replicas: 1
+  progressDeadlineSeconds: 600
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: stalwart-agent-tools
+  template:
+    metadata:
+      labels: *id001
+      annotations:
+        products.8iops.com/source-revision: 0b51eb67c653192b160b4ce8e1cb4a90456f9e54
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      serviceAccountName: stalwart-agent-tools
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: provider
+        image: ghcr.io/8iops/stalwart-agent-tools@sha256:34089d3938099f4dac97b74767977f2336b76deceb5cd8358de92924a21e1d89
+        ports:
+        - name: http
+          containerPort: 8080
+        env:
+        - name: BINDING_BROKER_URL
+          value: http://127.0.0.1:18748/v1/collaboration/resolve
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 15
+          timeoutSeconds: 3
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: broker
+          mountPath: /var/run/secrets/tokens
+          readOnly: true
+      - name: binding-broker
+        image: ghcr.io/8iops/stalwart-agent-tools@sha256:34089d3938099f4dac97b74767977f2336b76deceb5cd8358de92924a21e1d89
+        command:
+        - /stalwart-binding-broker
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: broker
+          mountPath: /var/run/secrets/tokens
+          readOnly: true
+        - name: custody
+          mountPath: /var/run/stalwart-custody
+          readOnly: true
+      volumes:
+      - name: broker
+        projected:
+          defaultMode: 256
+          sources:
+          - serviceAccountToken:
+              audience: stalwart-binding-broker
+              expirationSeconds: 3600
+              path: stalwart-binding-broker
+      - name: custody
+        projected:
+          defaultMode: 256
+          sources:
+          - configMap:
+              name: stalwart-agent-authority
+              items:
+              - key: authority.json
+                path: authority.json
+          - secret:
+              name: stalwart-agent-bindings
+              optional: true
+              items:
+              - key: bindings.json
+                path: bindings.json
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: tenant-infrastructure
+  name: stalwart-agent-tools
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: stalwart-agent-tools
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: tenant-infrastructure
+  name: stalwart-agent-tools
+spec:
+  hostnames:
+  - tools.service.re8ch.com
+  parentRefs:
+  - name: re8ch-gateway-canary
+    namespace: kube-system
+    sectionName: service-wildcard-https
+  rules:
+  - matches:
+    - path:
+        type: Exact
+        value: /stalwart/mcp
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          type: ReplaceFullPath
+          replaceFullPath: /mcp
+    backendRefs:
+    - name: stalwart-agent-tools
+      port: 8080

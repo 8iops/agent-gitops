@@ -8,7 +8,8 @@
       "exact-agent-town-codex",
       "exact-agent-town-egress",
       "exact-catalog-runtime-manager",
-      "exact-eighti-runtime"
+      "exact-eighti-runtime",
+      "exact-stalwart-agent-tools"
     ],
     "atlantic-mail": [
       "domain-mail-system"

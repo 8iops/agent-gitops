@@ -3,6 +3,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+from product.github_apps import owner_identity as worker_identity
 from pathlib import Path
 import threading
 import time
@@ -104,7 +105,45 @@ class AcceptanceHandler(bridge.Handler):
         self.send_error(403, "credential-free acceptance only")
 
 
+def serve_owner():
+    import socketserver
+    import stat
+    if (os.getenv("CENTURION_MODEL_SOURCE") != "chatgpt-account"
+            or os.getenv("AGENT_TOWN_AGENT_REF") not in worker_identity.REFS
+            or os.getenv("CENTURION_NATIVE") != "1" or bridge.use_agy()
+            or os.getenv("CENTURION_TOOL_ORGANIZATION")
+            or os.getenv("AGENT_TOWN_RE8CH_MCP_URL")
+            or os.getenv("AGENT_TOWN_MODEL") in (None, "centurion-auto")):
+        raise ValueError("invalid owner worker configuration")
+    if os.getenv("CENTURION_OWNER_EDITS") == "1":
+        import owner_lease
+        edit_window = owner_lease.Lease(bridge)
+        bridge.owner_deadline = edit_window.deadline
+    else:
+        bridge.inference_deadline()
+        edit_window = lambda: bridge.inference_window(Path("/owner"))
+    app_model_auth()
+    bridge.chatgpt_account_ready()
+    path = Path("/run/owner-work/dispatch.sock")
+    if path.exists():
+        if not stat.S_ISSOCK(path.lstat().st_mode):
+            raise ValueError("unexpected socket path")
+        path.unlink()
+    os.umask(0o077)
+    import peer_reply
+    with socketserver.UnixStreamServer(str(path), peer_reply.handler(bridge, edit_window)) as server:
+        path.chmod(0o660)
+        if os.getenv("CENTURION_OWNER_EDITS") == "1":
+            import owner_worker
+            threading.Thread(target=owner_worker.run, args=(bridge.LOCK, edit_window),
+                             daemon=True, name="owner-edits").start()
+        server.serve_forever()
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["owner-work"]:
+        serve_owner()
+        raise SystemExit(0)
     if sys.argv[1:] == ["check"]:
         NativeRelay().admission()
         raise SystemExit(0)
@@ -116,11 +155,20 @@ if __name__ == "__main__":
         acceptance = sys.argv[1] == "acceptance"
         if not acceptance:
             bridge.inference_deadline()
-        app_model_auth()
+        agy = bridge.use_agy()
+        if agy:
+            import subprocess
+            version = subprocess.check_output([bridge.AGY, "--version"], env=bridge.agy_environment(), timeout=5)
+            if version.strip() != b"1.6.4":
+                raise ValueError("unexpected Agy version")
+        else:
+            app_model_auth()
         Path(os.environ["CODEX_HOME"]).mkdir(mode=0o700, exist_ok=True)
-        bridge.SERVER = bridge.AppServer()
+        if not agy:
+            bridge.SERVER = bridge.AppServer()
         server = ThreadingHTTPServer(("127.0.0.1", 8765), AcceptanceHandler if acceptance else bridge.Handler)
-        server.service_actions = bridge.recover_idle_server
+        if not agy:
+            server.service_actions = bridge.recover_idle_server
     else:
         raise SystemExit("expected app or relay")
     server.serve_forever()

@@ -52,7 +52,8 @@ spec:
     digest: sha256:4b31fe8696e7c2e682a97cc7f43af35cf60a6f5088e7860a6b5e12f7396d40c9
   lifecycle:
     prune: false
-    healthTimeoutSeconds: 300
+    # A cold R640 image pull took 21m18s before the first readiness probe.
+    healthTimeoutSeconds: 1800
     protectedKinds:
     - Namespace
     - Secret

@@ -84,6 +84,13 @@ def test_new_inference_requires_reviewed_live_cutoff_and_honors_credit_stop(tmp_
     bridge.atomic(tmp_path/'provider-stop.json',{'reason':'upstream-credit-or-budget'})
     with pytest.raises(bridge.ProviderBudgetExhausted):bridge.inference_window(tmp_path)
 
+def test_payment_status_requires_a_complete_code():
+    assert not bridge.budget_error({"status_code": 4020, "message": "invalid request"})
+    assert not bridge.budget_error({"message": "HTTP status 4021"})
+    assert bridge.budget_error({"status_code": 402})
+    assert bridge.budget_error({"code": "budget_exceeded"})
+
+
 def test_payment_budget_errors_stop_but_tpm_is_not_misclassified():
     assert bridge.budget_error({'message':'HTTP status 402 Payment Required'})
     assert bridge.budget_error({'code':'budget_exceeded'})
@@ -129,6 +136,13 @@ def test_chatgpt_account_uses_official_sign_in_without_gateway(tmp_path, monkeyp
         bridge.model_auth()
 
 
+def test_subscription_limit_is_detected_independently_of_language():
+    assert bridge.usage_window_error({"codexErrorInfo": "usageLimitExceeded", "message": "已达到使用上限"})
+    assert bridge.usage_window_error({"code": "usage_limit_reached"})
+    assert not bridge.usage_window_error({"message": "HTTP 402 Payment Required"})
+    assert not bridge.usage_window_error({"message": "HTTP 429 tokens per minute exceeded"})
+
+
 def test_subscription_window_pauses_and_resumes_without_switching(tmp_path, monkeypatch):
     monkeypatch.setenv('AGENT_TOWN_COLLEAGUE_EXPIRES_AT', '2099-01-01T00:00:00Z')
     assert bridge.usage_window_error({'codexErrorInfo': 'usageLimitExceeded', 'message': "You've hit your usage limit"})
@@ -141,3 +155,17 @@ def test_subscription_window_pauses_and_resumes_without_switching(tmp_path, monk
     bridge.inference_window(tmp_path)
     assert not (tmp_path/'subscription-pause.json').exists()
     assert not (tmp_path/'provider-stop.json').exists()
+
+
+@pytest.mark.parametrize(("response", "seconds"), [
+    ({"resetsInSeconds": 120}, 120),
+    ('{"resets_in_seconds":   120}', 120),
+    ('{"resetsAfterSeconds" :    "1"}', 1),
+    ({"resets_after_seconds": 9999999}, 9999999),
+    ({"resetsInSeconds": 12345678}, 3600),
+    ('{"resets_in_seconds": 12345678}', 3600),
+    ({}, 3600),
+])
+def test_subscription_reset_interval(monkeypatch, response, seconds):
+    monkeypatch.setattr(bridge.time, "time", lambda: 1000.5)
+    assert bridge.pause_until(response) == 1000.5 + seconds

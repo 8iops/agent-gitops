@@ -1,0 +1,20 @@
+FROM mirror.gcr.io/library/debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+ENV DEBIAN_FRONTEND=noninteractive
+RUN set -eu; apt-get update; apt-get install -y --no-install-recommends \
+        python3-guestfs linux-image-amd64 supermin qemu-system-x86 qemu-utils; \
+    appliance="$(find /usr/lib -type d -name supermin.d -path '*guestfs*' -print -quit)"; \
+    test -n "$appliance"; \
+    supermin --build --format ext2 --copy-kernel "$appliance" -o /appliance; \
+    touch /appliance/README.fixed; chmod -R a+rX /appliance; \
+    getent group 107 >/dev/null || groupadd -g 107 diskjob; \
+    getent passwd 107 >/dev/null || useradd -u 107 -g 107 -d /tmp -s /usr/sbin/nologin diskjob; \
+    rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /boot/* /lib/modules/*
+# QEMU snapshot overlays use /var/tmp regardless of TMPDIR. Reuse only
+# the bounded writable /tmp volume under the read-only container root.
+RUN rm -rf /var/tmp && ln -s /tmp /var/tmp
+ENV LIBGUESTFS_PATH=/appliance LIBGUESTFS_BACKEND=direct LIBGUESTFS_BACKEND_SETTINGS=force_tcg \
+    LIBGUESTFS_CACHEDIR=/tmp LIBGUESTFS_TMPDIR=/tmp TMPDIR=/tmp HOME=/tmp LC_ALL=C
+WORKDIR /app
+COPY launcher merchant-relay.json virtio-net.yaml guest-hostname diagnose.py upgrade.py disk_job.py ./
+USER 107:107
+ENTRYPOINT ["/usr/bin/python3","-B","/app/disk_job.py"]

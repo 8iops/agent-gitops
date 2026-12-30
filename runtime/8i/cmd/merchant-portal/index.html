@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>商家工作台 · RE8CH</title>
+<link rel="stylesheet" href="/portal.css">
+<script src="/portal.js" type="module"></script>
+</head>
+<body>
+<header><b>RE8CH</b><span>商家工作台</span><button id="logout" hidden>安全退出</button></header>
+<main>
+<section id="login" hidden>
+<small>RE8CH · 云端浏览器</small><h1>登录商家工作台</h1>
+<p>先选账号，再选平台。接管浏览器后即可登录和验证。</p>
+<a href="/login/start">使用 PG Identity 登录</a>
+</section>
+<section id="desk" hidden>
+<div class="bar">
+<label>账号<select id="account"></select></label>
+<label>平台<select id="platform"></select></label>
+<span id="status" role="status"></span>
+<button id="take" class="primary">人工接管</button>
+<button id="resume" disabled>交还 Agent</button>
+</div>
+<div class="bar" id="pages"></div>
+<div id="tools" class="bar" hidden>
+<select id="pointerMode" aria-label="鼠标模式" title="点击模式按松开位置定位。要框选或移动窗口，请切换到原生拖拽。" hidden>
+<option value="click">点击模式</option><option value="drag">原生拖拽</option>
+</select>
+<div id="keys" role="group" aria-label="远程桌面和浏览器快捷键"></div><button id="expand">全屏</button>
+<label>手动粘贴<input id="paste" type="password" readonly spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" maxlength="512" placeholder="单行文本，不自动同步"></label>
+<button id="send">发送到远程焦点</button>
+</div>
+<div id="canvas">
+<p id="tip">点击「人工接管」后显示远程画面。接管期间 Agent 暂停操作。</p>
+<div id="view" role="application" aria-label="远程浏览器桌面" hidden></div>
+</div>
+<footer>点击画面后可输入和滚动。切换账号、退出或关闭窗口不会自动交还控制权。</footer>
+</section>
+<p id="error" role="alert"></p>
+</main>
+</body>
+</html>

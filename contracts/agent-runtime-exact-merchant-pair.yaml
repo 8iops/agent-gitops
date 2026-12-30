@@ -1,0 +1,44 @@
+apiVersion: delivery.re8ch.com/v1alpha1
+kind: ReleaseContract
+metadata:
+  name: agent-runtime-exact-merchant-pair
+spec:
+  authorityDomain: agent-runtime
+  target:
+    cluster: re8ch
+    namespace: ai-operations
+  source:
+    renderer: kustomize
+    revision: github-main-reviewed
+    repository: 8iops/agent-gitops
+    path: releases/agent-runtime-exact-merchant-pair
+  provenance:
+    repository: 8iops/agent-gitops
+    workflow: .github/workflows/static-release.yml
+    ref: refs/heads/main
+    environment: release-executor-agent-runtime
+    audience: https://kube-api.re8ch.com/release-executor-agent-runtime
+    signer: https://github.com/8iops/agent-gitops/.github/workflows/static-release.yml@refs/heads/main
+    issuer: https://token.actions.githubusercontent.com
+  authorization:
+    fieldManager: re8ch-release/agent-runtime-exact-merchant-pair
+    resources:
+    - apps/Deployment
+    objectNames:
+    - merchant-a
+    - merchant-b
+    allowClusterScoped: false
+    requireExisting: true
+    forceConflictObjects:
+    - apps/Deployment/ai-operations/merchant-a
+    - apps/Deployment/ai-operations/merchant-b
+  inventory:
+    digest: sha256:db6901007bfbae136826710d86a5e39a0a4a52437e89b157447d7df0a5779535
+  lifecycle:
+    prune: false
+    healthTimeoutSeconds: 300
+    protectedKinds:
+    - Namespace
+    - Secret
+    - PersistentVolumeClaim
+    deletionAllowlist: []

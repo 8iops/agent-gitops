@@ -19,10 +19,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -36,8 +40,12 @@ spec:
           value: re8ch
         - name: CENTURION_TOOL_SERVICE
           value: product
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -81,7 +89,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -89,6 +97,8 @@ spec:
         - name: home
           mountPath: /device
           subPath: .userhub-device
+        - name: owner-socket
+          mountPath: /run/owner-work
         env:
         - name: CENTURION_NATIVE
           value: '1'
@@ -114,6 +124,11 @@ spec:
               name: centurion-aurora-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
+        - name: GITHUB_AGENT_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-aurora-login
+              key: GITHUB_AGENT_SIGNING_PEM
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
@@ -126,6 +141,10 @@ spec:
               name: centurion-aurora-login
               key: USERHUB_PASSWORD
               optional: true
+        - name: CENTURION_WORK_SENDER_SHA256
+          value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
+        - name: CENTURION_OWNER_WORK
+          value: chatgpt-account
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -141,6 +160,68 @@ spec:
           limits:
             cpu: '1'
             memory: 512Mi
+      - name: owner-work
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        command:
+        - python3
+        - -c
+        - |-
+          import os, stat
+          fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+          info = os.fstat(fd)
+          if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+              raise SystemExit('unexpected account file identity')
+          os.fchmod(fd, 0o600)
+          os.close(fd)
+          os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
+        env:
+        - name: CENTURION_OWNER_RENEWAL
+          value: daily
+        - name: CENTURION_OWNER_EDITS
+          value: '1'
+        - name: HOME
+          value: /owner
+        - name: CODEX_HOME
+          value: /owner
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-aurora
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.2-sol
+        - name: CENTURION_MODEL_SOURCE
+          value: chatgpt-account
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: https_proxy
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: owner-codex
+          mountPath: /owner
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: owner-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
       volumes:
       - name: grant
         secret:
@@ -149,6 +230,15 @@ spec:
           items:
           - key: model.json
             path: model.json
+      - name: owner-mask
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-socket
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-tmp
+        emptyDir:
+          sizeLimit: 512Mi
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -171,10 +261,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:3fea433e10f1f4f08c06a4ec9c4d55af647e382e9c5d4f4897061b54704f49d7
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:3fea433e10f1f4f08c06a4ec9c4d55af647e382e9c5d4f4897061b54704f49d7
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -188,8 +282,12 @@ spec:
           value: re8ch
         - name: CENTURION_TOOL_SERVICE
           value: product
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:3fea433e10f1f4f08c06a4ec9c4d55af647e382e9c5d4f4897061b54704f49d7
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -233,7 +331,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:3fea433e10f1f4f08c06a4ec9c4d55af647e382e9c5d4f4897061b54704f49d7
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -241,6 +339,8 @@ spec:
         - name: home
           mountPath: /device
           subPath: .userhub-device
+        - name: owner-socket
+          mountPath: /run/owner-work
         env:
         - name: CENTURION_NATIVE
           value: '1'
@@ -266,6 +366,11 @@ spec:
               name: centurion-eclipse-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
+        - name: GITHUB_AGENT_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-eclipse-login
+              key: GITHUB_AGENT_SIGNING_PEM
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
@@ -278,6 +383,10 @@ spec:
               name: centurion-eclipse-login
               key: USERHUB_PASSWORD
               optional: true
+        - name: CENTURION_WORK_SENDER_SHA256
+          value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
+        - name: CENTURION_OWNER_WORK
+          value: chatgpt-account
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -293,6 +402,68 @@ spec:
           limits:
             cpu: '1'
             memory: 512Mi
+      - name: owner-work
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        command:
+        - python3
+        - -c
+        - |-
+          import os, stat
+          fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+          info = os.fstat(fd)
+          if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+              raise SystemExit('unexpected account file identity')
+          os.fchmod(fd, 0o600)
+          os.close(fd)
+          os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
+        env:
+        - name: CENTURION_OWNER_RENEWAL
+          value: daily
+        - name: CENTURION_OWNER_EDITS
+          value: '1'
+        - name: HOME
+          value: /owner
+        - name: CODEX_HOME
+          value: /owner
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-eclipse
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.2-sol
+        - name: CENTURION_MODEL_SOURCE
+          value: chatgpt-account
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: https_proxy
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: owner-codex
+          mountPath: /owner
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: owner-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
       volumes:
       - name: grant
         secret:
@@ -301,6 +472,15 @@ spec:
           items:
           - key: model.json
             path: model.json
+      - name: owner-mask
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-socket
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-tmp
+        emptyDir:
+          sizeLimit: 512Mi
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -323,10 +503,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -340,8 +524,12 @@ spec:
           value: re8ch
         - name: CENTURION_TOOL_SERVICE
           value: product
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -385,7 +573,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -393,6 +581,8 @@ spec:
         - name: home
           mountPath: /device
           subPath: .userhub-device
+        - name: owner-socket
+          mountPath: /run/owner-work
         env:
         - name: CENTURION_NATIVE
           value: '1'
@@ -418,6 +608,11 @@ spec:
               name: centurion-magnetar-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
+        - name: GITHUB_AGENT_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-magnetar-login
+              key: GITHUB_AGENT_SIGNING_PEM
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
@@ -430,6 +625,10 @@ spec:
               name: centurion-magnetar-login
               key: USERHUB_PASSWORD
               optional: true
+        - name: CENTURION_WORK_SENDER_SHA256
+          value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
+        - name: CENTURION_OWNER_WORK
+          value: chatgpt-account
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -445,6 +644,68 @@ spec:
           limits:
             cpu: '1'
             memory: 512Mi
+      - name: owner-work
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        command:
+        - python3
+        - -c
+        - |-
+          import os, stat
+          fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+          info = os.fstat(fd)
+          if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+              raise SystemExit('unexpected account file identity')
+          os.fchmod(fd, 0o600)
+          os.close(fd)
+          os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
+        env:
+        - name: CENTURION_OWNER_RENEWAL
+          value: daily
+        - name: CENTURION_OWNER_EDITS
+          value: '1'
+        - name: HOME
+          value: /owner
+        - name: CODEX_HOME
+          value: /owner
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-magnetar
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.2-sol
+        - name: CENTURION_MODEL_SOURCE
+          value: chatgpt-account
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: https_proxy
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: owner-codex
+          mountPath: /owner
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: owner-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
       volumes:
       - name: grant
         secret:
@@ -453,6 +714,15 @@ spec:
           items:
           - key: model.json
             path: model.json
+      - name: owner-mask
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-socket
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-tmp
+        emptyDir:
+          sizeLimit: 512Mi
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -475,10 +745,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -492,8 +766,12 @@ spec:
           value: re8ch
         - name: CENTURION_TOOL_SERVICE
           value: product
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -537,7 +815,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -545,6 +823,8 @@ spec:
         - name: home
           mountPath: /device
           subPath: .userhub-device
+        - name: owner-socket
+          mountPath: /run/owner-work
         env:
         - name: CENTURION_NATIVE
           value: '1'
@@ -570,6 +850,11 @@ spec:
               name: centurion-nebula-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
+        - name: GITHUB_AGENT_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-nebula-login
+              key: GITHUB_AGENT_SIGNING_PEM
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
@@ -582,6 +867,10 @@ spec:
               name: centurion-nebula-login
               key: USERHUB_PASSWORD
               optional: true
+        - name: CENTURION_WORK_SENDER_SHA256
+          value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
+        - name: CENTURION_OWNER_WORK
+          value: chatgpt-account
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -597,6 +886,68 @@ spec:
           limits:
             cpu: '1'
             memory: 512Mi
+      - name: owner-work
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        command:
+        - python3
+        - -c
+        - |-
+          import os, stat
+          fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+          info = os.fstat(fd)
+          if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+              raise SystemExit('unexpected account file identity')
+          os.fchmod(fd, 0o600)
+          os.close(fd)
+          os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
+        env:
+        - name: CENTURION_OWNER_RENEWAL
+          value: daily
+        - name: CENTURION_OWNER_EDITS
+          value: '1'
+        - name: HOME
+          value: /owner
+        - name: CODEX_HOME
+          value: /owner
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-nebula
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.2-sol
+        - name: CENTURION_MODEL_SOURCE
+          value: chatgpt-account
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: https_proxy
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: owner-codex
+          mountPath: /owner
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: owner-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
       volumes:
       - name: grant
         secret:
@@ -605,6 +956,15 @@ spec:
           items:
           - key: model.json
             path: model.json
+      - name: owner-mask
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-socket
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-tmp
+        emptyDir:
+          sizeLimit: 512Mi
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -627,10 +987,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -644,8 +1008,12 @@ spec:
           value: re8ch
         - name: CENTURION_TOOL_SERVICE
           value: product
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -689,7 +1057,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -697,6 +1065,8 @@ spec:
         - name: home
           mountPath: /device
           subPath: .userhub-device
+        - name: owner-socket
+          mountPath: /run/owner-work
         env:
         - name: CENTURION_NATIVE
           value: '1'
@@ -722,6 +1092,11 @@ spec:
               name: centurion-pulsar-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
+        - name: GITHUB_AGENT_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-pulsar-login
+              key: GITHUB_AGENT_SIGNING_PEM
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
@@ -734,6 +1109,10 @@ spec:
               name: centurion-pulsar-login
               key: USERHUB_PASSWORD
               optional: true
+        - name: CENTURION_WORK_SENDER_SHA256
+          value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
+        - name: CENTURION_OWNER_WORK
+          value: chatgpt-account
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -749,6 +1128,68 @@ spec:
           limits:
             cpu: '1'
             memory: 512Mi
+      - name: owner-work
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        command:
+        - python3
+        - -c
+        - |-
+          import os, stat
+          fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+          info = os.fstat(fd)
+          if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+              raise SystemExit('unexpected account file identity')
+          os.fchmod(fd, 0o600)
+          os.close(fd)
+          os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
+        env:
+        - name: CENTURION_OWNER_RENEWAL
+          value: daily
+        - name: CENTURION_OWNER_EDITS
+          value: '1'
+        - name: HOME
+          value: /owner
+        - name: CODEX_HOME
+          value: /owner
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-pulsar
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.2-sol
+        - name: CENTURION_MODEL_SOURCE
+          value: chatgpt-account
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: https_proxy
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: owner-codex
+          mountPath: /owner
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: owner-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
       volumes:
       - name: grant
         secret:
@@ -757,6 +1198,15 @@ spec:
           items:
           - key: model.json
             path: model.json
+      - name: owner-mask
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-socket
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-tmp
+        emptyDir:
+          sizeLimit: 512Mi
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -779,10 +1229,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -796,8 +1250,12 @@ spec:
           value: re8ch
         - name: CENTURION_TOOL_SERVICE
           value: product
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -841,7 +1299,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -849,6 +1307,8 @@ spec:
         - name: home
           mountPath: /device
           subPath: .userhub-device
+        - name: owner-socket
+          mountPath: /run/owner-work
         env:
         - name: CENTURION_NATIVE
           value: '1'
@@ -874,6 +1334,11 @@ spec:
               name: centurion-quasar-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
+        - name: GITHUB_AGENT_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-quasar-login
+              key: GITHUB_AGENT_SIGNING_PEM
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
@@ -886,6 +1351,10 @@ spec:
               name: centurion-quasar-login
               key: USERHUB_PASSWORD
               optional: true
+        - name: CENTURION_WORK_SENDER_SHA256
+          value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
+        - name: CENTURION_OWNER_WORK
+          value: chatgpt-account
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -901,6 +1370,68 @@ spec:
           limits:
             cpu: '1'
             memory: 512Mi
+      - name: owner-work
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        command:
+        - python3
+        - -c
+        - |-
+          import os, stat
+          fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+          info = os.fstat(fd)
+          if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+              raise SystemExit('unexpected account file identity')
+          os.fchmod(fd, 0o600)
+          os.close(fd)
+          os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
+        env:
+        - name: CENTURION_OWNER_RENEWAL
+          value: daily
+        - name: CENTURION_OWNER_EDITS
+          value: '1'
+        - name: HOME
+          value: /owner
+        - name: CODEX_HOME
+          value: /owner
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-quasar
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.2-sol
+        - name: CENTURION_MODEL_SOURCE
+          value: chatgpt-account
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: https_proxy
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: owner-codex
+          mountPath: /owner
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: owner-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
       volumes:
       - name: grant
         secret:
@@ -909,6 +1440,15 @@ spec:
           items:
           - key: model.json
             path: model.json
+      - name: owner-mask
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-socket
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-tmp
+        emptyDir:
+          sizeLimit: 512Mi
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -931,10 +1471,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -948,8 +1492,12 @@ spec:
           value: re8ch
         - name: CENTURION_TOOL_SERVICE
           value: product
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -993,7 +1541,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -1001,6 +1549,8 @@ spec:
         - name: home
           mountPath: /device
           subPath: .userhub-device
+        - name: owner-socket
+          mountPath: /run/owner-work
         env:
         - name: CENTURION_NATIVE
           value: '1'
@@ -1026,6 +1576,11 @@ spec:
               name: centurion-redshift-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
+        - name: GITHUB_AGENT_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-redshift-login
+              key: GITHUB_AGENT_SIGNING_PEM
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
@@ -1038,6 +1593,10 @@ spec:
               name: centurion-redshift-login
               key: USERHUB_PASSWORD
               optional: true
+        - name: CENTURION_WORK_SENDER_SHA256
+          value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
+        - name: CENTURION_OWNER_WORK
+          value: chatgpt-account
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -1053,6 +1612,68 @@ spec:
           limits:
             cpu: '1'
             memory: 512Mi
+      - name: owner-work
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        command:
+        - python3
+        - -c
+        - |-
+          import os, stat
+          fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+          info = os.fstat(fd)
+          if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+              raise SystemExit('unexpected account file identity')
+          os.fchmod(fd, 0o600)
+          os.close(fd)
+          os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
+        env:
+        - name: CENTURION_OWNER_RENEWAL
+          value: daily
+        - name: CENTURION_OWNER_EDITS
+          value: '1'
+        - name: HOME
+          value: /owner
+        - name: CODEX_HOME
+          value: /owner
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-redshift
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.2-sol
+        - name: CENTURION_MODEL_SOURCE
+          value: chatgpt-account
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: https_proxy
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: owner-codex
+          mountPath: /owner
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: owner-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
       volumes:
       - name: grant
         secret:
@@ -1061,6 +1682,15 @@ spec:
           items:
           - key: model.json
             path: model.json
+      - name: owner-mask
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-socket
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-tmp
+        emptyDir:
+          sizeLimit: 512Mi
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -1083,10 +1713,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -1100,8 +1734,12 @@ spec:
           value: re8ch
         - name: CENTURION_TOOL_SERVICE
           value: product
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -1145,7 +1783,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -1153,6 +1791,8 @@ spec:
         - name: home
           mountPath: /device
           subPath: .userhub-device
+        - name: owner-socket
+          mountPath: /run/owner-work
         env:
         - name: CENTURION_NATIVE
           value: '1'
@@ -1178,6 +1818,11 @@ spec:
               name: centurion-solaris-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
+        - name: GITHUB_AGENT_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-solaris-login
+              key: GITHUB_AGENT_SIGNING_PEM
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
@@ -1190,6 +1835,10 @@ spec:
               name: centurion-solaris-login
               key: USERHUB_PASSWORD
               optional: true
+        - name: CENTURION_WORK_SENDER_SHA256
+          value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
+        - name: CENTURION_OWNER_WORK
+          value: chatgpt-account
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -1205,6 +1854,77 @@ spec:
           limits:
             cpu: '1'
             memory: 512Mi
+      - name: owner-work
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        command:
+        - python3
+        - -c
+        - |-
+          import os, stat
+          fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+          info = os.fstat(fd)
+          if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+              raise SystemExit('unexpected account file identity')
+          os.fchmod(fd, 0o600)
+          os.close(fd)
+          os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
+        env:
+        - name: CENTURION_OWNER_RENEWAL
+          value: daily
+        - name: CENTURION_OWNER_EDITS
+          value: '1'
+        - name: HOME
+          value: /owner
+        - name: CODEX_HOME
+          value: /owner
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-solaris
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.2-sol
+        - name: CENTURION_MODEL_SOURCE
+          value: chatgpt-account
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: https_proxy
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: owner-codex
+          mountPath: /owner
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: owner-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        readinessProbe:
+          exec:
+            command:
+            - python3
+            - -c
+            - import socket;s=socket.socket(socket.AF_UNIX);s.settimeout(2);s.connect("/run/owner-work/dispatch.sock");s.close()
+          periodSeconds: 30
+          timeoutSeconds: 4
+          failureThreshold: 4
       volumes:
       - name: grant
         secret:
@@ -1213,6 +1933,15 @@ spec:
           items:
           - key: model.json
             path: model.json
+      - name: owner-mask
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-socket
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-tmp
+        emptyDir:
+          sizeLimit: 512Mi
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -1235,10 +1964,14 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -1252,8 +1985,12 @@ spec:
           value: re8ch
         - name: CENTURION_TOOL_SERVICE
           value: product
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -1297,7 +2034,7 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:b5d0dba9890ff1c3781010a024519a61d1057fc4dd2c64d2908237f1e567e578
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - /opt/agent-checks/bin/python3
         - /app/mcp_proxy.py
@@ -1305,6 +2042,8 @@ spec:
         - name: home
           mountPath: /device
           subPath: .userhub-device
+        - name: owner-socket
+          mountPath: /run/owner-work
         env:
         - name: CENTURION_NATIVE
           value: '1'
@@ -1330,6 +2069,11 @@ spec:
               name: centurion-supernova-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
+        - name: GITHUB_AGENT_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-supernova-login
+              key: GITHUB_AGENT_SIGNING_PEM
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
@@ -1342,6 +2086,10 @@ spec:
               name: centurion-supernova-login
               key: USERHUB_PASSWORD
               optional: true
+        - name: CENTURION_WORK_SENDER_SHA256
+          value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
+        - name: CENTURION_OWNER_WORK
+          value: chatgpt-account
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -1357,6 +2105,68 @@ spec:
           limits:
             cpu: '1'
             memory: 512Mi
+      - name: owner-work
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        command:
+        - python3
+        - -c
+        - |-
+          import os, stat
+          fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+          info = os.fstat(fd)
+          if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+              raise SystemExit('unexpected account file identity')
+          os.fchmod(fd, 0o600)
+          os.close(fd)
+          os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
+        env:
+        - name: CENTURION_OWNER_RENEWAL
+          value: daily
+        - name: CENTURION_OWNER_EDITS
+          value: '1'
+        - name: HOME
+          value: /owner
+        - name: CODEX_HOME
+          value: /owner
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-supernova
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.2-sol
+        - name: CENTURION_MODEL_SOURCE
+          value: chatgpt-account
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: https_proxy
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: owner-codex
+          mountPath: /owner
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: owner-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
       volumes:
       - name: grant
         secret:
@@ -1365,6 +2175,15 @@ spec:
           items:
           - key: model.json
             path: model.json
+      - name: owner-mask
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-socket
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-tmp
+        emptyDir:
+          sizeLimit: 512Mi
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -1387,10 +2206,33 @@ spec:
         kubernetes.io/hostname: r640
       initContainers:
       - name: acceptance
-        image: ghcr.io/8iops/agent-town-runtime@sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
+        command:
+        - python3
+        - -I
+        - -c
+        - |
+          import os
+          path = "/state/portfolio-ledger"
+          try:
+              os.mkdir(path, 0o700)
+          except FileExistsError:
+              pass
+          fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+          try:
+              if os.fstat(fd).st_uid != os.getuid():
+                  raise SystemExit("unexpected ledger directory owner")
+              os.fchmod(fd, 0o700)
+          finally:
+              os.close(fd)
+          os.execvp("python3", ["python3", "/app/verify.py", "/state", "--local"])
       containers:
       - name: codex
-        image: ghcr.io/8iops/agent-town-runtime@sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -1405,9 +2247,16 @@ spec:
         - name: CENTURION_TOOL_SERVICE
           value: product
         - name: CENTURION_IMAGE_DIGEST
-          value: sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
+          value: sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        volumeMounts:
+        - name: owner-mask
+          mountPath: /state/owner-codex
+          readOnly: true
+        - name: owner-mask
+          mountPath: /state/portfolio-ledger
+          readOnly: true
       - name: litellm
-        image: ghcr.io/8iops/agent-town-runtime@sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - python3
         - /app/native.py
@@ -1451,14 +2300,21 @@ spec:
           timeoutSeconds: 5
           periodSeconds: 20
       - name: userhub-tools
-        image: ghcr.io/8iops/agent-town-runtime@sha256:219c64e59305c15bc87d970ab566d361a08a4a61ff3ef48bf1ecb2e2f0f107fc
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
         command:
         - /opt/agent-checks/bin/python3
-        - /app/mcp_proxy.py
+        - -B
+        - -u
+        - /run/project-dates/date_loop.py
         volumeMounts:
         - name: home
           mountPath: /device
           subPath: .userhub-device
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: project-dates
+          mountPath: /run/project-dates
+          readOnly: true
         env:
         - name: CENTURION_NATIVE
           value: '1'
@@ -1478,7 +2334,6 @@ spec:
           value: userhub
         - name: CENTURION_SOURCE_REVISION
           value: e961a16b6b90edc19ff078168c32c6e7314e7126
-        # SHA-256 of the one 8i principal whose work orders this agent runs.
         - name: CENTURION_WORK_SENDER_SHA256
           value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
         - name: GITHUB_APP_SIGNING_PEM
@@ -1487,6 +2342,11 @@ spec:
               name: centurion-zenith-login
               key: GITHUB_APP_SIGNING_PEM
               optional: true
+        - name: GITHUB_AGENT_SIGNING_PEM
+          valueFrom:
+            secretKeyRef:
+              name: centurion-zenith-login
+              key: GITHUB_AGENT_SIGNING_PEM
         - name: GITHUB_APP_ORG_IDS
           valueFrom:
             secretKeyRef:
@@ -1499,6 +2359,8 @@ spec:
               name: centurion-zenith-login
               key: USERHUB_PASSWORD
               optional: true
+        - name: CENTURION_OWNER_WORK
+          value: chatgpt-account
         securityContext:
           runAsNonRoot: true
           runAsUser: 10001
@@ -1514,6 +2376,133 @@ spec:
           limits:
             cpu: '1'
             memory: 512Mi
+      - name: owner-work
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        command:
+        - python3
+        - -c
+        - |-
+          import os, stat
+          fd = os.open('/owner/auth.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+          info = os.fstat(fd)
+          if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+              raise SystemExit('unexpected account file identity')
+          os.fchmod(fd, 0o600)
+          os.close(fd)
+          os.execvp('python3', ['python3', '/app/native.py', 'owner-work'])
+        env:
+        - name: CENTURION_OWNER_RENEWAL
+          value: daily
+        - name: CENTURION_OWNER_EDITS
+          value: '1'
+        - name: HOME
+          value: /owner
+        - name: CODEX_HOME
+          value: /owner
+        - name: CENTURION_NATIVE
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-zenith
+        - name: AGENT_TOWN_MODEL
+          value: gpt-6.2-sol
+        - name: CENTURION_MODEL_SOURCE
+          value: chatgpt-account
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: https_proxy
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        - name: CENTURION_IMAGE_DIGEST
+          value: sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: owner-codex
+          mountPath: /owner
+        - name: home
+          subPath: portfolio-ledger
+          mountPath: /portfolio
+          readOnly: true
+        - name: owner-socket
+          mountPath: /run/owner-work
+        - name: owner-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: '2'
+            memory: 2Gi
+        readinessProbe:
+          exec:
+            command:
+            - python3
+            - -c
+            - import socket;s=socket.socket(socket.AF_UNIX);s.settimeout(2);s.connect("/run/owner-work/dispatch.sock");s.close()
+          periodSeconds: 30
+          timeoutSeconds: 4
+          failureThreshold: 4
+      - name: census
+        image: ghcr.io/8iops/agent-town-runtime@sha256:7d3fc3f20b0defa65b6c14f302ba1b4b0191df412c4b80766e89ab233d62ac66
+        workingDir: /tmp
+        command:
+        - /usr/bin/python3
+        - -I
+        - -c
+        - |-
+          import os
+          state = "/var/lib/8i-scan/state"
+          try:
+              os.mkdir(state, 0o700)
+          except FileExistsError:
+              pass
+          fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+          try:
+              if os.fstat(fd).st_uid != os.getuid():
+                  raise SystemExit("unexpected census directory owner")
+              os.fchmod(fd, 0o700)
+          finally:
+              os.close(fd)
+          os.execv("/usr/bin/python3", ["/usr/bin/python3", "-I", "/app/scan_runtime.py", "--daily"])
+        env:
+        - name: CENTURION_DAILY_CENSUS
+          value: '1'
+        - name: AGENT_TOWN_AGENT_REF
+          value: centurion-zenith
+        - name: HTTPS_PROXY
+          value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
+        - name: NO_PROXY
+          value: localhost,127.0.0.1
+        securityContext:
+          runAsUser: 10001
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: home
+          subPath: portfolio-ledger
+          mountPath: /var/lib/8i-scan
+        - name: census-tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 20m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 384Mi
       volumes:
       - name: grant
         secret:
@@ -1522,3 +2511,19 @@ spec:
           items:
           - key: model.json
             path: model.json
+      - name: owner-mask
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-socket
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: owner-tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      - name: census-tmp
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: project-dates
+        configMap:
+          name: zenith-project-timing
+          defaultMode: 420

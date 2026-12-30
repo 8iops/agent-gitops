@@ -303,6 +303,10 @@ func testPluginNodes(t *testing.T, r *Runtime, owner, other, node, token string)
 	tool("elsewhere/"+strings.TrimPrefix(owner, "nodes/"), "send_local_task", send, "no computer named")
 	first := tool(owner, "send_local_task", map[string]any{"node": node, "agent": "claude", "message": "from the plugin", "requestKey": "p1"}, "")
 	ref := first["taskRef"]
+	var protocol string
+	if err := r.s.db.QueryRow("SELECT hive_protocol FROM eighti.node_tasks WHERE task_ref=$1", ref).Scan(&protocol); err != nil || protocol != "Plugin" {
+		t.Fatal(protocol, err)
+	}
 	if again := tool(owner, "send_local_task", map[string]any{"node": node, "agent": "claude", "message": "from the plugin", "requestKey": "p1"}, ""); again["taskRef"] != ref {
 		t.Fatal("a retry created a second task")
 	}

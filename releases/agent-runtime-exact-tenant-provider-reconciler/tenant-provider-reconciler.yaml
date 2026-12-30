@@ -47,7 +47,7 @@ spec:
           value: '[{"database":"anysite","namespace":"re8ch-anysite","secretName":"anysite-db-credentials","secretUID":"ecb4edf3-eb40-4b0e-ab28-7bf3dab490c4","tenantRef":"re8ch"},{"database":"secretary","namespace":"re8ch-secretary","secretName":"secretary-db-credentials","secretUID":"e31d554c-5cf8-4663-adcd-811849a31b3c","tenantRef":"re8ch"}]'
         - name: CUBE_TEMPLATE_ID
           value: tpl-78dc15ba4e8a43ff8078f848
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:ff3a6bb2439b5bac3b646a58cd2b53fee299323c1e53cf061b253f0ab5236e62
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:0ec41ae120ef12cd2e93dcd3c3560f49eae9e5c7691dfdecbbec7b66168493c1
         name: reconciler
         resources:
           limits:

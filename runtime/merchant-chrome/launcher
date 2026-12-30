@@ -1,0 +1,82 @@
+#!/usr/bin/python3 -I
+"""Run under the local desktop identity after an interactive keyring unlock."""
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import subprocess
+import sys
+
+CHROME = "/opt/google/chrome/chrome"
+POLICY = Path("/etc/opt/chrome/policies/managed/merchant.json")
+
+
+def service(path, method, *args):
+    reply = subprocess.check_output([
+        "/usr/bin/dbus-send", "--session", "--print-reply", "--reply-timeout=4000",
+        "--dest=org.freedesktop.secrets", path, method, *("string:" + arg for arg in args),
+    ], text=True, timeout=6, stderr=subprocess.DEVNULL)
+    header, _, body = reply.partition("\n")
+    if not header.startswith("method return "):
+        raise RuntimeError("unexpected D-Bus reply")
+    return body.strip()
+
+
+def keyring_state():
+    alias = service("/org/freedesktop/secrets", "org.freedesktop.Secret.Service.ReadAlias", "default")
+    path = "/org/freedesktop/secrets/collection/login"
+    if alias != f'object path "{path}"':
+        return "setup"
+    locked = service(path, "org.freedesktop.DBus.Properties.Get", "org.freedesktop.Secret.Collection", "Locked")
+    return "ready" if re.fullmatch(r"variant\s+boolean false", locked) else "locked"
+
+
+def explain(message):
+    # XFCE on the minimal image does not include a notification daemon.
+    subprocess.Popen(["/usr/bin/xfce4-terminal", "--disable-server", "--geometry=82x18",
+                      "--title=Merchant Chrome", "-x", "/usr/bin/whiptail", "--title", "Merchant Chrome",
+                      "--msgbox", message, "14", "76"], close_fds=True)
+
+
+def prepare_keyring():
+    state = keyring_state()
+    if state == "ready":
+        return True
+    if state == "setup":
+        action = ("在“密码和密钥”中选择已有的 login 密钥环并设为默认。"
+                  "如果尚未建立，请点击 + → Password Keyring，名称填 login，使用非空密码。"
+                  "不要删除原密钥环。")
+    else:
+        action = "在“密码和密钥”中右键点击 login，选择 Unlock（解锁）。"
+    subprocess.Popen(["/usr/bin/seahorse"], close_fds=True)
+    explain(action + "解锁后重新打开 Merchant Chrome。")
+    return False
+
+
+def main():
+    uid = os.getuid()
+    home = Path(pwd.getpwuid(uid).pw_dir)
+    if uid == 0 or home != Path.home() or home.resolve() != home or home.stat().st_uid != uid:
+        raise RuntimeError("dedicated desktop login required")
+    if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        raise RuntimeError("local desktop session required")
+    policy = json.loads(POLICY.read_text())
+    if POLICY.stat().st_uid or POLICY.stat().st_mode & 0o022 or not policy.get("RestrictSigninToPattern") or policy.get("RemoteDebuggingAllowed") is not False:
+        raise RuntimeError("managed Chrome policy required")
+    if not prepare_keyring():
+        return
+    os.umask(0o077)
+    profile = home / ".merchant-chrome"
+    profile.mkdir(mode=0o700, exist_ok=True)
+    if profile.is_symlink() or profile.stat().st_uid != uid or profile.stat().st_mode & 0o077:
+        raise RuntimeError("private Chrome profile required")
+    os.execv(CHROME, [CHROME, "--user-data-dir=" + str(profile), "--password-store=gnome-libsecret"])
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        explain("请检查桌面会话、托管策略和登录密钥环。未启动 Chrome。")
+        sys.exit(1)

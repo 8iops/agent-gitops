@@ -1,11 +1,13 @@
 """Identity-scoped loopback MCP transport. Credential custody remains private."""
 import base64
 import hashlib
+import http.client
 import hmac
 import datetime as dt
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+from product.github_apps import owner_identity as worker_identity
 from pathlib import Path
 import re
 import socket
@@ -116,6 +118,18 @@ def device_login(generation, key_id, user, uid, *, seed=None):
 
 _password_lock = threading.Lock()
 _password_lease = None
+_password_refresh_after = 0
+
+
+def expire_rejected_lease(access):
+    global _password_lease, _password_refresh_after
+    with _password_lock:
+        now = time.monotonic()
+        if not _password_lease or _password_lease[3] != access or now < _password_refresh_after:
+            return False
+        _password_lease = None
+        _password_refresh_after = now + 60
+        return True
 
 
 def require_re8ch(transport, token, initialize=False):
@@ -708,7 +722,8 @@ class Proxy:
         self.sessions = {}
         self.lock = threading.Lock()
 
-    def request(self, method, body, headers, organization):
+    def request(self, method, body, headers, organization, *, rediscover=True):
+        route = organization
         if self.endpoint_file and organization != "catalog":
             from controlled_endpoint import lease
             lease(self.endpoint_file, 'tools.service.re8ch.com')
@@ -774,15 +789,23 @@ class Proxy:
             for item in message if isinstance(message, list) else [message]:
                 if item['method'] == 'tools/call' and item['params'].get('name') not in allowed:
                     raise ToolNotGranted('unsupported directory tool')
-            if product:
-                require_re8ch(self.transport, access)
             upstream = PRODUCT_UPSTREAM if product else EIGHTI_UPSTREAM
         request = urllib.request.Request(upstream, data=body if method == 'POST' else None, headers=accepted, method=method)
         try:
+            if native and service == "product" and not catalog and not org_tools:
+                require_re8ch(self.transport, access)
             transport = self.catalog_transport if catalog else self.transport
             response = transport.open(request, timeout=180)
         except urllib.error.HTTPError as error:
-            if session_id and error.code in (404, 410):
+            if (error.code == 401 and native and service == "product"
+                    and os.getenv("CENTURION_LOGIN_SOURCE") == "userhub" and rediscover
+                    and expire_rejected_lease(access)):
+                # Only sessionless discovery is replayable. A tool may have already committed.
+                if (not session_id and method == "POST" and isinstance(message, dict)
+                        and message["method"] in ("initialize", "tools/list")):
+                    error.close()
+                    return self.request(method, body, headers, route, rediscover=False)
+            if session_id and error.code in (401, 404, 410):
                 with self.lock:
                     self.sessions.pop(session_key, None)
             raise
@@ -986,6 +1009,51 @@ def work_order(message):
     return WORK_ORDER.fullmatch(body) or False
 
 
+OWNER_WORK_SOCKET = "/run/owner-work/dispatch.sock"
+
+
+class OwnerSocket(http.client.HTTPConnection):
+    """Shared only by the verified sender proxy and its private account worker."""
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(OWNER_WORK_SOCKET)
+
+
+def owner_request(event):
+    if (os.getenv("AGENT_TOWN_AGENT_REF") not in worker_identity.REFS
+            or event.get("task_ref") != "centurion-work"
+            or event.get("source_repository") != "8iops/agent-gitops"):
+        raise BoundaryError("unapproved owner work order")
+    client = OwnerSocket("localhost", timeout=900)
+    try:
+        client.request("POST", "/event", json.dumps(event).encode(), {"Content-Type": "application/json"})
+        response = client.getresponse()
+        if response.status != 200:
+            raise urllib.error.HTTPError("owner-work", response.status, "not completed", {}, None)
+        result = json.loads(response.read(1 << 18))
+        if result.get("model_auth") != "chatgpt-account":
+            raise BoundaryError("unknown work order model source")
+        return result
+    finally:
+        client.close()
+
+
+def peer_request(message):
+    client = OwnerSocket("localhost", timeout=240)
+    try:
+        client.request("POST", "/peer-reply", json.dumps(message).encode(), {"Content-Type": "application/json"})
+        response = client.getresponse()
+        if response.status != 200:
+            return None
+        result = json.loads(response.read(1 << 18))
+        if result.get("model_auth") != "chatgpt-account" or result.get("tools") != []:
+            raise BoundaryError("untrusted peer result")
+        return result
+    finally:
+        client.close()
+
+
 def poll_inbox(transport):
     agent = os.environ["AGENT_TOWN_AGENT_REF"]
     route = "direct:" + agent
@@ -1027,6 +1095,18 @@ def poll_inbox(transport):
                  source_repository="8iops/agent-gitops", source_revision=os.environ["CENTURION_SOURCE_REVISION"],
                  source_url="https://github.com/8iops/agent-gitops/issues/1301",
                  task_title="8i inbox", task_context=json.dumps(context, ensure_ascii=False, sort_keys=True))
+    private_peer = False
+    if agent in ("centurion-zenith", "centurion-solaris"):
+        import peer_reply
+        if peer_reply.verified(agent, message):
+            # The service validates replyTo against the reverse sender/recipient pair.
+            # A reply ends the conversation even if it contains a new request.
+            if message.get("replyTo", "") is not None:
+                if not re.fullmatch(r"msg_[a-f0-9]{32}", message.get("replyTo") or ""):
+                    raise BoundaryError("invalid reply reference")
+                inbox("ack", messageRef=ref)
+                return "received"
+            private_peer = os.getenv("CENTURION_OWNER_WORK") == "chatgpt-account"
     order = work_order(message)
     if order is False:
         report("completed", ref, WORK_HELP)
@@ -1047,8 +1127,16 @@ def poll_inbox(transport):
         WORKING.set()
     try:
         # A work turn also fetches source and collects a patch around its 480 s limit.
-        with transport.open(req, timeout=900 if order else 500) as response:
-            result = json.loads(response.read(1 << 18))
+        if order and os.getenv("CENTURION_OWNER_WORK") == "chatgpt-account":
+            result = owner_request(event)
+        elif private_peer:
+            result = peer_request(message)
+            if result is None:
+                report("deferred", ref)
+                return "deferred"
+        else:
+            with transport.open(req, timeout=900 if order else 500) as response:
+                result = json.loads(response.read(1 << 18))
     except urllib.error.HTTPError as exc:
         # The bridge answered, so its turn is over, unless it was busy with another.
         if exc.code != 409:
@@ -1150,8 +1238,18 @@ def inbox_loop():
     offset = int(hashlib.sha256(os.environ["AGENT_TOWN_AGENT_REF"].encode()).hexdigest(), 16) % 300
     while True:
         time.sleep(300 - (time.time() - offset) % 300)
+        if not WORKING.is_set() and os.getenv("CENTURION_DELIVERY_JSON"):
+            try:
+                from coord_delivery import process
+                states = process(os.environ["AGENT_TOWN_AGENT_REF"], DEVICE_ROOT / "delivery.sqlite",
+                                 json.loads(os.environ["CENTURION_DELIVERY_JSON"]))
+                print("8i delivery", sorted(states.values()), flush=True)
+            except Exception as exc:
+                print("8i delivery deferred", type(exc).__name__, flush=True)
         try:
             status = poll_inbox(transport)
+        except urllib.error.HTTPError as exc:
+            status = "deferred HTTP " + str(exc.code)
         except Exception as exc:
             status = "deferred " + type(exc).__name__
         print("8i inbox", status, flush=True)

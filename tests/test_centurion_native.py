@@ -259,7 +259,8 @@ def test_onboarding_turn_without_source_or_userhub(monkeypatch, tmp_path, ref):
         assert "Do not request public exposure" in prompt
     elif ref == "centurion-public-lifecycle":
         for expected in ("slug=thread scope=personal", "action=expose", "anonymous HTTPS GET",
-                         "v1, then v2, then v1", "Always restore", "expectedImage=v2"):
+                         "v1, then v2, then v1", "Always restore", "expectedImage=v2",
+                         "SHA-256 over the exact", "before parsing or trimming", "response body digest"):
             assert expected in prompt
         assert "HANDOFF" not in prompt and "Do not request public exposure" not in prompt
     elif ref == "centurion-catalog-project":
@@ -474,3 +475,85 @@ def test_released_image_digest_matches_the_image():
             for item in container.get("env", []):
                 if item["name"] == "CENTURION_IMAGE_DIGEST":
                     assert container["image"].endswith("@" + item["value"])
+
+
+@pytest.fixture
+def subscribed(work, monkeypatch):
+    monkeypatch.setenv("AGENT_TOWN_MODEL_AUTH", "chatgpt-account")
+    monkeypatch.setenv("CENTURION_MODEL_SOURCE", "chatgpt-account")
+    monkeypatch.setenv("AGENT_TOWN_MODEL", "gpt-5.6-sol")
+    return work
+
+
+def test_owner_completed_replay_keeps_one_turn(subscribed, monkeypatch):
+    bridge = native.bridge
+    outcome = bridge.run_event(subscribed["event"])
+    assert outcome["task_result"] == "READY"
+    policy = subscribed["server"].request.call_args.args[1]["sandboxPolicy"]
+    starts = [c.args[1] for c in subscribed["server"].request.call_args_list if c.args[0] == "thread/start"]
+    assert starts[0]["dynamicTools"][0]["name"] == "repair_public_docs"
+    assert subscribed["server"].repair_docs is None
+    assert policy["type"] == "workspaceWrite" and policy["networkAccess"] is False
+    assert "owner_turn_unconfirmed" not in outcome
+    monkeypatch.setattr(bridge, "SERVER", None)
+    assert bridge.run_event(subscribed["event"]) == outcome
+    assert subscribed["server"].receive.call_count == 1
+
+
+def test_owner_unknown_receipt_does_not_bill_twice(subscribed):
+    bridge = native.bridge
+    subscribed["server"].receive.side_effect = TimeoutError
+    with pytest.raises(TimeoutError):
+        bridge.run_event(subscribed["event"])
+    with pytest.raises(RuntimeError, match="awaiting reconciliation"):
+        bridge.run_event(subscribed["event"])
+    assert subscribed["server"].receive.call_count == 1
+
+
+def test_owner_window_pauses_and_resumes_without_burning_attempts(subscribed, monkeypatch):
+    bridge = native.bridge
+    server = subscribed["server"]
+    original = server.receive.side_effect
+    server.receive.side_effect = bridge.SubscriptionWindowExhausted("usage_limit_reached")
+    with pytest.raises(bridge.SubscriptionWindowExhausted):
+        bridge.run_event(subscribed["event"])
+    server.receive.side_effect = original
+    with pytest.raises(bridge.SubscriptionWindowExhausted):
+        bridge.run_event(subscribed["event"])
+    assert server.receive.call_count == 1
+    after_reset = bridge.time.time() + 7200
+    monkeypatch.setattr(bridge.time, "time", lambda: after_reset)
+    result = bridge.run_event(subscribed["event"])
+    assert result["attempts"] == 1 and result["task_result"] == "READY"
+
+
+def test_owner_rejects_ordinary_inbox(subscribed):
+    with pytest.raises(ValueError, match="verified work orders"):
+        native.bridge.run_event(dict(subscribed["event"], task_ref="centurion-inbox"))
+    assert not subscribed["server"].receive.called
+
+
+def test_owner_interrupted_turn_is_not_reported_as_done(subscribed):
+    bridge = native.bridge
+    server = subscribed["server"]
+    server.receive.side_effect = lambda *a, **kw: {"params": {"turn": {"status": "interrupted"}}}
+    with pytest.raises(RuntimeError, match="did not complete"):
+        bridge.run_event(subscribed["event"])
+    with pytest.raises(RuntimeError, match="awaiting reconciliation"):
+        bridge.run_event(subscribed["event"])
+    assert server.receive.call_count == 1
+
+
+def test_product_reload_between_turns(monkeypatch):
+    from unittest.mock import Mock
+    bridge = native.bridge
+    server = Mock(next_discovery=0)
+    monkeypatch.setenv('CENTURION_NATIVE', '1')
+    monkeypatch.setenv('CENTURION_TOOL_ORGANIZATION', 're8ch')
+    monkeypatch.setenv('CENTURION_TOOL_SERVICE', 'tenant')
+    bridge.AppServer.refresh_tools(server)
+    server.request.assert_not_called()
+    monkeypatch.setenv('CENTURION_TOOL_SERVICE', 'product')
+    bridge.AppServer.refresh_tools(server)
+    bridge.AppServer.refresh_tools(server)
+    server.request.assert_called_once_with('config/mcpServer/reload', {})

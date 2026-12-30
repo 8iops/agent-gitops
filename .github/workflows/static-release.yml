@@ -101,6 +101,8 @@ jobs:
         run: |
           python - <<'PYINSPECT'
           import os
+          if os.environ["DRY_RUN"] == "true" and os.environ["EXECUTE"] == "true":
+              raise SystemExit("dry_run and execute are mutually exclusive")
           if os.environ["INSPECT"] == "true":
               if os.environ["CONTRACT"] != "contracts/agent-runtime-domain-toolhive-system.yaml" or any(os.environ[k] == "true" for k in ["EXECUTE", "DRY_RUN", "FORCE"]):
                   raise SystemExit("native inspection is fixed-scope and read-only")
@@ -362,11 +364,12 @@ jobs:
       - env:
           AGENT: ${{ matrix.agent }}
           CENTURION_MODEL: ${{ secrets.CENTURION_MODEL }}
+          AGENT_SIGNING_PEM: ${{ secrets.APP_SIGNING_PEM }}
           USERHUB_PASSWORD: ${{ secrets.USERHUB_PASSWORD }}
         run: |
           set -euo pipefail
           test -n "$USERHUB_PASSWORD"
-          python -c 'import json,os; print(json.dumps(dict(agent=os.environ["AGENT"],model=json.loads(os.environ["CENTURION_MODEL"]),password=os.environ["USERHUB_PASSWORD"],run=os.environ["GITHUB_RUN_ID"])))' | \
+          python -c 'import json,os; print(json.dumps(dict(agent=os.environ["AGENT"],agentPem=os.environ["AGENT_SIGNING_PEM"],model=json.loads(os.environ["CENTURION_MODEL"]),password=os.environ["USERHUB_PASSWORD"],run=os.environ["GITHUB_RUN_ID"])))' | \
             "$RUNNER_TEMP/sops" encrypt --age age1c7camhc8ql85t5u4hrjmsmkurfa0n0v7lg05espasa9fqapjz5vqql8lfj --input-type json --output-type json /dev/stdin > "$RUNNER_TEMP/$AGENT.enc.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
@@ -437,7 +440,7 @@ jobs:
     if: always() && needs.seal-github.result == needs.seal-centurion.result && (needs.seal-centurion.result == 'success' || needs.seal-centurion.result == 'skipped') && inputs.execute && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && (needs.compile-sign.result == 'success' || (inputs.mode == 'reconcile' && needs.compile-sign.result == 'skipped'))
     needs: [validate, compile-sign, seal-centurion, seal-github]
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ (inputs.contract == 'contracts/agent-runtime-domain-git-workspaces.yaml' || inputs.contract == 'contracts/agent-runtime-domain-mail-system.yaml') && 30 || 15 }}
+    timeout-minutes: ${{ inputs.contract == 'contracts/agent-runtime-exact-centurion.yaml' && 100 || (inputs.contract == 'contracts/agent-runtime-domain-git-workspaces.yaml' || inputs.contract == 'contracts/agent-runtime-domain-mail-system.yaml') && 30 || 15 }}
     environment: ${{ needs.validate.outputs.environment }}
     permissions: {contents: read, id-token: write, packages: read}
     steps:
@@ -497,6 +500,14 @@ jobs:
           pattern: centurion-sealed-${{ github.run_id }}-*
           merge-multiple: true
           path: ${{ runner.temp }}/sealed
+      - name: Preload signed Centurion images on R640
+        if: success() && inputs.mode == 'publish' && inputs.contract == 'contracts/agent-runtime-exact-centurion.yaml'
+        env:
+          OCI_REFERENCE: '${{ needs.compile-sign.outputs.reference }}'
+          OCI_DIGEST: '${{ needs.compile-sign.outputs.digest }}'
+        run: |
+          python operations/releases/centurion_guard.py prepare
+          python operations/releases/refresh_kubeconfig.py
       - name: Project Centurion logins
         if: success() && needs.seal-centurion.result == 'success'
         run: |
@@ -589,6 +600,7 @@ jobs:
           done
           exit 1
       - name: Observe runtime health (read-only)
+        id: observe_runtime
         if: always()
         env:
           RECONCILE_SUCCEEDED: ${{ steps.reconcile.outcome == 'success' && 'true' || 'false' }}
@@ -599,6 +611,7 @@ jobs:
           fi
           python operations/releases/observe_runtime.py "${args[@]}"
       - name: Persist final observed receipt through bounded writer
+        id: persist_health
         if: always() && steps.reconcile.outcome == 'success'
         env:
           CONTRACT: '${{ inputs.contract }}'
@@ -609,6 +622,22 @@ jobs:
           python operations/releases/persist_observed_result.py --root "$RUNNER_TEMP" --contract "$CONTRACT"
           RE8CH_OBSERVED_BODY
           python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/persist-observed.sh"
+      - name: Restore a failed Centurion image from signed history
+        if: >-
+          failure() && inputs.mode == 'publish' && inputs.contract == 'contracts/agent-runtime-exact-centurion.yaml' &&
+          steps.reconcile.outcome == 'success' && steps.observe_runtime.outcome == 'failure' && steps.persist_health.outcome == 'success'
+        env:
+          CONTRACT: '${{ inputs.contract }}'
+        run: |
+          echo 'python operations/releases/centurion_guard.py restore' > "$RUNNER_TEMP/restore-centurion.sh"
+          python operations/releases/shared_writer.py --contract "$CONTRACT" "$RUNNER_TEMP/restore-centurion.sh"
+      - name: Preserve Centurion recovery receipt
+        if: always() && inputs.contract == 'contracts/agent-runtime-exact-centurion.yaml'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: centurion-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rollback.json
+          if-no-files-found: ignore
       - name: Preserve independent observation
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

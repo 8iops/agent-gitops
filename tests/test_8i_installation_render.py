@@ -139,6 +139,11 @@ def test_external_provider_snapshot_is_scoped_and_requires_artifact_capability(t
     assert pod['securityContext']['runAsUser']==65532 and pod['securityContext']['fsGroup']==65532
     assert pod['initContainers'][0]['image']==value['spec']['runtimeArtifact']['image']
     assert pod['initContainers'][0]['args'][0]=='prepare-custody'
+    assert env['EIGHTI_UPSTREAM_BINDINGS_FILE']['value']=='/var/run/eighti-catalog/upstream-bindings.json'
+    mount=next(v for v in pod['containers'][0]['volumeMounts'] if v['name']=='catalog-bindings')
+    assert mount==dict(name='catalog-bindings',mountPath='/var/run/eighti-catalog',readOnly=True)
+    mapping=next(v for v in pod['volumes'] if v['name']=='catalog-bindings')['secret']
+    assert mapping['items']==[dict(key='upstream-bindings.json',path='upstream-bindings.json')]
     assert next(v for v in pod['volumes'] if v['name']=='custody-input')['secret']['defaultMode']==0o440
     assert all(v['name']!='custody-input' for v in pod['containers'][0]['volumeMounts'])
     assert next(v for v in pod['containers'][0]['volumeMounts'] if v['name']=='custody-output')['readOnly']
@@ -191,7 +196,29 @@ def test_promoted_artifact_keeps_platform_execution_and_contract_evidence_separa
     assert set(lock['installationProfiles']['core']['supportedPlatforms'])==set(lock['platformQualification'])
     assert lock['installationProfiles']['core']['postInstallAcceptanceRequired']
     for family,file in [('core','runtime/8i/openapi.json'),('provider','runtime/8i/stalwart-openapi.json')]:
-        data=json.loads((ROOT/file).read_text());sha=hashlib.sha256(json.dumps(data,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+        data=json.loads((ROOT/file).read_text())
+        def digest(contract):
+            return hashlib.sha256(json.dumps(contract,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+        if family == 'core':
+            # The signed installer predates the two optional Hive origin fields.
+            assert digest(data) == '224f3ef7ee476e4c35a9abbc29aecb32b27c53a83bc9ecd1104524c9f6aee8d8'
+            fields = data['components']['schemas']['HiveContext']['properties']['messages']['items']['properties']
+            assert fields.pop('protocol') == {'enum': ['Plugin', 'Mailbox', 'A2A', None]}
+            assert fields.pop('sourceAgentRef') == {'type': ['string', 'null']}
+        if family == 'provider':
+            # Source has four additive operations pending independent artifact
+            # promotion. Verify both complete contracts without claiming the
+            # already signed 21-operation image serves the new methods.
+            assert digest(data) == '9fc173186318b54166f8c3c45b66560075cc8a8470db50886d36a2203acb68ce'
+            assert sum(map(len,data['paths'].values())) == 25
+            for operation in ('contacts/write','calendar/subscribe'):
+                for phase in ('plan','apply'):
+                    path = f'/v1/{operation}/{phase}'
+                    addition = data['paths'].pop(path)
+                    assert set(addition) == {'post'}
+                    assert addition['post']['operationId'] == operation.replace('/','_') + '_' + phase
+                    assert addition['post']['x-requires-durable-journal'] is True
+        sha=digest(data)
         assert lock['runtimeInterface']['openAPIContracts'][family]['canonicalJSONSHA256']==sha
         assert lock['runtimeInterface']['openAPIContracts'][family]['operations']==sum(map(len,data['paths'].values()))
     for which in ['a','b']:

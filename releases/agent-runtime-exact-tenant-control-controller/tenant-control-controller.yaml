@@ -48,7 +48,7 @@ spec:
       - name: harbor-registry-pull
       containers:
       - name: controller
-        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:33114429461904cd07d2e3a4e3f59b2dd7192a3193e25faa8f0aaa6bf99c8706
+        image: registry.re8ch.com/image/re8ch-ai-operations@sha256:7f28adf7fc8b1895ee2368b4e1e069c5b0729026ff01ea5bec3709225f1ad51b
         command:
         - python
         - /app/tenant_control_controller.py
@@ -75,7 +75,9 @@ spec:
         - name: SENTRY_ENVIRONMENT
           value: production
         - name: SENTRY_RELEASE
-          value: tenant-control@940c057fb71375319dc3baf78cd7e5fdd44451dd
+          value: tenant-control@323b191b14fc22e418a3b715bd8781c9d34f5f98
+        - name: PROVISIONER_BINDINGS
+          value: '{"admin":["tenant-infrastructure"],"artchais":["artchais"],"re8ch":["ledger"]}'
         - name: EIGHTI_CONSUMER_READ_BINDINGS
           value: '[{"tenant":"re8ch","tool":"tool://8iops/agent-directory","binding":"toolbind_5c8165ce441662f4e7a778eba1351790"},{"tenant":"re8ch","tool":"tool://8iops/tool-catalog","binding":"toolbind_fd25a6809000bfe232debf434f9a7653"}]'
         - name: EIGHTI_INVOCATION_TLS_DIR

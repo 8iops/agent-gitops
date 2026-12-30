@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "re8ch-merchant",
+  "version": "1.1.0",
+  "description": "Inspect R640 merchant workspaces and focus platform windows on request. Respect account-wide manual takeover."
+}

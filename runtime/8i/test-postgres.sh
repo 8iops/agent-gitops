@@ -1,7 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-timeout 5s docker info >/dev/null
+# A cold runner can stall in client plugin discovery. Retry only the read-only
+# probe on timeout, never the database setup, migration or tests.
+if timeout 5s docker info >/dev/null; then
+ echo '8i docker probe attempt=1 status=ready' >&2
+else
+ status=$?
+ echo "8i docker probe attempt=1 exit=$status" >&2
+ if [[ "$status" != 124 ]]; then exit "$status"; fi
+ if timeout 20s docker info >/dev/null; then
+  echo '8i docker probe attempt=2 status=recovered' >&2
+ else
+  status=$?
+  echo "8i docker probe attempt=2 exit=$status status=held" >&2
+  exit "$status"
+ fi
+fi
 name="eighti-test-$RANDOM-$RANDOM"
 cleanup(){
  original=$?
@@ -27,7 +42,7 @@ CREATE ROLE eighti_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATI
 GRANT USAGE ON SCHEMA eighti TO eighti_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA eighti TO eighti_runtime;
 SQL
-for migration in migrations/002_presence.sql migrations/003_catalog.sql migrations/004_meta.sql migrations/005_activity.sql migrations/006_inbox.sql migrations/007_delegated_reads.sql migrations/008_hive.sql migrations/009_history.sql migrations/010_nodes.sql; do
+for migration in migrations/002_presence.sql migrations/003_catalog.sql migrations/004_meta.sql migrations/005_activity.sql migrations/006_inbox.sql migrations/007_delegated_reads.sql migrations/008_hive.sql migrations/009_history.sql migrations/010_nodes.sql migrations/011_hive_origin.sql; do
  timeout 15s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U eighti_migrator -d eighti_test < "$migration" >/dev/null
 done
 timeout 10s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d eighti_test >/dev/null <<'SQL'
@@ -43,5 +58,6 @@ port=$(timeout 5s docker port "$name" 5432/tcp | sed 's/.*://')
 export EIGHTI_TEST_DATABASE_URL="postgres://eighti_runtime@127.0.0.1:$port/eighti_test?sslmode=disable"
 export EIGHTI_TEST_ADMIN_DATABASE_URL="postgres://postgres@127.0.0.1:$port/eighti_test?sslmode=disable"
 go test -race -count=1 ./...
+go test -tags providerqa -race -count=1 -run "Stalwart|PrivateProjection" .
 python3 generate_openapi.py --check
 python3 -m pytest qa -q

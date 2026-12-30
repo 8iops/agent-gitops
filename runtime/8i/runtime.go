@@ -15,13 +15,17 @@ import (
 )
 
 type Runtime struct {
-	installation *InstallationAuthority
-	s            *server
-	upstreams    map[string]UpstreamBinding
-	stalwart     *StalwartConfig
-	public       *PublicDirectory
-	nodes        *nodeAccess
-	plugin       *pluginAccess
+	inboxOrigin, nodeOrigin bool
+	installedCatalogPath    string
+	catalogAuthority        *directoryAuthority
+	installation            *InstallationAuthority
+	s                       *server
+	upstreams               map[string]UpstreamBinding
+	upstreamFile            string
+	providerHarness
+	public *PublicDirectory
+	nodes  *nodeAccess
+	plugin *pluginAccess
 }
 type searchInput struct {
 	Query string `json:"query"`
@@ -125,12 +129,7 @@ func (w *sessionWriter) Flush() {
 }
 func (r *Runtime) Handler(auth Authenticator) http.Handler {
 	ms := r.MCP()
-	admin := ms
-	if r.stalwart != nil {
-		admin = r.MCP()
-		r.addStalwartTools(ms, false)
-		r.addStalwartTools(admin, true)
-	}
+	admin := r.configureHarness(ms)
 	transport := mcp.NewStreamableHTTPHandler(func(req *http.Request) *mcp.Server {
 		if principal(req.Context()).Role == "admin" {
 			return admin

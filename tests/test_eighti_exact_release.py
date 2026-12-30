@@ -54,8 +54,12 @@ def test_installation_only_receives_its_dedicated_rotating_projection():
  assert auth['issuer']=='https://kubernetes.default.svc.cluster.local'
  assert auth['organization']=='re8ch'
  assert pod['volumes']==[{'name':'installation-identity','projected':{'defaultMode':0o400,'sources':[
-  {'serviceAccountToken':{'audience':'urn:biziops:installation:identity:re8ch:eighti-runtime','expirationSeconds':3600,'path':'token'}}]}}]
- assert container['volumeMounts']==[{'name':'installation-identity','mountPath':'/var/run/eighti/identity','readOnly':True}]
+  {'serviceAccountToken':{'audience':'urn:biziops:installation:identity:re8ch:eighti-runtime','expirationSeconds':3600,'path':'token'}}]}},
+  {'name':'catalog-bindings','secret':{'secretName':'eighti-catalog-issued-invocations','optional':True,
+  'defaultMode':0o444,'items':[{'key':'upstream-bindings.json','path':'upstream-bindings.json'}]}}]
+ assert next(e['value'] for e in container['env'] if e['name']=='EIGHTI_UPSTREAM_BINDINGS_FILE')=='/var/run/eighti/catalog/upstream-bindings.json'
+ assert container['volumeMounts']==[{'name':'installation-identity','mountPath':'/var/run/eighti/identity','readOnly':True},
+  {'name':'catalog-bindings','mountPath':'/var/run/eighti/catalog','readOnly':True}]
 
 
 def test_customer_directory_bindings_and_public_keys():
@@ -131,3 +135,17 @@ def test_local_nodes_use_only_the_public_identity_endpoints():
  env=objects[1]['spec']['template']['spec']['containers'][0]['env']
  value,=[e['value'] for e in env if e['name']=='EIGHTI_NODE_AUTHORITY']
  assert json.loads(value)=={'endpoint':'https://api.re8ch.com/auth/v2/node','rpc':'https://db-rw.re8ch.com/identity/rest/v1/rpc'}
+
+
+def test_provider_catalog_only_mounts_approved_metadata_with_identity():
+ import json
+ m=module()
+ pins=json.loads((ROOT/'operations/catalog-directory/re8ch-bindings.json').read_text())
+ objects,_=m.render('ghcr.io/8iops/8i-runtime@sha256:'+'a'*64,'b'*40,directory=pins)
+ pod=objects[1]['spec']['template']['spec']
+ assert pod['volumes'][-1]=={'name':'catalog-publications','configMap':{
+  'name':'eighti-installed-catalog','optional':True,'defaultMode':0o444,
+  'items':[{'key':'installed.json','path':'installed.json'}]}}
+ runtime=pod['containers'][0]
+ assert runtime['volumeMounts'][-1]=={'name':'catalog-publications','mountPath':'/var/run/eighti/publications','readOnly':True}
+ assert [e['value'] for e in runtime['env'] if e['name']=='EIGHTI_INSTALLED_CATALOG']==['/var/run/eighti/publications/installed.json']

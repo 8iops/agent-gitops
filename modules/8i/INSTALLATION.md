@@ -148,6 +148,7 @@ default privileges as well as direct grants.
 | 008_hive.sql | SELECT, INSERT and UPDATE on `hive_presence` and `hive_turns`. | Requires inbox routes and scoped sender grants. |
 | 009_history.sql | SELECT and INSERT on `hive_events`. | Retains authorized task timelines. Agent routes and sender grants must remain valid. |
 | 010_nodes.sql | SELECT, INSERT and UPDATE on `nodes` and `node_tasks`. | Needed only with `EIGHTI_NODE_AUTHORITY`. Identity must first release the node device tokens. |
+| 011_hive_origin.sql | Existing table grants. | Apply after 006 and optional 010, then restart the runtime. Reapply if nodes are added later. Until then sends remain available without origin attribution. |
 
 Direct Agent routes use kind `agent` and an empty `thread_ref`. A `thread`
 route requires a verified thread binding. Expire old routes before replacing
@@ -167,10 +168,18 @@ ownership of the provider. The complete provider trust bundle is supplied throug
 the customer CA reference above. No customer credential bytes belong in Git.
 
 The same immutable runtime image prepares a bounded, pinned Secret generation in
-an init container running as UID65532. Runtime sees only ordinary 0600 files in a
+an init container running as UID65532. Runtime reads credentials only from ordinary 0600 files in a
 read-only memory emptyDir. Its O_NOFOLLOW and owner checks remain enabled. The
 artifact must explicitly provide custodySnapshotVersion1 before this integration
 qualifies; an older runtime image is refused.
+
+With upstream bindings enabled, the renderer also mounts a separate read-only
+projection of just `upstream-bindings.json` under `/var/run/eighti-catalog/`.
+An updated runtime reads it before each catalog invocation. After kubelet
+propagates a mapping update, tool names and identity assignments can change
+without rebuilding or restarting the server. Use an empty object to revoke all
+bindings. The customer controls this Secret. See the
+[runtime credential mapping](../../runtime/8i/README.md) for per-subject tokens.
 
 Credential changes are snapshot-restart: update the customer Secret and increment
 snapshotRevision in an approved reconciliation. Verify the new Pod and provider

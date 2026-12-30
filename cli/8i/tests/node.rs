@@ -423,6 +423,11 @@ async fn a_task_runs_only_after_approval_and_at_most_once() {
     assert!(!home.join("state/node.json").exists());
 }
 
+// A dot cannot occur in the node's random Base64URL key. Keep searching the
+// entire persisted file so even a token embedded in another string is caught.
+const ACCESS_CANARY: &str = "eighti.node-test-access-canary";
+const RENEWED_CANARY: &str = "eighti.node-test-renewed-canary";
+
 #[derive(Default)]
 struct Service {
     base: String,
@@ -503,7 +508,7 @@ async fn host() -> (Host, String) {
                 s.refreshes += 1;
                 if s.lasting {
                     assert_eq!(v["refresh_token"], "r");
-                    return (StatusCode::OK, Json(json!({"access_token":"person","token_type":"bearer","expires_in":3600,"refresh_token":"r2"})));
+                    return (StatusCode::OK, Json(json!({"access_token":ACCESS_CANARY,"token_type":"bearer","expires_in":3600,"refresh_token":RENEWED_CANARY})));
                 }
                 return (StatusCode::BAD_REQUEST, Json(json!({"error":"invalid_grant"})));
             }
@@ -511,10 +516,11 @@ async fn host() -> (Host, String) {
             assert!(v["code_verifier"].len() >= 43);
             // The second sign-in gets a token that ends at once.
             let life = if s.lock().unwrap().tasks.is_empty() { 3600 } else { 1 };
-            (StatusCode::OK, Json(json!({"access_token":"person","token_type":"bearer","expires_in":life,"refresh_token":"r"})))
+            (StatusCode::OK, Json(json!({"access_token":ACCESS_CANARY,"token_type":"bearer","expires_in":life,"refresh_token":"r"})))
         }))
         .route("/plugin/mcp", post(|State(s): State<Host>, headers: HeaderMap, Json(v): Json<Value>| async move {
-            if headers.get("authorization").is_none_or(|h| h != "Bearer person") {
+            let bearer = format!("Bearer {ACCESS_CANARY}");
+            if headers.get("authorization").is_none_or(|h| h != bearer.as_str()) {
                 return StatusCode::UNAUTHORIZED.into_response();
             }
             let result = match v["method"].as_str().unwrap() {
@@ -626,7 +632,7 @@ async fn the_person_signs_in_and_talks_to_a_cloud_agent() {
 
     // No token reaches the disk, and the client name does.
     let kept = std::fs::read_to_string(home.join("state/node.json")).unwrap();
-    assert!(kept.contains("\"cloudApp\":\"c1\"") && !kept.contains("person"));
+    assert!(kept.contains("\"cloudApp\":\"c1\"") && !kept.contains(ACCESS_CANARY));
     // The person can say no, and an ended sign-in asks for a new one.
     app.say(json!({"do":"cloudSignOut"})).await;
     app.until(json!({"event":"cloud","state":"signedOut"}))
@@ -670,7 +676,9 @@ async fn a_kept_sign_in_outlives_the_app_and_a_plan_waits_for_approval() {
         .await;
     // It is renewed before the person opens anything.
     let newer = app.until(json!({"event":"cloudKeep"})).await;
-    assert!(newer["secret"].as_str().unwrap().contains("\"r2\""));
+    let renewed: Value = serde_json::from_str(newer["secret"].as_str().unwrap()).unwrap();
+    assert!(renewed["token_response"]["access_token"] == ACCESS_CANARY);
+    assert!(renewed["token_response"]["refresh_token"] == RENEWED_CANARY);
     app.until(json!({"event":"cloud","state":"signedIn"})).await;
     app.say(json!({"do":"cloudOpen","to":"minerva"})).await;
     app.until(json!({"event":"cloudTasks","agent":"minerva"}))
@@ -723,5 +731,5 @@ async fn a_kept_sign_in_outlives_the_app_and_a_plan_waits_for_approval() {
     app.say(json!({"do":"cloudSignOut"})).await;
     app.until(json!({"event":"cloudKeep","secret":""})).await;
     let files = std::fs::read_to_string(home.join("state/node.json")).unwrap();
-    assert!(!files.contains("person") && !files.contains("r2"));
+    assert!(!files.contains(ACCESS_CANARY) && !files.contains(RENEWED_CANARY));
 }

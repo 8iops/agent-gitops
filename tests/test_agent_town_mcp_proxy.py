@@ -923,3 +923,103 @@ def test_catalog_uses_caller_identity_and_direct_biziops_transport(servers, monk
 def test_catalog_rejects_batch():
     with pytest.raises(proxy.ToolNotGranted):
         proxy.catalog_message(b'[{"jsonrpc":"2.0","method":"tools/list"}]')
+
+
+@pytest.mark.parametrize("sender,body,expected", [
+    ("owner", ORDER, "private"), ("someone", ORDER, "ordinary"),
+    ("owner", "hello", "ordinary"), ("owner", ORDER.replace("v1", "v2"), "invalid"),
+    ("owner", ORDER, "exhausted")
+])
+def test_private_subscription_is_owner_work_only(monkeypatch, sender, body, expected):
+    import hashlib
+    import io
+    monkeypatch.setenv("CENTURION_OWNER_WORK", "chatgpt-account")
+    monkeypatch.setenv("CENTURION_WORK_SENDER_SHA256", hashlib.sha256(b"owner").hexdigest())
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", "centurion-zenith")
+    monkeypatch.setenv("CENTURION_SOURCE_REVISION", "a"*40)
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("private-bearer", "", "re8ch"))
+    monkeypatch.setattr(proxy, "require_re8ch", lambda *_: None)
+    monkeypatch.setattr(proxy, "WORKING", threading.Event())
+    calls = []
+    def private(event):
+        assert proxy.WORKING.is_set()
+        assert event["task_ref"] == "centurion-work"
+        calls.append("private")
+        if expected == "exhausted":
+            raise urllib.error.HTTPError("owner-work", 429, "quota", {}, None)
+        return dict(event_id=event["event_id"], status="completed", task_result="READY", publicReply="ok")
+    monkeypatch.setattr(proxy, "owner_request", private)
+    class Client:
+        def open(self, request, timeout):
+            name = request.full_url.split("/")[-1]
+            calls.append(name)
+            result = {"operationId": "op", "result": {"accepted": True}}
+            if name == "event":
+                event = json.loads(request.data)
+                assert event["task_ref"] == "centurion-inbox"
+                result = dict(event_id=event["event_id"], status="completed", publicReply="ok")
+            elif name == "list":
+                result["result"]["messages"] = [dict(routeRef="direct:centurion-zenith", messageRef="msg_1",
+                                                      threadRef="t", sender=sender, body=body)]
+            return io.BytesIO(json.dumps(result).encode())
+    if expected == "exhausted":
+        with pytest.raises(urllib.error.HTTPError) as err:
+            proxy.poll_inbox(Client())
+        assert err.value.code == 429 and "ack" not in calls
+    else:
+        assert proxy.poll_inbox(Client()) == ("rejected" if expected == "invalid" else "delivered")
+        assert calls.count("ack") == 1
+    assert calls.count("private") == int(expected in ("private", "exhausted"))
+    assert calls.count("event") == int(expected == "ordinary")
+
+
+@pytest.mark.parametrize("mode", ["chatgpt-account", "gateway"])
+def test_owner_socket_uses_private_transport(tmp_path, monkeypatch, mode):
+    import socketserver
+    import tempfile
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", "centurion-zenith")
+    event = dict(task_ref="centurion-work", source_repository="8iops/agent-gitops", event_id="e")
+    class Receiver(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+        def do_POST(self):
+            assert self.path == "/event"
+            assert json.loads(self.rfile.read(int(self.headers["Content-Length"]))) == event
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(dict(event_id="e", model_auth=mode)).encode())
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+        path = tmp + "/owner.sock"
+        monkeypatch.setattr(proxy, "OWNER_WORK_SOCKET", path)
+        with socketserver.UnixStreamServer(path, Receiver) as server:
+            worker = threading.Thread(target=server.handle_request, daemon=True)
+            worker.start()
+            if mode == "gateway":
+                with pytest.raises(proxy.BoundaryError):
+                    proxy.owner_request(event)
+            else:
+                assert proxy.owner_request(event)["event_id"] == "e"
+            worker.join(2)
+            assert not worker.is_alive()
+    with pytest.raises(proxy.BoundaryError):
+        proxy.owner_request(dict(event, task_ref="centurion-inbox"))
+
+
+@pytest.mark.parametrize('method,code,count', [
+    ('initialize',401,2), ('tools/list',401,2), ('tools/call',401,1), ('tools/list',403,1)])
+def test_userhub_refresh_once(monkeypatch, method, code, count):
+    from unittest.mock import Mock
+    for key, value in [('NATIVE','1'), ('TOOL_SERVICE','product'), ('LOGIN_SOURCE','userhub')]:
+        monkeypatch.setenv('CENTURION_'+key, value)
+    monkeypatch.setattr(proxy, '_password_lease', ('agent',USER,0,'old'))
+    monkeypatch.setattr(proxy, '_password_refresh_after', 0)
+    monkeypatch.setattr(proxy, 'sealed_session', Mock(side_effect=[('old','','re8ch'), ('fresh','','re8ch')]))
+    instance = proxy.Proxy()
+    instance.transport.open = Mock(side_effect=urllib.error.HTTPError('local',code,'',{},None))
+    data = json.dumps(dict(jsonrpc='2.0', id=1, method=method, params=dict(name='oas_example'))).encode()
+    with pytest.raises(urllib.error.HTTPError):
+        instance.request('POST',data,{},'catalog')
+    assert instance.transport.open.call_count == count
+    assert (proxy._password_lease is None) == (code == 401)
+    if count == 2:
+        assert instance.transport.open.call_args.args[0].get_header('Authorization') == 'Bearer fresh'

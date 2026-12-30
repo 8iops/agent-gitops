@@ -27,10 +27,21 @@ RUN set -eu; \
     cd "$scratch"; \
     printf '%s\n' '*** Begin Patch' '*** Add File: probe.txt' '+patched' '*** End Patch' | apply_patch; \
     test "$(cat probe.txt)" = patched
+COPY product/github_apps/owner_identity.py product/github_apps/owner_links.py /app/product/github_apps/
 COPY product/github_apps/centurion.py product/github_apps/hosted.py product/github_apps/installer.py product/github_apps/inspect_consumer.py product/github_apps/catalog.json /app/product/github_apps/
+COPY product/github_apps/named_draft.py /app/product/github_apps/
 COPY runtime/agent-town/8i-github /usr/bin/8i-github
+COPY runtime/agent-town/coord_*.py /app/
+COPY runtime/agent-town/coordinator_memory.py runtime/agent-town/coordinator_routes.json /app/
+COPY runtime/agent-town/scan_runtime.py /app/scan_runtime.py
+RUN test -x /usr/bin/gh && test -x /usr/bin/8i-github && /usr/bin/python3 -I /app/scan_runtime.py --help >/dev/null
 COPY runtime/agent-town/history.py /app/history.py
 COPY runtime/agent-town/bridge.py /app/bridge.py
+COPY runtime/agent-town/owner_peer.py runtime/agent-town/owner_multi.py /app/
+COPY runtime/agent-town/owner_lease.py runtime/agent-town/owner_wake.py /app/
+COPY runtime/agent-town/repair_web.py /app/
+COPY runtime/agent-town/peer_reply.py /app/
+COPY runtime/agent-town/owner_edits.py runtime/agent-town/owner_worker.py /app/
 COPY runtime/agent-town/native/native.py runtime/agent-town/native/verify.py /app/
 COPY runtime/agent-town/event_pump.py /app/event_pump.py
 COPY runtime/agent-town/guest_launcher.py /app/guest_launcher.py

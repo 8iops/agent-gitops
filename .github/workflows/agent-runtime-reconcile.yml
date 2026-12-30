@@ -73,7 +73,7 @@ jobs:
       queue: max
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.release-id == 'agent-runtime-exact-centurion' && 45 || 15 }}
     environment: ${{ matrix.environment }}
     permissions: {contents: read, id-token: write, packages: read}
     env:

@@ -221,6 +221,13 @@ func TestPostgreSQLPlugin(t *testing.T) {
 	}
 	call(alice, "send_task", M{"centurion": "Aurora", "message": "Other", "requestKey": "k1"}, "request_key_reused")
 	ref := first["taskRef"].(string)
+	snapshot, err := r.hiveContext(ctx, nil, Principal{Organization: "plugin", Subject: "alice"})
+	var observed struct {
+		Messages []struct{ Protocol, MessageRef string }
+	}
+	if err != nil || json.Unmarshal(snapshot.(json.RawMessage), &observed) != nil || len(observed.Messages) != 1 || observed.Messages[0].MessageRef != ref || observed.Messages[0].Protocol != "Plugin" {
+		t.Fatal("missing plugin origin", err)
+	}
 	if got := call(alice, "get_task", M{"taskRef": ref, "waitSeconds": 1}, ""); got["state"] != "queued" || got["centurion"] != "centurion-aurora" {
 		t.Fatal(got)
 	}

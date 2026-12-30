@@ -1,3 +1,5 @@
+//go:build providerqa
+
 package eighti
 
 import (
@@ -30,14 +32,14 @@ func testNativeMail(t *testing.T, lost bool) {
 		t.Fatal(e)
 	}
 	defer r.Close()
-	var drafts, sends atomic.Int64
+	var drafts, sends, subscriptions, cards atomic.Int64
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Header.Get("Authorization") != "Bearer provider-only-fixture" {
 			http.Error(w, "unauthorized", 401)
 			return
 		}
 		if req.URL.Path == "/jmap/session" {
-			JSON(w, map[string]any{"apiUrl": "/jmap/", "capabilities": map[string]any{"urn:stalwart:jmap": map[string]any{}, "urn:ietf:params:jmap:mail": map[string]any{}, "urn:ietf:params:jmap:submission": map[string]any{}}, "accounts": map[string]any{"acct": map[string]any{"accountCapabilities": map[string]any{"urn:ietf:params:jmap:mail": map[string]any{}, "urn:ietf:params:jmap:submission": map[string]any{}}}}})
+			JSON(w, map[string]any{"apiUrl": "/jmap/", "capabilities": map[string]any{"urn:stalwart:jmap": map[string]any{}, "urn:ietf:params:jmap:contacts": map[string]any{}, "urn:ietf:params:jmap:calendars": map[string]any{}, "urn:ietf:params:jmap:mail": map[string]any{}, "urn:ietf:params:jmap:submission": map[string]any{}}, "accounts": map[string]any{"acct": map[string]any{"accountCapabilities": map[string]any{"urn:ietf:params:jmap:contacts": map[string]any{}, "urn:ietf:params:jmap:calendars": map[string]any{}, "urn:ietf:params:jmap:mail": map[string]any{}, "urn:ietf:params:jmap:submission": map[string]any{}}}}})
 			return
 		}
 		var call struct {
@@ -58,6 +60,24 @@ func testNativeMail(t *testing.T, lost bool) {
 		case "x:Account/get":
 			JSON(w, map[string]any{"methodResponses": []any{[]any{method, map[string]any{"list": []any{map[string]any{"id": "acct", "name": "fixture", "domainId": "test", "credentials": "secret-fixture"}}}, "admin"}}})
 			return
+		case "Calendar/get":
+			out["state"] = "calendar-state"
+			out["list"] = []any{map[string]any{"id": "calendar", "isSubscribed": subscriptions.Load() > 0, "myRights": map[string]bool{"mayReadItems": true}}}
+		case "Calendar/set":
+			subscriptions.Add(1)
+			out["updated"] = map[string]any{"calendar": nil}
+		case "AddressBook/get":
+			out["state"] = "book-state"
+			out["list"] = []any{map[string]any{"id": "book", "myRights": map[string]bool{"mayWrite": true}}}
+		case "ContactCard/get":
+			out["state"] = "card-state"
+			out["list"] = []any{}
+			if cards.Load() > 0 {
+				out["list"] = []any{map[string]any{"id": "card", "addressBookIds": map[string]bool{"book": true}, "name": map[string]string{"full": "Example"}, "emails": map[string]any{"work": map[string]string{"address": "biz@example.test"}}}}
+			}
+		case "ContactCard/set":
+			cards.Add(1)
+			out["created"] = map[string]any{"card": map[string]string{"id": "card"}}
 		case "Identity/get":
 			out["list"] = []any{map[string]any{"id": "sender", "email": "alice@example.test"}}
 		case "Mailbox/get":
@@ -84,11 +104,11 @@ func testNativeMail(t *testing.T, lost bool) {
 	defer provider.Close()
 	credentialRef := "credential://stalwart/customer/" + strings.Repeat("c", 32)
 	file := filepath.Join(t.TempDir(), "credential.json")
-	projection := CredentialProjection{CredentialRef: credentialRef, Tenant: "customer", Subject: "owner", Origin: provider.URL, AccountID: "acct", ExpiresAt: time.Now().Add(10 * time.Minute), CredentialType: "oauth-access-token", AccessToken: "provider-only-fixture", Scopes: []string{"mail.read", "mail.send"}}
+	projection := CredentialProjection{CredentialRef: credentialRef, Tenant: "customer", Subject: "owner", Origin: provider.URL, AccountID: "acct", ExpiresAt: time.Now().Add(10 * time.Minute), CredentialType: "oauth-access-token", AccessToken: "provider-only-fixture", Scopes: []string{"mail.read", "mail.send", "contacts.read", "contacts.write", "calendar.read", "calendar.subscribe"}}
 	raw, _ := json.Marshal(projection)
 	os.WriteFile(file, raw, 0600)
 	r.stalwart = &StalwartConfig{Origin: provider.URL, CredentialFiles: map[string]string{credentialRef: file}}
-	connection, e := r.registerConnection(context.Background(), Principal{"owner", "customer", "operator"}, credentialRef, []string{"mail.read", "mail.send"})
+	connection, e := r.registerConnection(context.Background(), Principal{"owner", "customer", "operator"}, credentialRef, []string{"mail.read", "mail.send", "contacts.read", "contacts.write", "calendar.read", "calendar.subscribe"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -147,6 +167,22 @@ func testNativeMail(t *testing.T, lost bool) {
 		t.Fatal("plan wrote provider")
 	}
 	if !lost {
+		for op, fields := range map[string]map[string]any{
+			"contacts_write":     {"collection": "book", "name": "Example", "email": "biz@example.test"},
+			"calendar_subscribe": {"id": "calendar"},
+		} {
+			fields["connectionRef"] = connection.Ref
+			plan := callMailTool(t, owner, op+"_plan", fields, 200)
+			submit := map[string]any{"planHash": plan["planHash"], "connectionRef": connection.Ref, "idempotencyKey": "fixture-" + op}
+			result := callMailTool(t, owner, op+"_apply", submit, 200)
+			if result["verified"] != true {
+				t.Fatal("unverified MCP result")
+			}
+			callMailTool(t, owner, op+"_apply", submit, 409)
+		}
+		if cards.Load() != 1 || subscriptions.Load() != 1 {
+			t.Fatal("unexpected number of JMAP writes")
+		}
 		mail := map[string]any{"from": "alice@example.test", "to": []map[string]string{{"email": "bob@example.test"}}, "subject": "MCP", "text": "canary"}
 		preview := callMailTool(t, owner, "mail_send_plan", map[string]any{"connectionRef": connection.Ref, "mail": mail}, 200)
 		apply := map[string]any{"connectionRef": connection.Ref, "planHash": preview["planHash"], "idempotencyKey": "mcp-mail-canary-01"}

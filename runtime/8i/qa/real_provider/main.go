@@ -1,3 +1,5 @@
+//go:build providerqa
+
 // Local acceptance launcher: production services and OIDC, with an explicit
 // process-local test CA. This is not built into the product image entrypoint.
 package main

@@ -1,0 +1,63 @@
+name: AgentTown Agy runtime release
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: re8ch-agent-town
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish Agy runtime
+        id: image
+        run: |
+          set -euo pipefail
+          image=ghcr.io/8iops/agent-town-agy
+          ref="$image:$GITHUB_SHA"
+          docker buildx build --builder default --platform linux/amd64 --build-arg TARGETARCH=amd64 --file runtime/agent-town/Dockerfile.agy --tag "$ref" --load runtime/agent-town
+          docker run --rm --network none --entrypoint /opt/agy/agy "$ref" --version | grep -Fx 1.6.4
+          docker run --rm --network none --entrypoint python3 "$ref" -c 'import sys; sys.path.insert(0, "/app"); import native; assert native.bridge.use_agy()'
+          config=$(docker image inspect --format '{{.Id}}' "$ref")
+          [[ "$config" =~ ^sha256:[0-9a-f]{64}$ ]]
+          # Retry registry writes without rebuilding a different image for this revision.
+          for delay in 0 10 30; do
+            sleep "$delay"
+            if docker push --platform linux/amd64 "$ref" | tee "$RUNNER_TEMP/push.log"; then
+              break
+            fi
+            if [[ "$delay" == 30 ]]; then exit 1; fi
+          done
+          digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/push.log")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect --raw "$image@$digest" | jq -e --arg config "$config" '.config.digest == $config'
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$image@$digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-name: ghcr.io/8iops/agent-town-agy
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error

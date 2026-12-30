@@ -1,0 +1,261 @@
+"""Product-only, single-flight repair queue. Deferred claims resume on verified new evidence."""
+import hashlib
+import json
+import re
+import secrets
+from pathlib import Path
+import sys
+import time
+
+from . import owner_queue as q
+from .owner_links import SLOT_PREFIX as PREFIX, inactive
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runtime/agent-town"))
+import coord_message
+
+ORDER = "8i-multi-v1\n"
+SLOT = "heads/8i-multi-slot"
+WORKING = "agent:working"
+# Used by existing product finalizers only, never for dispatch.
+REPAIR = re.compile(
+    r"\b(?:bug|defect|regression|fix(?:es|ed)?|incorrect(?:ly)?|wrong|unexpected(?:ly)?|"
+    r"fails?|failed|failure|error|crash(?:es)?|broken|missing|mismatch|cannot|"
+    r"misreport\w*|miscount\w*|rejects?|ignores?|drops?|loses?|leaks?|"
+    r"returns? (?:null|empty)|does not|doesn't|isn't|not working)\b|"
+    r"修复|报错|错误|异常|崩溃|失效|丢失|无法|失败|误判|误报|不生效|未生效|不正确|缺陷|回归", re.I)
+
+
+def task_for(issue, working=False, reasons=None):
+    def skip(reason):
+        if reasons is not None:
+            reasons.append(reason)
+
+    title = issue.get("title")
+    body = issue.get("body") or ""
+    if not isinstance(title, str) or not isinstance(body, str) or not title.strip() or not body.strip():
+        return skip("missing_text")
+    labels = {x["name"].lower() for x in issue["labels"]}
+    if (issue["state"] != "open" or issue.get("locked") or "pull_request" in issue
+            or issue["assignees"] or (WORKING in labels) != working
+            or labels & {"do not automate", "agent:blocked"}):
+        return skip("state_or_assignment")
+    task = title + "\n\n" + body
+    if len(task.encode()) > 12288:
+        return skip("oversize")
+    if any(not c.isprintable() and c not in "\n\t\r" for c in task):
+        return skip("non_printable")
+    return task
+
+
+def merged_mention(api, related, number, url):
+    """An incidental mention in a merged PR is not an active or closing repair."""
+    pr = related.get("number")
+    if (type(pr) is not int or pr <= 0 or related.get("state") != "closed"
+            or not (related.get("pull_request") or {}).get("merged_at")
+            or related.get("html_url") != f"https://github.com/{q.REPO}/pull/{pr}"):
+        return False
+    owner, repo = q.REPO.split("/")
+    result = api("POST", "/graphql", {"query": """
+        query($owner:String!, $repo:String!, $number:Int!) {
+          repository(owner:$owner, name:$repo) {
+            pullRequest(number:$number) {
+              url state headRefName closingIssuesReferences(first:100) { totalCount nodes { url } }
+            }
+          }
+        }""", "variables": dict(owner=owner, repo=repo, number=pr)})
+    if result.get("errors"):
+        return False
+    candidate = result["data"]["repository"]["pullRequest"]
+    if (not candidate or candidate["state"] != "MERGED" or candidate["url"] != related["html_url"]
+            or not candidate["headRefName"] or candidate["headRefName"] == f"8i/repair-{number}"):
+        return False
+    refs = candidate["closingIssuesReferences"]
+    return len(refs["nodes"]) == refs["totalCount"] and all(
+        link and link["url"] and link["url"] != url for link in refs["nodes"])
+
+
+def review(api, number, working, previous=None):
+    """Resolve the exact current Issue, approved author and absence of linked PRs."""
+    if q.SCOPE == q.REPO:
+        return None
+    url = q.valid_issue(number)
+    issue = api("GET", f"{q.ROOT}/issues/{number}", None)
+    task = task_for(issue, working)
+    user = issue["user"]
+    if (not task or issue["number"] != number or issue["html_url"] != url
+            or user["type"] != "User" or not re.fullmatch("[A-Za-z0-9-]+", user["login"])):
+        return None
+    from owner_edits import SENSITIVE
+    if SENSITIVE.search(task):
+        return None
+    perm = api("GET", f"{q.ROOT}/collaborators/{user['login']}/permission", None)
+    if perm["role_name"] not in ("admin", "maintain") or perm["user"]["id"] != user["id"]:
+        return None
+    response = api("POST", "/graphql", {"query": q.QUERY, "variables": {"number": number}})
+    q.require(not response.get("errors"))
+    repo = response["data"]["repository"]
+    branch, item = repo["defaultBranchRef"], repo["issue"]
+    if (not item or item["url"] != url or item["state"] != "OPEN"
+            or item["assignees"]["totalCount"]
+            or item["closedByPullRequestsReferences"]["totalCount"] or branch["name"] != q.DEFAULT_BRANCH):
+        return None
+    if item["lastEditedAt"] is not None:
+        # A maintainer correcting their own report is still the sole author.
+        # Refuse incomplete history, other editors and inconsistent snapshots.
+        query = q.QUERY.replace("lastEditedAt", "lastEditedAt title body "
+            "userContentEdits(first:10){totalCount nodes{editor{... on User{databaseId}}}}")
+        result = api("POST", "/graphql", {"query": query, "variables": {"number": number}})
+        if result.get("errors"):
+            return None
+        latest = result["data"]["repository"]["issue"] or {}
+        edits = latest.get("userContentEdits") or {}
+        nodes = edits.get("nodes") or []
+        if (latest.get("lastEditedAt") != item["lastEditedAt"]
+                or latest.get("title") != issue["title"] or latest.get("body") != issue["body"]
+                or not 1 <= len(nodes) == edits.get("totalCount") or len(nodes) > 10
+                or any(((row or {}).get("editor") or {}).get("databaseId") != user["id"]
+                       for row in nodes)):
+            return None
+    revision = branch["target"]["oid"]
+    q.require(re.fullmatch(q.HEX40, revision))
+    for event in q.pages(api, f"/issues/{number}/timeline"):
+        if event["event"] in ("closed", "merged", "connected"):
+            return None
+        if event["event"] == "cross-referenced" and not working:
+            related = (event.get("source") or {}).get("issue") or {}
+            if not related or ("pull_request" in related and not merged_mention(api, related, number, url)):
+                return None
+        body = coord_message.decode(event.get("body") or "")
+        if event["event"] == "commented" and body.startswith(("8i-order-v1\n", ORDER)) and not working:
+            if not previous or not body.startswith(ORDER):
+                return None
+    q.require(type(issue["id"]) is int and issue["id"] > 0)
+    return dict(issue=number, revision=revision, approval=str(issue["id"]), project=q.PROJECT,
+                url=url, multi=True, task_sha256=hashlib.sha256(task.encode()).hexdigest()), task
+
+
+def valid(api, state):
+    if not state or state.get("multi") is not True:
+        return False
+    fresh = review(api, state["issue"], True)
+    return bool(fresh and all(state.get(k) == v for k, v in fresh[0].items()))
+
+
+def superseded(api, state):
+    # Keep the claim ref as the permanent deduplication key. An in-flight
+    # handoff still needs its signed receipt reconciled.
+    return (state.get("multi") is True and "consumed" not in state
+            and inactive(api, q.REPO, state))
+
+
+def active(api):
+    """A failed/unknown task stays fenced, but releases capacity after 30 minutes."""
+    for row in q.pages(api, "/git/matching-refs/heads/8i-claims/"):
+        match = re.fullmatch(r"refs/heads/8i-claims/issue-([1-9][0-9]*)", row["ref"])
+        if match:
+            state = q.status(api, int(match[1]))
+            if (state and state.get("decision") != "deferred" and state["state"] != "complete"
+                    and state["expires"] + 1500 > time.time()):
+                if superseded(api, state):
+                    continue
+                return state
+    return None
+
+
+def pending(api):
+    state = active(api)
+    if (state and state.get("multi") is True and state["state"] == "unconfirmed"
+            and "consumed" not in state):
+        return state
+    return None
+
+
+def slot(api):
+    try:
+        row = api("GET", q.ROOT + "/git/ref/" + SLOT, None)
+    except RuntimeError as exc:
+        if str(exc) == "GitHub GET failed (404)":
+            return None
+        raise
+    oid = row["object"]["sha"]
+    q.require(row["ref"] == "refs/" + SLOT and re.fullmatch(q.HEX40, oid))
+    commit = api("GET", q.ROOT + "/git/commits/" + oid, None)
+    q.require(commit["message"].startswith(PREFIX))
+    return dict(json.loads(commit["message"][len(PREFIX):]), oid=oid)
+
+
+def acquire(api, old, state):
+    """Compare-and-swap across *different* candidate Issues as well as one Issue."""
+    parent = old["oid"] if old else state["revision"]
+    tree = api("GET", q.ROOT + "/git/commits/" + parent, None)["tree"]["sha"]
+    record = {k: state[k] for k in ("issue", "fence", "expires")}
+    commit = dict(message=PREFIX+json.dumps(record), parents=[parent], tree=tree)
+    oid = api("POST", q.ROOT + "/git/commits", commit)["sha"]
+    q.require(re.fullmatch(q.HEX40, oid))
+    try:
+        if old:
+            api("PATCH", q.ROOT + "/git/refs/" + SLOT, dict(sha=oid, force=False))
+        else:
+            api("POST", q.ROOT + "/git/refs", dict(ref="refs/"+SLOT, sha=oid))
+    except RuntimeError as exc:
+        if not re.fullmatch(r"GitHub (POST|PATCH) failed \((409|422)\)", str(exc)):
+            raise
+        current = slot(api)
+        if not current or current["oid"] == parent:
+            raise
+        return False
+    return slot(api)["oid"] == oid
+
+
+def dispatch(api, agent, number, expected, evidence=None, history=None):
+    q.require(agent in q.AGENTS and q.SCOPE != q.REPO)
+    old = slot(api)
+    current = active(api)
+    if current:
+        return current if current.get("multi") and "consumed" not in current else None
+    if old and old["expires"] > time.time():
+        previous = q.status(api, old["issue"])
+        if not previous or (previous["state"] != "complete" and
+                            (previous["fence"] != old["fence"] or not superseded(api, previous))):
+            return None
+    q.valid_issue(number)
+    previous = q.status(api, number)
+    if previous or evidence is not None:
+        from owner_worker import reply_key
+        if (not previous or not evidence or previous["agent"] != agent
+                or previous.get("task_sha256") != expected
+                or reply_key(previous, q.pages(api, f"/issues/{number}/comments")) != evidence):
+            return None
+    issue = api("GET", f"{q.ROOT}/issues/{number}", None)
+    reasons = []
+    if not task_for(issue, reasons=reasons):
+        print(json.dumps(dict(issue=number, skipped=reasons[0])))
+        return None
+    candidate = review(api, number, False, previous)
+    if not candidate or candidate[0]["task_sha256"] != expected:
+        return None
+    fields, task = candidate
+    state = dict(fields, state="unconfirmed", agent=agent, fence=secrets.token_hex(16),
+                 expires=int(time.time()) + q.LEASE_SECONDS)
+    if previous:
+        state.update(resumed_from=previous["oid"], evidence_sha256=evidence)
+    refs = history(api, task) if history else []
+    if refs:
+        state['history_sha256'] = hashlib.sha256(json.dumps(refs, sort_keys=True).encode()).hexdigest()
+    if not acquire(api, old, state):
+        return None
+    saved = q.advance(api, previous, state)
+    if not saved or review(api, number, False, previous) != candidate:
+        return None
+    route = f"{q.ROOT}/issues/{number}"
+    api("POST", route+"/labels", {"labels": [WORKING]})
+    if not valid(api, saved) or q.head(api, number) != saved["oid"]:
+        return None
+    order = {k: state[k] for k in ("issue", "agent", "fence", "revision")}
+    order["task"] = task
+    if refs:
+        order["history"] = refs
+    body = coord_message.encode(ORDER, order)
+    comment = api("POST", route+"/comments", dict(body=body))
+    q.require(comment["user"]["login"] == "github-actions[bot]" and comment["body"] == body)
+    return saved

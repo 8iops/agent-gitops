@@ -57,23 +57,13 @@ func main() {
 	}
 	defer r.Close()
 	if path := os.Getenv("EIGHTI_UPSTREAM_BINDINGS_FILE"); path != "" {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			log.Fatal("upstream binding file unavailable")
-		}
-		var bindings map[string]eighti.UpstreamBinding
-		if json.Unmarshal(raw, &bindings) != nil || r.ConfigureUpstreams(bindings) != nil {
+		if r.ConfigureUpstreamFile(path) != nil {
 			log.Fatal("invalid upstream binding configuration")
 		}
 	}
 	auth, e := eighti.NewOIDC(ctx, os.Getenv("EIGHTI_OIDC_ISSUER"), os.Getenv("EIGHTI_OIDC_AUDIENCE"), os.Getenv("EIGHTI_ORGANIZATION_RESOLVER"))
 	if e != nil {
 		log.Fatal(e)
-	}
-	if origin := os.Getenv("EIGHTI_STALWART_ORIGIN"); origin != "" {
-		if e = r.ConfigureStalwart(eighti.StalwartConfig{Origin: origin, CredentialFiles: credentialFiles()}); e != nil {
-			log.Fatal(e)
-		}
 	}
 	auth.IdentityRPC = os.Getenv("EIGHTI_ORGANIZATION_RESOLVER_MODE") != "json"
 	if value := os.Getenv("EIGHTI_INSTALLATION_AUTHORITY"); value != "" {
@@ -97,6 +87,11 @@ func main() {
 	if origin := os.Getenv("EIGHTI_PUBLIC_ORIGIN"); origin != "" {
 		if e = r.EnablePlugin(origin, os.Getenv("EIGHTI_OIDC_ISSUER")); e != nil {
 			log.Fatal(e)
+		}
+	}
+	if path := os.Getenv("EIGHTI_INSTALLED_CATALOG"); path != "" {
+		if err := r.ConfigureInstalledCatalog(path, os.Getenv("EIGHTI_DIRECTORY_AUTHORITY")); err != nil {
+			log.Fatal(err)
 		}
 	}
 	addr := os.Getenv("EIGHTI_LISTEN")
@@ -131,20 +126,4 @@ func main() {
 		}
 	}
 	log.Fatal((&http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}).ListenAndServe())
-}
-
-func credentialFiles() map[string]string {
-	path := os.Getenv("EIGHTI_STALWART_CREDENTIAL_FILES")
-	if path == "" {
-		return nil
-	}
-	raw, e := os.ReadFile(path)
-	if e != nil {
-		log.Fatal("custody mapping unavailable")
-	}
-	var mapping map[string]string
-	if json.Unmarshal(raw, &mapping) != nil {
-		log.Fatal("invalid custody mapping")
-	}
-	return mapping
 }

@@ -49,6 +49,8 @@ def main():
    for path,body in cases.items():call(path,body)
    plans={
     'mail/send':{**base,'mail':{'from':'alice@example.test','to':[{'email':'bob@example.test'}],'subject':'fixture','text':'native protocol fixture'}},
+    'calendar/subscribe':{**base,'id':'calendar'},
+    'contacts/write':{**base,'name':'Fixture','email':'biz@example.test','collection':'contacts'},
     'calendar/respond':{**base,'id':'event','response':'accepted'},
     'admin/update':{**base,'object':'Account','id':'account','patch':{'description':'updated fixture'}},
     'admin/provision':{**base,'domainId':'domain','name':'fixture-new','description':'isolated fixture'},
@@ -114,7 +116,7 @@ def main():
      assert response.status_code in (400,403,409,415), (path,response.status_code,str(case.body)[:1000],str(case.query)[:500],str(case.headers)[:500],response.text)
      negative_count+=1
     negative()
-   print(json.dumps({'operations':len(set(operations)),'deterministicCalls':len(operations),'generatedNegativeCases':negative_count,'generatedPositiveCases':positive_count,'checks':schemathesis.checks.CHECKS.get_all_names(),'nativeProtocols':['JMAP','DAV'],'statefulPlanApplyReplay':['mail','calendar','admin-update','admin-provision'],'productionAcceptance':False}))
+   print(json.dumps({'operations':len(set(operations)),'deterministicCalls':len(operations),'generatedNegativeCases':negative_count,'generatedPositiveCases':positive_count,'checks':schemathesis.checks.CHECKS.get_all_names(),'nativeProtocols':['JMAP','DAV'],'statefulPlanApplyReplay':['mail','calendar','contacts-write','calendar-subscribe','admin-update','admin-provision'],'productionAcceptance':False}))
   finally:
    import signal
    if process.poll() is None:
