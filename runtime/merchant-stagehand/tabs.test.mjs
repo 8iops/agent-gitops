@@ -223,7 +223,7 @@ test('1688 handoff stays distinct from Taobao through focus and restart',async()
   const ctx=browser(),destinations={...sites,taobao:{home:'https://qn.taobao.com/'}};
   const seller=routes(profile,env)('focus',{platform:'1688'});
   const taobao={...seller,platform:'taobao',address:()=>destinations.taobao.home};
-  const login='https://login.taobao.com/?redirectURL=';
+  const login='https://login.taobao.com/?redirect_url=';
   const handoff=login+encodeURIComponent('https://login.1688.com/member/jump.htm?target=https%3A%2F%2Fwork.1688.com');
   const page=ctx.add(1,seller.address());
   ctx.add(2,login+encodeURIComponent(destinations.taobao.home));
@@ -244,7 +244,8 @@ test('only an unambiguous HTTPS 1688 login callback identifies a seller window',
   const seller=routes(profile,env)('observe',{platform:'1688'});
   for(const [i,target] of ['http://login.1688.com/member/jump.htm','https://login.1688.com.evil.test/member/jump.htm',
     'https://user@login.1688.com/member/jump.htm','https://login.1688.com/other',
-    'https://login.1688.com/member/jump.htm&redirectURL=x'].entries())
-    ctx.add(i+1,'https://login.taobao.com/?redirectURL='+target);
+    'https://login.1688.com/member/jump.htm&redirect_url=x'].entries())
+    ctx.add(i+1,'https://login.taobao.com/?redirect_url='+target);
+  ctx.add(6,'https://login.taobao.com/?redirectURL=https%3A%2F%2Flogin.1688.com%2Fmember%2Fjump.htm');
   assert.equal((await task(seller,'observe')).windowId,undefined);
 });
