@@ -80,6 +80,15 @@ const { chromium } = require('playwright-core'),
       p.locator('.tag.cell').evaluateAll((rows) => rows.map((row) => row.style.transform));
     const before = await positions();
     assert.equal(before.length, 12);
+    const canvas = await p.locator('#scene canvas').boundingBox();
+    await p.mouse.move(canvas.x + 20, canvas.y + 30);
+    await p.mouse.down();
+    await p.mouse.move(canvas.x + 100, canvas.y + 50, { steps: 5 });
+    await p.mouse.up();
+    await p.waitForFunction((home) => document.querySelector('.tag.cell').style.transform !== home, before[0]);
+    await p.click('[data-zoom="0"]');
+    await p.waitForFunction((home) => document.querySelector('.tag.cell').style.transform === home, before[0]);
+    assert.deepEqual(await positions(), before);
     await p.click('[data-pass=open]');
     assert.deepEqual(await positions(), before);
     await p.click('[data-pass=all]');

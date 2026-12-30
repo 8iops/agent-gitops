@@ -25,25 +25,28 @@ const THEMES = {
   },
 };
 const DASHES = {hand: [0.32, 0.22], none: [0.12, 0.2]};
-const SHELL = 0.83;
+const SHELL = 1.12, HEIGHT = 1.85, PITCH = 2.72;
+const HOME_YAW = -0.25;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-// Stagger adjacent tiers so the paths can branch through gaps between agents.
-// Layout depends on group membership, never on task state or the active filter.
-function branches(count, wide) {
-  const rows = Math.max(1, Math.round(Math.sqrt(count / (wide ? 1.8 : 1))));
+// Pointy-top hex lattice. Each row is half a pitch out of phase with
+// its neighbours. Filters and task counts never change a cell's coordinates.
+function lattice(count) {
+  const rows = Math.max(1, Math.round(Math.sqrt(count / 1.2)));
   const width = Math.floor(count / rows), extra = count % rows;
-  const points = [];
   const start = Math.floor((rows - extra) / 2);
-  for (let i = 0; i < rows; i++) {
-    const n = width + (i >= start && i < start + extra ? 1 : 0);
-    for (let j = 0; j < n; j++) {
-      const offset = j - (n - 1) / 2;
-      const sway = extra || rows === 1 ? 0 : (i % 2 ? 0.18 : -0.18);
-      points.push([(offset + sway) * 2.85, (i - (rows - 1) / 2) * 3.1 + Math.abs(offset) * 0.38]);
+  const points = [];
+  for (let r = 0; r < rows; r++) {
+    const n = width + (r >= start && r < start + extra ? 1 : 0);
+    const row = r - (rows - 1) / 2;
+    const shift = (r + n + width) % 2 ? 0.5 : 0;
+    for (let q = 0; q < n; q++) {
+      points.push([(q - (n - 1) / 2 + shift) * PITCH, row * PITCH * Math.sqrt(3) / 2, -row * 0.56]);
     }
   }
-  return points;
+  const xs = points.map(([x]) => x);
+  const centre = (Math.min(...xs) + Math.max(...xs)) / 2;
+  return points.map(([x,z,y]) => [x - centre,z,y]);
 }
 
 export function mount(box, onPick) {
@@ -60,8 +63,8 @@ export function mount(box, onPick) {
   sun.position.set(-4, 9, 6);
   scene.add(sun);
 
-  const start = () => layout() === 'row' ? 1.2 : 1.28;
-  let yaw = 0, pitch = 0, zoom = 1, bounds = [], shape = '', latest = [], drag = null, frame = 0, alive = true;
+  const start = () => layout() === 'row' ? 0.79 : 0.88;
+  let yaw = HOME_YAW, pitch = 0, zoom = 1, bounds = [], shape = '', latest = [], drag = null, frame = 0, alive = true;
   let tags = [], pulses = [], shells = [], signature = '', inbox = true, ring = null;
   let whole = [], near = null, close = true;
   const sizes = new WeakMap();
@@ -73,12 +76,12 @@ export function mount(box, onPick) {
     world.clear();
   }
 
-  function cell(c, x, z) {
+  function cell(c, x, z, y) {
     const color = look.states[c.state], group = new T.Group(), dim = c.pass ? 1 : 0.3;
-    const hex = new T.CylinderGeometry(SHELL, SHELL, 0.12, 6);
-    const shell = new T.Mesh(hex, new T.MeshStandardMaterial({color: look.shell, transparent: true, opacity: 0.1 * dim * look.faint, roughness: 0.2, depthWrite: false}));
+    const hex = new T.CylinderGeometry(SHELL, SHELL, HEIGHT, 6);
+    const shell = new T.Mesh(hex, new T.MeshStandardMaterial({color: look.shell, transparent: true, opacity: 0.14 * dim * look.faint, roughness: 0.2, depthWrite: false}));
     // A dashed shell is a personal computer: its owner, not the platform, isolates it.
-    const line = {color, transparent: true, opacity: 0.42 * dim};
+    const line = {color, transparent: true, opacity: 0.74 * dim};
     const edges = new T.LineSegments(new T.EdgesGeometry(hex), c.local ? new T.LineDashedMaterial({...line, dashSize: 0.13, gapSize: 0.1}) : new T.LineBasicMaterial(line));
     if (c.local) edges.computeLineDistances();
     if (c.active) {
@@ -87,14 +90,17 @@ export function mount(box, onPick) {
     }
     shell.userData.ref = c.ref;
     shells.push(shell);
-    group.add(shell, edges);
+    const base = new T.Mesh(new T.CylinderGeometry(SHELL, SHELL, 0.1, 6),
+      new T.MeshBasicMaterial({color: c.local ? look.touch : look.plate, transparent: true, opacity: 0.29 * dim, depthWrite: false}));
+    base.position.y = -HEIGHT / 2;
+    group.add(base, shell, edges);
     for (let i = 0; i < Math.min(c.memory, 5); i++) {
-      const plate = new T.Mesh(new T.CylinderGeometry(0.54, 0.54, 0.04, 6),
-        new T.MeshStandardMaterial({color: look.plate, transparent: true, opacity: 0.42 * dim, roughness: 0.5}));
-      plate.position.y = -0.64 + i * 0.12;
+      const plate = new T.Mesh(new T.CylinderGeometry(0.7, 0.7, 0.08, 6),
+        new T.MeshStandardMaterial({color: look.plate, transparent: true, opacity: 0.52 * dim, roughness: 0.5}));
+      plate.position.y = -0.78 + i * 0.13;
       group.add(plate);
     }
-    group.position.set(x, 0, z);
+    group.position.set(x, y, z);
     return {group};
   }
 
@@ -113,7 +119,7 @@ export function mount(box, onPick) {
     labels.replaceChildren();
     const clusters = groups.map(g => {
       const list = [...g.cells].sort((a,b) => a.ref.localeCompare(b.ref));
-      const spots = branches(list.length, shape === 'row' && groups.length === 1);
+      const spots = lattice(list.length);
       return {...g, list, spots, size: Math.max(...spots.map(s => Math.hypot(s[0], s[1]))) + 1.45};
     });
     // Place each device on its own branch. Fit the actual footprint, including
@@ -130,12 +136,12 @@ export function mount(box, onPick) {
         centres.push([left + widths[j] / 2, depth + half]);
         left += widths[j];
       });
-      depth += 2 * half + 5.4;
+      depth += 2 * half + 6.8;
     }
-    for (const c of centres) c[1] -= (depth - 5.4) / 2;
+    for (const c of centres) c[1] -= (depth - 6.8) / 2;
     const outside = Math.max(...clusters.map((g,i) => Math.abs(centres[i][0]) + Math.max(...g.spots.map(([x]) => Math.abs(x))))) + 1.65;
     const back = Math.min(...clusters.map((g,i) => centres[i][1] + Math.min(...g.spots.map(p => p[1]))));
-    const top = new T.Vector3(0, 1.4, back - 4.1);
+    const top = new T.Vector3(0, 3.3, back - 3.6);
     if (inbox) {
       const hub = new T.Mesh(new T.OctahedronGeometry(0.34), new T.MeshStandardMaterial({color: look.solid, emissive: look.glow, roughness: 0.4}));
       hub.position.copy(top);
@@ -148,8 +154,8 @@ export function mount(box, onPick) {
 
     clusters.forEach((g, i) => {
       const [cx, cz] = centres[i];
-      const at = g.spots.map(([x, z]) => [cx + x, cz + z]);
-      const fork = new T.Vector3(cx, 0.28, Math.min(...at.map(p => p[1])) - 1.45);
+      const at = g.spots.map(([x, z, y]) => [cx + x, cz + z, y]);
+      const fork = new T.Vector3(cx, 2.1, Math.min(...at.map(p => p[1])) - 1.84);
       const local = g.list[0].local;
       const wire = local ? look.touch : look.wire;
       const trunk = new T.CurvePath();
@@ -165,24 +171,24 @@ export function mount(box, onPick) {
       if (inbox && g.list.some(c => c.linked)) path(trunk, wire, 0.7);
       tag(g.label + ' · ' + g.list.length, local ? 'group local' : 'group', fork);
       bounds.push(fork.clone().add(new T.Vector3(0, 0, -0.8)));
-      for (const [x,z] of at) {
-        bounds.push(new T.Vector3(x - 1.28, 1, z - 1.3), new T.Vector3(x + 1.28, -1, z + 1.9));
+      for (const [x,z,y] of at) {
+        bounds.push(new T.Vector3(x - 1.28, y + 1.2, z - 1.3), new T.Vector3(x + 1.28, y - 1.25, z + 1.9));
       }
       g.list.forEach((c, n) => {
-        const [x, z] = at[n], made = cell(c, x, z);
+        const [x, z, y] = at[n], made = cell(c, x, z, y);
         world.add(made.group);
-        tag(c.name, 'cell ' + c.state, new T.Vector3(x, made.group.position.y + 0.4, z), c);
+        tag(c.name, 'cell ' + c.state, new T.Vector3(x, y + 0.65, z), c);
         if (c.parts) {
-          surround(c, x, z);
+          surround(c, x, z, y);
           if (c.ref !== opened) close = true;
         }
         for (const step of stops && c.steps || []) {
-          const from = stops.get(step), to = new T.Vector3(x, made.group.position.y + 0.4, z);
+          const from = stops.get(step), to = new T.Vector3(x, y + 0.65, z);
           const middle = from.clone().lerp(to, 0.5).setY(Math.max(from.y, to.y) + 1.6);
           path(new T.QuadraticBezierCurve3(from, middle, to), look.touch, c.pass ? 1 : 0.2);
         }
         if (!c.linked) return;
-        const end = new T.Vector3(x, made.group.position.y, z);
+        const end = new T.Vector3(x, y + HEIGHT / 2, z);
         const bend = fork.clone().lerp(end, 0.42);
         bend.x = x;
         // Leave the centre lane clear of the first agent on deeper rows.
@@ -212,12 +218,12 @@ export function mount(box, onPick) {
   }
 
   // The parts of one run around its model. A line shows how well the part is recorded.
-  function surround(c, x, z) {
-    const core = new T.Vector3(x, 0.4, z), at = [];
+  function surround(c, x, z, y) {
+    const core = new T.Vector3(x, y + 0.65, z), at = [];
     near = {ref: c.ref, points: []};
     c.parts.forEach((part, i) => {
       const angle = (i + 0.5) * Math.PI * 2 / c.parts.length - Math.PI / 2;
-      const spot = new T.Vector3(x + 2.5 * Math.cos(angle), 2.3, z + 2.5 * Math.sin(angle));
+      const spot = new T.Vector3(x + 2.5 * Math.cos(angle), y + 2.3, z + 2.5 * Math.sin(angle));
       const [color, opacity] = look.paths[part.kept];
       const mark = new T.Mesh(new T.CylinderGeometry(0.26, 0.26, 0.16, 6),
         new T.MeshStandardMaterial({color, emissive: color, emissiveIntensity: 0.3, roughness: 0.4}));
@@ -228,7 +234,7 @@ export function mount(box, onPick) {
       at.push(spot);
       for (const [dx, dy] of [[-1.5, 0], [1.5, 0], [0, 0.6], [0, -1.3]]) near.points.push(spot.clone().add(new T.Vector3(dx, dy, 0)));
     });
-    near.points.push(new T.Vector3(x, -1.6, z + 1));
+    near.points.push(new T.Vector3(x, y - 1.6, z + 1));
     const orbit = new T.CatmullRomCurve3(at, true);
     path(orbit, look.wire, 0.3);
     const bead = new T.Mesh(new T.SphereGeometry(0.08, 12, 12), new T.MeshBasicMaterial({color: look.solid}));
@@ -417,7 +423,7 @@ export function mount(box, onPick) {
   themed.observe(root, {attributes: true, attributeFilter: ['data-theme']});
   return {
     update,
-    zoom(by) { zoom = by ? Math.min(3, Math.max(0.6, zoom * by)) : 1; if (!by) { yaw = 0; pitch = start(); close = false; } draw(); },
+    zoom(by) { zoom = by ? Math.min(3, Math.max(0.6, zoom * by)) : 1; if (!by) { yaw = HOME_YAW; pitch = start(); close = false; } draw(); },
     dispose() {
       alive = false;
       cancelAnimationFrame(frame);
