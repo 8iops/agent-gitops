@@ -171,11 +171,131 @@ function address() {
     history.replaceState(history.state, '', location.pathname + location.search + hash);
   }
 }
+if (!/Mac|iPhone|iPad/.test(navigator.platform)) $('jump').querySelector('kbd').textContent = 'Ctrl K';
+let stream = 'all';
+const needsReview = x => ['deferred','failed','interrupted','expired','declined'].includes(x.state);
+const roleName = m => m.local ? m.local.name : roles[m.role] || m.role || '成员';
+const eventTime = x => x.updatedAt || x.ackedAt || x.createdAt;
+function recentEvents() {
+  return members.flatMap(m => messagesFor(m).map(x => ({m,x})))
+    .sort((a,b) => Date.parse(eventTime(b.x)) - Date.parse(eventTime(a.x)));
+}
+
+function rowFor(m, x) {
+  const b = el('button','person'), info = el('span','identity');
+  b.dataset.ref = m.ref;
+  b.append(face(m), info);
+  const title = el('strong','',m.name);
+  info.append(title);
+  if (x) {
+    const t = eventTime(x);
+    b.dataset.message = x.messageRef;
+    title.append(el('small','',ago(t)));
+    title.lastChild.title = fullTime(t);
+    info.append(el('span','subject',x.body),el('small',needsReview(x) ? 'alert' : x.state === 'working' ? 'running' : '',messageStates[x.state] || x.state));
+  } else {
+    const [cls,label] = status(m);
+    const open = openTasks(m);
+    info.append(el('small','',roleName(m) + (open ? ' · ' + open + ' 项进行中' : '')));
+    b.append(el('span','state '+(cls === 'work' ? 'on' : cls),['on','work'].includes(cls) ? '在线' : label));
+    b.setAttribute('aria-pressed',selected.has(m.ref));
+  }
+  b.disabled = sending || (multi && (!enabled(m) || !!x));
+  b.onclick = () => {
+    if (sending || !member(m.ref)) return;
+    $('finder').close();
+    if (x) { tab = 'talk'; resetHistory(); summaryOpen = false; renderSummary(); }
+    choose(m.ref);
+    if (x) {
+      const target = [...$('feed').children].find(n => n.dataset.message === x.messageRef);
+      target?.scrollIntoView({block:'center'});
+      target?.focus({preventScroll:true});
+    }
+  };
+  return b;
+}
+
+// Keep keyboard focus and scroll position across periodic workspace refreshes.
+function replaceRows(box, rows, empty) {
+  const prior = document.activeElement;
+  const restore = box.contains(prior);
+  const top = box.scrollTop;
+  box.replaceChildren(...(rows.length ? rows : [el('p','muted',empty)]));
+  if (restore) rows.find(b => b.dataset.ref === prior.dataset.ref && b.dataset.message === prior.dataset.message)?.focus({preventScroll:true});
+  box.scrollTop = top;
+}
+function renderStream() {
+  const events = recentEvents().filter(({x}) => stream === 'all' || (stream === 'open' ? !settled(x) : needsReview(x)));
+  replaceRows($('eventsList'),events.map(({m,x}) => rowFor(m,x)),stream === 'all' ? '派发任务后，这里会显示你的最近进展。' : '没有符合条件的动态');
+}
+function findRows() {
+  const q = $('query').value.trim().toLowerCase();
+  const match = (...fields) => fields.join(' ').toLowerCase().includes(q);
+  const people = members.filter(m => match(m.name,m.ref,m.role,roleName(m))).map(m => rowFor(m));
+  const tasks = multi ? [] : recentEvents().filter(({m,x}) => match(m.name,x.body,x.reply)).map(({m,x}) => rowFor(m,x));
+  replaceRows($('matches'),people.concat(tasks),'没有找到成员或任务');
+}
+function renderRails() {
+  for (const id of ['jump','team','views','updates']) $(id).hidden = !data;
+  if (!data) {
+    $('finder').close();
+    $('query').value = '';
+    $('hive').dataset.view = 'map';
+    for (const item of $('views').children) item.setAttribute('aria-pressed',item.dataset.view === 'map');
+    for (const id of ['matches','roster','eventsList','teamCount']) $(id).replaceChildren();
+    return;
+  }
+  $('teamCount').textContent = members.length;
+  replaceRows($('roster'),members.map(m => rowFor(m)),'当前组织没有成员');
+  renderStream();
+  if ($('finder').open) findRows();
+}
+$('jump').onclick = () => {
+  $('query').value = '';
+  findRows();
+  $('finder').showModal();
+  $('query').focus();
+};
+$('finder').onclose = () => {
+  $('matches').replaceChildren();
+  $('query').value = '';
+};
+$('dismiss').onclick = () => $('finder').close();
+$('query').oninput = () => { findRows(); $('matches').scrollTop = 0; };
+$('finder').onkeydown = e => {
+  if (e.isComposing) return;
+  const rows = [...$('matches').querySelectorAll('button:enabled')];
+  if (e.key === 'Enter' && e.target === $('query')) rows[0]?.click();
+  if (!['ArrowDown','ArrowUp'].includes(e.key)) return;
+  e.preventDefault();
+  const i = rows.indexOf(e.target);
+  (rows[i + (e.key === 'ArrowDown' ? 1 : -1)] || $('query')).focus();
+};
+document.addEventListener('keydown', e => {
+  if (data && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
+    e.preventDefault();
+    $('jump').click();
+  }
+});
+for (const b of document.querySelectorAll('[data-stream]')) b.onclick = () => {
+  stream = b.dataset.stream;
+  for (const item of $('streamFilters').children) item.setAttribute('aria-pressed',item === b);
+  renderStream();
+  $('eventsList').scrollTop = 0;
+};
+for (const b of $('views').children) b.onclick = () => {
+  $('hive').dataset.view = b.dataset.view;
+  for (const item of $('views').children) item.setAttribute('aria-pressed',item === b);
+  if (panelOpen) closePanel();
+};
+
 function renderStage() {
+  renderRails();
   const list = data ? members.filter(m => m.route) : visitors;
   const up = data ? list.filter(m => ['on','work'].includes(status(m)[0])) : list.filter(m => m.available);
   $('org').textContent = data ? data.organizationRef : 'Centurion';
-  $('stat').textContent = list.length ? up.length + ' / ' + list.length + ' 可用' : '';
+  $('stat').textContent = list.length ? up.length + ' / ' + list.length + ' 在线' : '';
+  if (data && list.length) $('stat').textContent += ' · ' + list.filter(m => messagesFor(m).some(x => x.state === 'working')).length + ' 位处理中';
   $('multi').setAttribute('aria-pressed', multi);
   $('multi').textContent = multi ? '结束多选' : '选择多位';
   $('multi').disabled = $('all').disabled = $('none').disabled = sending;
@@ -187,12 +307,19 @@ function renderDetail() {
   const group = picked(), m = group.length === 1 && !multi ? group[0] : null;
   const who = $('who'), signals = $('signals');
   who.replaceChildren(); signals.replaceChildren();
+  const pulse = $('pulse');
+  pulse.replaceChildren();
+  pulse.hidden = !m;
   $('summary').hidden = $('tabs').hidden = $('toggleSummary').hidden = !m;
   if (m) {
     const title = el('div');
     const [cls, label] = status(m);
     title.append(el('h1', '', m.name), el('small', '', m.local ? '本地' : roles[m.role] || m.role));
-    who.append(face(m), title, el('span', 'state ' + cls, label));
+    who.append(face(m), title);
+    const online = ['on','work'].includes(cls);
+    pulse.append(el('span','state ' + (online ? 'on' : cls),online ? '在线' : label),
+      el('span','',checkin(m)),el('span','',task(m)));
+    if (!enabled(m)) pulse.append(el('span','alert','不可派发'));
     const rows = m.local ? [['连接', checkin(m)], ['任务', task(m)], ['电脑', m.local.name], ['CLI 版本', m.cli.version || '未知'], ['派发权限', '只有你能看到和派发']] :
       [['签到', checkin(m)], ['任务', task(m)], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权'], ['标识', m.ref]];
     for (const [k, v] of rows) { const box = el('div'); box.append(el('dt', '', k), el('dd', '', v)); signals.append(box); }
@@ -230,6 +357,7 @@ function renderFeed(m, group) {
   if (f.dataset.shown === shown && f.children.length) { if (m && enabled(m)) loadActivity(m); return; }
   f.dataset.shown = shown;
   const bottom = f.scrollHeight - f.scrollTop - f.clientHeight < 36;
+  const focused = f.contains(document.activeElement) && document.activeElement.dataset.message;
   f.replaceChildren();
   if (!group.length) explain(f, '选择收件人', '在蜂巢中点击要派发的 agent。');
   else if (m?.local && !m.cli.id) m.local.seenAt ? explain(f, '这台电脑上没有找到 CLI', '安装并登录 Codex、Claude Code 或 agy，8i 会在 10 分钟内发现它。') :
@@ -251,6 +379,7 @@ function renderFeed(m, group) {
   }
   f.scrollTop = bottom || f.dataset.key !== key ? f.scrollHeight : old;
   f.dataset.key = key;
+  if (focused) [...f.children].find(n => n.dataset.message === focused)?.focus({preventScroll:true});
 }
 
 // Execution steps come from the agent's retained history and are joined to a message
@@ -274,7 +403,7 @@ async function loadActivity(m) {
       if (!next) break;
     }
     entry.events = events; entry.done = true;
-  } catch { entry.failed = true; entry.version = ''; }
+  } catch { entry.failed = true; }
   if (rev === epoch && data && panelOpen && tab === 'talk') { renderDetail(); renderScene(); }
 }
 function stepsFor(m, message) {
@@ -290,6 +419,8 @@ function took(ms) {
 const stepNames = {CommandExecution:'运行命令',McpToolCall:'调用工具',FileChange:'修改文件',WebSearch:'搜索网页',Plan:'更新计划'};
 function turn(m, message, named) {
   const box = el('section', 'turn'), mine = el('div', 'bubble', message.body);
+  box.dataset.message = message.messageRef;
+  box.tabIndex = -1;
   box.append(mine);
   if (named) mine.before(el('small', 'to', '发给 ' + m.name));
   const steps = stepsFor(m, message), tools = steps.filter(e => e.kind === 'tool');
@@ -534,7 +665,7 @@ function clear() {
   members = []; selected = new Set(); multi = false; panelOpen = false; tab = 'talk'; drafts.clear();
   activity.clear(); openTurns.clear(); delete $('feed').dataset.shown;
   $('body').value = $('notice').textContent = $('preview').textContent = $('sync').textContent = '';
-  for (const id of ['feed','who','signals','outputs','tools']) $(id).replaceChildren();
+  for (const id of ['feed','who','signals','outputs','tools','pulse']) $(id).replaceChildren();
   $('confirm').close(); $('catalog').close(); $('pairing').close();
   render();
 }
@@ -598,6 +729,8 @@ async function refresh() {
     // An installation without local nodes answers 404, and the page then hides them.
     if (own.status === 'fulfilled') nodes = own.value; else if (own.reason.message === 'HTTP 404') nodes = null;
     const first = !data;
+    // Retry a failed history fetch on the next refresh, never during its own redraw.
+    for (const [ref,entry] of activity) if (entry.failed) activity.delete(ref);
     data = context;
     buildMembers();
     $('signinStatus').textContent = '';
@@ -729,10 +862,11 @@ function growBody() {
   body.style.height = Math.min(body.scrollHeight, 220) + 'px';
 }
 const chrome = new ResizeObserver(() => {
-  const top = document.querySelector('header').getBoundingClientRect().bottom + scrollY;
+  const top = document.querySelector('header').getBoundingClientRect().bottom + scrollY + $('views').offsetHeight;
   document.documentElement.style.setProperty('--chrome', Math.round(top) + 'px');
 });
 chrome.observe($('navigator'));
+chrome.observe($('views'));
 chrome.observe(document.querySelector('header'));
 
 let historyEpoch = 0, archiveEvents = [], activeTask = '', archiveAgent = '', renderedTask = '', searchTimer;
