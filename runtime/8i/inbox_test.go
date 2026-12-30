@@ -98,30 +98,39 @@ func TestPostgreSQLInbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	call("send", "channels/sender", `{"routeRef":"direct:two","requestKey":"channel-check","body":"hi"}`, 200)
-	handoff := `{"routeRef":"direct:two","requestKey":"coord","body":"handoff"}`
-	call("send", "channels/sender", handoff, 200, "A2A")
-	call("send", "channels/sender", handoff, 200, "Plugin")
-	messagesFor := func(subject string) []any {
-		return call("/v1/hive/context", "channels/"+subject, "", 200)["messages"].([]any)
-	}
-	channelRows := messagesFor("sender")
-	if len(channelRows) != 2 || channelRows[0].(map[string]any)["protocol"] != "Mailbox" || channelRows[1].(map[string]any)["protocol"] != "A2A" || channelRows[1].(map[string]any)["sourceAgentRef"] != "one" {
-		t.Fatal(channelRows)
-	}
-	if len(messagesFor("observer")) != 0 {
-		t.Fatal("cross-sender disclosure")
-	}
-	call("send", "channels/observer", handoff, 200, "A2A")
-	if row := messagesFor("observer")[0].(map[string]any); row["protocol"] != "Mailbox" || row["sourceAgentRef"] != nil {
-		t.Fatal(row)
-	}
-	if _, err = db.Exec(`UPDATE eighti.inbox_grants SET expires_at=now() WHERE tenant='channels' AND route_ref='direct:one'`); err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range messagesFor("sender") {
-		if row.(map[string]any)["sourceAgentRef"] != nil {
-			t.Fatal("expired channel")
+	persistent := r.inboxOrigin
+	for _, mode := range []bool{false, persistent} {
+		r.inboxOrigin = mode
+		call("send", "channels/sender", `{"routeRef":"direct:two","requestKey":"channel-check","body":"hi"}`, 200)
+		handoff := `{"routeRef":"direct:two","requestKey":"coord","body":"handoff"}`
+		call("send", "channels/sender", handoff, 200, "A2A")
+		call("send", "channels/sender", handoff, 200, "Plugin")
+		messagesFor := func(subject string) []any {
+			return call("/v1/hive/context", "channels/"+subject, "", 200)["messages"].([]any)
+		}
+		channelRows := messagesFor("sender")
+		if len(channelRows) != 2 || channelRows[0].(map[string]any)["protocol"] != "Mailbox" || channelRows[1].(map[string]any)["protocol"] != "A2A" || channelRows[1].(map[string]any)["sourceAgentRef"] != "one" {
+			t.Fatal(channelRows)
+		}
+		if len(messagesFor("observer")) != 0 {
+			t.Fatal("cross-sender disclosure")
+		}
+		call("send", "channels/observer", handoff, 200, "A2A")
+		if row := messagesFor("observer")[0].(map[string]any); row["protocol"] != "Mailbox" || row["sourceAgentRef"] != nil {
+			t.Fatal(row)
+		}
+		if _, err = db.Exec(`UPDATE eighti.inbox_grants SET expires_at=now() WHERE tenant='channels' AND route_ref='direct:one'`); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range messagesFor("sender") {
+			if row.(map[string]any)["sourceAgentRef"] != nil {
+				t.Fatal("expired channel")
+			}
+		}
+		if !mode {
+			if _, err = db.Exec(`DELETE FROM eighti.inbox_messages WHERE tenant='channels'; UPDATE eighti.inbox_grants SET expires_at=now()+interval '1 hour' WHERE tenant='channels' AND route_ref='direct:one'`); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	testDeviceReview(t, db, r)

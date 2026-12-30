@@ -85,15 +85,15 @@ func (r *Runtime) hiveContext(ctx context.Context, req *http.Request, p Principa
  SELECT m.*,t.reply,t.tools,t.state,t.updated_at FROM routes r JOIN eighti.inbox_messages m USING(route_ref)
  LEFT JOIN eighti.hive_turns t USING(message_ref)
  WHERE m.tenant=$1 AND m.sender=$2 ORDER BY m.created_at DESC,m.message_ref DESC LIMIT 100), visible AS (
- SELECT m.*,to_jsonb(m)->>'hive_protocol' AS protocol,src.agent_ref AS source
+ SELECT m.*,coalesce(to_jsonb(m)->>'hive_protocol',$3::jsonb->m.message_ref->>0) AS protocol,src.agent_ref AS source
  FROM recent m LEFT JOIN routes src ON src.recipient=m.sender AND src.route_ref='direct:'||src.agent_ref
- AND src.agent_ref=to_jsonb(m)->>'hive_source' AND src.route_ref<>m.route_ref)
+ AND src.agent_ref=coalesce(to_jsonb(m)->>'hive_source',$3::jsonb->m.message_ref->>1) AND src.route_ref<>m.route_ref)
  SELECT jsonb_build_object('organizationRef',$1::text,
  'routes',coalesce((SELECT jsonb_agg(jsonb_build_object(
  'routeRef',route_ref,'agentRef',agent_ref,'label',label,'seenAt',seen_at,'expiresAt',expiry) ORDER BY agent_ref) FROM routes),'[]'),
  'messages',coalesce((SELECT jsonb_agg(jsonb_build_object('routeRef',route_ref,'messageRef',message_ref,
  'protocol',protocol,'sourceAgentRef',source,'body',body,'createdAt',created_at,'ackedAt',acked_at,'state',coalesce(state,CASE WHEN acked_at IS NULL THEN 'queued' ELSE 'received' END),
- 'updatedAt',updated_at,'reply',reply,'tools',tools) ORDER BY created_at,message_ref) FROM visible),'[]'))`, p.Organization, p.Subject).Scan(&raw)
+ 'updatedAt',updated_at,'reply',reply,'tools',tools) ORDER BY created_at,message_ref) FROM visible),'[]'))`, p.Organization, p.Subject, r.live.snapshot(p, r.inboxOrigin)).Scan(&raw)
 	if err != nil {
 		return nil, err
 	}
