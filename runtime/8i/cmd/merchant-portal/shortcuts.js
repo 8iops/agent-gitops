@@ -35,3 +35,16 @@ export function sendShortcut(rfb, [, key, code, ...mods]) {
   }
   rfb.focus();
 }
+
+export function sendPaste(rfb, field) {
+  const text = field.value;
+  field.value = '';
+  if (!rfb || rfb.viewOnly || !text) return;
+  for (const ch of text) {
+    const n = ch.codePointAt(0);
+    if (n >= 32 && !(n >= 127 && n < 160)) {
+      rfb.sendKey(n <= 255 ? n : 0x01000000 | n, 'Unidentified');
+    }
+  }
+  rfb.focus();
+}
