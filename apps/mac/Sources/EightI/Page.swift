@@ -118,7 +118,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         let readingOpens: Bool
         let account: CloudAccount
         let talks: [String: CloudTalk]
-        let keeps, store, listed: Bool
+        let keeps, store, listed, agreed: Bool
         let swarms: [Swarm]
         let opened, home: String
     }
@@ -139,7 +139,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
                       updated: $0.updated.timeIntervalSince1970 * 1000, openable: Desktop.opener(for: $0, agents: node.agents) != nil, here: $0.here)
             },
             around: node.around, stores: node.stores, sessions: node.sessions, reading: node.reading,
-            readingOpens: sessionOpener() != nil, account: node.account, talks: node.talks, keeps: node.keepsAccount, store: Variant.store, listed: node.listed,
+            readingOpens: sessionOpener() != nil, account: node.account, talks: node.talks, keeps: node.keepsAccount, store: Variant.store, listed: node.listed, agreed: node.agreed,
             swarms: node.swarms, opened: node.opened, home: NSHomeDirectory())
     }
 
@@ -211,6 +211,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
                 NSPasteboard.general.setString(page.absoluteString, forType: .string)
             }
         case "cloudSignOut": node.cloudSignOut()
+        case "cloudAgree": node.cloudAgree()
         case "cloudOpen": node.cloudOpen(id)
         case "cloudSend": if !text.isEmpty { node.cloudSend(text, to: id) }
         case "cloudRetry": node.cloudRetry(id)

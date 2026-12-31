@@ -157,6 +157,8 @@ final class Node: ObservableObject {
     /// The conversation on screen, so that the next start shows it again.
     var opened: String { didSet { defaults.set(opened, forKey: "opened") } }
     var keepsAccount: Bool { vault != nil }
+    /// The App Store build asks once per sign-in before a message goes to an AI provider.
+    @Published private(set) var agreed: Bool { didSet { defaults.set(agreed, forKey: "agreed") } }
     @Published var folder: String { didSet { defaults.set(folder, forKey: "folder") } }
     @Published var name: String { didSet { defaults.set(name, forKey: "name") } }
     @Published var theme: Theme {
@@ -200,6 +202,7 @@ final class Node: ObservableObject {
         name = defaults.string(forKey: "name") ?? Host.current().localizedName ?? "Mac"
         theme = defaults.string(forKey: "theme").flatMap(Theme.init(rawValue:)) ?? .auto
         auto = defaults.bool(forKey: "auto")
+        agreed = defaults.bool(forKey: "agreed")
     }
 
     /// Reconnect after a restart of the Mac, but never before the person set it up.
@@ -321,16 +324,22 @@ final class Node: ObservableObject {
     }
     func stop(_ swarm: Swarm) { send(["do": "swarmStop", "id": swarm.id]) }
     func forget(_ swarm: Swarm) { send(["do": "swarmForget", "id": swarm.id]) }
-    func cloudSignIn() { send(["do": "cloudSignIn"]) }
-    func cloudSignOut() { send(["do": "cloudSignOut"]) }
+    /// A new sign-in can be another person, who has not agreed to anything yet.
+    func cloudSignIn() { agreed = false; send(["do": "cloudSignIn"]) }
+    func cloudSignOut() { agreed = false; send(["do": "cloudSignOut"]) }
+    func cloudAgree() { if account.state == "signedIn" { agreed = true } }
+    private var maySend: Bool { account.state == "signedIn" && (agreed || !Variant.store) }
     /// Only agents that Hive listed can be opened or written to. An empty name closes.
     func cloudOpen(_ agent: String) {
         if agent.isEmpty || hosts(agent) { send(["do": "cloudOpen", "to": agent]) }
     }
-    func cloudSend(_ text: String, to agent: String) {
-        if hosts(agent), account.state == "signedIn" { send(["do": "cloudSend", "to": agent, "body": text]) }
+    @discardableResult
+    func cloudSend(_ text: String, to agent: String) -> Bool {
+        guard hosts(agent), maySend else { return false }
+        send(["do": "cloudSend", "to": agent, "body": text])
+        return true
     }
-    func cloudRetry(_ id: String) { send(["do": "cloudRetry", "id": id]) }
+    func cloudRetry(_ id: String) { if maySend { send(["do": "cloudRetry", "id": id]) } }
     func cloudDrop(_ id: String) { send(["do": "cloudDrop", "id": id]) }
     private func hosts(_ agent: String) -> Bool { around.agents.contains { $0.agentRef == agent } }
     /// The sign-in lives in the node program and ends with it.
@@ -463,7 +472,9 @@ final class Node: ObservableObject {
                 swarms[index] = swarm
                 if before == "planning", swarm.state == "planned" { onPlanned?(swarm) }
             } else { swarms.append(swarm) }
-        case "cloudKeep": vault?.write(event.secret ?? "")
+        case "cloudKeep":
+            vault?.write(event.secret ?? "")
+            if (event.secret ?? "").isEmpty { agreed = false }
         case "hive":
             if let hive = event.hive { around = hive }
         case "hosted":

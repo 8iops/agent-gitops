@@ -55,6 +55,7 @@ const hosted = () => remote().filter(r => !r.local);
 const HOSTED_ONLY = '这个版本可以使用云端 agent 和导入的聊天。';
 function fitStore() {
   for (const e of [$('newSwarm'), $('sources'), $('phase'), ...document.querySelectorAll('.local')]) e.hidden = true;
+  for (const e of document.querySelectorAll('.store')) e.hidden = false;
   $('legend').textContent = '每个图标是一个云端 agent，外圈颜色是它的状态。下方薄片是它未完成的任务（最多画 5 片）。';
 }
 function renderWelcome() {
@@ -372,6 +373,8 @@ function send() {
   const text = $('body').value.trim(), to = after(chosen, 'c:'), id = fresh();
   if (!text || $('composer').hidden) return;
   if (to && new TextEncoder().encode(text).length > 8192) { $('notice').textContent = '消息超过 8192 字节'; return; }
+  // The text stays in the field until the person agrees.
+  if (to && app.store && !app.agreed) { $('consent').showModal(); return; }
   if (chosen === 'swarm' && !(picks.lead && picks.members.size)) { $('notice').textContent = '请先选一个主持的 agent 和至少一个成员'; return; }
   $('body').value = '';
   drafts.delete(chosen);
@@ -696,6 +699,8 @@ $('copyCode').onclick = () => {
   setTimeout(() => { $('copyCode').textContent = '复制代码'; }, 1500);
 };
 $('send').onclick = send;
+$('refuse').onclick = () => $('consent').close();
+$('agree').onclick = () => { $('consent').close(); tell({do: 'cloudAgree'}); app.agreed = true; send(); };
 $('body').oninput = growBody;
 $('body').onkeydown = e => {
   // Enter also confirms an input method candidate, which must never send.

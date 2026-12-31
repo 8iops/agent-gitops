@@ -25,6 +25,7 @@
    <hr>
    <p>不登录也可以导入 ChatGPT 或 Claude 的聊天记录。它们只保存在这台 Mac 上。</p>
    <button class="quiet" data-do="library">导入聊天</button>
+   <p class="links store" hidden><a href="https://8i.fyi/zh-CN/privacy/">隐私政策</a><a href="https://8i.fyi/zh-CN/privacy/#delete">删除账号或数据</a></p>
   </div>
  </section>
  <nav id="side" hidden aria-label="对话">
@@ -97,5 +98,12 @@
  <label>云端账号<button class="quiet" id="account"></button></label>
  <label class="local">收取任务<button class="quiet" id="pause"></button></label>
  <label class="local">把这台 Mac 从 Hive 中移除<button class="quiet bad" data-do="leave">断开这台 Mac</button></label>
+ <p class="links store" hidden><a href="https://8i.fyi/zh-CN/privacy/">隐私政策</a><a href="https://8i.fyi/zh-CN/privacy/#delete">删除账号或数据</a></p>
+</dialog>
+<dialog id="consent" aria-labelledby="consentTitle" aria-describedby="consentText">
+ <h2 id="consentTitle">发送给云端 agent？</h2>
+ <p id="consentText">你的消息会发给 8i 的服务，并由该 agent 所用的 AI 模型服务商（例如 OpenAI）处理，用来生成回复。</p>
+ <p class="links"><a href="https://8i.fyi/zh-CN/privacy/">隐私政策</a></p>
+ <div class="answers"><button class="quiet" id="refuse" autofocus>取消</button><button class="gold" id="agree">同意并发送</button></div>
 </dialog>
 </body></html>

@@ -95,6 +95,29 @@ final class NodeTests: XCTestCase {
         XCTAssertEqual(page.state().around.agents.isEmpty, Variant.store, "the list ends with the account only without a pairing")
     }
 
+    func testTheStoreAsksBeforeTheFirstMessageOfEachSignIn() throws {
+        let suite = "node-tests-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+        let node = Node(defaults: defaults)
+        func signIn() throws {
+            try feed(node, #"{"event":"cloud","state":"signedIn","message":""}"#)
+            try feed(node, #"{"event":"hosted","hosted":[{"centurion":"minerva"}]}"#)
+        }
+        node.cloudAgree()
+        XCTAssertFalse(node.agreed, "nobody is signed in")
+        try signIn()
+        XCTAssertEqual(node.cloudSend("hello", to: "minerva"), !Variant.store)
+        node.cloudAgree()
+        XCTAssertTrue(node.cloudSend("hello", to: "minerva"))
+        XCTAssertTrue(Node(defaults: defaults).agreed, "a restart does not ask again")
+        node.cloudSignOut()
+        XCTAssertFalse(Node(defaults: defaults).agreed)
+        try signIn()
+        XCTAssertEqual(node.cloudSend("hello", to: "minerva"), !Variant.store)
+        node.cloudAgree()
+        try feed(node, #"{"event":"cloudKeep","secret":""}"#)
+        XCTAssertFalse(node.agreed, "an ended sign-in takes the consent with it")
+    }
+
     func testTheBrowserOpensOnlyForASafeSignIn() throws {
         let node = node()
         var opened: [String] = []

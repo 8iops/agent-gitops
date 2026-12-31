@@ -7,6 +7,8 @@ body{overflow:hidden;-webkit-user-select:none;user-select:none;cursor:default}
 .card{margin:auto;width:min(460px,calc(100% - 32px));background:var(--glass);border:1px solid var(--glass-edge);box-shadow:var(--glass-light);border-radius:16px;padding:24px}
 .card h2{font-size:18px;font-weight:600;margin:0}.card p{color:var(--dim);font-size:13px;margin:10px 0}
 .card hr{border:0;border-top:1px solid color-mix(in srgb,currentColor 14%,transparent);margin:20px 0 0}#welcome .quiet{margin-top:10px}#welcome p+.quiet{margin-top:0}.card .warning{color:var(--accent)}.card>.gold{width:100%;margin-top:6px}
+.links{display:flex;gap:18px;font-size:12.5px;margin:14px 0 0}.links[hidden]{display:none}.links a{color:var(--dim);text-decoration:underline;text-underline-offset:3px}.links a:hover{color:inherit}
+#consent p{font-size:13.5px;line-height:1.6;margin:12px 0}#consent .answers{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
 label,.row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid var(--line);font-size:13.5px}
 label input:not([type=checkbox]),label button{max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 input[type=checkbox]{width:17px;height:17px;accent-color:var(--gold)}
