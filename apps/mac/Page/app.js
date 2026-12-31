@@ -51,10 +51,18 @@ function status(a) {
 
 const hosted = () => remote().filter(r => !r.local);
 
+// The App Store build cannot run the agents on this Mac, so it must not ask for them.
+const HOSTED_ONLY = '登录后就可以使用云端 agent。App Store 版不能运行这台 Mac 上的 agent，它们需要单独的 8i Companion。';
+function fitStore() {
+  $('joinWhat').textContent = '连接后，这里会显示你在 Hive 中的云端 agent 和其他电脑。' + HOSTED_ONLY;
+  for (const id of ['joinFolder', 'joinWhere', 'newSwarm']) $(id).hidden = true;
+}
+
 // The app calls this with its whole state after every change.
 function show(state) {
   const first = !app || app.phase !== state.phase;
   app = state;
+  if (app.store) fitStore();
   if (chosen === null) chosen = app.opened;
   const joining = ['setup', 'expired', 'pairing'].includes(app.phase);
   if (joining) chosen = '';
@@ -219,7 +227,7 @@ async function renderScene() {
     comb?.dispose(); comb = null;
     box.replaceChildren();
     if (app.phase === 'starting') explain(box, '正在连接', '8i 正在查找这台 Mac 上的 agent。');
-    else explain(box, '没有找到 agent', '请先安装并登录 ChatGPT 或 Claude 桌面版，或者 Codex、Claude Code、Antigravity 的 CLI。');
+    else explain(box, '没有找到 agent', app.store ? HOSTED_ONLY : '请先安装并登录 ChatGPT 或 Claude 桌面版，或者 Codex、Claude Code、Antigravity 的 CLI。');
     return;
   }
   const cells = locals().map(a => {
@@ -454,7 +462,7 @@ function renderNew() {
   };
   compose(!!a && ready(), '给 ' + agentName(id) + ' 发消息', '在 ' + app.folderLabel + ' 中运行，不经过 Hive', a && !ready() ? '连接后就能在这里开始。' : '');
   draw([id, app.agents, hosted()], f => {
-    const blank = explain(f, a ? '和谁聊？' : '没有可以调用的 CLI', a ? '' : '请先安装并登录 ChatGPT 或 Claude 桌面版，或者 Codex、Claude Code、Antigravity 的 CLI。');
+    const blank = explain(f, a || app.store && hosted().length ? '和谁聊？' : app.store ? '还没有云端 agent' : '没有可以调用的 CLI', a ? '' : app.store ? HOSTED_ONLY : '请先安装并登录 ChatGPT 或 Claude 桌面版，或者 Codex、Claude Code、Antigravity 的 CLI。');
     const box = el('div', 'picks');
     const add = (key, face, name, note, on) => {
       const b = el('button', 'pick'), mark = el(face ? 'img' : 'span', 'face', face ? undefined : name[0]);

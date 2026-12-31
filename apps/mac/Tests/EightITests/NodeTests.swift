@@ -59,7 +59,9 @@ final class NodeTests: XCTestCase {
         let state = page.state()
         XCTAssertEqual([state.phase, state.tone], ["online", "on"])
         XCTAssertEqual(state.tasks.map(\.body), [body])
-        XCTAssertEqual(state.agents.first?.signedIn, false)
+        XCTAssertEqual(state.store, Variant.store)
+        if Variant.store { XCTAssertTrue(state.agents.isEmpty, "the sandbox cannot run them") }
+        else { XCTAssertEqual(state.agents.first?.signedIn, false) }
         XCTAssertTrue(state.ask)
         XCTAssertFalse(state.tasks[0].openable)
         for name in ["approve", "stop", "open", "signIn", "fresh", "nonsense"] { page.act(name, id: "other") }

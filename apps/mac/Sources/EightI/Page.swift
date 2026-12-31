@@ -117,7 +117,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         let readingOpens: Bool
         let account: CloudAccount
         let talks: [String: CloudTalk]
-        let keeps: Bool
+        let keeps, store: Bool
         let swarms: [Swarm]
         let opened, home: String
     }
@@ -132,13 +132,13 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
             folder: node.folder, folderLabel: NSString(string: node.folder).abbreviatingWithTildeInPath,
             theme: node.theme.rawValue,
             ask: !node.auto, login: login.enabled,
-            agents: node.agents.map { .init(id: $0.id, version: $0.version, path: $0.path, signedIn: $0.signedIn) },
+            agents: (Variant.store ? [] : node.agents).map { .init(id: $0.id, version: $0.version, path: $0.path, signedIn: $0.signedIn) },
             tasks: node.tasks.map {
                 .init(id: $0.id, agent: $0.agent, body: $0.body, state: $0.state, reply: $0.reply, session: $0.session ?? "", folder: $0.folder, steps: $0.steps,
                       updated: $0.updated.timeIntervalSince1970 * 1000, openable: Desktop.opener(for: $0, agents: node.agents) != nil, here: $0.here)
             },
             around: node.around, stores: node.stores, sessions: node.sessions, reading: node.reading,
-            readingOpens: sessionOpener() != nil, account: node.account, talks: node.talks, keeps: node.keepsAccount,
+            readingOpens: sessionOpener() != nil, account: node.account, talks: node.talks, keeps: node.keepsAccount, store: Variant.store,
             swarms: node.swarms, opened: node.opened, home: NSHomeDirectory())
     }
 

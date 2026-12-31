@@ -163,6 +163,7 @@
 				PRODUCT_MODULE_NAME = EightI;
 				PRODUCT_NAME = 8i;
 				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(EIGHTI_VARIANT)";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
@@ -184,6 +185,7 @@
 				PRODUCT_MODULE_NAME = EightI;
 				PRODUCT_NAME = 8i;
 				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(EIGHTI_VARIANT)";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;

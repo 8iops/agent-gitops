@@ -25,7 +25,11 @@ identity=${EXPANDED_CODE_SIGN_IDENTITY:--}
 stamp=--timestamp
 [ "$identity" != - ] || stamp=--timestamp=none
 sign() { codesign --force --options runtime $stamp --sign "$identity" "$@"; }
-sign --identifier fyi.8i.mac.node "$contents/Helpers/eighti"
+if [ "${EIGHTI_VARIANT:-}" = STORE ]; then
+  sign --identifier fyi.8i.mac.node --entitlements StoreNode.entitlements "$contents/Helpers/eighti"
+else
+  sign --identifier fyi.8i.mac.node "$contents/Helpers/eighti"
+fi
 
 # Inner code first: each outer signature seals it.
 bar=$contents/Helpers/CodexBar.app

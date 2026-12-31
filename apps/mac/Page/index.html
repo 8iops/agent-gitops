@@ -26,11 +26,11 @@
  <section class="stage" id="join" hidden aria-label="连接这台 Mac">
   <form class="card" id="setup">
    <h2>把这台 Mac 接入蜂巢</h2>
-   <p>8i 会调用这台 Mac 上已经安装并登录的 Codex、Claude Code 或 Antigravity，运行你在 Hive 里派给它们的任务。只有你能派发，每个任务都要先在这里批准。</p>
+   <p id="joinWhat">8i 会调用这台 Mac 上已经安装并登录的 Codex、Claude Code 或 Antigravity，运行你在 Hive 里派给它们的任务。只有你能派发，每个任务都要先在这里批准。</p>
    <p class="warning" id="expired" hidden>上一个代码已过期，请重新获取。</p>
    <label>名称<input id="name" maxlength="60" autocomplete="off" spellcheck="false" required></label>
-   <label>任务文件夹<button type="button" class="quiet" data-do="folder"></button></label>
-   <p>任务从这个文件夹开始。各 CLI 自己的沙箱和权限设置仍然有效。8i 只上传回复和步骤类型，不上传命令、路径或输出。</p>
+   <label id="joinFolder">任务文件夹<button type="button" class="quiet" data-do="folder"></button></label>
+   <p id="joinWhere">任务从这个文件夹开始。各 CLI 自己的沙箱和权限设置仍然有效。8i 只上传回复和步骤类型，不上传命令、路径或输出。</p>
    <button class="gold">获取配对代码</button>
   </form>
   <div class="card" id="pairing" hidden>
