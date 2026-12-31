@@ -208,15 +208,17 @@ class TimeoutRepo(Repo):
     def __init__(self):
         super().__init__()
         self.extra = []
+        self.earlier = []
         self.files = [dict(filename=".github/workflows/owner-dispatch.yml", status="modified")]
         self.bot = dict(login="github-actions[bot]", id=41898282, type="Bot")
         self.edited = False
 
     def __call__(self, method, path, body):
         if method == "GET" and "/comments" in path:
-            return [dict(id=1000+i, user=self.bot, body=b, created_at="original",
+            late = dict(id=2000, user=dict(login="maint", id=4, type="User"), created_at="z", updated_at="z")
+            return self.earlier + [dict(id=1000+i, user=self.bot, body=b, created_at="original",
                          updated_at="edited" if self.edited else "original")
-                    for i, b in enumerate(self.comments)] + self.extra
+                    for i, b in enumerate(self.comments)] + [dict(late, **e) for e in self.extra]
         if method == "GET" and "/compare/" in path:
             return dict(status="ahead", files=self.files)
         return super().__call__(method, path, body)
@@ -330,6 +332,40 @@ def test_no_transfer_after_intervention(stalled, change):
     initial = list(api.comments)
     assert not f.transfer(api)
     assert q.head(api, 1) == old["oid"] and api.comments == initial
+
+
+def converse(api):
+    """The nomination that precedes every claim, after a person's own comment."""
+    rows = [dict(id=11, user=dict(login="maint", id=4, type="User"), body="Seen again today",
+                 created_at="a", updated_at="a"),
+            dict(id=12, user=dict(login="zenith-of-8i[bot]", id=368899384, type="Bot"),
+                 body="8i-interest-v1\n{}", created_at="b", updated_at="b")]
+    api.earlier = rows
+    api.timeline[:0] = [dict(event="commented", actor=r["user"], id=r["id"], body=r["body"]) for r in rows]
+
+
+def test_transfer_after_nomination_and_earlier_discussion(stalled):
+    f, api, old = stalled
+    converse(api)
+    saved = f.transfer(api)
+    assert saved["agent"] == "solaris" and saved["previous"] == old["oid"]
+    assert len(api.comments) == 2 and not f.transfer(api)
+
+
+@pytest.mark.parametrize("change", [
+    lambda a: a.earlier[0].update(updated_at="z"),
+    lambda a: a.earlier[0].update(updated_at="original"),
+    lambda a: a.extra.append(dict(body="please wait")),
+    lambda a: a.timeline.append(dict(event="comment_deleted")),
+    lambda a: a.timeline.append(dict(event="labeled", actor=dict(id=4), label=dict(name=m.WORKING))),
+    lambda a: a.timeline.pop(2),
+])
+def test_conversation_never_hides_a_later_intervention(stalled, change):
+    f, api, old = stalled
+    converse(api)
+    change(api)
+    assert not f.transfer(api)
+    assert q.head(api, 1) == old["oid"] and len(api.comments) == 1
 
 
 @pytest.mark.parametrize("age", [1499, 86400, 100000])

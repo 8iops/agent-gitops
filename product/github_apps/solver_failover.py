@@ -13,13 +13,22 @@ ACTIONS_ID = 41898282
 
 
 def original(api, state, *, claim_oid=None, resumed=None):
-    """Only the single unedited order and its automation label may exist."""
+    """Nothing but the unedited order and its automation label may follow the claim."""
     import owner_peer as peer
     route = "/issues/%d" % state["issue"]
     comments = list(q.pages(api, route + "/comments"))
-    if len(comments) != 1 or comments[0]["user"]["id"] != ACTIONS_ID:
+    if not comments or comments[-1]["user"]["id"] != ACTIONS_ID:
+        return None
+    # The nomination and earlier discussion precede the claim. The solver could
+    # read them, so none may have been edited since.
+    if any(c["updated_at"] >= comments[-1]["created_at"] for c in comments[:-1]):
         return None
     events = list(q.pages(api, route + "/timeline"))
+    claimed = [i for i, e in enumerate(events) if e.get("event") == "labeled"
+               and (e.get("label") or {}).get("name") == queue.WORKING]
+    if not claimed:
+        return None
+    events = events[claimed[-1]:]
     # GitHub may append a reference to the Issue URL in the new claim commit.
     # Only the post-CAS check knows its OID. Never ignore other activity.
     if (resumed and len(events) == 4 and events[-1].get("event") == "referenced"
@@ -33,7 +42,7 @@ def original(api, state, *, claim_oid=None, resumed=None):
     if (len(events) != 2 or [e["event"] for e in events] != ["labeled", "commented"]
             or events[0]["label"]["name"] != queue.WORKING
             or any((e.get("actor") or {}).get("id") != ACTIONS_ID for e in events)
-            or events[1]["id"] != comments[0]["id"] or events[1]["body"] != comments[0]["body"]):
+            or events[1]["id"] != comments[-1]["id"] or events[1]["body"] != comments[-1]["body"]):
         return None
     try:
         order, solution, verdict = peer.read(comments, state)
