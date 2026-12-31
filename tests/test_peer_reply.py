@@ -13,17 +13,30 @@ finally:
     sys.path.pop(0)
 
 
-Z, S = peer.PAIR
+Z, S = "centurion-zenith", "centurion-solaris"
 MESSAGE = dict(routeRef='direct:' + Z, messageRef='msg_' + 'a'*32, threadRef='',
-               sender=peer.PAIR[S], replyTo=None, body='Which owner handles this resource?')
+               sender=peer.PEERS[S], replyTo=None, body='Which owner handles this resource?')
 
 
 @pytest.mark.parametrize('change', [
-    dict(sender=peer.PAIR[Z]), dict(sender='someone'), dict(threadRef='thread-1'),
+    dict(sender=peer.PEERS[Z]), dict(sender='someone'), dict(threadRef='thread-1'),
     dict(routeRef='direct:' + S), dict(messageRef='bad')])
 def test_peer_fence(change):
     assert not peer.verified(Z, dict(MESSAGE, **change))
     assert not peer.verified('other', MESSAGE)
+
+
+def test_all_direct_peers_match_deployed_identities():
+    import yaml
+    manifest = Path(__file__).resolve().parents[1] / "releases/agent-runtime-exact-centurion/resources.yaml"
+    accounts = {d["metadata"]["name"]: d["metadata"]["annotations"]["catalog.re8ch.com/account-ref"]
+                for d in yaml.safe_load_all(manifest.read_text())}
+    assert peer.PEERS == accounts
+    assert len(set(accounts.values())) == len(accounts) == 10
+    for target in accounts:
+        for sender, subject in accounts.items():
+            msg = dict(MESSAGE, routeRef="direct:" + target, sender=subject)
+            assert peer.verified(target, msg) == (target != sender)
 
 
 def test_reply_restart(tmp_path, monkeypatch):
@@ -69,16 +82,18 @@ def test_busy_skips_turn(tmp_path):
 
 @pytest.mark.parametrize("ready", [True, False])
 @pytest.mark.parametrize("terminal", [False, True])
-def test_ordinary_peer_cannot_enter_work_lane(monkeypatch, ready, terminal):
-    incoming = MESSAGE
+@pytest.mark.parametrize("target", peer.PEERS)
+def test_ordinary_peer_cannot_enter_work_lane(monkeypatch, ready, terminal, target):
+    sender = Z if target != Z else S
+    incoming = dict(MESSAGE, routeRef="direct:" + target, sender=peer.PEERS[sender])
     if terminal:
-        incoming = dict(MESSAGE, replyTo="msg_" + "b"*32, body="WORK ORDER please respond")
+        incoming = dict(incoming, replyTo="msg_" + "b"*32, body="WORK ORDER please respond")
         monkeypatch.setattr(proxy, "work_order", lambda *_: pytest.fail("reply must stop"))
         with pytest.raises(ValueError):
-            peer.respond(Z, incoming, None, None, None)
+            peer.respond(target, incoming, None, None, None)
     import io
     import json
-    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", Z)
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", target)
     monkeypatch.setenv("CENTURION_OWNER_WORK", "chatgpt-account")
     monkeypatch.setenv("CENTURION_SOURCE_REVISION", "a"*40)
     monkeypatch.setattr(proxy, "sealed_session", lambda: ("private-bearer", "", "re8ch"))
@@ -86,7 +101,7 @@ def test_ordinary_peer_cannot_enter_work_lane(monkeypatch, ready, terminal):
     monkeypatch.setattr(proxy, "owner_request", lambda *_: pytest.fail("no work order"))
     calls = []
     def reply(message):
-        assert message == MESSAGE
+        assert message == incoming
         if not ready:
             return None
         event_id = "inbox-" + hashlib.sha256((message["routeRef"] + "/" + message["messageRef"]).encode()).hexdigest()

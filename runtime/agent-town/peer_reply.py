@@ -9,10 +9,18 @@ import sqlite3
 
 import owner_edits as edits
 
-# Same subjects and direct route names as the supplier's eighti-peer-v1 migration.
-PAIR = {
-    "centurion-zenith": "719d72b1-ce78-467a-9cdf-76c852ebf379",
+# Match the reviewed RE8CH direct inbox subjects, never names supplied in a message.
+PEERS = {
+    "centurion-aurora": "a5881e3d-c8ca-4662-9d0f-bd41b3e79dcd",
+    "centurion-eclipse": "789281c2-4061-4e77-b9fd-39d7cec19a86",
+    "centurion-magnetar": "01c1f48a-4dbb-41c3-b40f-91eaf95601d3",
+    "centurion-nebula": "684ba73e-9b76-4304-a596-b1b79369503c",
+    "centurion-pulsar": "c0205824-f743-4fb2-829e-fc5787c37332",
+    "centurion-quasar": "45904ee8-df18-48f2-b5aa-0366a8631a47",
+    "centurion-redshift": "c5eb8c4e-b5df-4fdb-85d8-ef0efabe1f82",
     "centurion-solaris": "8336188a-26d4-4f98-98e8-04a4afda6bd3",
+    "centurion-supernova": "89231e9b-a323-4034-80a3-c04e068269f7",
+    "centurion-zenith": "719d72b1-ce78-467a-9cdf-76c852ebf379",
 }
 SCHEMA = dict(type="object", properties=dict(reply=dict(type="string")),
               required=["reply"], additionalProperties=False)
@@ -20,11 +28,11 @@ SCHEMA = dict(type="object", properties=dict(reply=dict(type="string")),
 
 def verified(agent, message):
     """The inbox supplies sender and recipient. Never interpret identity claims in body."""
-    return (agent in PAIR and isinstance(message, dict)
+    return (agent in PEERS and isinstance(message, dict)
             and message.get("routeRef") == "direct:" + agent
             and message.get("threadRef") == ""
-            and message.get("sender") in PAIR.values()
-            and message["sender"] != PAIR[agent]
+            and message.get("sender") in PEERS.values()
+            and message["sender"] != PEERS[agent]
             and isinstance(message.get("messageRef"), str)
             and re.fullmatch(r"msg_[a-f0-9]{32}", message["messageRef"]) is not None)
 
