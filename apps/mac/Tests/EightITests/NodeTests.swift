@@ -1,3 +1,4 @@
+import WebKit
 import XCTest
 @testable import EightI
 
@@ -226,6 +227,31 @@ final class NodeTests: XCTestCase {
         for path in Page.files.keys {
             let file = (path.hasPrefix("/hive/") ? hive : mac.appendingPathComponent("Page")).appendingPathComponent(path)
             XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), path)
+        }
+    }
+
+    /// The styles of Hive hide the map in a narrow window until its phone tabs choose it. The app has no such tabs.
+    func testTheFirstViewShowsAtEveryWindowWidth() async throws {
+        let mac = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        func text(_ path: String) throws -> String { try String(contentsOf: mac.appendingPathComponent(path), encoding: .utf8) }
+        let styles = try text("../../runtime/8i/cmd/8i/hive/style.css") + text("Page/app.css")
+        let page = try text("Page/index.html").replacingOccurrences(of: "<script[^>]*></script>|<link[^>]*>", with: "", options: .regularExpression)
+        let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 1440, height: 720))
+        view.loadHTMLString(page + "<style>\(styles)</style>", baseURL: nil)
+        for width in [560.0, 800, 1080, 1440] {
+            view.setFrameSize(NSSize(width: width, height: 720))
+            for id in ["welcome", "work"] {
+                var shown: [String: Any]?
+                for _ in 0 ..< 100 where shown?["width"] as? Double != width {
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                    shown = try await view.callAsyncJavaScript("""
+                    const e = document.getElementById(id); if (!e) return {};
+                    e.hidden = false; const height = e.offsetHeight; e.hidden = true; return {width: innerWidth, height};
+                    """, arguments: ["id": id], contentWorld: .page) as? [String: Any]
+                }
+                XCTAssertEqual(shown?["width"] as? Double, width)
+                XCTAssertGreaterThan(shown?["height"] as? Double ?? 0, 100, "\(id) at \(width)")
+            }
         }
     }
 }
