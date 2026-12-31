@@ -17,6 +17,7 @@ import (
 type Runtime struct {
 	live                    liveOrigins
 	inboxOrigin, nodeOrigin bool
+	inboxRenewal            bool
 	installedCatalogPath    string
 	catalogAuthority        *directoryAuthority
 	installation            *InstallationAuthority

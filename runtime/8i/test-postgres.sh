@@ -42,7 +42,7 @@ CREATE ROLE eighti_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATI
 GRANT USAGE ON SCHEMA eighti TO eighti_runtime;
 GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA eighti TO eighti_runtime;
 SQL
-for migration in migrations/002_presence.sql migrations/003_catalog.sql migrations/004_meta.sql migrations/005_activity.sql migrations/006_inbox.sql migrations/007_delegated_reads.sql migrations/008_hive.sql migrations/009_history.sql migrations/010_nodes.sql migrations/011_hive_origin.sql; do
+for migration in migrations/002_presence.sql migrations/003_catalog.sql migrations/004_meta.sql migrations/005_activity.sql migrations/006_inbox.sql migrations/007_delegated_reads.sql migrations/008_hive.sql migrations/009_history.sql migrations/010_nodes.sql migrations/011_hive_origin.sql migrations/012_inbox_renewal.sql; do
  timeout 15s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U eighti_migrator -d eighti_test < "$migration" >/dev/null
 done
 timeout 10s docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d eighti_test >/dev/null <<'SQL'
@@ -53,6 +53,7 @@ REVOKE INSERT,UPDATE,DELETE ON eighti.inbox_routes,eighti.inbox_grants FROM eigh
 REVOKE UPDATE,DELETE ON eighti.inbox_messages FROM eighti_runtime;
 REVOKE SELECT,UPDATE,DELETE ON eighti.delegated_read_usage FROM eighti_runtime;
 GRANT UPDATE (acked_at) ON eighti.inbox_messages TO eighti_runtime;
+GRANT EXECUTE ON FUNCTION eighti.renew_inbox(text,text) TO eighti_runtime;
 SQL
 port=$(timeout 5s docker port "$name" 5432/tcp | sed 's/.*://')
 export EIGHTI_TEST_DATABASE_URL="postgres://eighti_runtime@127.0.0.1:$port/eighti_test?sslmode=disable"

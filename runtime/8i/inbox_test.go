@@ -283,6 +283,91 @@ func TestPostgreSQLInbox(t *testing.T) {
 	}
 }
 
+func TestPostgreSQLInboxRenewal(t *testing.T) {
+	ctx := context.Background()
+	dsn, admin := os.Getenv("EIGHTI_TEST_DATABASE_URL"), os.Getenv("EIGHTI_TEST_ADMIN_DATABASE_URL")
+	if dsn == "" || admin == "" {
+		t.Skip("disposable PostgreSQL required")
+	}
+	db, err := sql.Open("pgx", admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var name string
+	if db.QueryRow("SELECT current_database()").Scan(&name) != nil || name != "eighti_test" {
+		t.Fatal("disposable database required")
+	}
+	r, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if !r.inboxRenewal {
+		t.Fatal("renewal not detected")
+	}
+	defer db.Exec(`DELETE FROM eighti.hive_presence WHERE tenant='renew';DELETE FROM eighti.inbox_grants WHERE tenant='renew';DELETE FROM eighti.inbox_routes WHERE tenant='renew'`)
+	if _, err = db.Exec(`INSERT INTO eighti.inbox_routes(tenant,route_ref,recipient,thread_ref,expires_at,agent_ref,route_kind,label,renew_for) VALUES
+ ('renew','direct:a','bot','',now()+interval '1 day','a','agent','A','30 days'),
+ ('renew','direct:b','other','',now()+interval '1 day','b','agent','B','30 days');
+ INSERT INTO eighti.inbox_grants(tenant,route_ref,sender,expires_at,renew_for) VALUES
+ ('renew','direct:a','person',now()+interval '1 day','30 days'),
+ ('renew','direct:a','fixed',now()+interval '1 day',NULL),
+ ('renew','direct:a','revoked',now()-interval '1 second','30 days'),
+ ('renew','direct:a','fresh',now()+interval '20 days','30 days'),
+ ('renew','direct:a','absent',now()+interval '1 day','30 days')`); err != nil {
+		t.Fatal(err)
+	}
+	read := func(p string) map[string]any {
+		t.Helper()
+		out, err := r.hiveContext(context.WithValue(ctx, pageKey{}, &pageScope{}), nil, Principal{Organization: "renew", Subject: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(out)
+		var v map[string]any
+		if err := json.Unmarshal(raw, &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, p := range []string{"person", "fixed", "fresh"} {
+		if v := read(p); len(v["routes"].([]any)) != 1 || v["accessEnded"] != false {
+			t.Fatal(p, v)
+		}
+	}
+	if v := read("revoked"); len(v["routes"].([]any)) != 0 || v["accessEnded"] != true {
+		t.Fatal(v)
+	}
+	if v := read("stranger"); len(v["routes"].([]any)) != 0 || v["accessEnded"] != false {
+		t.Fatal(v)
+	}
+	if _, err := r.hiveReport(ctx, httptest.NewRequest("POST", "/", strings.NewReader(`{"routeRef":"direct:a","state":"idle"}`)), Principal{Organization: "renew", Subject: "bot"}); err != nil {
+		t.Fatal(err)
+	}
+	days := func(query string) int {
+		t.Helper()
+		var n int
+		if err := db.QueryRow(query).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for who, want := range map[string]int{"person": 30, "fixed": 1, "revoked": 0, "fresh": 20, "absent": 1} {
+		if n := days(`SELECT round(extract(epoch FROM expires_at-now())/86400) FROM eighti.inbox_grants WHERE tenant='renew' AND sender='` + who + `'`); n != want {
+			t.Fatalf("%s: %d days, want %d", who, n, want)
+		}
+	}
+	for route, want := range map[string]int{"direct:a": 30, "direct:b": 1} {
+		if n := days(`SELECT round(extract(epoch FROM expires_at-now())/86400) FROM eighti.inbox_routes WHERE tenant='renew' AND route_ref='` + route + `'`); n != want {
+			t.Fatalf("%s: %d days, want %d", route, n, want)
+		}
+	}
+	if _, err := r.s.db.ExecContext(ctx, `UPDATE eighti.inbox_grants SET expires_at=now() WHERE tenant='renew'`); err == nil {
+		t.Fatal("runtime may write grants directly")
+	}
+}
+
 func TestCenturionInboxOrigin(t *testing.T) {
 	for _, tc := range []struct {
 		origin string
