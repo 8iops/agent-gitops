@@ -14,9 +14,11 @@ jarsigner -keystore upload.keystore app-release.aab upload
 Raise `appVersionCode` for every upload.
 
 `upload.keystore` stays outside Git. Google Play holds the app signing key, so a lost
-upload key can be reset in Play Console. `site/.well-known/assetlinks.json` must list the
-certificate from Play Console (App integrity), not only the upload certificate. Without
-it Android shows a browser bar above the page.
+upload key can be reset in Play Console. `site/.well-known/assetlinks.json` lists
+every certificate on Play Console's app signing page: the current classic key, the current
+post-quantum key and the previous key, because the Android version decides which one a
+device sees. Without it Android shows a browser bar above the page. The console's own
+Digital Asset Links snippet names only one of them.
 
 Google Play requires that people can report an AI reply inside the app. The report button
 under each reply in Hive does this on 8i.fyi; `runtime/8i/qa/hive_report.cjs` checks it.

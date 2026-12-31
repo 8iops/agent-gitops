@@ -1,0 +1,14 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.re8ch.eighti",
+      "sha256_cert_fingerprints": [
+        "48:54:70:EC:37:54:54:A6:A1:4C:59:D6:D6:8F:21:0B:59:96:74:A2:00:2C:DF:4C:9C:CE:0B:9D:28:FE:62:9A",
+        "CF:97:E6:A7:BD:8B:B7:5A:3E:93:DA:89:7C:02:14:32:C2:BE:59:B1:92:8D:37:36:71:01:6B:8A:BE:67:94:6A",
+        "2A:E9:13:F8:C0:76:C0:CB:7D:AD:AD:95:2B:50:4F:77:7B:61:41:D5:E9:24:58:1E:EA:C3:C4:FA:E3:25:EF:06"
+      ]
+    }
+  }
+]
