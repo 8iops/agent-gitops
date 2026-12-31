@@ -20,3 +20,5 @@ it Android shows a browser bar above the page.
 
 Google Play requires that people can report an AI reply inside the app. The report button
 under each reply in Hive does this on 8i.fyi; `runtime/8i/qa/hive_report.cjs` checks it.
+
+`store/` holds the Play Store images. The screenshots show Hive with example data.
