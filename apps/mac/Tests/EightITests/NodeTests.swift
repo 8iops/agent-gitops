@@ -59,7 +59,9 @@ final class NodeTests: XCTestCase {
         let state = page.state()
         XCTAssertEqual([state.phase, state.tone], ["online", "on"])
         XCTAssertEqual(state.tasks.map(\.body), [body])
-        XCTAssertEqual(state.agents.first?.signedIn, false)
+        XCTAssertEqual(state.store, Variant.store)
+        if Variant.store { XCTAssertTrue(state.agents.isEmpty, "the sandbox cannot run them") }
+        else { XCTAssertEqual(state.agents.first?.signedIn, false) }
         XCTAssertTrue(state.ask)
         XCTAssertFalse(state.tasks[0].openable)
         for name in ["approve", "stop", "open", "signIn", "fresh", "nonsense"] { page.act(name, id: "other") }
@@ -77,6 +79,43 @@ final class NodeTests: XCTestCase {
         XCTAssertEqual(page.address(of: "elsewhere"), node.hive)
         try feed(node, #"{"event":"status","state":"removed"}"#)
         XCTAssertTrue(node.around.agents.isEmpty)
+    }
+
+    func testAnAccountListsItsHostedAgentsWithoutAPairing() throws {
+        let node = node(), page = Page(node: node)
+        try feed(node, #"{"event":"status","state":"hosted"}"#)
+        XCTAssertEqual(page.state().phase, "hosted")
+        try feed(node, #"{"event":"cloud","state":"signedIn","message":""}"#)
+        XCTAssertFalse(page.state().listed)
+        try feed(node, #"{"event":"hosted","hosted":[{"centurion":"minerva","name":"Minerva","lastSeenAt":"2023-11-14T22:13:20.123456Z","unfinishedTasks":2},{"centurion":"clio"}]}"#)
+        XCTAssertTrue(page.state().listed)
+        XCTAssertEqual(page.state().around.agents.map(\.name), ["Minerva", "clio"])
+        XCTAssertEqual(page.state().around.agents.map(\.seenAt), [1_700_000_000_000, nil])
+        try feed(node, #"{"event":"cloud","state":"signedOut","message":""}"#)
+        XCTAssertEqual(page.state().around.agents.isEmpty, Variant.store, "the list ends with the account only without a pairing")
+    }
+
+    func testTheStoreAsksBeforeTheFirstMessageOfEachSignIn() throws {
+        let suite = "node-tests-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+        let node = Node(defaults: defaults)
+        func signIn() throws {
+            try feed(node, #"{"event":"cloud","state":"signedIn","message":""}"#)
+            try feed(node, #"{"event":"hosted","hosted":[{"centurion":"minerva"}]}"#)
+        }
+        node.cloudAgree()
+        XCTAssertFalse(node.agreed, "nobody is signed in")
+        try signIn()
+        XCTAssertEqual(node.cloudSend("hello", to: "minerva"), !Variant.store)
+        node.cloudAgree()
+        XCTAssertTrue(node.cloudSend("hello", to: "minerva"))
+        XCTAssertTrue(Node(defaults: defaults).agreed, "a restart does not ask again")
+        node.cloudSignOut()
+        XCTAssertFalse(Node(defaults: defaults).agreed)
+        try signIn()
+        XCTAssertEqual(node.cloudSend("hello", to: "minerva"), !Variant.store)
+        node.cloudAgree()
+        try feed(node, #"{"event":"cloudKeep","secret":""}"#)
+        XCTAssertFalse(node.agreed, "an ended sign-in takes the consent with it")
     }
 
     func testTheBrowserOpensOnlyForASafeSignIn() throws {

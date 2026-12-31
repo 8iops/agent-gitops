@@ -90,7 +90,7 @@ struct MenuContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Text(node.phase.shown.title)
+        Text(Variant.store ? (node.account.state == "signedIn" ? "已登录" : "未登录") : node.phase.shown.title)
         if !node.waiting.isEmpty { Text("\(node.waiting.count) 个任务等你批准") }
         if let task = node.active.first { Text("正在运行：\(String(task.body.prefix(30)))") }
         Divider()
@@ -99,7 +99,7 @@ struct MenuContent: View {
             NSApp.activate(ignoringOtherApps: true)
         }
         Button("打开 Hive") { NSWorkspace.shared.open(node.hive) }
-        Button("用量（CodexBar）") { Desktop.openUsage() }
+        if !Variant.store { Button("用量（CodexBar）") { Desktop.openUsage() } }
         if node.phase == .paused {
             Button("继续收取任务") { node.start() }
         } else if node.phase == .online || node.phase == .offline {

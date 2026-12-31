@@ -51,18 +51,41 @@ function status(a) {
 
 const hosted = () => remote().filter(r => !r.local);
 
+// The App Store build talks to hosted agents only and has no pairing.
+const HOSTED_ONLY = '这个版本可以使用云端 agent 和导入的聊天。';
+function fitStore() {
+  for (const e of [$('newSwarm'), $('sources'), $('phase'), ...document.querySelectorAll('.local')]) e.hidden = true;
+  for (const e of document.querySelectorAll('.store')) e.hidden = false;
+  $('legend').textContent = '每个图标是一个云端 agent，外圈颜色是它的状态。下方薄片是它未完成的任务（最多画 5 片）。';
+}
+function renderWelcome() {
+  const {state, message} = app.account, failed = app.phase === 'failed', waiting = state === 'waiting', restoring = state === 'restoring';
+  $('welcomeTitle').textContent = waiting ? '请在登录窗口中完成登录' : restoring ? '正在恢复登录' : '登录 8i';
+  $('welcomeText').textContent = waiting ? '完成后会自动回到这里。' : restoring ? '网络恢复后会自动继续。' : '登录后可以和你的云端 agent 对话。' + (app.keeps ? '登录保存在这台 Mac 的钥匙串里。' : '');
+  $('welcomeError').textContent = failed ? app.reason : message;
+  $('welcomeError').hidden = !$('welcomeError').textContent;
+  $('welcomeSignIn').hidden = restoring;
+  $('welcomeSignIn').disabled = app.phase === 'starting';
+  $('welcomeSignIn').textContent = failed ? '重试' : waiting ? '回到登录窗口' : '登录';
+  $('welcomeSignIn').onclick = () => tell({do: failed ? 'start' : 'cloudSignIn'});
+  $('welcomeCancel').hidden = !waiting;
+}
+
 // The app calls this with its whole state after every change.
 function show(state) {
   const first = !app || app.phase !== state.phase;
   app = state;
+  if (app.store) fitStore();
   if (chosen === null) chosen = app.opened;
   const joining = ['setup', 'expired', 'pairing'].includes(app.phase);
   if (joining) chosen = '';
+  // Without a pairing the sign-in comes first. What was open returns after it.
+  const welcome = app.store && (app.account.state !== 'signedIn' || app.phase === 'failed');
   // A task that has a conversation by now is shown in it.
   const task = app.tasks.find(t => 't:' + t.id === chosen);
   if (task?.session) go(keyOf(task.agent, task.session));
   // Around stays empty until the service answered, so only a filled one can miss an agent.
-  if (chosen.startsWith('c:') && app.around.agents.length && !hosted().some(r => 'c:' + r.ref === chosen)) go('');
+  if (chosen.startsWith('c:') && (app.around.agents.length || app.store && app.listed) && !hosted().some(r => 'c:' + r.ref === chosen)) go('');
   if (chosen.startsWith('w:') && ready() && !swarm()) go('');
 
   // The node program follows one hosted conversation: the one on screen.
@@ -74,10 +97,11 @@ function show(state) {
   }
 
   $('join').hidden = !joining;
-  $('side').hidden = joining;
-  $('work').hidden = joining || !!chosen;
+  $('welcome').hidden = !welcome;
+  $('side').hidden = joining || welcome;
+  $('work').hidden = joining || welcome || !!chosen;
   $('openSettings').hidden = joining;
-  $('panel').hidden = !chosen;
+  $('panel').hidden = welcome || !chosen;
   if (joining && $('settings').open) $('settings').close();
   for (const b of document.querySelectorAll('[data-do=folder]')) {
     b.textContent = app.folderLabel;
@@ -94,8 +118,9 @@ function show(state) {
     $('code').setAttribute('aria-label', [...app.code].join(' '));
     return;
   }
-  renderSide();
   renderSettings();
+  if (welcome) { renderWelcome(); return; }
+  renderSide();
   if (chosen) renderThread();
   else { renderStage(); renderScene(); }
 }
@@ -183,13 +208,14 @@ function renderSide() {
 const shortTime = (at, today) => new Date(at).toLocaleString('zh-CN', at >= today ? {hour: '2-digit', minute: '2-digit'} : {month: 'numeric', day: 'numeric'});
 
 function renderStage() {
-  $('mac').textContent = app.name;
+  $('mac').textContent = app.store ? '云端 agent' : app.name;
   $('phase').className = 'state ' + app.tone;
   $('phase').textContent = app.title;
   $('resume').hidden = !['paused', 'failed'].includes(app.phase);
   $('resume').textContent = app.phase === 'paused' ? '继续收取' : '立即重试';
-  $('reason').hidden = !app.reason;
-  $('reason').textContent = app.reason;
+  const reason = app.reason || app.store && app.account.message || '';
+  $('reason').hidden = !reason;
+  $('reason').textContent = reason;
   const elsewhere = [...app.tasks.filter(t => t.state === 'waiting').map(t => 't:' + t.id), ...app.swarms.filter(w => w.state === 'planned').map(w => 'w:' + w.id)];
   $('ask').hidden = !elsewhere.length;
   $('ask').textContent = elsewhere.length + ' 项等你批准 ›';
@@ -213,12 +239,14 @@ function pick(ref) {
   else if (runs(ref)) choose('new:' + ref);
   else { $('search').value = agentName(ref); from = 'local'; renderSide(); }
 }
+const noHosted = () => app.listed ? ['还没有云端 agent', '这个账号还不能给任何云端 agent 发消息。' + HOSTED_ONLY] : ['正在读取云端 agent', ''];
 async function renderScene() {
   const box = $('scene');
   if (!locals().length && !remote().length) {
     comb?.dispose(); comb = null;
     box.replaceChildren();
     if (app.phase === 'starting') explain(box, '正在连接', '8i 正在查找这台 Mac 上的 agent。');
+    else if (app.store) explain(box, ...noHosted());
     else explain(box, '没有找到 agent', '请先安装并登录 ChatGPT 或 Claude 桌面版，或者 Codex、Claude Code、Antigravity 的 CLI。');
     return;
   }
@@ -344,6 +372,8 @@ function send() {
   const text = $('body').value.trim(), to = after(chosen, 'c:'), id = fresh();
   if (!text || $('composer').hidden) return;
   if (to && new TextEncoder().encode(text).length > 8192) { $('notice').textContent = '消息超过 8192 字节'; return; }
+  // The text stays in the field until the person agrees.
+  if (to && app.store && !app.agreed) { $('consent').showModal(); return; }
   if (chosen === 'swarm' && !(picks.lead && picks.members.size)) { $('notice').textContent = '请先选一个主持的 agent 和至少一个成员'; return; }
   $('body').value = '';
   drafts.delete(chosen);
@@ -453,8 +483,9 @@ function renderNew() {
     setTimeout(() => { $('fresh').textContent = 'Hive 任务另起对话'; }, 2500);
   };
   compose(!!a && ready(), '给 ' + agentName(id) + ' 发消息', '在 ' + app.folderLabel + ' 中运行，不经过 Hive', a && !ready() ? '连接后就能在这里开始。' : '');
-  draw([id, app.agents, hosted()], f => {
-    const blank = explain(f, a ? '和谁聊？' : '没有可以调用的 CLI', a ? '' : '请先安装并登录 ChatGPT 或 Claude 桌面版，或者 Codex、Claude Code、Antigravity 的 CLI。');
+  draw([id, app.agents, hosted(), app.listed], f => {
+    const blank = app.store ? explain(f, ...(hosted().length ? ['和谁聊？', ''] : noHosted()))
+      : explain(f, a ? '和谁聊？' : '没有可以调用的 CLI', a ? '' : '请先安装并登录 ChatGPT 或 Claude 桌面版，或者 Codex、Claude Code、Antigravity 的 CLI。');
     const box = el('div', 'picks');
     const add = (key, face, name, note, on) => {
       const b = el('button', 'pick'), mark = el(face ? 'img' : 'span', 'face', face ? undefined : name[0]);
@@ -667,6 +698,8 @@ $('copyCode').onclick = () => {
   setTimeout(() => { $('copyCode').textContent = '复制代码'; }, 1500);
 };
 $('send').onclick = send;
+$('refuse').onclick = () => $('consent').close();
+$('agree').onclick = () => { $('consent').close(); tell({do: 'cloudAgree'}); app.agreed = true; send(); };
 $('body').oninput = growBody;
 $('body').onkeydown = e => {
   // Enter also confirms an input method candidate, which must never send.

@@ -23,6 +23,8 @@ use tokio::{
 struct Cloud {
     approved: bool,
     removed: bool,
+    /// Requests of any kind to the identity and node services.
+    calls: usize,
     left: bool,
     tasks: Vec<Value>,
     cancel: Vec<String>,
@@ -62,6 +64,13 @@ async fn cloud() -> (Shared, String) {
             Json(json!({"result":{"accepted":true}}))
         }))
         .with_state(shared.clone());
+    let count = shared.clone();
+    let app = app.layer(axum::middleware::map_request(
+        move |r: axum::extract::Request| {
+            count.lock().unwrap().calls += 1;
+            async move { r }
+        },
+    ));
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", socket.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
@@ -90,6 +99,10 @@ echo '{"type":"result","is_error":false,"result":"done: '"$prompt"'"}'
 
 /// Only the sign-in test listens here.
 const PORT: u16 = 18457;
+/// The two modes sign in at the same time in these tests.
+fn port(mode: &str) -> u16 {
+    PORT + u16::from(mode == "account")
+}
 
 struct App {
     child: Child,
@@ -101,9 +114,12 @@ impl App {
         Self::launch(home, base, plugin, false)
     }
     fn launch(home: &Path, base: &str, plugin: &str, companion: bool) -> Self {
+        Self::mode(home, base, plugin, companion, "run")
+    }
+    fn mode(home: &Path, base: &str, plugin: &str, companion: bool, mode: &str) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_eighti"))
             .env("EIGHTI_COMPANION", if companion { "1" } else { "0" })
-            .args(["node", "run", "--attached", "--name", "Test Mac"])
+            .args(["node", mode, "--attached", "--name", "Test Mac"])
             .arg("--folder")
             .arg(home.join("work"))
             .arg("--state")
@@ -117,7 +133,7 @@ impl App {
             .env("EIGHTI_NODE_IDENTITY", format!("{base}/id"))
             .env("EIGHTI_NODE_RUNTIME", format!("{base}/run"))
             .env("EIGHTI_NODE_CLOUD", format!("{plugin}/plugin/mcp"))
-            .env("EIGHTI_NODE_CLOUD_PORT", PORT.to_string())
+            .env("EIGHTI_NODE_CLOUD_PORT", port(mode).to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .kill_on_drop(true)
@@ -501,7 +517,10 @@ async fn host() -> (Host, String) {
                 "scopes_supported":["openid","profile","email","offline_access"],"response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"token_endpoint_auth_methods_supported":["none"],"code_challenge_methods_supported":["S256"]}))
         }))
         .route("/auth/v1/oauth/clients/register", post(|State(s): State<Host>, Json(v): Json<Value>| async move {
-            assert_eq!(v["redirect_uris"], json!([format!("http://localhost:{PORT}/callback")]));
+            assert!(["run", "account"].iter().any(|mode| {
+                let back = format!("http://localhost:{}/callback", port(mode));
+                v["redirect_uris"] == json!([back])
+            }));
             s.lock().unwrap().clients += 1;
             (StatusCode::CREATED, Json(json!({"client_id":"c1","redirect_uris":v["redirect_uris"]})))
         }))
@@ -659,6 +678,95 @@ async fn the_person_signs_in_and_talks_to_a_cloud_agent() {
         .await;
     assert_ne!(over["message"], "");
     assert!(host.lock().unwrap().refreshes > 0);
+}
+
+/// The App Store build: hosted agents without a node key, a CLI or a call to the node service.
+#[tokio::test]
+async fn an_account_alone_lists_and_talks_to_hosted_agents() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    furnish(home);
+    let (cloud, base) = cloud().await;
+    let (host, plugin) = host().await;
+    host.lock().unwrap().lasting = true;
+    let kept = json!({"client_id":"c1","granted_scopes":["openid"],"token_received_at":1,"issuer":format!("{plugin}/auth/v1"),
+        "token_response":{"access_token":"old","token_type":"bearer","expires_in":60,"refresh_token":"r"}});
+    let mut app = App::mode(home, &base, &plugin, false, "account");
+    app.until(json!({"event":"status","state":"hosted"})).await;
+    // Commands for local agents do nothing here.
+    app.say(json!({"do":"look"})).await;
+    app.say(json!({"do":"ask","agent":"claude","body":"no"}))
+        .await;
+    app.say(json!({"do":"cloudRestore","secret":kept.to_string()}))
+        .await;
+    app.until(json!({"event":"cloud","state":"signedIn"})).await;
+    app.until(json!({"event":"hosted"})).await;
+    app.say(json!({"do":"cloudSignOut"})).await;
+    app.until(json!({"event":"cloud","state":"signedOut"}))
+        .await;
+    // Closing the window frees the port and says nothing about an error.
+    app.say(json!({"do":"cloudSignIn"})).await;
+    app.until(json!({"event":"openUrl"})).await;
+    app.say(json!({"do":"cloudCancel"})).await;
+    let closed = app
+        .until(json!({"event":"cloud","state":"signedOut"}))
+        .await;
+    assert_eq!(closed["message"], "");
+    let at = ("127.0.0.1", port("account"));
+    assert!(tokio::net::TcpStream::connect(at).await.is_err());
+    // The answer sends the window on to the app, without the code or the state.
+    app.say(json!({"do":"cloudSignIn"})).await;
+    let page = app.until(json!({"event":"openUrl"})).await;
+    let page = reqwest::Url::parse(page["url"].as_str().unwrap()).unwrap();
+    let state = page.query_pairs().find(|(k, _)| k == "state").unwrap().1;
+    let browser = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    for (state, code, onward) in [
+        ("guess", 404, None),
+        (&*state, 302, Some("fyi.8i.mac://signed-in")),
+    ] {
+        let to = format!("http://127.0.0.1:{}/callback", at.1);
+        let r = browser
+            .get(to)
+            .query(&[("code", "code-1"), ("state", state)])
+            .header("host", format!("localhost:{}", at.1))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), code);
+        let location = r.headers().get("location").map(|l| l.to_str().unwrap());
+        assert_eq!(location, onward);
+    }
+    app.until(json!({"event":"cloud","state":"signedIn"})).await;
+    let listed = app.until(json!({"event":"hosted"})).await;
+    assert_eq!(listed["hosted"], json!([{"centurion":"minerva"}]));
+    app.say(json!({"do":"cloudOpen","to":"minerva"})).await;
+    app.until(json!({"event":"cloudTasks","agent":"minerva","cloud":[]}))
+        .await;
+    app.say(json!({"do":"cloudSend","to":"minerva","body":"hello"}))
+        .await;
+    loop {
+        let v = app.until(json!({"event":"cloudTasks"})).await;
+        if v["cloud"][0]["id"] == "m1" {
+            break;
+        }
+    }
+    drop(app.input);
+    let left = tokio::time::timeout(Duration::from_secs(10), app.child.wait()).await;
+    assert!(left.unwrap().unwrap().success());
+    // The fake node service counts every request, and no key or CLI start is left behind.
+    assert_eq!(cloud.lock().unwrap().calls, 0);
+    assert!(!home.join("starts").exists());
+    // The file has the client name of the sign-in, but nothing of a node or a token.
+    let kept = std::fs::read_to_string(home.join("state/node.json")).unwrap();
+    assert!(!kept.contains(ACCESS_CANARY));
+    let kept: Value = serde_json::from_str(&kept).unwrap();
+    assert_eq!(
+        (&kept["cloudApp"], &kept["key"]),
+        (&json!("c1"), &json!(""))
+    );
 }
 
 /// The app keeps the sign-in, so a restart needs no browser until the service ends it.

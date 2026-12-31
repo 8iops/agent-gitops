@@ -15,6 +15,7 @@ extension Node.Phase {
         case .offline: return ("offline", "离线，正在重试", "")
         case .suspended: return ("suspended", "你的组织成员资格已暂停", "late")
         case .paused: return ("paused", "已暂停收取任务", "")
+        case .hosted: return ("hosted", "云端 agent", "")
         case .failed: return ("failed", "没有运行", "late")
         }
     }
@@ -117,7 +118,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         let readingOpens: Bool
         let account: CloudAccount
         let talks: [String: CloudTalk]
-        let keeps: Bool
+        let keeps, store, listed, agreed: Bool
         let swarms: [Swarm]
         let opened, home: String
     }
@@ -132,13 +133,13 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
             folder: node.folder, folderLabel: NSString(string: node.folder).abbreviatingWithTildeInPath,
             theme: node.theme.rawValue,
             ask: !node.auto, login: login.enabled,
-            agents: node.agents.map { .init(id: $0.id, version: $0.version, path: $0.path, signedIn: $0.signedIn) },
+            agents: (Variant.store ? [] : node.agents).map { .init(id: $0.id, version: $0.version, path: $0.path, signedIn: $0.signedIn) },
             tasks: node.tasks.map {
                 .init(id: $0.id, agent: $0.agent, body: $0.body, state: $0.state, reply: $0.reply, session: $0.session ?? "", folder: $0.folder, steps: $0.steps,
                       updated: $0.updated.timeIntervalSince1970 * 1000, openable: Desktop.opener(for: $0, agents: node.agents) != nil, here: $0.here)
             },
             around: node.around, stores: node.stores, sessions: node.sessions, reading: node.reading,
-            readingOpens: sessionOpener() != nil, account: node.account, talks: node.talks, keeps: node.keepsAccount,
+            readingOpens: sessionOpener() != nil, account: node.account, talks: node.talks, keeps: node.keepsAccount, store: Variant.store, listed: node.listed, agreed: node.agreed,
             swarms: node.swarms, opened: node.opened, home: NSHomeDirectory())
     }
 
@@ -177,13 +178,14 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
             reported = ""
             show()
         case "failed": print("page failed: \(text)"); fflush(stdout)
+        case "library": ChatLibrary.present()
         case "hive": NSWorkspace.shared.open(address(of: id))
         case "start":
             if !text.isEmpty { node.name = text }
             node.start()
         case "pause": node.pause()
         case "folder": chooseFolder()
-        case "usage": Desktop.openUsage()
+        case "usage": if !Variant.store { Desktop.openUsage() }
         case "approve": if let task, task.state == "waiting" { node.approve(task) }
         case "decline": if let task, task.state == "waiting" { node.decline(task) }
         case "stop": if let task, task.state == "working" || task.here { node.stop(task) }
@@ -203,12 +205,14 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         case "swarmStop": if let swarm { node.stop(swarm) }
         case "swarmForget": if let swarm { node.forget(swarm) }
         case "cloudSignIn": node.cloudSignIn()
+        case "cloudCancel": node.cloudCancel()
         case "copySignIn":
             if let page = node.signInPage {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(page.absoluteString, forType: .string)
             }
         case "cloudSignOut": node.cloudSignOut()
+        case "cloudAgree": node.cloudAgree()
         case "cloudOpen": node.cloudOpen(id)
         case "cloudSend": if !text.isEmpty { node.cloudSend(text, to: id) }
         case "cloudRetry": node.cloudRetry(id)

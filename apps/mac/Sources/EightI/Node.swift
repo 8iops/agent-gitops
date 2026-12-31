@@ -112,6 +112,21 @@ struct NodeEvent: Decodable {
     var swarms: [Swarm]?
     var swarm: Swarm?
     var secret: String?
+    var hosted: [HostedAgent]?
+}
+
+/// A hosted agent as the account's own service lists it.
+struct HostedAgent: Decodable {
+    let centurion: String
+    var name, lastSeenAt: String?
+    var unfinishedTasks: Int?
+    var shown: Around.Agent {
+        // The service writes a varying number of digits, which the formatter refuses.
+        let time = lastSeenAt?.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+        let seen = time.flatMap { ISO8601DateFormatter().date(from: $0) }
+        let open = unfinishedTasks ?? 0
+        return .init(agentRef: centurion, name: name ?? centurion, seenAt: seen.map { $0.timeIntervalSince1970 * 1000 }, tasks: open, open: open, working: false)
+    }
 }
 
 /// Owns the bundled node program. The program holds the key, the queue and the rules;
@@ -121,12 +136,16 @@ final class Node: ObservableObject {
     enum Phase: Equatable {
         case setup, starting, pairing(code: String), expired
         case online, offline, suspended, paused, failed(String)
+        /// The App Store build runs without a pairing.
+        case hosted
     }
 
     @Published private(set) var phase = Phase.setup
     @Published private(set) var agents: [LocalAgent] = []
     @Published private(set) var tasks: [NodeTask] = []
     @Published private(set) var around = Around()
+    /// The hosted agents of this account were read, so an empty list means none.
+    @Published private(set) var listed = false
     /// Agent apps that keep conversations on this Mac, also those without a CLI.
     @Published private(set) var stores: [String] = []
     @Published private(set) var sessions: [String: SessionList] = [:]
@@ -138,6 +157,8 @@ final class Node: ObservableObject {
     /// The conversation on screen, so that the next start shows it again.
     var opened: String { didSet { defaults.set(opened, forKey: "opened") } }
     var keepsAccount: Bool { vault != nil }
+    /// The App Store build asks once per sign-in before a message goes to an AI provider.
+    @Published private(set) var agreed: Bool { didSet { defaults.set(agreed, forKey: "agreed") } }
     @Published var folder: String { didSet { defaults.set(folder, forKey: "folder") } }
     @Published var name: String { didSet { defaults.set(name, forKey: "name") } }
     @Published var theme: Theme {
@@ -157,7 +178,9 @@ final class Node: ObservableObject {
     var onPlanned: ((Swarm) -> Void)?
     /// Good for one sign-in, so that the person can use another browser for it.
     private(set) var signInPage: URL?
-    var openInBrowser: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Tests take the address here instead of opening a page.
+    var openInBrowser: ((URL) -> Void)?
+    private let signInWindow = SignInWindow()
     private let defaults: UserDefaults
     private let vault: Vault?
     private var refreshed = Date.distantPast
@@ -181,15 +204,20 @@ final class Node: ObservableObject {
         name = defaults.string(forKey: "name") ?? Host.current().localizedName ?? "Mac"
         theme = defaults.string(forKey: "theme").flatMap(Theme.init(rawValue:)) ?? .auto
         auto = defaults.bool(forKey: "auto")
+        agreed = defaults.bool(forKey: "agreed")
     }
 
     /// Reconnect after a restart of the Mac, but never before the person set it up.
     func resume() {
-        if defaults.bool(forKey: "configured") { start() }
+        if Variant.store || defaults.bool(forKey: "configured") { start() }
     }
 
     func start() {
         guard process == nil else { return }
+        if Variant.store {
+            run(["node", "account", "--attached"])
+            return
+        }
         do {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         } catch {
@@ -199,6 +227,9 @@ final class Node: ObservableObject {
         defaults.set(true, forKey: "configured")
         var arguments = ["node", "run", "--attached", "--folder", folder, "--name", shortName]
         if auto { arguments.append("--auto") }
+        run(arguments)
+    }
+    private func run(_ arguments: [String]) {
         phase = .starting
         forgetAccount()
         launch(arguments)
@@ -295,23 +326,44 @@ final class Node: ObservableObject {
     }
     func stop(_ swarm: Swarm) { send(["do": "swarmStop", "id": swarm.id]) }
     func forget(_ swarm: Swarm) { send(["do": "swarmForget", "id": swarm.id]) }
-    func cloudSignIn() { send(["do": "cloudSignIn"]) }
-    func cloudSignOut() { send(["do": "cloudSignOut"]) }
+    /// A new sign-in can be another person, who has not agreed to anything yet.
+    func cloudSignIn() {
+        // One window is enough. A second press brings it back into view.
+        if signInWindow.isOpen { NSApp?.activate(ignoringOtherApps: true); return }
+        agreed = false
+        send(["do": "cloudSignIn"])
+    }
+    func cloudCancel(_ why: String = "") {
+        signInWindow.close()
+        if account.state == "waiting" { send(["do": "cloudCancel", "why": why]) }
+    }
+    func cloudSignOut() { agreed = false; send(["do": "cloudSignOut"]) }
+    func cloudAgree() { if account.state == "signedIn" { agreed = true } }
+    private var maySend: Bool { account.state == "signedIn" && (agreed || !Variant.store) }
     /// Only agents that Hive listed can be opened or written to. An empty name closes.
     func cloudOpen(_ agent: String) {
         if agent.isEmpty || hosts(agent) { send(["do": "cloudOpen", "to": agent]) }
     }
-    func cloudSend(_ text: String, to agent: String) {
-        if hosts(agent), account.state == "signedIn" { send(["do": "cloudSend", "to": agent, "body": text]) }
+    @discardableResult
+    func cloudSend(_ text: String, to agent: String) -> Bool {
+        guard hosts(agent), maySend else { return false }
+        send(["do": "cloudSend", "to": agent, "body": text])
+        return true
     }
-    func cloudRetry(_ id: String) { send(["do": "cloudRetry", "id": id]) }
+    func cloudRetry(_ id: String) { if maySend { send(["do": "cloudRetry", "id": id]) } }
     func cloudDrop(_ id: String) { send(["do": "cloudDrop", "id": id]) }
     private func hosts(_ agent: String) -> Bool { around.agents.contains { $0.agentRef == agent } }
     /// The sign-in lives in the node program and ends with it.
     private func forgetAccount() {
         account = CloudAccount()
         signInPage = nil
+        signInWindow.close()
+        forgetTalks()
+    }
+    private func forgetTalks() {
         talks = [:]
+        // Without a pairing the list belongs to the account.
+        if Variant.store { around = Around(); listed = false }
     }
     func startFresh(_ agent: LocalAgent) { send(["do": "fresh", "agent": agent.id]) }
 
@@ -432,19 +484,30 @@ final class Node: ObservableObject {
                 swarms[index] = swarm
                 if before == "planning", swarm.state == "planned" { onPlanned?(swarm) }
             } else { swarms.append(swarm) }
-        case "cloudKeep": vault?.write(event.secret ?? "")
+        case "cloudKeep":
+            vault?.write(event.secret ?? "")
+            if (event.secret ?? "").isEmpty { agreed = false }
         case "hive":
             if let hive = event.hive { around = hive }
+        case "hosted":
+            around = Around(agents: (event.hosted ?? []).map(\.shown))
+            listed = true
         case "openUrl":
             if let url = event.url.flatMap(URL.init(string:)), url.scheme == "https" {
                 signInPage = url
-                openInBrowser(url)
+                if let openInBrowser {
+                    openInBrowser(url)
+                } else if Variant.store {
+                    signInWindow.open(url) { [weak self] why in self?.cloudCancel(why) }
+                } else {
+                    NSWorkspace.shared.open(url)
+                }
             }
         case "cloud":
             let returned = account.state == "waiting" && event.state == "signedIn"
             account = CloudAccount(state: event.state ?? "signedOut", message: event.message ?? "")
-            if account.state == "signedOut" { talks = [:] }
-            if account.state != "waiting" { signInPage = nil }
+            if account.state == "signedOut" { forgetTalks() }
+            if account.state != "waiting" { signInPage = nil; signInWindow.close() }
             // The person is in the browser now. Bring them back to the conversation.
             if returned { NSApp?.activate(ignoringOtherApps: true) }
         case "cloudTasks":
@@ -452,6 +515,7 @@ final class Node: ObservableObject {
         case "status":
             switch event.state {
             case "online": phase = .online
+            case "hosted": phase = .hosted
             case "offline": phase = .offline
             case "suspended": phase = .suspended
             case "removed":

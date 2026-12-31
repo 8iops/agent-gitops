@@ -9,17 +9,31 @@
 <header>
  <span class="brand"><svg width="28" height="29" viewBox="0 0 34 36" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M17 2 30 9.5v15L17 32 4 24.5v-15Z M4 10l13 7 13-7M17 17v15M10 6.5l13 7.5v14M10.5 28V14L23.5 6.5"/></svg>8i <b>Mac</b></span>
  <span class="grow"></span>
+ <button data-do="library">本机聊天</button>
  <button data-do="hive">打开 Hive ↗</button>
  <button id="openSettings" hidden>设置</button>
 </header>
 
 <main id="hive">
+ <section class="stage" id="welcome" hidden aria-label="登录">
+  <div class="card">
+   <h2 id="welcomeTitle"></h2>
+   <p id="welcomeText"></p>
+   <p class="warning" id="welcomeError" role="alert" hidden></p>
+   <button class="gold" id="welcomeSignIn"></button>
+   <button class="quiet" id="welcomeCancel" data-do="cloudCancel" hidden>取消登录</button>
+   <hr>
+   <p>不登录也可以导入 ChatGPT 或 Claude 的聊天记录。它们只保存在这台 Mac 上。</p>
+   <button class="quiet" data-do="library">导入聊天</button>
+   <p class="links store" hidden><a href="https://8i.fyi/zh-CN/privacy/">隐私政策</a><a href="https://8i.fyi/zh-CN/privacy/#delete">删除账号或数据</a></p>
+  </div>
+ </section>
  <nav id="side" hidden aria-label="对话">
   <button id="newTalk"><span aria-hidden="true">＋</span>新对话</button>
   <button id="newSwarm"><span aria-hidden="true">⑂</span>协调多个 agent</button>
   <button id="home"><span aria-hidden="true">⬡</span>蜂巢</button>
   <input id="search" type="search" placeholder="搜索对话" aria-label="搜索对话" autocomplete="off" spellcheck="false">
-  <div class="choice" role="group" aria-label="来源"><button data-from="">全部</button><button data-from="cloud">云端</button><button data-from="local">本机</button></div>
+  <div class="choice" id="sources" role="group" aria-label="来源"><button data-from="">全部</button><button data-from="cloud">云端</button><button data-from="local">本机</button></div>
   <div id="talks"></div>
  </nav>
  <section class="stage" id="join" hidden aria-label="连接这台 Mac">
@@ -49,7 +63,7 @@
   <button id="ask" hidden></button>
   <div id="scene"></div>
   <div class="stagefoot">
-   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">有任务</span><span class="state late">未登录</span><span class="state">离线</span></p><p>每个图标是一个 agent，外圈颜色是它的状态。下方薄片是它的任务（最多画 5 片）。连线通向你在 Hive 的收件箱，任务都从那里来。“云端”是托管的 agent，其余分组是你的其他电脑。</p></details>
+   <details class="key"><summary>图例</summary><p id="legend"><span class="state on">可用</span><span class="state work">有任务</span><span class="state late">未登录</span><span class="state">离线</span></p><p>每个图标是一个 agent，外圈颜色是它的状态。下方薄片是它的任务（最多画 5 片）。连线通向你在 Hive 的收件箱，任务都从那里来。“云端”是托管的 agent，其余分组是你的其他电脑。</p></details>
    <span class="grow"></span>
    <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
   </div>
@@ -77,12 +91,19 @@
 <dialog id="settings" aria-labelledby="settingsTitle">
  <div><h2 id="settingsTitle">设置</h2><span class="grow"></span><button class="quiet" id="closeSettings">关闭</button></div>
  <div class="row"><span>外观</span><div class="choice" role="group" aria-label="外观"><button data-theme-choice="auto">跟随系统</button><button data-theme-choice="light">浅色</button><button data-theme-choice="dark">深色</button></div></div>
- <label>任务文件夹<button class="quiet" data-do="folder"></button></label>
- <label>每个任务都先问我<input type="checkbox" id="askEach"></label>
+ <label class="local">任务文件夹<button class="quiet" data-do="folder"></button></label>
+ <label class="local">每个任务都先问我<input type="checkbox" id="askEach"></label>
  <label>登录 Mac 时启动<input type="checkbox" id="login"></label>
- <label>Codex、Claude 等的用量<button class="quiet" data-do="usage">打开 CodexBar</button></label>
+ <label class="local">Codex、Claude 等的用量<button class="quiet" data-do="usage">打开 CodexBar</button></label>
  <label>云端账号<button class="quiet" id="account"></button></label>
- <label>收取任务<button class="quiet" id="pause"></button></label>
- <label>把这台 Mac 从 Hive 中移除<button class="quiet bad" data-do="leave">断开这台 Mac</button></label>
+ <label class="local">收取任务<button class="quiet" id="pause"></button></label>
+ <label class="local">把这台 Mac 从 Hive 中移除<button class="quiet bad" data-do="leave">断开这台 Mac</button></label>
+ <p class="links store" hidden><a href="https://8i.fyi/zh-CN/privacy/">隐私政策</a><a href="https://8i.fyi/zh-CN/privacy/#delete">删除账号或数据</a></p>
+</dialog>
+<dialog id="consent" aria-labelledby="consentTitle" aria-describedby="consentText">
+ <h2 id="consentTitle">发送给云端 agent？</h2>
+ <p id="consentText">你的消息会发给 8i 的服务，并由该 agent 所用的 AI 模型服务商（例如 OpenAI）处理，用来生成回复。</p>
+ <p class="links"><a href="https://8i.fyi/zh-CN/privacy/">隐私政策</a></p>
+ <div class="answers"><button class="quiet" id="refuse" autofocus>取消</button><button class="gold" id="agree">同意并发送</button></div>
 </dialog>
 </body></html>

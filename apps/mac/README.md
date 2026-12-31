@@ -60,6 +60,11 @@ widgets. To update it, check out a newer release tag in the submodule and commit
 `./build.sh` makes `dist/8i.app` and a disk image for Apple silicon, macOS 13 or
 later. It needs Xcode 26 or later and Rust 1.91 or later.
 
+`EIGHTI_VARIANT=STORE ./build.sh` makes the App Store build instead: sandboxed, without
+CodexBar and without the agents on this Mac. It runs `eighti node account`, which needs
+no pairing: it makes no key, looks for no CLI and never calls the node service. It may listen on a port only for the answer
+of the browser sign-in, and that socket is bound to 127.0.0.1.
+
 `./check.sh` runs the Swift tests, builds the app, pairs it with a fake service on
 127.0.0.1 and checks that a task waits for approval. It uses a temporary home
 folder, so it does not touch a real pairing. Quit 8i first. Run it before you open
