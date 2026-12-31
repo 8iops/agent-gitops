@@ -36,6 +36,8 @@ use tokio::{
 const SERVICE: &str = "https://eighti.service.re8ch.com/plugin/mcp";
 /// The sign-in service keeps the return address with the client, so the port is fixed.
 const PORT: u16 = 18456;
+/// Ends the sign-in window of the App Store build. It says only that the browser is done.
+const DONE: &str = "fyi.8i.mac://signed-in";
 const SCOPES: [&str; 3] = ["openid", "profile", "email"];
 /// Lets the sign-in outlive its first hour, where the service offers that.
 const LASTING: &str = "offline_access";
@@ -44,11 +46,15 @@ const CALL_TIME: Duration = Duration::from_secs(30);
 /// An agent looks into its inbox every few minutes, so this is quick enough.
 const EVERY: Duration = Duration::from_secs(10);
 const SHOWN: usize = 30;
+/// How often the hosted agents are listed for a computer without a node key.
+const LIST: Duration = Duration::from_secs(30);
 
 type Http = AuthClient<reqwest13::Client>;
 
 pub enum Ask {
     SignIn,
+    /// The person closed the sign-in window, or it did not open for this reason.
+    Cancel(String),
     SignOut,
     /// The agent whose conversation is on screen. An empty name closes it.
     Open(String),
@@ -169,6 +175,11 @@ struct Cloud {
     followed: Vec<Followed>,
     /// The app keeps sign-ins, so it hears about new ones.
     keeps: bool,
+    /// Show the agents of the account too. A paired computer gets them with its node key.
+    lists: bool,
+    list_at: Instant,
+    /// The last list could not be read, and the app knows.
+    unread: bool,
     next: Instant,
     shown: Value,
 }
@@ -177,6 +188,7 @@ struct Cloud {
 pub(crate) fn start(
     client: Option<String>,
     events: mpsc::UnboundedSender<Event>,
+    lists: bool,
 ) -> mpsc::UnboundedSender<Ask> {
     let (asks, inbox) = mpsc::unbounded_channel();
     let cloud = Cloud {
@@ -194,6 +206,9 @@ pub(crate) fn start(
         outgoing: vec![],
         followed: vec![],
         keeps: false,
+        lists,
+        list_at: Instant::now(),
+        unread: false,
         next: Instant::now(),
         shown: Value::Null,
     };
@@ -209,7 +224,8 @@ impl Cloud {
     async fn run(mut self, mut inbox: mpsc::UnboundedReceiver<Ask>) {
         say("signedOut", "");
         loop {
-            let busy = self.http.is_some() && !(self.open.is_empty() && self.followed.is_empty());
+            let busy = self.http.is_some()
+                && (self.lists || !(self.open.is_empty() && self.followed.is_empty()));
             let ask = tokio::select! {
                 biased;
                 ask = inbox.recv() => match ask { Some(ask) => Some(ask), None => return },
@@ -231,6 +247,7 @@ impl Cloud {
                     let _ = old.await;
                 }
                 say("waiting", "");
+                let done = self.lists.then_some(DONE);
                 let (asks, events, client, kept) = (
                     self.asks.clone(),
                     self.events.clone(),
@@ -238,7 +255,7 @@ impl Cloud {
                     Kept::new(self.keeps),
                 );
                 self.signing = Some(tokio::spawn(async move {
-                    let done = timeout(SIGN_IN_TIME, sign_in(client, events, kept)).await;
+                    let done = timeout(SIGN_IN_TIME, sign_in(client, events, kept, done)).await;
                     let done = done.unwrap_or_else(|_| Err(anyhow::anyhow!("登录超时，请重试。")));
                     let _ = asks.send(Ask::SignedIn(done));
                 }));
@@ -249,6 +266,8 @@ impl Cloud {
                 self.service = None;
                 self.places.clear();
                 self.next = Instant::now();
+                self.list_at = Instant::now();
+                self.unread = false;
                 say("signedIn", "");
             }
             Ask::SignedIn(Err(e)) => {
@@ -261,6 +280,14 @@ impl Cloud {
                     "signedOut"
                 };
                 say(state, &e.to_string());
+            }
+            Ask::Cancel(why) => {
+                if let Some(old) = self.signing.take() {
+                    old.abort();
+                    let _ = old.await;
+                    let signed_in = self.http.is_some();
+                    say(if signed_in { "signedIn" } else { "signedOut" }, &why);
+                }
             }
             Ask::SignOut => self.sign_out(""),
             Ask::Ended => self.sign_out("登录已过期，请重新登录。"),
@@ -451,6 +478,10 @@ impl Cloud {
             return;
         }
         self.next = Instant::now() + EVERY;
+        if self.lists && self.list_at <= Instant::now() {
+            self.list_at = Instant::now() + LIST;
+            self.list().await;
+        }
         self.follow().await;
         if self.open.is_empty() || self.http.is_none() {
             return;
@@ -476,6 +507,45 @@ impl Cloud {
                 self.show("");
             }
             Err(e) => self.show(&e.to_string()),
+        }
+    }
+
+    /// Tell the app which hosted agents this account can write to, in all its workspaces.
+    async fn list(&mut self) {
+        let read = async {
+            let first = self.call("list_centurions", json!({})).await?;
+            let mut lists = vec![first.clone()];
+            for w in first["workspaces"].as_array().into_iter().flatten() {
+                if w["ref"] != first["workspace"] {
+                    let input = json!({"workspace":w["ref"]});
+                    lists.push(self.call("list_centurions", input).await?);
+                }
+            }
+            Ok::<_, anyhow::Error>(lists)
+        };
+        match read.await {
+            Ok(lists) => {
+                let mut agents: Vec<Value> = vec![];
+                for list in &lists {
+                    self.learn(list);
+                    for a in list["centurions"].as_array().into_iter().flatten() {
+                        // `place` sends to the first workspace that has the agent.
+                        if !agents.iter().any(|b| b["centurion"] == a["centurion"]) {
+                            agents.push(a.clone());
+                        }
+                    }
+                }
+                emit(json!({"event":"hosted","hosted":agents}));
+                if std::mem::take(&mut self.unread) {
+                    say("signedIn", "");
+                }
+            }
+            // An ended sign-in has said so itself.
+            Err(e) if self.http.is_some() => {
+                self.unread = true;
+                say("signedIn", &e.to_string());
+            }
+            Err(_) => {}
         }
     }
 
@@ -604,6 +674,7 @@ async fn sign_in(
     client: Option<String>,
     events: mpsc::UnboundedSender<Event>,
     kept: Kept,
+    done: Option<&str>,
 ) -> Result<Http> {
     ready();
     let port = match std::env::var("EIGHTI_NODE_CLOUD_PORT") {
@@ -612,7 +683,7 @@ async fn sign_in(
     };
     let listener = TcpListener::bind(("127.0.0.1", port))
         .await
-        .map_err(|_| anyhow::anyhow!("端口 {port} 被别的程序占用，无法登录。"))?;
+        .map_err(|e| anyhow::anyhow!(refused(port, &e)))?;
     let unreachable = |_| anyhow::anyhow!("连不上登录服务，请稍后重试。");
     let mut manager = AuthorizationManager::new(service()?.as_str())
         .await
@@ -642,7 +713,7 @@ async fn sign_in(
     let page = reqwest::Url::parse(session.get_authorization_url())?;
     let expected = parameter(&page, "state").context("sign-in without a state")?;
     emit(json!({"event":"openUrl","url":page.as_str()}));
-    let answer = wait_for_answer(&listener, &back, &expected).await?;
+    let answer = wait_for_answer(&listener, &back, &expected, done).await?;
     ensure!(
         parameter(&answer, "error").is_none(),
         "没有完成授权，请重试。"
@@ -654,6 +725,16 @@ async fn sign_in(
     let (id, _) = session.get_credentials().await?;
     let _ = events.send(Event::Client(id));
     Ok(AuthClient::new(plain()?, session.auth_manager))
+}
+/// Why the port for the sign-in did not open. A sandbox without the right refuses every port.
+fn refused(port: u16, e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::AddrInUse => format!("端口 {port} 被别的程序占用，无法登录。"),
+        std::io::ErrorKind::PermissionDenied => {
+            format!("macOS 不允许 8i 打开本机端口 {port}，无法登录。")
+        }
+        _ => format!("打不开本机端口 {port}，无法登录：{e}"),
+    }
 }
 /// The process may already have a provider. Either way there is one afterwards.
 /// `ring` is what the rest of this program already builds with.
@@ -710,6 +791,7 @@ async fn wait_for_answer(
     listener: &TcpListener,
     back: &str,
     expected: &str,
+    done: Option<&str>,
 ) -> Result<reqwest::Url> {
     let base = reqwest::Url::parse(back)?;
     loop {
@@ -735,8 +817,12 @@ async fn wait_for_answer(
             Some(u) if parameter(u, "error").is_some() => ("200 OK", "没有完成授权。请回到 8i。"),
             Some(_) => ("200 OK", "可以关闭这个页面，回到 8i 了。"),
         };
+        let (code, onward) = match done.filter(|_| answer.is_some()) {
+            Some(done) => ("302 Found", format!("Location: {done}\r\n")),
+            None => (code, String::new()),
+        };
         let page = format!("<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><title>8i</title><p style=\"font:17px system-ui;text-align:center;margin-top:30vh\">{text}</p>");
-        let reply = format!("HTTP/1.1 {code}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{page}", page.len());
+        let reply = format!("HTTP/1.1 {code}\r\n{onward}Content-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{page}", page.len());
         let _ = timeout(Duration::from_secs(2), socket.write_all(reply.as_bytes())).await;
         let _ = socket.shutdown().await;
         if let Some(answer) = answer {

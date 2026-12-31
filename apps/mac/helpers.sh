@@ -10,6 +10,9 @@ mkdir -p "$out"
 (cd ../../cli/8i && cargo build --locked --release)
 cp ../../cli/8i/target/release/eighti "$out/eighti"
 
+# The App Store build does not carry CodexBar.
+[ "${EIGHTI_VARIANT:-}" != STORE ] || exit 0
+
 [ -f CodexBar/Package.swift ] || git submodule update --init --depth 1 CodexBar
 revision=$(git -C CodexBar rev-parse HEAD)
 # A change of this script also needs a new build.

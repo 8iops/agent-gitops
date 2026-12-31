@@ -13,10 +13,21 @@ app=dist/8i.app
 stamp=--timestamp
 [ "$identity" = - ] && stamp=--timestamp=none
 
+# EIGHTI_VARIANT=STORE makes the sandboxed App Store build.
+variant=${EIGHTI_VARIANT:-}
+entitlements=''
+case $variant in
+  '') ;;
+  STORE) entitlements=Store.entitlements ;;
+  *) echo "unknown EIGHTI_VARIANT: $variant"; exit 1 ;;
+esac
+
 ./helpers.sh
+# `clean`, because Xcode does not sign again when only the page changed.
 xcodebuild -quiet -project 8i.xcodeproj -scheme 8i -configuration Release -derivedDataPath .build/xcode \
   MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build" \
-  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" OTHER_CODE_SIGN_FLAGS=$stamp build
+  EIGHTI_VARIANT="$variant" CODE_SIGN_ENTITLEMENTS="$entitlements" \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" OTHER_CODE_SIGN_FLAGS=$stamp clean build
 ditto .build/xcode/Build/Products/Release/8i.app "$app"
 codesign --verify --strict --deep "$app"
 
