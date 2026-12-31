@@ -151,8 +151,8 @@ def poll(fleet, seen, lock=None):
 def test_poll_checks_every_active_queue_and_isolates_failure(fleet):
     fleet.broken.add(fleet.scopes[1])
     events = poll(fleet, {})
-    assert sorted(events[:-1]) == sorted([('poll', s) for s in fleet.scopes])
-    assert events[-1] == ('process', fleet.scopes[2])
+    # Repositories are read in parallel, so a fast one may be served before the last one is read.
+    assert sorted(events) == sorted([('poll', s) for s in fleet.scopes] + [('process', fleet.scopes[2])])
 
 
 def test_unchanged_claim_is_not_reprocessed_until_recheck(fleet, monkeypatch):
@@ -241,9 +241,12 @@ def test_claims_are_served_while_discovery_is_still_running(fleet, monkeypatch):
             worker.run(threading.Lock(), lambda: None)
         assert fleet.events.count(('process', fleet.scopes[2])) == 3
     finally:
-        monkeypatch.setattr(worker, 'discover_forever', Mock())
-        monkeypatch.setattr(worker, 'time', SimpleNamespace(monotonic=lambda: 0, sleep=lambda _: threading.Event().wait()))
+        # Let discovery finish its round and park it. Otherwise it goes on into the next test.
+        parked = threading.Event()
+        monkeypatch.setattr(worker, 'time', SimpleNamespace(
+            monotonic=lambda: 0, sleep=lambda _: (parked.set(), threading.Event().wait())))
         finish.set()
+        assert parked.wait(5)
 
 
 def test_discovery_isolates_failure_and_skips_revoked_products(fleet, monkeypatch):
