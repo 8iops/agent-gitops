@@ -38,6 +38,8 @@ pub struct Step {
     pub state: String,
     pub reply: String,
     pub steps: usize,
+    /// The conversations that the CLI kept for it. The window lists the run, not these.
+    pub sessions: Vec<String>,
     /// How the service knows a hosted step. With it a later look finds the same task.
     key: String,
     task_ref: Option<String>,
@@ -464,6 +466,19 @@ impl Swarms {
         if let (Some(s), Part::Step(i)) = (found.filter(|s| s.turn == slot.turn), slot.part) {
             (s.steps[i].steps, s.steps[i].reply) = (steps, reply.into());
             emit(json!({"event":"swarm","swarm":s}));
+        }
+    }
+    /// Also counts for an older start: its conversation stays on this computer.
+    pub fn held(&mut self, slot: &Slot, session: Option<String>) {
+        let (Part::Step(i), Some(session)) = (slot.part, session) else {
+            return;
+        };
+        let known = |s: &Swarm| s.steps.get(i).is_none_or(|t| t.sessions.contains(&session));
+        if self.all.iter().any(|s| s.id == slot.swarm && !known(s)) {
+            self.change(&slot.swarm, |s| {
+                s.steps[i].sessions.push(session);
+                vec![]
+            });
         }
     }
     pub fn done(&mut self, slot: &Slot, state: &str, reply: &str) -> Vec<Act> {

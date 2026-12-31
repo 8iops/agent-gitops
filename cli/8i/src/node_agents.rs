@@ -44,6 +44,7 @@ pub struct Step {
 pub struct Progress {
     pub reply: String,
     pub steps: Vec<Step>,
+    pub session: Option<String>,
 }
 #[derive(Debug)]
 pub struct Outcome {
@@ -634,7 +635,7 @@ pub async fn run(
                 Ok(Some(line)) => {
                     let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
                     if reader.line(agent.id, &value) {
-                        let _ = progress.send(Progress { reply: reader.reply.clone(), steps: reader.steps.clone() });
+                        let _ = progress.send(Progress { reply: reader.reply.clone(), steps: reader.steps.clone(), session: reader.session.clone() });
                     }
                 }
                 _ => break,

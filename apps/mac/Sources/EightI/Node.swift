@@ -67,6 +67,7 @@ struct Swarm: Codable, Equatable {
         let title, agent, prompt, state, reply: String
         let after: [Int]
         let steps: Int
+        let sessions: [String]?
     }
     let id, goal, lead, folder, state, summary, error: String
     let members: [Member]

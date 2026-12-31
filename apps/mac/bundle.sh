@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$SRCROOT"
 contents=$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH helpers=$SRCROOT/.build/helpers
 store=$([ "${EIGHTI_VARIANT:-}" = STORE ] && echo yes || true)
-if [ ! -x "$helpers/eighti" ] || { [ -z "$store" ] && [ ! -d "$helpers/CodexBar.app" ]; }; then
+if [ ! -x "$helpers/eighti" ] || { [ -z "$store" ] && ! [ -d "$helpers/CodexBar.app" -a -d "$helpers/Sparkle.framework" ]; }; then
   echo "error: run apps/mac/helpers.sh first"; exit 1
 fi
 
@@ -18,11 +18,21 @@ mkdir "$page/hive"
 cp "$hive"/{theme.js,style.css,marks.js,reply.js,comb.js,portraits.json,three.module.min.js,three.core.min.js,THREE-LICENSE} "$page/hive/"
 cp "$helpers/eighti" "$contents/Helpers/eighti"
 # The App Store build has no CodexBar: in the sandbox it could not read any usage.
-rm -f "$contents/Resources/CodexBar-LICENSE"
+# It has no updater either, because the store updates it.
+rm -rf "$contents/Resources/CodexBar-LICENSE" "$contents/Resources/Sparkle-LICENSE" "$contents/Frameworks"
 [ -z "$store" ] || sed -i '' '/data-do="usage"/d' "$page/index.html"
 if [ -z "$store" ]; then
   ditto "$helpers/CodexBar.app" "$contents/Helpers/CodexBar.app"
   cp CodexBar/LICENSE "$contents/Resources/CodexBar-LICENSE"
+  mkdir "$contents/Frameworks"
+  ditto "$helpers/Sparkle.framework" "$contents/Frameworks/Sparkle.framework"
+  cp "$helpers/sparkle/LICENSE" "$contents/Resources/Sparkle-LICENSE"
+  # An installed app takes only updates that the private half of this key signed. That half is
+  # in the login keychain of the build Mac. Changing it here cuts off every installed app.
+  key=@SPARKLE_PUBLIC_KEY@
+  plutil -replace SUPublicEDKey -string "$key" "$contents/Info.plist"
+  plutil -replace SUFeedURL -string https://8i.fyi/mac/appcast.xml "$contents/Info.plist"
+  plutil -replace SUEnableAutomaticChecks -bool YES "$contents/Info.plist"
 fi
 cp PrivacyInfo.xcprivacy "$contents/Resources/PrivacyInfo.xcprivacy"
 cp Notices/ask-my-chatgpt.txt "$contents/Resources/ask-my-chatgpt-LICENSE"
@@ -42,7 +52,9 @@ fi
 # Inner code first: each outer signature seals it.
 bar=$contents/Helpers/CodexBar.app
 source CodexBar/Scripts/sparkle_signing_paths.sh
-targets=$(codexbar_sparkle_signing_targets "$bar/Contents/Frameworks/Sparkle.framework")
-while IFS= read -r target; do sign "$target"; done <<< "$targets"
+for framework in "$contents" "$bar/Contents"; do
+  targets=$(codexbar_sparkle_signing_targets "$framework/Frameworks/Sparkle.framework")
+  while IFS= read -r target; do sign "$target"; done <<< "$targets"
+done
 for item in CodexBarCLI CodexBarClaudeWatchdog CodexBar_CodexBarCore.bundle; do sign "$bar/Contents/Helpers/$item"; done
 sign --entitlements CodexBar.entitlements "$bar"

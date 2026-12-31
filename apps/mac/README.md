@@ -75,7 +75,7 @@ the pull request. GitHub Actions does not build the app.
 
 Build on a Mac that has a Developer ID Application certificate in its keychain
 (Xcode > Settings > Accounts > Manage Certificates; only the Account Holder can make one).
-8i is not sold in the Mac App Store: its sandbox would stop 8i from starting your CLIs.
+This is the website build. The sandbox of the App Store build stops 8i from starting your CLIs.
 
 One App Store Connect team key (Users and Access > Integrations, role App Manager) serves
 both the notary service and the [`asc`](https://asccli.sh) command line tool. Keep the
@@ -85,16 +85,24 @@ both the notary service and the [`asc`](https://asccli.sh) command line tool. Ke
 xcrun notarytool store-credentials 8i-notary --key KEY.p8 --key-id KEY_ID --issuer ISSUER_ID
 ```
 
-Then, on a clean checkout of `main`:
+The updates need a key as well. It is in the login keychain of the build Mac under the
+account `fyi.8i.mac`, made once with Sparkle's `generate_keys`. `bundle.sh` holds the public
+half. Keep a backup of the private half: without it no installed app can be updated safely.
+
+Then, on a clean checkout of the newest `main`:
 
 ```sh
-./check.sh
-VERSION=0.1.0 BUILD_NUMBER=1 NOTARY_PROFILE=8i-notary \
-  SIGN_IDENTITY=CERTIFICATE_SHA1 ./build.sh
-gh release create 8i-mac-v0.1.0 dist/*.dmg dist/SHA256SUMS --prerelease \
-  --target "$(git rev-parse HEAD)" --title "8i for Mac 0.1.0" \
-  --notes "Preview. Apple silicon, macOS 13 or later."
+SIGN_IDENTITY=CERTIFICATE_SHA1 ./release.sh 0.8.0 24 ~/notes.md
 ```
+
+It checks, builds, signs, notarizes, signs the update and uploads a draft release. The build
+number must be higher than every earlier one, also those of the App Store build. Publish the
+draft on GitHub. That starts the Pages workflow, where `operations/mac/download.py` puts the
+newest published version on [8i.fyi/mac](https://8i.fyi/mac/) with its update feed.
+
+[Sparkle](https://sparkle-project.org) (MIT) then offers it in every installed app: once a day,
+or with "检查更新…" in the menus. `helpers.sh` gets its pinned release. The App Store build does not
+contain it.
 
 `security find-identity -v -p codesigning` shows the SHA-1 of each certificate. The name
 works too, unless the keychain holds two certificates with the same name.
@@ -109,5 +117,3 @@ App Store Connect can do the same build in Xcode Cloud: `8i.xcodeproj` has the s
 needs an Archive action for macOS and the Notarize post-action. The result is a notarized
 app with a Developer ID signature, to download from the build's artifacts. It is not a
 Mac App Store build.
-
-The app does not update itself yet. A new version is a new download.

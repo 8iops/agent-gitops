@@ -838,6 +838,9 @@ async fn a_kept_sign_in_outlives_the_app_and_a_plan_waits_for_approval() {
         }
     };
     assert!(done["swarm"]["summary"].as_str().unwrap().contains("done:"));
+    // The window leaves out the conversation that a step made.
+    assert_eq!(done["swarm"]["steps"][0]["sessions"], json!(["s-1"]));
+    assert_eq!(done["swarm"]["steps"][1]["sessions"], json!([]));
 
     // Signing out makes the app forget it.
     app.say(json!({"do":"cloudSignOut"})).await;
