@@ -317,7 +317,13 @@ func (r *Runtime) agents(ctx context.Context, p Principal) (any, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return directoryResult(ctx, p.Organization, out), nil
+	result := directoryResult(ctx, p.Organization, out)
+	if r.public != nil && r.public.Organization == p.Organization {
+		if err := r.centurionDirectory(ctx, result); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
 }
 func (r *Runtime) describe(ctx context.Context, p Principal, ref string, in describeInput) (any, error) {
 	if strings.ContainsRune(in.DisplayName, 0) || len(strings.TrimSpace(in.DisplayName)) < 1 || utf8.RuneCountInString(in.DisplayName) > 120 || !activityCategories[in.ActivityCategory] {

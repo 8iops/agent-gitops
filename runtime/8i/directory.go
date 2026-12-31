@@ -89,3 +89,43 @@ func directoryResult(ctx context.Context, tenant string, native []map[string]any
 	result["agents"] = native
 	return result
 }
+
+// Centurion reports to Hive. Keep the directory's role and artwork, but never
+// use retired snapshots as liveness evidence or manufacture a sender grant.
+func (r *Runtime) centurionDirectory(ctx context.Context, result map[string]any) error {
+	rows, err := r.s.db.QueryContext(ctx, `SELECT r.agent_ref,r.label,h.seen_at,r.expires_at,
+ CASE WHEN h.seen_at IS NULL OR h.seen_at<=now()-interval '10 minutes' THEN 'offline'
+ ELSE coalesce((SELECT CASE t.state WHEN 'deferred' THEN 'degraded' WHEN 'working' THEN 'working' ELSE 'idle' END
+ FROM eighti.inbox_messages m JOIN eighti.hive_turns t USING(message_ref)
+ WHERE m.tenant=r.tenant AND m.route_ref=r.route_ref AND m.acked_at IS NULL
+ ORDER BY t.updated_at DESC LIMIT 1),'idle') END`+centurionRoutes, r.public.Organization)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	agents := result["agents"].([]map[string]any)
+	index := make(map[string]map[string]any)
+	for _, a := range agents {
+		index[a["agentRef"].(string)] = a
+	}
+	for rows.Next() {
+		var ref, label, state string
+		var seen *time.Time
+		var expiry time.Time
+		if err = rows.Scan(&ref, &label, &seen, &expiry, &state); err != nil {
+			return err
+		}
+		a := index[ref]
+		if a == nil {
+			a = map[string]any{"agentRef": ref}
+			agents = append(agents, a)
+		}
+		a["displayName"], a["heartbeatAt"], a["state"], a["expiresAt"] = label, seen, state, expiry
+		a["activityCategory"] = "none"
+		delete(a, "statusStartedAt")
+		delete(a, "publicStatusUrl")
+		delete(a, "publicWorkUrl")
+	}
+	result["agents"] = agents
+	return rows.Err()
+}

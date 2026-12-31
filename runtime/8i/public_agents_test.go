@@ -78,6 +78,15 @@ func TestPostgreSQLPublicAgents(t *testing.T) {
 	if err = r.ConfigurePublicDirectory(PublicDirectory{"public-test", []string{"8iops/open"}}); err != nil {
 		t.Fatal(err)
 	}
+	old := map[string]any{"agentRef": "centurion-here", "state": "offline", "roleTitle": "Coordinator", "publicWorkUrl": "retired"}
+	page := map[string]any{"agents": []map[string]any{old}}
+	if err := r.centurionDirectory(ctx, page); err != nil {
+		t.Fatal(err)
+	}
+	live := page["agents"].([]map[string]any)
+	if len(live) != 3 || old["roleTitle"] != "Coordinator" || old["state"] != "idle" || old["heartbeatAt"] == nil || old["publicWorkUrl"] != nil || live[1]["state"] != "offline" || live[2]["state"] != "offline" {
+		t.Fatalf("live directory %+v", live)
+	}
 	agents, err := r.publicAgents(ctx)
 	if err != nil || len(agents) != 3 {
 		t.Fatalf("%v %+v", err, agents)

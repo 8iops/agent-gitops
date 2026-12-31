@@ -89,14 +89,16 @@ func (r *Runtime) publicAgentRoutes(mux *http.ServeMux) {
 	})
 }
 
+const centurionRoutes = ` FROM eighti.inbox_routes r LEFT JOIN eighti.hive_presence h USING(tenant,route_ref)
+ WHERE r.tenant=$1 AND r.route_kind='agent' AND r.agent_ref LIKE 'centurion-%' AND r.route_ref='direct:'||r.agent_ref AND r.expires_at>now()
+ ORDER BY r.agent_ref LIMIT 200`
+
 // Only the fields of publicAgent leave this function. Senders, messages, exact
 // check-in times and repositories outside the allowlist stay private.
 func (r *Runtime) publicAgents(ctx context.Context) ([]publicAgent, error) {
 	// An idle Centurion checks in about every 5 minutes; one turn may take 500 seconds.
 	rows, err := r.s.db.QueryContext(ctx, `SELECT r.agent_ref,r.label,coalesce(h.seen_at>now()-interval '10 minutes',false)
- FROM eighti.inbox_routes r LEFT JOIN eighti.hive_presence h USING(tenant,route_ref)
- WHERE r.tenant=$1 AND r.route_kind='agent' AND r.agent_ref LIKE 'centurion-%' AND r.route_ref='direct:'||r.agent_ref AND r.expires_at>now()
- ORDER BY r.agent_ref LIMIT 200`, r.public.Organization)
+`+centurionRoutes, r.public.Organization)
 	if err != nil {
 		return nil, err
 	}
