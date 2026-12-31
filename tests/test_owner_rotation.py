@@ -1,7 +1,6 @@
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
-import base64
 import sys
 import threading
 
@@ -107,46 +106,162 @@ def test_matching_refs_are_not_truncated_or_refetched():
     api.assert_called_once_with('GET', route, None)
 
 
-def test_run_checks_every_active_queue_before_choosing_and_isolates_failure(monkeypatch):
-    class EndRound(Exception):
-        pass
+CLAIM = 'refs/heads/8i-claims/issue-42'
 
+
+@pytest.fixture
+def fleet(monkeypatch):
     monkeypatch.setattr(coord_scopes, 'installed', installations)
     monkeypatch.setattr(coord_scopes, 'trusted', lambda *a: True)
-    agent = 'eclipse'
-    first, middle, last = next(worker.scope_rounds(agent))
-    events = []
+    monkeypatch.setenv('AGENT_TOWN_AGENT_REF', 'centurion-eclipse')
+    monkeypatch.setitem(sys.modules, 'coord_portfolio', SimpleNamespace(start=Mock()))
+    state = SimpleNamespace(scopes=next(worker.scope_rounds('eclipse')), events=[], broken=set(),
+                            issue=dict(number=42, updated_at='t1'), refs=[dict(ref=CLAIM, object=dict(sha='a'*40))],
+                            process=lambda *a: None)
 
     def connect(scope):
         def call(method, path, data):
             assert method == 'GET'
             if '/issues?' in path:
-                events.append(('poll', scope))
-                if scope == middle:
+                state.events.append(('poll', scope))
+                if scope in state.broken:
                     raise TimeoutError()
-                return [{'number': 42}] if scope == last else []
-            assert path.endswith('/.github/workflows/owner-dispatch.yml')
-            return {'content': base64.b64encode(worker.INTEREST.encode()).decode()}
+                return [state.issue] if scope == state.scopes[2] else []
+            assert '/git/matching-refs/' in path
+            return state.refs
         call.scope = scope
-        call.root = '/repos/' + scope
+        call.root = '/repos/' + worker.edits.repository_for(scope)
         return call
 
     def process(api, issue, *args):
-        events.append(('process', api.scope))
+        state.events.append(('process', api.scope))
+        return state.process(api, issue)
 
-    def discover(api, *args):
-        events.append(('discover', api.scope))
-
-    monkeypatch.setenv('AGENT_TOWN_AGENT_REF', 'centurion-' + agent)
-    monkeypatch.setitem(sys.modules, 'coord_portfolio', SimpleNamespace(start=Mock()))
     monkeypatch.setitem(sys.modules, 'owner_peer', SimpleNamespace(process=process))
     monkeypatch.setattr(worker, 'connect', connect)
+    return state
+
+
+def poll(fleet, seen, lock=None):
+    fleet.events.clear()
+    worker.poll_claims(fleet.scopes, worker.Sessions(), 'eclipse', lock or threading.Lock(), Mock(), seen)
+    return fleet.events
+
+
+def test_poll_checks_every_active_queue_and_isolates_failure(fleet):
+    fleet.broken.add(fleet.scopes[1])
+    events = poll(fleet, {})
+    assert sorted(events[:-1]) == sorted([('poll', s) for s in fleet.scopes])
+    assert events[-1] == ('process', fleet.scopes[2])
+
+
+def test_unchanged_claim_is_not_reprocessed_until_recheck(fleet, monkeypatch):
+    now = [0]
+    monkeypatch.setattr(worker, 'time', SimpleNamespace(monotonic=lambda: now[0]))
+    done, seen = ('process', fleet.scopes[2]), {}
+    assert done in poll(fleet, seen)
+    assert done not in poll(fleet, seen)
+    fleet.issue = dict(fleet.issue, updated_at='t2')
+    assert done in poll(fleet, seen)
+    fleet.refs = [dict(ref=CLAIM, object=dict(sha='b'*40))]
+    assert done in poll(fleet, seen)
+    now[0] += worker.RECHECK_SECONDS
+    assert done in poll(fleet, seen)
+
+
+def test_failed_claim_is_retried_on_the_next_pass(fleet):
+    fleet.process = Mock(side_effect=[TimeoutError(), None])
+    seen, lock = {}, threading.Lock()
+    poll(fleet, seen, lock)
+    assert not seen and not lock.locked()
+    poll(fleet, seen, lock)
+    assert fleet.process.call_count == 2 and seen
+
+
+def test_label_without_claim_never_takes_a_turn(fleet):
+    fleet.refs = []
+    assert ('process', fleet.scopes[2]) not in poll(fleet, {})
+
+
+def test_grant_revoked_while_waiting_for_the_turn(fleet):
+    class Revoking:
+        release = Mock()
+
+        def acquire(self, timeout):
+            worker.edits.PRODUCTS.clear()
+            return True
+
+    assert ('process', fleet.scopes[2]) not in poll(fleet, {}, Revoking())
+    Revoking.release.assert_called_once_with()
+
+
+def test_refresh_waits_for_the_turn_in_progress(monkeypatch):
+    rows = installations()
+    monkeypatch.setattr(coord_scopes, 'installed', Mock(side_effect=[rows, rows[1:]]))
+    now = [0]
+    monkeypatch.setattr(worker, 'time', SimpleNamespace(monotonic=lambda: now[0]))
+    lock = threading.Lock()
+    turns = worker.scope_rounds('eclipse', lock)
+    next(turns)
+    now[0] += worker.GRANT_SECONDS
+    done = threading.Event()
+    with lock:
+        thread = threading.Thread(target=lambda: (next(turns), done.set()), daemon=True)
+        thread.start()
+        assert not done.wait(.1)
+        assert 'org1/id-1' in worker.edits.PRODUCTS
+    assert done.wait(5)
+    assert 'org1/id-1' not in worker.edits.PRODUCTS
+
+
+def test_claims_are_served_while_discovery_is_still_running(fleet, monkeypatch):
+    class EndRun(Exception):
+        pass
+
+    started, finish = threading.Event(), threading.Event()
+    passes = []
+
+    def discover(*args):
+        assert ('process', fleet.scopes[2]) in fleet.events
+        started.set()
+        finish.wait(5)
+
+    def sleep(seconds):
+        # Only the claim loop reaches this while discovery is held in its first repository.
+        assert started.wait(5)
+        passes.append(seconds)
+        fleet.issue = dict(fleet.issue, updated_at=str(len(passes)))
+        if len(passes) == 3:
+            raise EndRun()
+
     monkeypatch.setattr(worker, 'discover', discover)
-    monkeypatch.setattr(worker, 'time', SimpleNamespace(monotonic=lambda: 0, sleep=Mock(side_effect=EndRound)))
-    with pytest.raises(EndRound):
-        worker.run(threading.Lock(), lambda: None)
-    assert events == [('poll', first), ('poll', middle), ('poll', last),
-                      ('process', last), ('discover', first), ('discover', last)]
+    monkeypatch.setattr(worker, 'time', SimpleNamespace(monotonic=lambda: 0, sleep=sleep))
+    try:
+        with pytest.raises(EndRun):
+            worker.run(threading.Lock(), lambda: None)
+        assert fleet.events.count(('process', fleet.scopes[2])) == 3
+    finally:
+        monkeypatch.setattr(worker, 'discover_forever', Mock())
+        monkeypatch.setattr(worker, 'time', SimpleNamespace(monotonic=lambda: 0, sleep=lambda _: threading.Event().wait()))
+        finish.set()
+
+
+def test_discovery_isolates_failure_and_skips_revoked_products(fleet, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'coord_timing', SimpleNamespace(review=Mock()))
+    found = []
+
+    def discover(api, *args):
+        found.append(api.scope)
+        if api.scope == fleet.scopes[0]:
+            raise TimeoutError()
+
+    monkeypatch.setattr(worker, 'discover', discover)
+    worker.discover_round(fleet.scopes, worker.Sessions(), 'eclipse', threading.Lock(), Mock())
+    assert found == fleet.scopes
+    del worker.edits.PRODUCTS[fleet.scopes[1]]
+    found.clear()
+    worker.discover_round(fleet.scopes, worker.Sessions(), 'eclipse', threading.Lock(), Mock())
+    assert found == [fleet.scopes[0], fleet.scopes[2]]
 
 
 def test_dispatch_requires_valid_workflow_and_invalidates_on_change(monkeypatch, tmp_path):
