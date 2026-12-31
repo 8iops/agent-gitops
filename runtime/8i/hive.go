@@ -39,6 +39,7 @@ func (r *Runtime) hiveReport(ctx context.Context, req *http.Request, p Principal
 	if decode(req, &in) != nil || !in.valid() {
 		return nil, fail(400, "invalid_hive_report")
 	}
+	r.renewInbox(ctx, p)
 	tx, err := r.s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -75,6 +76,7 @@ func (r *Runtime) hiveReport(ctx context.Context, req *http.Request, p Principal
 
 // Bind each conversation to its sender and a currently authorized route.
 func (r *Runtime) hiveContext(ctx context.Context, req *http.Request, p Principal) (any, error) {
+	r.renewInbox(ctx, p)
 	var raw []byte
 	err := r.s.db.QueryRowContext(ctx, `WITH routes AS (
  SELECT r.route_ref,r.agent_ref,r.recipient,r.label,h.seen_at,least(g.expires_at,r.expires_at) AS expiry
@@ -104,6 +106,12 @@ func (r *Runtime) hiveContext(ctx context.Context, req *http.Request, p Principa
 		}
 		result["deviceReview"], _ = json.Marshal(p.Organization == "re8ch" && p.Role == "admin")
 		result["organizations"], _ = json.Marshal(page.organizations)
+		var ended bool
+		if err := r.s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM eighti.inbox_routes r JOIN eighti.inbox_grants g USING(tenant,route_ref)
+ WHERE tenant=$1 AND sender=$2 AND r.route_kind='agent' AND least(r.expires_at,g.expires_at)<=now())`, p.Organization, p.Subject).Scan(&ended); err != nil {
+			return nil, err
+		}
+		result["accessEnded"], _ = json.Marshal(ended)
 		return result, nil
 	}
 	return json.RawMessage(raw), nil

@@ -675,7 +675,9 @@ async function renderScene() {
     delete box.dataset.flat;
     box.replaceChildren();
     if (!data) return;
-    const blank = explain(box, '这个组织没有你可派发的 agent', '请切换组织，或向组织管理员申请收件箱授权。');
+    const blank = data.accessEnded
+      ? explain(box, '你的对话授权已到期', 'agent 还在，只是你暂时不能给它们发消息。请让组织管理员恢复授权，或切换组织。')
+      : explain(box, '这个组织没有你可派发的 agent', '请切换组织，或向组织管理员申请收件箱授权。');
     for (const o of (data.organizations || []).filter(o => o.ref !== data.organizationRef)) {
       const b = el('button', 'gold', '切换到 ' + (o.label || o.ref));
       b.onclick = () => chooseWorkspace(o.ref);

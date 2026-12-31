@@ -74,6 +74,9 @@ func Open(ctx context.Context, dsn string) (*Runtime, error) {
   count(*) FILTER (WHERE table_name='inbox_messages' AND column_name IN ('hive_protocol','hive_source'))=2,
   count(*) FILTER (WHERE table_name='node_tasks' AND column_name='hive_protocol')=1
   FROM information_schema.columns WHERE table_schema='eighti'`).Scan(&r.inboxOrigin, &r.nodeOrigin)
+	if e == nil {
+		e = db.QueryRowContext(ctx, `SELECT coalesce(has_function_privilege(to_regprocedure('eighti.renew_inbox(text,text)')::oid,'EXECUTE'),false)`).Scan(&r.inboxRenewal)
+	}
 	if e != nil {
 		db.Close()
 		return nil, e

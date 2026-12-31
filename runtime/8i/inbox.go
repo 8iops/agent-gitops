@@ -3,6 +3,7 @@ package eighti
 import (
 	"context"
 	"database/sql"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -138,6 +139,18 @@ func (r *Runtime) inboxSend(ctx context.Context, req *http.Request, p Principal)
 	return receipt, err
 }
 
+// renewInbox extends the caller's own live rows that the binding authority marked as
+// renewing. The caller's membership was verified for this request. A failure must not
+// block the request: the row is still valid and the next request tries again.
+func (r *Runtime) renewInbox(ctx context.Context, p Principal) {
+	if !r.inboxRenewal {
+		return
+	}
+	if _, err := r.s.db.ExecContext(ctx, `SELECT eighti.renew_inbox($1,$2)`, p.Organization, p.Subject); err != nil {
+		log.Printf("inbox renewal failed: %v", err)
+	}
+}
+
 const activeInbox = `m.tenant=$1 AND m.recipient=$2
  AND EXISTS (SELECT 1 FROM eighti.inbox_routes r JOIN eighti.inbox_grants g USING (tenant,route_ref)
  WHERE r.tenant=m.tenant AND r.route_ref=m.route_ref AND g.sender=m.sender
@@ -205,6 +218,7 @@ func (r *Runtime) inboxDiscover(ctx context.Context, req *http.Request, p Princi
 	if after != "" && !inboxText(after, 128) {
 		return nil, fail(400, "invalid_cursor")
 	}
+	r.renewInbox(ctx, p)
 	rows, err := r.s.db.QueryContext(ctx, `SELECT route_ref,agent_ref,route_kind,label,least(r.expires_at,g.expires_at)
  FROM eighti.inbox_routes r JOIN eighti.inbox_grants g USING(tenant,route_ref)
  WHERE tenant=$1 AND sender=$2 AND r.expires_at>now() AND g.expires_at>now()
