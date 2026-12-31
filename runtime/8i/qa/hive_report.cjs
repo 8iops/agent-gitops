@@ -1,8 +1,12 @@
 // Run with Node, playwright-core and Google Chrome. All requests use local fixtures.
 // Reporting an AI reply happens inside the page, and is offered only on 8i.fyi.
-const path = require('node:path');
+const path = require('node:path'),
+  fs = require('node:fs');
 const { chromium } = require('playwright-core'),
   assert = require('node:assert');
+// The runtime serves the page on both addresses, so its own policy decides what may be sent.
+const policy = fs.readFileSync(path.join(__dirname, '../cmd/8i/hive.go'), 'utf8').match(/"Content-Security-Policy", "([^"]+)"/)[1];
+const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', png: 'image/png' };
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
   try {
@@ -24,7 +28,11 @@ const { chromium } = require('playwright-core'),
         if (u.origin !== home) return r.abort();
         if (u.pathname === '/auth/session') return r.fulfill({ json: { defaultSource: 're8ch' } });
         if (u.pathname.startsWith('/hive/api/')) return api[k] ? r.fulfill({ json: { result: api[k] } }) : r.fulfill({ status: 404 });
-        return r.fulfill({ path: path.join(__dirname, '../cmd/8i/hive', k || 'index.html') });
+        const file = k || 'index.html';
+        return r.fulfill({
+          path: path.join(__dirname, '../cmd/8i/hive', file),
+          headers: { 'Content-Type': types[file.split('.').pop()] || 'text/plain', 'Content-Security-Policy': policy, 'Referrer-Policy': 'no-referrer' },
+        });
       });
       p.setDefaultTimeout(8000);
       await p.goto(home + '/hive/');
