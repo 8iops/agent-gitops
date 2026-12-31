@@ -1096,7 +1096,7 @@ def poll_inbox(transport):
                  source_url="https://github.com/8iops/agent-gitops/issues/1301",
                  task_title="8i inbox", task_context=json.dumps(context, ensure_ascii=False, sort_keys=True))
     private_peer = False
-    if agent in ("centurion-zenith", "centurion-solaris"):
+    if os.getenv("CENTURION_OWNER_WORK") == "chatgpt-account":
         import peer_reply
         if peer_reply.verified(agent, message):
             # The service validates replyTo against the reverse sender/recipient pair.
@@ -1106,7 +1106,7 @@ def poll_inbox(transport):
                     raise BoundaryError("invalid reply reference")
                 inbox("ack", messageRef=ref)
                 return "received"
-            private_peer = os.getenv("CENTURION_OWNER_WORK") == "chatgpt-account"
+            private_peer = True
     order = work_order(message)
     if order is False:
         report("completed", ref, WORK_HELP)
