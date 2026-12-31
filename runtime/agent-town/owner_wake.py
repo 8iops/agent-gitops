@@ -15,13 +15,20 @@ FLOW = '.github/workflows/owner-dispatch.yml'
 # Trust reviewed workflow templates, binding the repository guard at runtime.
 TEMPLATES = frozenset({
     # product/github_apps/templates/owner-dispatch-default.yml.in
+    'e398e12d46455c7153166871dc98a60fc292810d2d64497b2d1c72f99b229b2d',
     'e5e57f574d2f9e1f5c3af9272d690cfcb802c5e2026b04d443838052c64f8b1d',
     # product/github_apps/templates/owner-dispatch.yml.in
+    'acfcc2e686c8edce5fde3f946ee543c3194fe67d81fd3488587dbacab6cd15bf',
     '1c9934fead6502ccc0d054aa469101285a15b3b1feff9f410ec7365f0ce6549a',
+    '75d37a9dba7045e4bbe5e54811c8837072b7552db359d399b15675e93270877d',
     '20e4f6423cc6e0894d0d290b7354f71529c52780e1dc529a893ad49537a69926',
+    'cc2b68f2d8f831cf7488197c7e0820c6d840d88d57ede1a1459dd04e1066f990',
     '415215ef9245ec1d6afba0bcd214224cea1a6fc1c38d57edf1403f6bbbcc799e',
+    'c6683f197fcff9ec8eefc4e54fe49af66f9efc80ce49e0f03683c8a7ce3751b9',
     'c5e295d31278e5b88a8fe93b9f4e752f65586727396efe6d8ed0d3f3ce1dec6a',
+    '7e7760182c9f95e0cf58af571901910c8fe1b61a819f359e48722da249160da3',
     'ce0193bd8fe6b71eb2f42f03cd66a747a5fbca930aa501f084d552b52ec4792f',
+    'a4813c2eeb31aafe2d66afe9b53d13ec9a2bf64f1a0c46f7ee7685f036ef1f90',
     'ebdca1fa3adc06c07abaea1264b2004a291584562b17338ef628cf2e264d9e1e',
     '29a5de530976f737544db4e2542162e72888c64441d322e7ae7e02790f112805',
     '3b4348bf7819ccccfd1caf2a570b9a50ab5aeb63784c044de3dcec53523f416e',
