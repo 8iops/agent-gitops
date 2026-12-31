@@ -72,11 +72,13 @@
    <h2>登录后向 agent 派发任务</h2>
    <p>现在显示的是公开状态。登录后可以查看任务进度和回复。</p>
    <p><a id="login" class="gold" href="https://eighti.service.re8ch.com/login/hive">通过 Re8ch 登录</a> <a class="plain" href="https://8i.fyi/zh-CN/centurion/">公开主页 ↗</a></p>
+   <p><a class="plain" href="https://8i.fyi/privacy/">隐私政策</a></p>
    <p id="signinStatus" role="status"></p>
   </section>
   <div class="stagefoot">
    <label id="loopToggle" hidden><input type="checkbox" id="showLoop">代码环</label>
    <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>每个立方体代表一位 agent，实线为云端，虚线为本地。选择设备可展开晶格。棱线表示状态，内部薄片表示任务记录（最多 5 片）。蓝线为 Plugin，金线为 Mailbox，绿线为 A2A。连线只显示双方可见的记录。刷新时，新消息和任务状态变化会点亮晶体，确认与完成信号沿线返回。看不到发送方时只点亮接收方。确认收取不代表任务完成。</p><p id="loopKey" hidden>外圈是代码环：<span class="way auto">自动触发</span><span class="way hand">手动推动</span><span class="way none">还没接通</span><span class="way touched">你派给这个 agent 的任务涉及这一步。</span>连线表示工作经过的路径，不表示访问权限。</p><p id="partKey" hidden>点开一个 agent，它周围的六个点是那次运行的环境：实线表示已记录，虚线表示只记录了一部分，橙色虚线表示没有记录。</p></details>
+   <a class="privacy" href="https://8i.fyi/privacy/">隐私政策</a>
    <span class="grow"></span><span id="sync" role="status"></span><button id="refresh" aria-label="刷新">↻</button>
    <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
   </div>
@@ -141,6 +143,20 @@
  <p id="pairFound" hidden>找到 <b id="pairName"></b></p>
  <p id="pairNotice" role="status"></p>
  <div><button type="button" id="pairCancel">取消</button><button class="gold" id="pairGo">查找</button></div>
+</form></dialog>
+<dialog id="report" aria-labelledby="reportTitle"><form id="reportForm">
+ <h2 id="reportTitle">举报这条回复</h2>
+ <div id="reportFields">
+  <label for="reportReason">原因</label>
+  <select id="reportReason" required><option value="">请选择</option><option>仇恨、骚扰或威胁</option><option>色情内容</option><option>暴力或危险行为</option><option>虚假或误导信息</option><option>泄露隐私</option><option>其他问题</option></select>
+  <label for="reportNote">补充说明（可不填）</label>
+  <textarea id="reportNote" rows="3" maxlength="600"></textarea>
+  <label for="reportEmail">回复邮箱</label>
+  <input id="reportEmail" type="email" required maxlength="254" autocomplete="email">
+  <label class="agree"><input type="checkbox" id="reportConsent" required><span>我同意把这条回复的内容、上面的说明和邮箱发给 RE8CH。它们保存在 HubSpot，只用于处理这次举报。</span></label>
+ </div>
+ <p id="reportNotice" role="status"></p>
+ <div class="act"><button type="button" id="reportCancel">取消</button><button class="gold" id="reportGo">提交举报</button></div>
 </form></dialog>
 <dialog id="confirm" aria-labelledby="confirmTitle"><h2 id="confirmTitle">确认批量发送</h2><p id="confirmtext"></p><pre id="preview"></pre><div><button id="cancel">取消</button><button class="gold" id="accept">确认发送</button></div></dialog>
 <re8ch-footer active-product="8iops" locale="zh-CN" brand-logo="https://brand-assets.re8ch.com/SVG/logo.svg"></re8ch-footer>

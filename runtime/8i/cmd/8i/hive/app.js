@@ -483,7 +483,13 @@ function turn(m, message, named) {
     try { await navigator.clipboard.writeText(message.reply); copy.textContent = '已复制'; } catch { copy.textContent = '复制失败'; }
     setTimeout(() => { copy.textContent = '复制'; }, 1500);
   };
-  foot.append(copy, el('small', '', (named ? m.name + ' · ' : '') + stamp(message.updatedAt)));
+  foot.append(copy);
+  if (site) {
+    const flag = el('button', '', '举报');
+    flag.onclick = () => openReport(m, message);
+    foot.append(flag);
+  }
+  foot.append(el('small', '', (named ? m.name + ' · ' : '') + stamp(message.updatedAt)));
   box.append(foot);
   return box;
 }
@@ -748,7 +754,7 @@ function clear() {
   activity.clear(); openTurns.clear(); delete $('feed').dataset.shown;
   $('body').value = $('notice').textContent = $('preview').textContent = $('sync').textContent = '';
   for (const id of ['feed','who','signals','outputs','tools','pulse']) $(id).replaceChildren();
-  $('confirm').close(); $('catalog').close(); $('pairing').close();
+  $('confirm').close(); $('catalog').close(); $('pairing').close(); $('report').close();
   render();
 }
 
@@ -1112,6 +1118,36 @@ $('pairForm').onsubmit = async e => {
     resetPair();
     $('pairNotice').textContent = pairErrors[error.message] || '没有连上，请稍后重试 · ' + error.message;
   }
+};
+
+// A reply comes from a model, so anyone reading it can report it to a person without leaving
+// the page. The RE8CH inquiry desk takes it. It knows 8i.fyi and not the runtime's own
+// address, so the button is only there.
+let reported = null;
+const reportText = () => ['[AI 回复举报] ' + $('reportReason').value, 'agent: ' + reported.name, 'message: ' + reported.ref, 'time: ' + reported.at,
+  $('reportNote').value.trim() && '说明: ' + $('reportNote').value.trim(), '回复: ' + reported.reply].filter(Boolean).join('\n').slice(0, 2900);
+function openReport(m, message) {
+  reported = {name:m.name, ref:message.messageRef, at:message.updatedAt, reply:message.reply};
+  $('reportReason').value = ''; $('reportNote').value = ''; $('reportConsent').checked = false;
+  $('reportNotice').textContent = ''; $('reportGo').disabled = false;
+  $('reportFields').hidden = false; $('reportGo').hidden = false; $('reportCancel').textContent = '取消';
+  $('report').showModal();
+}
+$('reportCancel').onclick = () => $('report').close();
+$('reportForm').onsubmit = async e => {
+  e.preventDefault();
+  const mine = reported;
+  $('reportGo').disabled = true; $('reportNotice').textContent = '正在提交…';
+  let sent = false;
+  try {
+    const r = await fetch('https://re8ch.com/inquire?card=1&page=/&site=' + location.hostname, {method:'POST', credentials:'omit', referrerPolicy:'origin', redirect:'error', signal:AbortSignal.timeout(15000),
+      body:new URLSearchParams({email:$('reportEmail').value.trim(), message:reportText(), consent:'yes', topic:'feedback'})});
+    sent = r.status === 204;
+  } catch {}
+  if (mine !== reported) return;
+  $('reportGo').disabled = false;
+  $('reportNotice').textContent = sent ? '已收到举报。我们会查看，并通过邮件回复你。' : '没有提交成功，请稍后重试。';
+  if (sent) { $('reportFields').hidden = $('reportGo').hidden = true; $('reportCancel').textContent = '关闭'; }
 };
 
 let reviewVersion=0;
