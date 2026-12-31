@@ -86,10 +86,14 @@ function status(m) {
   }
   const seen = m.route ? m.route.seenAt : m.entry.heartbeatAt;
   const fresh = seen && age(seen) < FRESH;
+  if (fresh && m.ref.startsWith('centurion-')) {
+    if (m.entry?.state === 'degraded') return ['late', '回复延迟'];
+    if (m.entry?.state === 'working') return ['work', '处理中'];
+  }
   if (fresh && messagesFor(m).some(x => x.state === 'working')) return ['work', '处理中'];
   if (fresh) return ['on', m.route ? '可用' : '在线'];
   // The directory heartbeat can stop while the agent runs, so it never proves an outage.
-  if (!m.route) return ['', '状态未知'];
+  if (!m.route) return m.ref.startsWith('centurion-') ? ['late', seen ? '签到过期' : '未签到'] : ['', '状态未知'];
   return seen ? ['late', '失联'] : ['', '未签到'];
 }
 
@@ -298,7 +302,7 @@ for (const b of $('views').children) b.onclick = () => {
 
 function renderStage() {
   renderRails();
-  const list = data ? members.filter(m => m.route) : visitors;
+  const list = data ? members.filter(visibleMember) : visitors;
   const up = data ? list.filter(m => ['on','work'].includes(status(m)[0])) : list.filter(m => m.available);
   $('org').textContent = data ? data.organizationRef : 'Centurion';
   $('stat').textContent = list.length ? up.length + ' / ' + list.length + ' 在线' : '';
@@ -584,11 +588,12 @@ function glyph(src) {
   }
   return glyphs.get(src);
 }
+const visibleMember = m => !!m.route || m.ref.startsWith("centurion-");
 const deviceOf = m => m.local ? 'local:' + m.local.nodeRef : 'cloud';
 function scopeOptions() {
   const picker = $('deviceScope'), prior = picker.value;
   const devices = new Map();
-  for (const m of members) if (m.route) devices.set(deviceOf(m),m.local ? '本地 · ' + m.local.name : '云端');
+  for (const m of members) if (visibleMember(m)) devices.set(deviceOf(m),m.local ? '本地 · ' + m.local.name : '云端');
   const key = JSON.stringify([...devices]);
   if (picker.dataset.options !== key) {
     picker.dataset.options = key;
@@ -624,7 +629,7 @@ function sceneGroups() {
   if (!data) return visitors.length ? [{label:'Centurion', cells:visitors.map(v => ({ref:v.ref,name:v.name,face:glyph(portraits[v.name]),
     state:v.available ? 'on' : '',stateLabel:v.available ? '可用' : '状态未知',memory:0,pass:true,active:false}))}] : [];
   const groups = new Map();
-  for (const m of members.filter(x => x.route)) {
+  for (const m of members.filter(visibleMember)) {
     if ($('deviceScope').value && deviceOf(m) !== $('deviceScope').value) continue;
     // Agents of one computer share it, so each computer is a group under its own name.
     const label = m.local ? '本地 · ' + m.local.name : classifiers[classify](m), key = m.local ? m.local.nodeRef : label, [state, stateLabel] = status(m);
@@ -642,7 +647,7 @@ async function renderScene() {
   document.querySelectorAll('[data-classify]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.classify === classify)));
   for (const b of document.querySelectorAll('[data-pass]')) {
     b.setAttribute('aria-pressed', String(b.dataset.pass === pass));
-    b.lastElementChild.textContent = members.filter(m => m.route && (!$('deviceScope').value || deviceOf(m) === $('deviceScope').value) && filters[b.dataset.pass](m)).length;
+    b.lastElementChild.textContent = members.filter(m => visibleMember(m) && (!$('deviceScope').value || deviceOf(m) === $('deviceScope').value) && filters[b.dataset.pass](m)).length;
   }
   const groups = sceneGroups(), box = $('scene');
   const visible = new Set(groups.flatMap(g => g.cells.filter(c => c.pass).map(c => c.ref)));
