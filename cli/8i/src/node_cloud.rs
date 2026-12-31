@@ -612,7 +612,7 @@ async fn sign_in(
     };
     let listener = TcpListener::bind(("127.0.0.1", port))
         .await
-        .map_err(|_| anyhow::anyhow!("端口 {port} 被别的程序占用，无法登录。"))?;
+        .map_err(|e| anyhow::anyhow!(refused(port, &e)))?;
     let unreachable = |_| anyhow::anyhow!("连不上登录服务，请稍后重试。");
     let mut manager = AuthorizationManager::new(service()?.as_str())
         .await
@@ -654,6 +654,16 @@ async fn sign_in(
     let (id, _) = session.get_credentials().await?;
     let _ = events.send(Event::Client(id));
     Ok(AuthClient::new(plain()?, session.auth_manager))
+}
+/// Why the port for the sign-in did not open. A sandbox without the right refuses every port.
+fn refused(port: u16, e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::AddrInUse => format!("端口 {port} 被别的程序占用，无法登录。"),
+        std::io::ErrorKind::PermissionDenied => {
+            format!("macOS 不允许 8i 打开本机端口 {port}，无法登录。")
+        }
+        _ => format!("打不开本机端口 {port}，无法登录：{e}"),
+    }
 }
 /// The process may already have a provider. Either way there is one afterwards.
 /// `ring` is what the rest of this program already builds with.
