@@ -23,6 +23,7 @@ if [ -z "$store" ]; then
   ditto "$helpers/CodexBar.app" "$contents/Helpers/CodexBar.app"
   cp CodexBar/LICENSE "$contents/Resources/CodexBar-LICENSE"
 fi
+cp PrivacyInfo.xcprivacy "$contents/Resources/PrivacyInfo.xcprivacy"
 cp Notices/ask-my-chatgpt.txt "$contents/Resources/ask-my-chatgpt-LICENSE"
 
 [ "${CODE_SIGNING_ALLOWED:-YES}" = YES ] || exit 0
