@@ -55,7 +55,7 @@ const hosted = () => remote().filter(r => !r.local);
 const HOSTED_ONLY = '登录后就可以使用云端 agent。App Store 版不能运行这台 Mac 上的 agent，它们需要单独的 8i Companion。';
 function fitStore() {
   $('joinWhat').textContent = '连接后，这里会显示你在 Hive 中的云端 agent 和其他电脑。' + HOSTED_ONLY;
-  for (const id of ['joinFolder', 'joinWhere', 'newSwarm']) $(id).hidden = true;
+  for (const id of ['joinFolder', 'joinWhere', 'newSwarm', 'usage']) $(id).hidden = true;
 }
 
 // The app calls this with its whole state after every change.
