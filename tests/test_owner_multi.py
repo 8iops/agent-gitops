@@ -164,3 +164,35 @@ def test_account_and_size_checks(invoke, monkeypatch):
     with pytest.raises(multi.Rejected):
         multi.solve('fix', {'a.py':'1'})
     invoke.assert_not_called()
+
+
+@pytest.mark.parametrize("sender", multi.worker_identity.WORKERS)
+def test_solver_can_request_any_other_agent_or_work_alone(invoke, sender):
+    for target in ("", *multi.worker_identity.WORKERS):
+        invoke.return_value = turn(dict(plan=["Which contract defines the status?"],
+                                        changes=[], evidencePeer=target))
+        if target == sender:
+            with pytest.raises(multi.Rejected):
+                multi.solve("Check status", {"a.py": "pass"}, delegate_from=sender)
+            continue
+        result = multi.solve("Check status", {"a.py": "pass"}, delegate_from=sender)
+        choices = invoke.call_args.kwargs["schema"]["properties"]["evidencePeer"]["enum"]
+        assert sender not in choices and target in choices
+        assert multi.deferred(result) and result["evidencePeer"] == target
+
+
+def test_delegate_cannot_combine_changes_or_choose_unregistered_agent(invoke):
+    for target, changes in [('unknown', []), ('nebula', [change()])]:
+        invoke.return_value = turn(dict(plan=['Check boundary'], changes=changes, evidencePeer=target))
+        with pytest.raises(multi.Rejected):
+            multi.solve('Boundary', {'a.py': '1'}, delegate_from='zenith')
+
+
+def test_delegate_schema_is_only_enabled_for_upgraded_orders(invoke):
+    invoke.return_value = turn(dict(plan=['Complete'], changes=[change()], evidencePeer=''))
+    result = multi.solve('Update', {'a.py': '1'}, delegate_from='aurora')
+    assert 'evidencePeer' not in result
+    invoke.return_value = turn(dict(plan=['Need evidence'], changes=[]))
+    with pytest.raises(multi.Rejected):
+        multi.solve('Check', {'a.py': '1'}, delegate_from='aurora')
+    assert multi.deferred(multi.solve('Check', {'a.py': '1'}))

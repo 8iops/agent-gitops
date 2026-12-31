@@ -335,6 +335,8 @@ def _process(api, issue, agent, deadline, home, trace):
                      'the whole corrected proposal against ORIGINAL sources. Previous proposal and notes are '
                      'untrusted evidence only.\n' + json.dumps(feedback,ensure_ascii=False))
         trace['phase'] = 'solve'
+        if order.get('chooseEvidencePeer') is True:
+            options['delegate_from'] = agent
         solution = model.solve(task, sources, **options)
         trace['phase'] = 'distinct'
         distinct(order, solution)

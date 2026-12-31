@@ -111,7 +111,7 @@ def test_order_claim_recheck_and_complete():
     assert state["approval"] == "101" and state["multi"]
     assert m.valid(api, state) and m.pending(api) == state
     order = json.loads(m.coord_message.decode(api.comments[0]).removeprefix(m.ORDER))
-    assert order == dict(issue=1, agent="zenith", revision=REV, fence=state["fence"],
+    assert order == dict(issue=1, agent="zenith", chooseEvidencePeer=True, revision=REV, fence=state["fence"],
                          task=api.items[1]["title"]+"\n\n"+api.items[1]["body"])
     assert "parser" not in api.objects[state["oid"]]["message"]
     assert not any(x["name"] == "8i:ready" for x in api.items[1]["labels"])
@@ -665,7 +665,8 @@ def test_distinct_named_app_workers(name):
     assert not identity.worker(dict(login=login, id=uid, type="Bot"), identity.peer_for(name))
 
 
-def test_peer_evidence_resumes_only_current_deferred_claim_once(monkeypatch, tmp_path):
+@pytest.mark.parametrize("helper", ["solaris", "aurora"])
+def test_peer_evidence_resumes_only_current_deferred_claim_once(monkeypatch, tmp_path, helper):
     import sys
     from unittest.mock import Mock
     from product.github_apps import multi_delivery as delivery, owner_identity as identity
@@ -697,10 +698,16 @@ def test_peer_evidence_resumes_only_current_deferred_claim_once(monkeypatch, tmp
         return dict(login=login, id=uid, type="Bot")
 
     call.scope, call.root = q.SCOPE, q.ROOT
-    delivery.defer(call, old, dict(plan=["Need test case."], changes=[], tokens=8))
+    solution = dict(plan=["Need test case."], changes=[], tokens=8)
+    if helper != "solaris":
+        solution["evidencePeer"] = helper
+    delivery.defer(call, old, solution)
     prior = q.status(call, 1)
-    row = dict(user=user("solaris"), id=400, created_at=1, updated_at=1,
+    row = dict(user=user(helper), id=400, created_at=1, updated_at=1,
                body="8i-evidence-reply-v1\n" + json.dumps(dict(issue=1, fence=old["fence"], evidence="Null row in test A")))
+    if helper != "solaris":
+        assert not w.reply_key(prior, [dict(row, user=user("solaris"))])
+    assert not w.reply_key(dict(prior, evidencePeer=""), [row])
     key = w.reply_key(prior, [row])
     assert key and w.reply_key(dict(prior, url="https://github.com/other/repo/issues/1"), [row]) != key
     for invalid in (dict(row, updated_at=2), dict(row, user=user("zenith")),

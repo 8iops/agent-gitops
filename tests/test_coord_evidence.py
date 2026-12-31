@@ -87,3 +87,28 @@ def test_forged_defer_and_stale_issue(tmp_path, defer):
     api.side_effect=lambda *a:dict(item, updated_at='new')
     e.respond(api,'solaris',Lock(),lambda:None,tmp_path,item,rows,state)
     assert api.call_count==1 and api.call_args.args[0]=='GET'
+
+
+def test_chosen_peer_returns_cited_result_to_sender(tmp_path, defer):
+    import owner_worker
+    api, item, rows, state, asks = defer
+    agent = 'aurora'
+    payload = json.loads(rows[1]['body'].removeprefix(e.peer.SOLUTION))
+    payload['solution']['evidencePeer'] = agent
+    rows[1]['body'] = e.coord_message.encode(e.peer.SOLUTION, payload)
+    assert 'Aurora' in e.coord_message.visible(rows[1]['body'])
+    state.update(consumed=e.peer.digest(payload['solution']), multi=True,
+                 state='unconfirmed', evidencePeer=agent)
+    e.respond(api, 'solaris', Lock(), lambda: None, tmp_path, item, rows, state)
+    e.respond(api, 'solaris', Lock(), lambda: None, tmp_path, item, rows,
+              dict(state, evidencePeer='solaris'))
+    assert not asks.called
+    api.side_effect = lambda method, route, data: item if method == 'GET' else dict(
+        data, user=actor(e.identity.account(agent)), html_url=state['url']+'#answer')
+    e.respond(api, agent, Lock(), lambda: None, tmp_path, item, rows, state)
+    result = api.call_args.args[2]['body']
+    assert 'https://github.com/org/docs/pull/7' in e.coord_message.visible(result)
+    answer = dict(user=actor(e.identity.account(agent)), body=result, created_at='t', updated_at='t')
+    assert owner_worker.reply_key(state, [answer])
+    assert not owner_worker.reply_key(state, [dict(answer, updated_at='edited')])
+    assert not owner_worker.reply_key(dict(state, fence='c'*32), [answer])

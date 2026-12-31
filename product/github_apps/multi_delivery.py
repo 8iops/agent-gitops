@@ -48,6 +48,10 @@ def defer(api, state, solution):
     old = queue.slot(api)
     q.require(old and old["issue"] == state["issue"] and old["fence"] == state["fence"])
     record = dict(state, decision="deferred", consumed=peer.digest(solution))
+    if "evidencePeer" in solution:
+        target = solution["evidencePeer"]
+        q.require(target == "" or peer.identity.evidence_peer(state["agent"], solution) == target)
+        record["evidencePeer"] = target
     saved = q.advance(api, state, record)
     q.require(saved and queue.acquire(api, old, dict(saved, expires=0)))
     q.require(q.head(api, state["issue"]) == saved["oid"])
