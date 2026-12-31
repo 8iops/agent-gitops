@@ -15,6 +15,7 @@ extension Node.Phase {
         case .offline: return ("offline", "离线，正在重试", "")
         case .suspended: return ("suspended", "你的组织成员资格已暂停", "late")
         case .paused: return ("paused", "已暂停收取任务", "")
+        case .hosted: return ("hosted", "云端 agent", "")
         case .failed: return ("failed", "没有运行", "late")
         }
     }
@@ -117,7 +118,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         let readingOpens: Bool
         let account: CloudAccount
         let talks: [String: CloudTalk]
-        let keeps, store: Bool
+        let keeps, store, listed: Bool
         let swarms: [Swarm]
         let opened, home: String
     }
@@ -138,7 +139,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
                       updated: $0.updated.timeIntervalSince1970 * 1000, openable: Desktop.opener(for: $0, agents: node.agents) != nil, here: $0.here)
             },
             around: node.around, stores: node.stores, sessions: node.sessions, reading: node.reading,
-            readingOpens: sessionOpener() != nil, account: node.account, talks: node.talks, keeps: node.keepsAccount, store: Variant.store,
+            readingOpens: sessionOpener() != nil, account: node.account, talks: node.talks, keeps: node.keepsAccount, store: Variant.store, listed: node.listed,
             swarms: node.swarms, opened: node.opened, home: NSHomeDirectory())
     }
 

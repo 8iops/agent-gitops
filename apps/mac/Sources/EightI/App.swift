@@ -90,7 +90,7 @@ struct MenuContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Text(node.phase.shown.title)
+        Text(Variant.store ? (node.account.state == "signedIn" ? "已登录" : "未登录") : node.phase.shown.title)
         if !node.waiting.isEmpty { Text("\(node.waiting.count) 个任务等你批准") }
         if let task = node.active.first { Text("正在运行：\(String(task.body.prefix(30)))") }
         Divider()

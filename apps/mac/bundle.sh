@@ -19,6 +19,7 @@ cp "$hive"/{theme.js,style.css,marks.js,reply.js,comb.js,portraits.json,three.mo
 cp "$helpers/eighti" "$contents/Helpers/eighti"
 # The App Store build has no CodexBar: in the sandbox it could not read any usage.
 rm -f "$contents/Resources/CodexBar-LICENSE"
+[ -z "$store" ] || sed -i '' '/data-do="usage"/d' "$page/index.html"
 if [ -z "$store" ]; then
   ditto "$helpers/CodexBar.app" "$contents/Helpers/CodexBar.app"
   cp CodexBar/LICENSE "$contents/Resources/CodexBar-LICENSE"

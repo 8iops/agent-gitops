@@ -81,6 +81,20 @@ final class NodeTests: XCTestCase {
         XCTAssertTrue(node.around.agents.isEmpty)
     }
 
+    func testAnAccountListsItsHostedAgentsWithoutAPairing() throws {
+        let node = node(), page = Page(node: node)
+        try feed(node, #"{"event":"status","state":"hosted"}"#)
+        XCTAssertEqual(page.state().phase, "hosted")
+        try feed(node, #"{"event":"cloud","state":"signedIn","message":""}"#)
+        XCTAssertFalse(page.state().listed)
+        try feed(node, #"{"event":"hosted","hosted":[{"centurion":"minerva","name":"Minerva","lastSeenAt":"2023-11-14T22:13:20.123456Z","unfinishedTasks":2},{"centurion":"clio"}]}"#)
+        XCTAssertTrue(page.state().listed)
+        XCTAssertEqual(page.state().around.agents.map(\.name), ["Minerva", "clio"])
+        XCTAssertEqual(page.state().around.agents.map(\.seenAt), [1_700_000_000_000, nil])
+        try feed(node, #"{"event":"cloud","state":"signedOut","message":""}"#)
+        XCTAssertEqual(page.state().around.agents.isEmpty, Variant.store, "the list ends with the account only without a pairing")
+    }
+
     func testTheBrowserOpensOnlyForASafeSignIn() throws {
         let node = node()
         var opened: [String] = []

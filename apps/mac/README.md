@@ -61,7 +61,8 @@ widgets. To update it, check out a newer release tag in the submodule and commit
 later. It needs Xcode 26 or later and Rust 1.91 or later.
 
 `EIGHTI_VARIANT=STORE ./build.sh` makes the App Store build instead: sandboxed, without
-CodexBar and without the agents on this Mac. It may listen on a port only for the answer
+CodexBar and without the agents on this Mac. It runs `eighti node account`, which needs
+no pairing: it makes no key, looks for no CLI and never calls the node service. It may listen on a port only for the answer
 of the browser sign-in, and that socket is bound to 127.0.0.1.
 
 `./check.sh` runs the Swift tests, builds the app, pairs it with a fake service on

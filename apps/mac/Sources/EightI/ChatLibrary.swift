@@ -71,6 +71,14 @@ struct SavedChat: Codable, Identifiable {
             guard try file.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0 <= limit else { throw Failure.size }
             return try parse(Data(contentsOf:file))
         }
+        // In the sandbox `unzip` may not read what the person chose, only a copy in our folder.
+        var file = file
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".zip")
+        defer { try? FileManager.default.removeItem(at:copy) }
+        if Variant.store {
+            try FileManager.default.copyItem(at:file,to:copy)
+            file = copy
+        }
         // Stream only conversation JSON. Never extract arbitrary archive paths.
         func unzip(_ args: [String], max: Int) throws -> Data {
             let p = Process(), pipe = Pipe()

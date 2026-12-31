@@ -112,6 +112,21 @@ struct NodeEvent: Decodable {
     var swarms: [Swarm]?
     var swarm: Swarm?
     var secret: String?
+    var hosted: [HostedAgent]?
+}
+
+/// A hosted agent as the account's own service lists it.
+struct HostedAgent: Decodable {
+    let centurion: String
+    var name, lastSeenAt: String?
+    var unfinishedTasks: Int?
+    var shown: Around.Agent {
+        // The service writes a varying number of digits, which the formatter refuses.
+        let time = lastSeenAt?.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+        let seen = time.flatMap { ISO8601DateFormatter().date(from: $0) }
+        let open = unfinishedTasks ?? 0
+        return .init(agentRef: centurion, name: name ?? centurion, seenAt: seen.map { $0.timeIntervalSince1970 * 1000 }, tasks: open, open: open, working: false)
+    }
 }
 
 /// Owns the bundled node program. The program holds the key, the queue and the rules;
@@ -121,12 +136,16 @@ final class Node: ObservableObject {
     enum Phase: Equatable {
         case setup, starting, pairing(code: String), expired
         case online, offline, suspended, paused, failed(String)
+        /// The App Store build runs without a pairing.
+        case hosted
     }
 
     @Published private(set) var phase = Phase.setup
     @Published private(set) var agents: [LocalAgent] = []
     @Published private(set) var tasks: [NodeTask] = []
     @Published private(set) var around = Around()
+    /// The hosted agents of this account were read, so an empty list means none.
+    @Published private(set) var listed = false
     /// Agent apps that keep conversations on this Mac, also those without a CLI.
     @Published private(set) var stores: [String] = []
     @Published private(set) var sessions: [String: SessionList] = [:]
@@ -185,11 +204,15 @@ final class Node: ObservableObject {
 
     /// Reconnect after a restart of the Mac, but never before the person set it up.
     func resume() {
-        if defaults.bool(forKey: "configured") { start() }
+        if Variant.store || defaults.bool(forKey: "configured") { start() }
     }
 
     func start() {
         guard process == nil else { return }
+        if Variant.store {
+            run(["node", "account", "--attached"])
+            return
+        }
         do {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         } catch {
@@ -199,6 +222,9 @@ final class Node: ObservableObject {
         defaults.set(true, forKey: "configured")
         var arguments = ["node", "run", "--attached", "--folder", folder, "--name", shortName]
         if auto { arguments.append("--auto") }
+        run(arguments)
+    }
+    private func run(_ arguments: [String]) {
         phase = .starting
         forgetAccount()
         launch(arguments)
@@ -311,7 +337,12 @@ final class Node: ObservableObject {
     private func forgetAccount() {
         account = CloudAccount()
         signInPage = nil
+        forgetTalks()
+    }
+    private func forgetTalks() {
         talks = [:]
+        // Without a pairing the list belongs to the account.
+        if Variant.store { around = Around(); listed = false }
     }
     func startFresh(_ agent: LocalAgent) { send(["do": "fresh", "agent": agent.id]) }
 
@@ -435,6 +466,9 @@ final class Node: ObservableObject {
         case "cloudKeep": vault?.write(event.secret ?? "")
         case "hive":
             if let hive = event.hive { around = hive }
+        case "hosted":
+            around = Around(agents: (event.hosted ?? []).map(\.shown))
+            listed = true
         case "openUrl":
             if let url = event.url.flatMap(URL.init(string:)), url.scheme == "https" {
                 signInPage = url
@@ -443,7 +477,7 @@ final class Node: ObservableObject {
         case "cloud":
             let returned = account.state == "waiting" && event.state == "signedIn"
             account = CloudAccount(state: event.state ?? "signedOut", message: event.message ?? "")
-            if account.state == "signedOut" { talks = [:] }
+            if account.state == "signedOut" { forgetTalks() }
             if account.state != "waiting" { signInPage = nil }
             // The person is in the browser now. Bring them back to the conversation.
             if returned { NSApp?.activate(ignoringOtherApps: true) }
@@ -452,6 +486,7 @@ final class Node: ObservableObject {
         case "status":
             switch event.state {
             case "online": phase = .online
+            case "hosted": phase = .hosted
             case "offline": phase = .offline
             case "suspended": phase = .suspended
             case "removed":

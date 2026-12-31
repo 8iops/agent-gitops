@@ -15,22 +15,34 @@
 </header>
 
 <main id="hive">
+ <section class="stage" id="welcome" hidden aria-label="登录">
+  <div class="card">
+   <h2 id="welcomeTitle"></h2>
+   <p id="welcomeText"></p>
+   <p class="warning" id="welcomeError" role="alert" hidden></p>
+   <button class="gold" id="welcomeSignIn"></button>
+   <button class="quiet" id="welcomeCopy" title="在另一个浏览器里登录时用" hidden>复制登录链接</button>
+   <hr>
+   <p>不登录也可以导入 ChatGPT 或 Claude 的聊天记录。它们只保存在这台 Mac 上。</p>
+   <button class="quiet" data-do="library">导入聊天</button>
+  </div>
+ </section>
  <nav id="side" hidden aria-label="对话">
   <button id="newTalk"><span aria-hidden="true">＋</span>新对话</button>
   <button id="newSwarm"><span aria-hidden="true">⑂</span>协调多个 agent</button>
   <button id="home"><span aria-hidden="true">⬡</span>蜂巢</button>
   <input id="search" type="search" placeholder="搜索对话" aria-label="搜索对话" autocomplete="off" spellcheck="false">
-  <div class="choice" role="group" aria-label="来源"><button data-from="">全部</button><button data-from="cloud">云端</button><button data-from="local">本机</button></div>
+  <div class="choice" id="sources" role="group" aria-label="来源"><button data-from="">全部</button><button data-from="cloud">云端</button><button data-from="local">本机</button></div>
   <div id="talks"></div>
  </nav>
  <section class="stage" id="join" hidden aria-label="连接这台 Mac">
   <form class="card" id="setup">
    <h2>把这台 Mac 接入蜂巢</h2>
-   <p id="joinWhat">8i 会调用这台 Mac 上已经安装并登录的 Codex、Claude Code 或 Antigravity，运行你在 Hive 里派给它们的任务。只有你能派发，每个任务都要先在这里批准。</p>
+   <p>8i 会调用这台 Mac 上已经安装并登录的 Codex、Claude Code 或 Antigravity，运行你在 Hive 里派给它们的任务。只有你能派发，每个任务都要先在这里批准。</p>
    <p class="warning" id="expired" hidden>上一个代码已过期，请重新获取。</p>
    <label>名称<input id="name" maxlength="60" autocomplete="off" spellcheck="false" required></label>
-   <label id="joinFolder">任务文件夹<button type="button" class="quiet" data-do="folder"></button></label>
-   <p id="joinWhere">任务从这个文件夹开始。各 CLI 自己的沙箱和权限设置仍然有效。8i 只上传回复和步骤类型，不上传命令、路径或输出。</p>
+   <label>任务文件夹<button type="button" class="quiet" data-do="folder"></button></label>
+   <p>任务从这个文件夹开始。各 CLI 自己的沙箱和权限设置仍然有效。8i 只上传回复和步骤类型，不上传命令、路径或输出。</p>
    <button class="gold">获取配对代码</button>
   </form>
   <div class="card" id="pairing" hidden>
@@ -50,7 +62,7 @@
   <button id="ask" hidden></button>
   <div id="scene"></div>
   <div class="stagefoot">
-   <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">有任务</span><span class="state late">未登录</span><span class="state">离线</span></p><p>每个图标是一个 agent，外圈颜色是它的状态。下方薄片是它的任务（最多画 5 片）。连线通向你在 Hive 的收件箱，任务都从那里来。“云端”是托管的 agent，其余分组是你的其他电脑。</p></details>
+   <details class="key"><summary>图例</summary><p id="legend"><span class="state on">可用</span><span class="state work">有任务</span><span class="state late">未登录</span><span class="state">离线</span></p><p>每个图标是一个 agent，外圈颜色是它的状态。下方薄片是它的任务（最多画 5 片）。连线通向你在 Hive 的收件箱，任务都从那里来。“云端”是托管的 agent，其余分组是你的其他电脑。</p></details>
    <span class="grow"></span>
    <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
   </div>
@@ -78,12 +90,12 @@
 <dialog id="settings" aria-labelledby="settingsTitle">
  <div><h2 id="settingsTitle">设置</h2><span class="grow"></span><button class="quiet" id="closeSettings">关闭</button></div>
  <div class="row"><span>外观</span><div class="choice" role="group" aria-label="外观"><button data-theme-choice="auto">跟随系统</button><button data-theme-choice="light">浅色</button><button data-theme-choice="dark">深色</button></div></div>
- <label>任务文件夹<button class="quiet" data-do="folder"></button></label>
- <label>每个任务都先问我<input type="checkbox" id="askEach"></label>
+ <label class="local">任务文件夹<button class="quiet" data-do="folder"></button></label>
+ <label class="local">每个任务都先问我<input type="checkbox" id="askEach"></label>
  <label>登录 Mac 时启动<input type="checkbox" id="login"></label>
- <label id="usage">Codex、Claude 等的用量<button class="quiet" data-do="usage">打开 CodexBar</button></label>
+ <label class="local">Codex、Claude 等的用量<button class="quiet" data-do="usage">打开 CodexBar</button></label>
  <label>云端账号<button class="quiet" id="account"></button></label>
- <label>收取任务<button class="quiet" id="pause"></button></label>
- <label>把这台 Mac 从 Hive 中移除<button class="quiet bad" data-do="leave">断开这台 Mac</button></label>
+ <label class="local">收取任务<button class="quiet" id="pause"></button></label>
+ <label class="local">把这台 Mac 从 Hive 中移除<button class="quiet bad" data-do="leave">断开这台 Mac</button></label>
 </dialog>
 </body></html>
