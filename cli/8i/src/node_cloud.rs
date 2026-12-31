@@ -44,6 +44,8 @@ const CALL_TIME: Duration = Duration::from_secs(30);
 /// An agent looks into its inbox every few minutes, so this is quick enough.
 const EVERY: Duration = Duration::from_secs(10);
 const SHOWN: usize = 30;
+/// How often the hosted agents are listed for a computer without a node key.
+const LIST: Duration = Duration::from_secs(30);
 
 type Http = AuthClient<reqwest13::Client>;
 
@@ -169,6 +171,11 @@ struct Cloud {
     followed: Vec<Followed>,
     /// The app keeps sign-ins, so it hears about new ones.
     keeps: bool,
+    /// Show the agents of the account too. A paired computer gets them with its node key.
+    lists: bool,
+    list_at: Instant,
+    /// The last list could not be read, and the app knows.
+    unread: bool,
     next: Instant,
     shown: Value,
 }
@@ -177,6 +184,7 @@ struct Cloud {
 pub(crate) fn start(
     client: Option<String>,
     events: mpsc::UnboundedSender<Event>,
+    lists: bool,
 ) -> mpsc::UnboundedSender<Ask> {
     let (asks, inbox) = mpsc::unbounded_channel();
     let cloud = Cloud {
@@ -194,6 +202,9 @@ pub(crate) fn start(
         outgoing: vec![],
         followed: vec![],
         keeps: false,
+        lists,
+        list_at: Instant::now(),
+        unread: false,
         next: Instant::now(),
         shown: Value::Null,
     };
@@ -209,7 +220,8 @@ impl Cloud {
     async fn run(mut self, mut inbox: mpsc::UnboundedReceiver<Ask>) {
         say("signedOut", "");
         loop {
-            let busy = self.http.is_some() && !(self.open.is_empty() && self.followed.is_empty());
+            let busy = self.http.is_some()
+                && (self.lists || !(self.open.is_empty() && self.followed.is_empty()));
             let ask = tokio::select! {
                 biased;
                 ask = inbox.recv() => match ask { Some(ask) => Some(ask), None => return },
@@ -249,6 +261,8 @@ impl Cloud {
                 self.service = None;
                 self.places.clear();
                 self.next = Instant::now();
+                self.list_at = Instant::now();
+                self.unread = false;
                 say("signedIn", "");
             }
             Ask::SignedIn(Err(e)) => {
@@ -451,6 +465,10 @@ impl Cloud {
             return;
         }
         self.next = Instant::now() + EVERY;
+        if self.lists && self.list_at <= Instant::now() {
+            self.list_at = Instant::now() + LIST;
+            self.list().await;
+        }
         self.follow().await;
         if self.open.is_empty() || self.http.is_none() {
             return;
@@ -476,6 +494,45 @@ impl Cloud {
                 self.show("");
             }
             Err(e) => self.show(&e.to_string()),
+        }
+    }
+
+    /// Tell the app which hosted agents this account can write to, in all its workspaces.
+    async fn list(&mut self) {
+        let read = async {
+            let first = self.call("list_centurions", json!({})).await?;
+            let mut lists = vec![first.clone()];
+            for w in first["workspaces"].as_array().into_iter().flatten() {
+                if w["ref"] != first["workspace"] {
+                    let input = json!({"workspace":w["ref"]});
+                    lists.push(self.call("list_centurions", input).await?);
+                }
+            }
+            Ok::<_, anyhow::Error>(lists)
+        };
+        match read.await {
+            Ok(lists) => {
+                let mut agents: Vec<Value> = vec![];
+                for list in &lists {
+                    self.learn(list);
+                    for a in list["centurions"].as_array().into_iter().flatten() {
+                        // `place` sends to the first workspace that has the agent.
+                        if !agents.iter().any(|b| b["centurion"] == a["centurion"]) {
+                            agents.push(a.clone());
+                        }
+                    }
+                }
+                emit(json!({"event":"hosted","hosted":agents}));
+                if std::mem::take(&mut self.unread) {
+                    say("signedIn", "");
+                }
+            }
+            // An ended sign-in has said so itself.
+            Err(e) if self.http.is_some() => {
+                self.unread = true;
+                say("signedIn", &e.to_string());
+            }
+            Err(_) => {}
         }
     }
 

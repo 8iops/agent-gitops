@@ -449,6 +449,22 @@ pub(crate) enum Command {
         id: String,
     },
 }
+impl Command {
+    /// What it asks of the person's own account, if anything.
+    fn cloud(self) -> Option<node_cloud::Ask> {
+        use node_cloud::Ask;
+        Some(match self {
+            Command::CloudSignIn => Ask::SignIn,
+            Command::CloudSignOut => Ask::SignOut,
+            Command::CloudRestore { secret } => Ask::Restore(secret),
+            Command::CloudOpen { to } => Ask::Open(to),
+            Command::CloudSend { to, body } => Ask::Send { to, body },
+            Command::CloudRetry { id } => Ask::Retry(id),
+            Command::CloudDrop { id } => Ask::Drop(id),
+            _ => return None,
+        })
+    }
+}
 pub(crate) enum Event {
     Command(Command),
     InputClosed,
@@ -871,13 +887,11 @@ impl Node {
                 }
             }
             Command::SwarmForget { id } => self.swarms.forget(&id),
-            Command::CloudSignIn => self.cloud(node_cloud::Ask::SignIn),
-            Command::CloudSignOut => self.cloud(node_cloud::Ask::SignOut),
-            Command::CloudRestore { secret } => self.cloud(node_cloud::Ask::Restore(secret)),
-            Command::CloudOpen { to } => self.cloud(node_cloud::Ask::Open(to)),
-            Command::CloudSend { to, body } => self.cloud(node_cloud::Ask::Send { to, body }),
-            Command::CloudRetry { id } => self.cloud(node_cloud::Ask::Retry(id)),
-            Command::CloudDrop { id } => self.cloud(node_cloud::Ask::Drop(id)),
+            command => {
+                if let Some(ask) = command.cloud() {
+                    self.cloud(ask);
+                }
+            }
         }
         Ok(())
     }
@@ -987,12 +1001,8 @@ fn check_folder(folder: &Path) -> Result<PathBuf> {
     Ok(folder)
 }
 
-async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
-    options.folder = check_folder(&options.folder)?;
-    let agents = node_agents::discover().await;
-    show_agents(&agents);
-    let (events, mut inbox) = mpsc::unbounded_channel();
-    let input = events.clone();
+/// Read the commands of the app from stdin.
+fn listen(input: mpsc::UnboundedSender<Event>) {
     // A plain thread: Tokio would wait at exit for a read that may never return.
     std::thread::spawn(move || {
         for line in std::io::stdin().lines().map_while(Result::ok) {
@@ -1005,7 +1015,46 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
         }
         let _ = input.send(Event::InputClosed);
     });
-    let cloud = node_cloud::start(state.cloud_client.clone(), events.clone());
+}
+
+/// Only the person's own account: talk to hosted agents. This makes no node key, looks for
+/// no CLI and sends nothing to the node service, so the computer never shows up in Hive.
+async fn account(store: Store, mut state: State) -> Result<()> {
+    let (events, mut inbox) = mpsc::unbounded_channel();
+    listen(events.clone());
+    let cloud = node_cloud::start(state.cloud_client.clone(), events, true);
+    status("hosted");
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    loop {
+        let event = tokio::select! {
+            event = inbox.recv() => event.context("event channel closed")?,
+            _ = terminate.recv() => break,
+        };
+        match event {
+            Event::InputClosed => break,
+            Event::Client(id) => {
+                state.cloud_client = Some(id);
+                store.save(&state)?;
+            }
+            Event::Command(command) => {
+                if let Some(ask) = command.cloud() {
+                    let _ = cloud.send(ask);
+                }
+            }
+            _ => {}
+        }
+    }
+    status("stopped");
+    Ok(())
+}
+
+async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
+    options.folder = check_folder(&options.folder)?;
+    let agents = node_agents::discover().await;
+    show_agents(&agents);
+    let (events, mut inbox) = mpsc::unbounded_channel();
+    listen(events.clone());
+    let cloud = node_cloud::start(state.cloud_client.clone(), events.clone(), false);
     let swarms = Swarms::open(&store.dir);
     swarms.show_all();
     let mut node = Node {
@@ -1168,9 +1217,9 @@ fn home_dir() -> Result<PathBuf> {
     })
 }
 
-/// `eighti node run|leave|status`. `run` pairs first when the computer has no enrolment.
+/// `eighti node run|account|leave|status`. `run` pairs first when the computer has no enrolment.
 pub async fn cli(args: Vec<String>) -> Result<()> {
-    const USAGE: &str = "usage: eighti node run --folder DIR [--name NAME] [--auto] [--attached] | eighti node leave | eighti node status";
+    const USAGE: &str = "usage: eighti node run --folder DIR [--name NAME] [--auto] [--attached] | eighti node account | eighti node leave | eighti node status";
     let mut args = args.into_iter();
     let action = args.next().context(USAGE)?;
     let (mut folder, mut name, mut home) = (None, None, None);
@@ -1201,6 +1250,7 @@ pub async fn cli(args: Vec<String>) -> Result<()> {
             status("removed");
             Ok(())
         }
+        "account" => account(store, state).await,
         "run" => {
             let folder = check_folder(&folder.context(USAGE)?)?;
             if !state.paired {

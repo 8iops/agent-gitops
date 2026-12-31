@@ -23,6 +23,8 @@ use tokio::{
 struct Cloud {
     approved: bool,
     removed: bool,
+    /// Requests of any kind to the identity and node services.
+    calls: usize,
     left: bool,
     tasks: Vec<Value>,
     cancel: Vec<String>,
@@ -62,6 +64,13 @@ async fn cloud() -> (Shared, String) {
             Json(json!({"result":{"accepted":true}}))
         }))
         .with_state(shared.clone());
+    let count = shared.clone();
+    let app = app.layer(axum::middleware::map_request(
+        move |r: axum::extract::Request| {
+            count.lock().unwrap().calls += 1;
+            async move { r }
+        },
+    ));
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", socket.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
@@ -101,9 +110,12 @@ impl App {
         Self::launch(home, base, plugin, false)
     }
     fn launch(home: &Path, base: &str, plugin: &str, companion: bool) -> Self {
+        Self::mode(home, base, plugin, companion, "run")
+    }
+    fn mode(home: &Path, base: &str, plugin: &str, companion: bool, mode: &str) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_eighti"))
             .env("EIGHTI_COMPANION", if companion { "1" } else { "0" })
-            .args(["node", "run", "--attached", "--name", "Test Mac"])
+            .args(["node", mode, "--attached", "--name", "Test Mac"])
             .arg("--folder")
             .arg(home.join("work"))
             .arg("--state")
@@ -659,6 +671,47 @@ async fn the_person_signs_in_and_talks_to_a_cloud_agent() {
         .await;
     assert_ne!(over["message"], "");
     assert!(host.lock().unwrap().refreshes > 0);
+}
+
+/// The App Store build: hosted agents without a node key, a CLI or a call to the node service.
+#[tokio::test]
+async fn an_account_alone_lists_and_talks_to_hosted_agents() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    furnish(home);
+    let (cloud, base) = cloud().await;
+    let (host, plugin) = host().await;
+    host.lock().unwrap().lasting = true;
+    let kept = json!({"client_id":"c1","granted_scopes":["openid"],"token_received_at":1,"issuer":format!("{plugin}/auth/v1"),
+        "token_response":{"access_token":"old","token_type":"bearer","expires_in":60,"refresh_token":"r"}});
+    let mut app = App::mode(home, &base, &plugin, false, "account");
+    app.until(json!({"event":"status","state":"hosted"})).await;
+    // Commands for local agents do nothing here.
+    app.say(json!({"do":"look"})).await;
+    app.say(json!({"do":"ask","agent":"claude","body":"no"}))
+        .await;
+    app.say(json!({"do":"cloudRestore","secret":kept.to_string()}))
+        .await;
+    app.until(json!({"event":"cloud","state":"signedIn"})).await;
+    let listed = app.until(json!({"event":"hosted"})).await;
+    assert_eq!(listed["hosted"], json!([{"centurion":"minerva"}]));
+    app.say(json!({"do":"cloudOpen","to":"minerva"})).await;
+    app.until(json!({"event":"cloudTasks","agent":"minerva","cloud":[]}))
+        .await;
+    app.say(json!({"do":"cloudSend","to":"minerva","body":"hello"}))
+        .await;
+    loop {
+        let v = app.until(json!({"event":"cloudTasks"})).await;
+        if v["cloud"][0]["id"] == "m1" {
+            break;
+        }
+    }
+    drop(app.input);
+    let left = tokio::time::timeout(Duration::from_secs(10), app.child.wait()).await;
+    assert!(left.unwrap().unwrap().success());
+    // The fake node service counts every request, and no key or CLI start is left behind.
+    assert_eq!(cloud.lock().unwrap().calls, 0);
+    assert!(!home.join("starts").exists() && !home.join("state/node.json").exists());
 }
 
 /// The app keeps the sign-in, so a restart needs no browser until the service ends it.
