@@ -1,11 +1,14 @@
 """One opt-in loop per owner. No checkout, code execution or GitHub merge."""
 import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import contextlib
 import hashlib
 import http.client
 import json
 import os
 from pathlib import Path
 import re
+import threading
 import time
 
 import owner_edits as edits
@@ -160,7 +163,7 @@ def process(api, number, agent, deadline, home):
     print('owner-edit posted', agent, number, 'tokens', proposal['tokens'], flush=True)
 
 
-def scope_rounds(agent):
+def scope_rounds(agent, lock=None):
     """Re-read actual grants on the portfolio cadence without restarting a pod."""
     _require(agent in identity.WORKERS)
     import coord_scopes
@@ -171,18 +174,141 @@ def scope_rounds(agent):
         if time.monotonic() >= refresh:
             try:
                 grants = coord_scopes.catalog(coord_scopes.installed())
-                # Revoke removed or renamed bindings before considering another turn.
-                edits.PRODUCTS.clear()
-                edits.PRODUCTS.update({s: n for s, n in grants.items() if s != edits.REPO})
+                products = {s: n for s, n in grants.items() if s != edits.REPO}
                 scopes = sorted(grants)
-                refresh = time.monotonic() + 300
+                refresh = time.monotonic() + GRANT_SECONDS
             except Exception as exc:
-                scopes = []
-                edits.PRODUCTS.clear()
+                products, scopes = {}, []
                 print('owner-installations unavailable', agent, type(exc).__name__, flush=True)
+            # A turn in progress keeps the grants it started with.
+            with lock or contextlib.nullcontext():
+                # Revoke removed or renamed bindings before considering another turn.
+                for scope in set(edits.PRODUCTS) - set(products):
+                    del edits.PRODUCTS[scope]
+                edits.PRODUCTS.update(products)
         start = offset % len(scopes) if scopes else 0
         yield scopes[start:] + scopes[:start]
         offset += 1
+
+
+GRANT_SECONDS = 300
+SESSION_SECONDS = 1200
+POLL_WORKERS = 6
+RECHECK_SECONDS = 900
+TURN_WAIT_SECONDS = 300
+
+
+class Sessions:
+    """One loop's repository connections. A pass never opens the same scope twice."""
+
+    def __init__(self):
+        self.open = {}
+
+    def get(self, scope):
+        api, refresh = self.open.get(scope, (None, 0))
+        if api is None or time.monotonic() >= refresh:
+            api = connect(scope)
+            self.open[scope] = api, time.monotonic() + SESSION_SECONDS
+        return api
+
+    def drop(self, scope):
+        self.open.pop(scope, None)
+
+    def prune(self, scopes):
+        for scope, (api, _) in list(self.open.items()):
+            if (scope not in scopes or (scope != edits.REPO and
+                    api.root.lower() != '/repos/' + (edits.repository_for(scope) or '').lower())):
+                self.drop(scope)
+
+
+def claimed(sessions, scope):
+    """List working Issues with their claim refs. Reads only, safe to run in parallel."""
+    api = sessions.get(scope)
+    root = getattr(api, 'root', ROOT)
+    issues = list(pages(api, root + '/issues?state=open&labels=agent%3Aworking'))
+    refs = {}
+    if issues and scope != edits.REPO:
+        refs = {r['ref']: r['object']['sha']
+                for r in pages(api, root + '/git/matching-refs/heads/8i-claims/')}
+    return api, issues, refs
+
+
+def poll_claims(scopes, sessions, agent, lock, deadline, seen, home=Path('/owner')):
+    """Serve outstanding repairs and reviews. A claim is only answerable for 30 minutes."""
+    import coord_scopes
+    deadline()
+    with ThreadPoolExecutor(max_workers=POLL_WORKERS) as pool:
+        jobs = {pool.submit(claimed, sessions, scope): scope for scope in scopes}
+        for job in as_completed(jobs):
+            scope = jobs[job]
+            try:
+                api, issues, refs = job.result()
+                product = scope != edits.REPO
+                if not issues or (product and not coord_scopes.trusted(api, home)):
+                    continue
+                for issue in issues:
+                    number = issue['number']
+                    if product:
+                        oid = refs.get(f'refs/heads/8i-claims/issue-{number}')
+                        if not oid or 'pull_request' in issue or issue.get('locked'):
+                            continue
+                        # Expired claims stay labelled. Do not hold the turn lock for them every pass.
+                        version = oid, issue.get('updated_at')
+                        last, checked = seen.get((scope, number), (None, 0))
+                        if last == version and time.monotonic() < checked + RECHECK_SECONDS:
+                            continue
+                    elif not eligible(issue):
+                        continue
+                    if not lock.acquire(timeout=TURN_WAIT_SECONDS):
+                        break
+                    try:
+                        if product:
+                            # The grant may have been revoked while waiting for the lock.
+                            _require(scope in edits.PRODUCTS)
+                            import owner_peer
+                            owner_peer.process(api, issue, agent, deadline)
+                            seen[scope, number] = version, time.monotonic()
+                        else:
+                            process(api, number, agent, deadline, home)
+                    except Exception:
+                        print('owner-edit deferred', scope, agent, number, flush=True)
+                    finally:
+                        lock.release()
+            except Exception:
+                sessions.drop(scope)
+                print('owner-edit poll unavailable', scope, agent, flush=True)
+
+
+def discover_round(scopes, sessions, agent, lock, deadline, home=Path('/owner')):
+    """Consider fresh work in each product. Slow, so it must never delay claimed work."""
+    import coord_scopes
+    import coord_timing
+    sessions.prune(scopes)
+    for scope in scopes:
+        if scope not in edits.PRODUCTS:
+            continue
+        try:
+            deadline()
+            api = sessions.get(scope)
+            if coord_scopes.trusted(api, home):
+                discover(api, agent, lock, deadline, home)
+        except Exception:
+            sessions.drop(scope)
+            print('owner-edit discovery unavailable', scope, agent, flush=True)
+    try:
+        coord_timing.review(lock, deadline)
+    except Exception as exc:
+        print("date-review", type(exc).__name__, flush=True)
+
+
+def discover_forever(current, agent, lock, deadline):
+    sessions = Sessions()
+    while True:
+        try:
+            discover_round(list(current), sessions, agent, lock, deadline)
+        except Exception as exc:
+            print('owner-discovery round', agent, type(exc).__name__, flush=True)
+        time.sleep(60)
 
 
 def run(lock, deadline):
@@ -190,67 +316,21 @@ def run(lock, deadline):
     _require(ref in identity.REFS)
     agent = ref.split('-')[1]
     import coord_portfolio
-    import coord_timing
-    import coord_scopes
     coord_portfolio.start(lock, deadline)
-    sessions = {}
-
-    def session(scope):
-        deadline()
-        api, refresh = sessions.get(scope, (None, 0))
-        if api is None or time.monotonic() >= refresh:
-            api = connect(scope)
-            sessions[scope] = api, time.monotonic() + 1200
-        return api
-
-    for scopes in scope_rounds(agent):
-        for scope, (api, _) in list(sessions.items()):
-            if (scope not in scopes or (scope != edits.REPO and
-                    api.root.lower() != '/repos/' + edits.repository_for(scope).lower())):
-                sessions.pop(scope, None)
-        # Give outstanding repairs and reviews across all products a turn before
-        # spending the shared model slot on fresh discovery.
-        ready = []
-        for scope in scopes:
-            try:
-                api = session(scope)
-                if scope != edits.REPO and not coord_scopes.trusted(api, Path('/owner')):
-                    continue
-                route = getattr(api, 'root', ROOT) + '/issues?state=open&labels=agent%3Aworking'
-                for issue in pages(api, route):
-                    multi = (scope in edits.PRODUCTS and 'pull_request' not in issue and
-                             not issue.get('locked'))
-                    if not multi and not eligible(issue):
-                        continue
-                    if not lock.acquire(blocking=False):
-                        break
-                    try:
-                        if multi:
-                            import owner_peer
-                            owner_peer.process(api, issue, agent, deadline)
-                        else:
-                            process(api, issue['number'], agent, deadline, Path('/owner'))
-                    except Exception:
-                        print('owner-edit deferred', scope, agent, issue['number'], flush=True)
-                    finally:
-                        lock.release()
-                else:
-                    if scope in edits.PRODUCTS:
-                        ready.append(scope)
-            except Exception:
-                sessions.pop(scope, None)
-                print('owner-edit poll unavailable', scope, agent, flush=True)
-        for scope in ready:
-            try:
-                api = session(scope)
-                discover(api, agent, lock, deadline, Path('/owner'))
-            except Exception:
-                sessions.pop(scope, None)
-                print('owner-edit discovery unavailable', scope, agent, flush=True)
+    sessions, seen, current = Sessions(), {}, []
+    discovery = None
+    for scopes in scope_rounds(agent, lock):
+        current[:] = scopes
+        sessions.prune(scopes)
         try:
-            coord_timing.review(lock, deadline)
+            poll_claims(scopes, sessions, agent, lock, deadline, seen)
         except Exception as exc:
-            print("date-review", type(exc).__name__, flush=True)
+            print('owner-edit pass unavailable', agent, type(exc).__name__, flush=True)
+        # Outstanding work gets the first pass after a restart.
+        if discovery is None and scopes:
+            discovery = threading.Thread(target=discover_forever, args=(current, agent, lock, deadline),
+                                         daemon=True, name='owner-discovery')
+            discovery.start()
         time.sleep(60)
 
 

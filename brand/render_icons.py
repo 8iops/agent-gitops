@@ -34,17 +34,6 @@ def mark(ink, accent, stroke=29):
         f'<circle cx="213" cy="58" r="24" fill="{accent}"/>')
 
 
-def bare():
-    """The mark alone for a browser tab, in the colors that the tab bar needs."""
-    left, top, right, bottom = BOX
-    side = right - left + 8
-    view = f'{(left + right - side) / 2:g} {(top + bottom - side) / 2:g} {side:g} {side:g}'
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view}" role="img" aria-label="8i">'
-        f'<style>@media (prefers-color-scheme: dark){{[stroke="{LIGHT[0]}"]{{stroke:{DARK[0]}}}[fill="{LIGHT[0]}"]{{fill:{DARK[0]}}}'
-        f'[stroke="{LIGHT[1]}"]{{stroke:{DARK[1]}}}[fill="{LIGHT[1]}"]{{fill:{DARK[1]}}}}}</style>{mark(*LIGHT)}</svg>\n')
-
-
 def tile(corner=0, inset=0, width=.62, stroke=29):
     """A 1024 square: a dark tile with this corner radius and inset, and the mark in its middle."""
     left, top, right, bottom = BOX
@@ -68,7 +57,8 @@ def main():
             page.set_content(f'<style>*{{margin:0}}svg{{display:block;width:{size}px;height:{size}px}}</style>{svg}')
             return page.screenshot(omit_background=True)
 
-        (SITE / 'favicon.svg').write_text(bare())
+        # On its own tile, because a tab bar can be light while the system is dark.
+        (SITE / 'favicon.svg').write_text(tile(corner=200, width=.8, stroke=25).replace('<svg ', '<svg role="img" aria-label="8i" ', 1) + '\n')
         # A thinner line keeps the holes of the 8 open in the smallest sizes.
         sizes = [Image.open(io.BytesIO(png(tile(corner=200, width=.8, stroke=29 if size > 32 else 25), size)))
                  for size in (48, 32, 16)]
