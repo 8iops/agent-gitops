@@ -955,6 +955,8 @@ impl Node {
                 Some(o) => (o.state, o.detail.as_str()),
                 None => ("interrupted", ""),
             };
+            self.swarms
+                .held(slot, outcome.as_ref().and_then(|o| o.session.clone()));
             let acts = self.swarms.done(slot, state, reply);
             return self.act(acts);
         }
@@ -1105,6 +1107,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
                 if let Some(slot) = run.and_then(|r| r.task.slot.clone()) {
                     let steps = progress.steps.len();
                     node.swarms.progress(&slot, steps, &progress.reply);
+                    node.swarms.held(&slot, progress.session);
                     continue;
                 }
                 emit(

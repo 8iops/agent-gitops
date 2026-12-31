@@ -158,6 +158,12 @@ function items() {
     it.state = [it.state, state].includes('waiting') ? 'waiting' : it.state || state;
     threads.set(key, it);
   }
+  // A step of a coordinated run shows in that run, unless the person went on with it alone.
+  const own = new Set(app.tasks.map(t => keyOf(t.agent, t.session)));
+  for (const w of app.swarms) for (const s of w.steps) for (const id of s.sessions || []) {
+    const key = keyOf(s.agent, id);
+    if (!own.has(key) && key !== chosen) threads.delete(key);
+  }
   all.push(...threads.values());
   for (const w of app.swarms) all.push({key: 'w:' + w.id, title: w.goal, where: '协调 · ' + w.members.map(m => m.name).join('、'), sign: '⑂', at: w.updated, local: true,
     cloud: w.members.some(m => m.id.startsWith('cloud:')), state: w.state === 'planned' ? 'waiting' : moving(w) ? 'work' : ''});

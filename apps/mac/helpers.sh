@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the programs that 8i.app carries: eighti (cli/8i) and CodexBar (a submodule).
+# Get the parts that 8i.app carries: eighti (cli/8i), Sparkle and CodexBar (a submodule).
 # They land in .build/helpers. bundle.sh puts them into the app and signs them.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -10,8 +10,22 @@ mkdir -p "$out"
 (cd ../../cli/8i && cargo build --locked --release)
 cp ../../cli/8i/target/release/eighti "$out/eighti"
 
-# The App Store build does not carry CodexBar.
+# The App Store build carries neither CodexBar nor an updater: the store updates it.
 [ "${EIGHTI_VARIANT:-}" != STORE ] || exit 0
+
+# Sparkle (MIT) updates the app. Its release holds the framework and the tools of release.sh.
+sparkle=2.11.2 sum=5bf1bedbee125ed4de7fa2499969976ba5bd8e2a5bd0c2e3a6ad8757178ac528
+if [ "$(cat "$out/Sparkle.made" 2>/dev/null)" != "$sum" ]; then
+  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$out/Sparkle.tar.xz" \
+    "https://github.com/sparkle-project/Sparkle/releases/download/$sparkle/Sparkle-$sparkle.tar.xz"
+  echo "$sum  $out/Sparkle.tar.xz" | shasum -a 256 --check --quiet
+  rm -rf "$out/Sparkle.framework" "$out/sparkle"
+  mkdir "$out/sparkle"
+  tar -xJf "$out/Sparkle.tar.xz" -C "$out/sparkle" ./Sparkle.framework ./LICENSE ./bin
+  mv "$out/sparkle/Sparkle.framework" "$out/"
+  rm "$out/Sparkle.tar.xz"
+  echo "$sum" > "$out/Sparkle.made"
+fi
 
 [ -f CodexBar/Package.swift ] || git submodule update --init --depth 1 CodexBar
 revision=$(git -C CodexBar rev-parse HEAD)

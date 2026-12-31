@@ -17,6 +17,7 @@ struct EightIApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1080, height: 720)
+        .commands { CommandGroup(after: .appInfo) { UpdateButton() } }
 
         MenuBarExtra {
             MenuContent(node: node)
@@ -56,6 +57,7 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             Node.shared.onPlanned = { notify($0.id, "计划等你批准", $0.goal) }
         }
         Node.shared.resume()
+        UpdateButton.start()
     }
 
     // The person may come back from signing in to a CLI or from a conversation in its app.
@@ -106,6 +108,7 @@ struct MenuContent: View {
             Button("暂停收取任务") { node.pause() }
         }
         Divider()
+        UpdateButton()
         Button("退出 8i") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }
