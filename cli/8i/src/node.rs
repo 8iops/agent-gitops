@@ -431,6 +431,11 @@ pub(crate) enum Command {
     /// Talk to the agents in the cloud as the signed-in person.
     CloudSignIn,
     CloudSignOut,
+    /// The sign-in window is gone.
+    CloudCancel {
+        #[serde(default)]
+        why: String,
+    },
     /// The app can keep a sign-in, and this is the one it kept.
     CloudRestore {
         secret: String,
@@ -456,6 +461,7 @@ impl Command {
         Some(match self {
             Command::CloudSignIn => Ask::SignIn,
             Command::CloudSignOut => Ask::SignOut,
+            Command::CloudCancel { why } => Ask::Cancel(why),
             Command::CloudRestore { secret } => Ask::Restore(secret),
             Command::CloudOpen { to } => Ask::Open(to),
             Command::CloudSend { to, body } => Ask::Send { to, body },

@@ -205,6 +205,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         case "swarmStop": if let swarm { node.stop(swarm) }
         case "swarmForget": if let swarm { node.forget(swarm) }
         case "cloudSignIn": node.cloudSignIn()
+        case "cloudCancel": node.cloudCancel()
         case "copySignIn":
             if let page = node.signInPage {
                 NSPasteboard.general.clearContents()

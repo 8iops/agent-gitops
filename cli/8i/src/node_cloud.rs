@@ -36,6 +36,8 @@ use tokio::{
 const SERVICE: &str = "https://eighti.service.re8ch.com/plugin/mcp";
 /// The sign-in service keeps the return address with the client, so the port is fixed.
 const PORT: u16 = 18456;
+/// Ends the sign-in window of the App Store build. It says only that the browser is done.
+const DONE: &str = "fyi.8i.mac://signed-in";
 const SCOPES: [&str; 3] = ["openid", "profile", "email"];
 /// Lets the sign-in outlive its first hour, where the service offers that.
 const LASTING: &str = "offline_access";
@@ -51,6 +53,8 @@ type Http = AuthClient<reqwest13::Client>;
 
 pub enum Ask {
     SignIn,
+    /// The person closed the sign-in window, or it did not open for this reason.
+    Cancel(String),
     SignOut,
     /// The agent whose conversation is on screen. An empty name closes it.
     Open(String),
@@ -243,6 +247,7 @@ impl Cloud {
                     let _ = old.await;
                 }
                 say("waiting", "");
+                let done = self.lists.then_some(DONE);
                 let (asks, events, client, kept) = (
                     self.asks.clone(),
                     self.events.clone(),
@@ -250,7 +255,7 @@ impl Cloud {
                     Kept::new(self.keeps),
                 );
                 self.signing = Some(tokio::spawn(async move {
-                    let done = timeout(SIGN_IN_TIME, sign_in(client, events, kept)).await;
+                    let done = timeout(SIGN_IN_TIME, sign_in(client, events, kept, done)).await;
                     let done = done.unwrap_or_else(|_| Err(anyhow::anyhow!("登录超时，请重试。")));
                     let _ = asks.send(Ask::SignedIn(done));
                 }));
@@ -275,6 +280,14 @@ impl Cloud {
                     "signedOut"
                 };
                 say(state, &e.to_string());
+            }
+            Ask::Cancel(why) => {
+                if let Some(old) = self.signing.take() {
+                    old.abort();
+                    let _ = old.await;
+                    let signed_in = self.http.is_some();
+                    say(if signed_in { "signedIn" } else { "signedOut" }, &why);
+                }
             }
             Ask::SignOut => self.sign_out(""),
             Ask::Ended => self.sign_out("登录已过期，请重新登录。"),
@@ -661,6 +674,7 @@ async fn sign_in(
     client: Option<String>,
     events: mpsc::UnboundedSender<Event>,
     kept: Kept,
+    done: Option<&str>,
 ) -> Result<Http> {
     ready();
     let port = match std::env::var("EIGHTI_NODE_CLOUD_PORT") {
@@ -699,7 +713,7 @@ async fn sign_in(
     let page = reqwest::Url::parse(session.get_authorization_url())?;
     let expected = parameter(&page, "state").context("sign-in without a state")?;
     emit(json!({"event":"openUrl","url":page.as_str()}));
-    let answer = wait_for_answer(&listener, &back, &expected).await?;
+    let answer = wait_for_answer(&listener, &back, &expected, done).await?;
     ensure!(
         parameter(&answer, "error").is_none(),
         "没有完成授权，请重试。"
@@ -777,6 +791,7 @@ async fn wait_for_answer(
     listener: &TcpListener,
     back: &str,
     expected: &str,
+    done: Option<&str>,
 ) -> Result<reqwest::Url> {
     let base = reqwest::Url::parse(back)?;
     loop {
@@ -802,8 +817,12 @@ async fn wait_for_answer(
             Some(u) if parameter(u, "error").is_some() => ("200 OK", "没有完成授权。请回到 8i。"),
             Some(_) => ("200 OK", "可以关闭这个页面，回到 8i 了。"),
         };
+        let (code, onward) = match done.filter(|_| answer.is_some()) {
+            Some(done) => ("302 Found", format!("Location: {done}\r\n")),
+            None => (code, String::new()),
+        };
         let page = format!("<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><title>8i</title><p style=\"font:17px system-ui;text-align:center;margin-top:30vh\">{text}</p>");
-        let reply = format!("HTTP/1.1 {code}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{page}", page.len());
+        let reply = format!("HTTP/1.1 {code}\r\n{onward}Content-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{page}", page.len());
         let _ = timeout(Duration::from_secs(2), socket.write_all(reply.as_bytes())).await;
         let _ = socket.shutdown().await;
         if let Some(answer) = answer {

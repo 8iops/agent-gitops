@@ -60,16 +60,15 @@ function fitStore() {
 }
 function renderWelcome() {
   const {state, message} = app.account, failed = app.phase === 'failed', waiting = state === 'waiting', restoring = state === 'restoring';
-  $('welcomeTitle').textContent = waiting ? '请在浏览器中完成登录' : restoring ? '正在恢复登录' : '登录 8i';
+  $('welcomeTitle').textContent = waiting ? '请在登录窗口中完成登录' : restoring ? '正在恢复登录' : '登录 8i';
   $('welcomeText').textContent = waiting ? '完成后会自动回到这里。' : restoring ? '网络恢复后会自动继续。' : '登录后可以和你的云端 agent 对话。' + (app.keeps ? '登录保存在这台 Mac 的钥匙串里。' : '');
   $('welcomeError').textContent = failed ? app.reason : message;
   $('welcomeError').hidden = !$('welcomeError').textContent;
   $('welcomeSignIn').hidden = restoring;
   $('welcomeSignIn').disabled = app.phase === 'starting';
-  $('welcomeSignIn').textContent = failed ? '重试' : waiting ? '重新打开登录页' : '在浏览器中登录';
+  $('welcomeSignIn').textContent = failed ? '重试' : waiting ? '回到登录窗口' : '登录';
   $('welcomeSignIn').onclick = () => tell({do: failed ? 'start' : 'cloudSignIn'});
-  if ($('welcomeCopy').hidden === waiting) $('welcomeCopy').textContent = '复制登录链接';
-  $('welcomeCopy').hidden = !waiting;
+  $('welcomeCancel').hidden = !waiting;
 }
 
 // The app calls this with its whole state after every change.

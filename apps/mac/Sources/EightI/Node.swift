@@ -178,7 +178,9 @@ final class Node: ObservableObject {
     var onPlanned: ((Swarm) -> Void)?
     /// Good for one sign-in, so that the person can use another browser for it.
     private(set) var signInPage: URL?
-    var openInBrowser: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Tests take the address here instead of opening a page.
+    var openInBrowser: ((URL) -> Void)?
+    private let signInWindow = SignInWindow()
     private let defaults: UserDefaults
     private let vault: Vault?
     private var refreshed = Date.distantPast
@@ -325,7 +327,16 @@ final class Node: ObservableObject {
     func stop(_ swarm: Swarm) { send(["do": "swarmStop", "id": swarm.id]) }
     func forget(_ swarm: Swarm) { send(["do": "swarmForget", "id": swarm.id]) }
     /// A new sign-in can be another person, who has not agreed to anything yet.
-    func cloudSignIn() { agreed = false; send(["do": "cloudSignIn"]) }
+    func cloudSignIn() {
+        // One window is enough. A second press brings it back into view.
+        if signInWindow.isOpen { NSApp?.activate(ignoringOtherApps: true); return }
+        agreed = false
+        send(["do": "cloudSignIn"])
+    }
+    func cloudCancel(_ why: String = "") {
+        signInWindow.close()
+        if account.state == "waiting" { send(["do": "cloudCancel", "why": why]) }
+    }
     func cloudSignOut() { agreed = false; send(["do": "cloudSignOut"]) }
     func cloudAgree() { if account.state == "signedIn" { agreed = true } }
     private var maySend: Bool { account.state == "signedIn" && (agreed || !Variant.store) }
@@ -346,6 +357,7 @@ final class Node: ObservableObject {
     private func forgetAccount() {
         account = CloudAccount()
         signInPage = nil
+        signInWindow.close()
         forgetTalks()
     }
     private func forgetTalks() {
@@ -483,13 +495,19 @@ final class Node: ObservableObject {
         case "openUrl":
             if let url = event.url.flatMap(URL.init(string:)), url.scheme == "https" {
                 signInPage = url
-                openInBrowser(url)
+                if let openInBrowser {
+                    openInBrowser(url)
+                } else if Variant.store {
+                    signInWindow.open(url) { [weak self] why in self?.cloudCancel(why) }
+                } else {
+                    NSWorkspace.shared.open(url)
+                }
             }
         case "cloud":
             let returned = account.state == "waiting" && event.state == "signedIn"
             account = CloudAccount(state: event.state ?? "signedOut", message: event.message ?? "")
             if account.state == "signedOut" { forgetTalks() }
-            if account.state != "waiting" { signInPage = nil }
+            if account.state != "waiting" { signInPage = nil; signInWindow.close() }
             // The person is in the browser now. Bring them back to the conversation.
             if returned { NSApp?.activate(ignoringOtherApps: true) }
         case "cloudTasks":
