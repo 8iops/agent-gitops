@@ -70,7 +70,7 @@ def shell(lang, name, title, description, body):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(title)} · 8i</title><meta name="description" content="{escape(description)}">
 <link rel="canonical" href="{BASE}{path(lang, name)}">{alternates}
-<link rel="icon" href="https://brand-assets.re8ch.com/PRODUCTS/8iops/SVG/icon-light.svg">
+<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest">
 <link rel="stylesheet" href="/centurion/centurion.css"><script defer src="/centurion/centurion.js"></script>
 <link rel="stylesheet" href="{CDN}.css"><script defer src="{CDN}.js"></script>
 <link rel="stylesheet" href="{FOOT}.css"><script defer src="{FOOT}.js"></script>

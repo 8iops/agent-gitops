@@ -183,6 +183,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
             node.start()
         case "pause": node.pause()
         case "folder": chooseFolder()
+        case "usage": Desktop.openUsage()
         case "approve": if let task, task.state == "waiting" { node.approve(task) }
         case "decline": if let task, task.state == "waiting" { node.decline(task) }
         case "stop": if let task, task.state == "working" || task.here { node.stop(task) }

@@ -1,11 +1,4 @@
 (() => {
-  const favicon = document.querySelector('link[rel="icon"]');
-  const sync = () => {
-    const mode = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
-    favicon.href = 'https://brand-assets.re8ch.com/PRODUCTS/8iops/SVG/icon-' + mode + '.svg';
-  };
-  window.addEventListener('re8ch-theme-change', sync);
-  sync();
   const panel = document.querySelector('aside[data-repo]');
   if (!panel) return;
   const get = selector => panel.querySelector(selector);

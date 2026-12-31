@@ -17,12 +17,7 @@
   });
   document.addEventListener('DOMContentLoaded', () => {
     const nav = document.getElementById('navigator'), picker = document.getElementById('appearance');
-    const brand = () => {
-      const src = 'https://brand-assets.re8ch.com/PRODUCTS/8iops/SVG/icon-' + root.dataset.theme + '.svg';
-      document.getElementById('brandIcon').href = src;
-    };
-    brand();
-    new MutationObserver(brand).observe(root, {attributes:true,attributeFilter:['data-theme']});
+    if (!picker) return; // The Mac app's page has its own appearance setting.
     const sync = () => { picker.value = root.dataset.themePreference || 'auto'; };
     sync();
     window.addEventListener('re8ch-theme-change', sync);

@@ -33,6 +33,17 @@ enum Desktop {
         }
     }
 
+    /// CodexBar shows how much of each provider's limit is used. Two copies would both sit in the
+    /// menu bar, so one that the person installed comes before the one inside 8i.
+    static func openUsage() {
+        let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.steipete.codexbar")
+            ?? Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/CodexBar.app")
+        NSWorkspace.shared.openApplication(at: app, configuration: .init()) { _, error in
+            guard let error else { return }
+            DispatchQueue.main.async { NSAlert(error: error).runModal() }
+        }
+    }
+
     nonisolated static func isIdentifier(_ text: String) -> Bool {
         !text.isEmpty && text.utf8.allSatisfy { $0 == 45 || (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) }
     }
