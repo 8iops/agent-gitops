@@ -31,6 +31,8 @@ def _display(kind, data):
     if kind == "8i-solution-v1":
         solution = data["solution"]
         heading = "" if solution["changes"] else "建议暂缓修改。"
+        if not solution["changes"] and solution.get("evidencePeer"):
+            heading = f"请 {_prose(solution['evidencePeer']).capitalize()} 帮忙核实以下问题，结果交回原认领者。"
         lines = [heading, *(_prose(step) for step in solution["plan"])]
         return "\n\n".join(filter(None, lines))
     if kind == "8i-review-v1":

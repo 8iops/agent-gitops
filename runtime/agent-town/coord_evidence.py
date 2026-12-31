@@ -41,7 +41,7 @@ def collect(slug, target):
 
 def respond(api, agent, lock, deadline, home, item, rows, state):
     if (state.get('decision') != 'deferred' or state.get('agent') not in identity.WORKERS
-            or identity.peer_for(state['agent']) != agent or item['number'] != state['issue']
+            or identity.evidence_peer(state['agent'], state) != agent or item['number'] != state['issue']
             or state['url'] != item['html_url'] or item.get('locked') or item.get('assignees')
             or item.get('state') != 'open' or 'pull_request' in item):
         return
@@ -55,7 +55,8 @@ def respond(api, agent, lock, deadline, home, item, rows, state):
         return
     for row in rows:
         body = coord_message.decode(row.get('body') or '')
-        if identity.event_actor(row.get('user')) and body.startswith(REPLY):
+        if (identity.worker(row.get('user'), agent) and body.startswith(REPLY)
+                and row.get('created_at') and row['created_at'] == row.get('updated_at')):
             try:
                 if json.loads(body[len(REPLY):]).get('context') == key:
                     return
@@ -63,6 +64,8 @@ def respond(api, agent, lock, deadline, home, item, rows, state):
                 continue
     order, solution, _ = peer.read(rows, state)
     if not order or not model.deferred(solution) or peer.digest(solution) != state['consumed']:
+        return
+    if identity.evidence_peer(state['agent'], solution) != agent:
         return
     if not lock.acquire(blocking=False):
         return

@@ -13,6 +13,16 @@ WORKERS = tuple(APP_IDS)
 REFS = tuple('centurion-' + name for name in WORKERS)
 
 
+def evidence_peer(agent, record):
+    """Old deferrals use the paired worker. An explicit empty choice opts out."""
+    if 'evidencePeer' not in record:
+        return peer_for(agent)
+    target = record['evidencePeer']
+    if target in WORKERS and target != agent:
+        return target
+    return None
+
+
 def peer_for(agent):
     # During rolling updates only members of the same deployed cohort can verify one another.
     return WORKERS[WORKERS.index(agent) ^ 1]

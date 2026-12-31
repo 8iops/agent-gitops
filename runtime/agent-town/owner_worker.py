@@ -278,7 +278,7 @@ def reply_key(state, rows):
     for row in rows:
         body = coord_message.decode(row.get('body') or '')
         if (not body.startswith('8i-evidence-reply-v1\n')
-                or not identity.worker(row.get('user'), identity.peer_for(state['agent']))
+                or not identity.worker(row.get('user'), identity.evidence_peer(state['agent'], state))
                 or not row.get('created_at') or row['created_at'] != row.get('updated_at')
                 or edits.SENSITIVE.search(body)):
             continue

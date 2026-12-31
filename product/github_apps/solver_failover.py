@@ -42,7 +42,8 @@ def original(api, state, *, claim_oid=None, resumed=None):
         return None
     if (not order or solution is not None or verdict is not None or
             set(order) != {"issue", "fence", "agent", "revision", "task"} |
-            ({"history"} if "history_sha256" in state else set())):
+            ({"history"} if "history_sha256" in state else set()) |
+            ({"chooseEvidencePeer"} if order.get("chooseEvidencePeer") is True else set())):
         return None
     return order
 

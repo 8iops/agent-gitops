@@ -252,6 +252,8 @@ def dispatch(api, agent, number, expected, evidence=None, history=None):
     if not valid(api, saved) or q.head(api, number) != saved["oid"]:
         return None
     order = {k: state[k] for k in ("issue", "agent", "fence", "revision")}
+    # Only upgraded dispatchers can persist and verify a chosen evidence peer.
+    order["chooseEvidencePeer"] = True
     order["task"] = task
     if refs:
         order["history"] = refs
