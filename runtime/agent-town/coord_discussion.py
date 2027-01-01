@@ -117,12 +117,12 @@ def answer(api, agent, lock, deadline, home, repo, topic, since):
     if not result or not result['text'].strip():
         return False
     text = sayable(result['text'])
-    attached, image = show.chosen(result)
+    attached, shown = show.chosen(result)
     body = _message(key, '回复', name, last['url'], text + attached)
     made = _ask(api, REPLY, d=topic['id'], b=body)['addDiscussionComment']['comment']
     _require(identity.worker(_row(dict(made, createdAt=''))['user'], agent) and made['body'] == body)
     if speaker:
-        model.said(home, speaker, slug, number, topic['title'], text, 'discussion', image)
+        model.said(home, speaker, slug, number, topic['title'], text, 'discussion', **shown)
     print('owner-discussion', agent, slug, number, 'reply', flush=True)
     return True
 
@@ -152,14 +152,14 @@ def start(api, agent, lock, deadline, home, repo, marker, now):
                         colleagues=persona.colleagues(agent), **show.data()), slug, **show.images())
     if not result or not result['text'].strip() or not result['title'].strip():
         return
-    attached, image = show.chosen(result)
+    attached, shown = show.chosen(result)
     text, title, peer = sayable(result['text']), sayable(result['title']), result['colleague']
     _require(peer in identity.WORKERS and peer != agent and '\n' not in title and len(title) <= 100)
     key = hashlib.sha256(f'topic/{slug}/{agent}/{marker.name}'.encode()).hexdigest()
     body = _message(key, '问', peer.capitalize(), f'https://github.com/{slug}/discussions', text + attached)
     made = _ask(api, OPEN, r=repo['id'], c=room['id'], t=title, b=body)['createDiscussion']['discussion']
     _require(identity.worker(_row(dict(made, id='', createdAt=''))['user'], agent) and made['body'] == body)
-    model.said(home, peer, slug, made['number'], title, text, 'discussion', image)
+    model.said(home, peer, slug, made['number'], title, text, 'discussion', **shown)
     print('owner-discussion', agent, slug, made['number'], 'open', flush=True)
 
 

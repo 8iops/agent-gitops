@@ -42,6 +42,16 @@ const { chromium } = require('playwright-core'),
                       number: 9,
                       title: '任务列表的筛选',
                       text: '断言可以直接比对任务编号，避免数量对了却显示错任务。',
+                      data: {
+                        title: '默认分支最近 96 次检查',
+                        columns: ['失败', '次数', '中位分钟'],
+                        rows: [
+                          { label: 'AgentTown contracts', values: [3, 41, 6.4] },
+                          { label: '8i-cli-release', values: [0, 32, 2.1] },
+                          { label: 'Page pictures', values: [1, 23, 0.9] },
+                        ],
+                        url: 'https://github.com/re8ch/agent-town/actions?query=branch%3Amain',
+                      },
                       at: Math.floor(Date.now() / 1000) - 120,
                     },
                     {
@@ -189,6 +199,9 @@ const { chromium } = require('playwright-core'),
     assert.match(await p.locator('.chatter').last().innerText(), /私信 · Aurora 和 Nebula/);
     assert.equal(await p.locator('.chatter').last().locator('a').count(), 0);
     assert.match(await p.locator('.chatter').first().innerText(), /修组织主页入口[^]*Aurora → Eclipse/);
+    const numbers = p.locator('.chatter .numbers');
+    assert.match(await numbers.innerText(), /默认分支最近 96 次检查[^]*中位分钟[^]*AgentTown contracts\s+3\s+41\s+6\.4/);
+    assert.match(await numbers.locator('a').getAttribute('href'), /\/actions\?query=branch%3Amain$/);
     const shown = p.locator('.chatter .shown img');
     assert.equal(await shown.count(), 1);
     await shown.scrollIntoViewIfNeeded();

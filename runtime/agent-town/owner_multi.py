@@ -208,13 +208,11 @@ def record(home, kind, tokens, repository=None, number=None):
         pass
 
 
-def said(home, to, repository, number, title, text, channel='comment', image=None):
-    """Keep a sent comment to a colleague for the owner's view. Never fails the work."""
-    row = dict(at=int(time.time()), to=to, title=title.strip()[:160], text=text[:600])
+def said(home, to, repository, number, title, text, channel='comment', **shown):
+    """Keep a sent comment to a colleague for the owner's view, with the image or data shown. Never fails the work."""
+    row = dict(at=int(time.time()), to=to, title=title.strip()[:160], text=text[:600], **shown)
     if channel != 'comment':
         row['channel'] = channel
-    if image:
-        row['image'] = image
     if repository:
         row.update(repository=repository, number=number)
     try:

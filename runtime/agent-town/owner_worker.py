@@ -529,11 +529,11 @@ def open_chat(api, agent, home, board, result, key, show=None):
     kind = 'pr' if item['pr'] else 'issue'
     web = f"https://github.com/{api.root[7:]}/{'pull' if item['pr'] else 'issues'}/{number}"
     text = sayable(result['ask'])
-    attached, image = show.chosen(result) if show else ('', None)
+    attached, shown = show.chosen(result) if show else ('', {})
     coord_github.send(api, dict(repository=api.root[7:], number=number, kind=kind),
                       f"[问 {target.capitalize()}]({web})：{text}{attached}",
                       hashlib.sha256(f'ask/{key}'.encode()).hexdigest())
-    model.said(home, target, api.root[7:], number, item['text'].split('\n', 1)[0], text, image=image)
+    model.said(home, target, api.root[7:], number, item['text'].split('\n', 1)[0], text, **shown)
     print('owner-chat asked', agent, target, number, flush=True)
 
 
@@ -687,11 +687,11 @@ def socialize(api, agent, lock, deadline, home, item, rows, since):
             return
         if action == 'reply':
             reply = sayable(choice['text'])
-            attached, image = show.chosen(choice)
+            attached, shown = show.chosen(choice)
             target = dict(repository=api.root[7:], number=number,
                           kind='pr' if 'pull_request' in item else 'issue')
             coord_github.send(api, target, f'[回复 {author.capitalize()}]({row["html_url"]})：{reply}{attached}', key)
-            model.said(home, author, api.root[7:], number, item['title'], reply, image=image)
+            model.said(home, author, api.root[7:], number, item['title'], reply, **shown)
         else:
             receipt = api('POST', source + '/reactions', dict(content=action))
             _require(identity.worker(receipt['user'], agent) and receipt['content'] == action)

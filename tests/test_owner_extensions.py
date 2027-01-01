@@ -42,8 +42,8 @@ def test_noop_social_once(tmp_path, monkeypatch):
     for _ in range(2):
         owner_worker.socialize(api, agent, Lock(), Mock(), tmp_path, item, [row], '2026-01-01')
     assert ask.call_count == 1
-    # It looked for pictures to talk about, once, and wrote nothing.
-    assert [c.args[0] for c in api.call_args_list] == ['GET']
+    # It looked for pictures, check runs and pull requests to talk about, once, and wrote nothing.
+    assert {c.args[0] for c in api.call_args_list} == {'GET'} and len(api.call_args_list) <= 3
 
 
 def test_sidecar_data_only_and_incremental(tmp_path, monkeypatch):

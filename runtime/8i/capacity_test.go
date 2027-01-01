@@ -56,7 +56,8 @@ func TestUsageRefusesAnythingElse(t *testing.T) {
 			Last: &activityLast{Kind: kind, Repository: repository, Number: 179, At: whole(now.Unix())},
 			Talks: []activityTalk{{To: "aurora", Repository: "a/b", Number: 2, Title: "标题", Text: "你怎么看？", At: whole(now.Unix())},
 				{To: "nebula", Channel: "direct", Text: "私下问一句。", At: whole(now.Unix())},
-				{To: "nebula", Channel: "discussion", Repository: "a/b", Number: 3, Text: "开个话题。", Image: "https://raw.githubusercontent.com/8iops/agent-gitops/page-pictures/8i-fyi/2027-01-01-0541-phone.jpg", At: whole(now.Unix())}}}
+				{To: "nebula", Channel: "discussion", Repository: "a/b", Number: 3, Text: "开个话题。", Image: "https://raw.githubusercontent.com/8iops/agent-gitops/page-pictures/8i-fyi/2027-01-01-0541-phone.jpg", At: whole(now.Unix())},
+				{To: "nebula", Repository: "a/b", Number: 4, Text: "看失败。", Data: &talkData{Title: "默认分支最近 9 次检查", Columns: []string{"中位分钟", "失败"}, Rows: []dataRow{{"ci", []float64{6.5, 2}}, {"release", []float64{3, 0}}}, URL: "https://github.com/a/b/actions?query=branch%3Amain"}, At: whole(now.Unix())}}}
 	}
 	if u := good(); func() bool { worked(&u, "solve", "8iops/agent-gitops"); return !u.valid(now) }() {
 		t.Fatal("refused good activity")
@@ -79,6 +80,14 @@ func TestUsageRefusesAnythingElse(t *testing.T) {
 		"picture from elsewhere": func(u *agentUsage) {
 			worked(u, "talk", "8iops/agent-gitops")
 			u.Activity.Talks = []activityTalk{{To: "aurora", Repository: "a/b", Number: 1, Text: "x", At: 1, Image: "https://example.com/8i-fyi/2027-01-01-0541-phone.jpg"}}
+		},
+		"view from elsewhere": func(u *agentUsage) {
+			worked(u, "talk", "8iops/agent-gitops")
+			u.Activity.Talks = []activityTalk{{To: "aurora", Repository: "a/b", Number: 1, Text: "x", At: 1, Data: &talkData{Title: "x", Columns: []string{"n"}, Rows: []dataRow{{"a", []float64{1}}, {"b", []float64{2}}}, URL: "https://example.com/a/b/pulls"}}}
+		},
+		"data without numbers": func(u *agentUsage) {
+			worked(u, "talk", "8iops/agent-gitops")
+			u.Activity.Talks = []activityTalk{{To: "aurora", Repository: "a/b", Number: 1, Text: "x", At: 1, Data: &talkData{Title: "x", Columns: []string{"n"}, Rows: []dataRow{{"a", nil}, {"b", nil}}, URL: "https://github.com/a/b/pulls"}}}
 		},
 		"empty activity":               func(u *agentUsage) { u.Activity = &agentActivity{} },
 		"account in place of a digest": func(u *agentUsage) { u.Pool = "neo@example.com" },
