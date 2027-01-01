@@ -1253,7 +1253,9 @@ def poll_inbox(transport):
     reply = result.get("publicReply") or "未返回可公开的回复。"
     report("completed", ref, reply, result.get("tools"))
     inbox("ack", messageRef=ref)
-    record_activity(transport, token, route, ref, result, reply, work="workorder:" + ref if order else None)
+    # An owner conversation may contain private app data; only an explicit work order is public work.
+    activity_reply = "" if private_peer and message.get("owner") is True else reply
+    record_activity(transport, token, route, ref, result, activity_reply, work="workorder:" + ref if order else None)
     return "delivered"
 
 
