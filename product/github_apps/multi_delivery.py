@@ -126,7 +126,7 @@ def recover_nominations(api):
         if previous and (previous.get("decision") != "deferred" or previous.get("task_sha256") != expected):
             continue
         rows = list(q.pages(api, f"/issues/{number}/comments"))
-        evidence = reply_key(previous, rows) if previous else None
+        evidence = reply_key(previous, rows, issue) if previous else None
         if previous and not evidence:
             continue
         for row in rows:

@@ -1023,3 +1023,50 @@ def test_new_main_respects_existing_results_and_ownership(stalled, monkeypatch, 
         monkeypatch.setenv("GITHUB_REF_PROTECTED", "false")
     assert not f.refresh_base(api)
     assert q.status(api, 1) == old and len(api.comments) == 1
+
+
+def test_opted_out_solver_reconsiders_new_author_evidence_once(backlog):
+    from product.github_apps import multi_delivery as d, owner_identity as identity
+    from owner_worker import reply_key
+    backlog.suggest(1, "eclipse", 10)
+    state = d.recover_nominations(backlog)
+
+    def call(method, path, body):
+        if method == "DELETE":
+            backlog.items[1]["labels"].clear()
+            return
+        return backlog(method, path, body)
+
+    solution = dict(plan=["Missing receipt."], changes=[], tokens=3, evidencePeer="")
+    d.defer(call, state, solution)
+    old = q.status(backlog, 1)
+    issue = backlog.items[1]
+    name, uid = identity.account("eclipse")
+    record = dict(issue=1, fence=old["fence"], agent="eclipse", solution=solution)
+    response = dict(id=11, user=dict(type="Bot", login=name, id=uid),
+                    html_url=old["url"] + "#issuecomment-11", created_at=11, updated_at=11,
+                    body=m.coord_message.encode("8i-solution-v1\n", record))
+    receipt = dict(id=12, user=issue["user"], author_association="MEMBER",
+                   html_url=old["url"] + "#issuecomment-12", created_at=12, updated_at=12,
+                   body="Public consumer returned HTTP 404.")
+    for invalid in (dict(receipt, updated_at=13), dict(receipt, created_at=9, updated_at=9),
+                    dict(receipt, author_association="NONE"), dict(receipt, user=dict(issue["user"], id=123)),
+                    dict(receipt, body="Bearer abcdefghijklmnop"), dict(receipt, html_url="other")):
+        assert not reply_key(old, [response, invalid], issue)
+    for invalid in (dict(response, updated_at=13), dict(response, user=issue["user"])):
+        assert not reply_key(old, [invalid, receipt], issue)
+    rows = backlog.rows[1]
+    rows.extend([response, receipt])
+    assert not reply_key(dict(old, fence="a"*32), rows, issue)
+    assert not reply_key(dict(old, consumed="b"*64), rows, issue)
+    assert not reply_key(dict(old, evidencePeer="solaris"), rows, issue)
+    key = reply_key(old, rows, issue)
+    assert key and d.recover_nominations(backlog) is None
+    backlog.suggest(1, "quasar", 13, evidence=key)
+    assert d.recover_nominations(backlog) is None
+    backlog.suggest(1, "eclipse", 14, evidence=key)
+    new = d.recover_nominations(backlog)
+    assert new["resumed_from"] == old["oid"] and new["evidence_sha256"] == key
+    assert new["fence"] != old["fence"]
+    d.defer(call, new, solution)
+    assert d.recover_nominations(backlog) is None

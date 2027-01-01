@@ -219,14 +219,14 @@ def dispatch(api, agent, number, expected, evidence=None, history=None):
                             (previous["fence"] != old["fence"] or not superseded(api, previous))):
             return None
     q.valid_issue(number)
+    issue = api("GET", f"{q.ROOT}/issues/{number}", None)
     previous = q.status(api, number)
     if previous or evidence is not None:
         from owner_worker import reply_key
         if (not previous or not evidence or previous["agent"] != agent
                 or previous.get("task_sha256") != expected
-                or reply_key(previous, q.pages(api, f"/issues/{number}/comments")) != evidence):
+                or reply_key(previous, q.pages(api, f"/issues/{number}/comments"), issue) != evidence):
             return None
-    issue = api("GET", f"{q.ROOT}/issues/{number}", None)
     reasons = []
     if not task_for(issue, reasons=reasons):
         print(json.dumps(dict(issue=number, skipped=reasons[0])))
