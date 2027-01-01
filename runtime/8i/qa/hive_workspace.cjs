@@ -175,7 +175,20 @@ const { chromium } = require('playwright-core'),
     const signals = await p.innerText('#signals');
     assert.match(signals, /写代码 1 次，和同事聊天 4 次/);
     assert.match(signals, /14\.2 万 token/);
-    assert.match(signals, /91%/);
+    assert.match(signals, /7 天窗口剩 91%/);
+    const second = Math.floor(Date.now() / 1000);
+    const room = (usage) => p.evaluate((u) => window.room(u), usage);
+    const five = { minutes: 300, usedPercent: 100, resetsAt: second + 900 };
+    const week = { minutes: 10080, usedPercent: 10, resetsAt: second + 90000 };
+    assert.match(
+      await room({ reached: true, readAt: second, windows: [five, week] }),
+      /^5 小时窗口已用完/,
+    );
+    assert.match(await room({ readAt: second - 7200, windows: [week] }), /^未确认/);
+    assert.match(
+      await room({ readAt: second, windows: [{ ...week, usedPercent: 90, resetsAt: second - 10 }] }),
+      /^未确认/,
+    );
     assert.equal(
       await p.getAttribute('#signals a', 'href'),
       'https://github.com/8iops/agent-gitops/issues/179',

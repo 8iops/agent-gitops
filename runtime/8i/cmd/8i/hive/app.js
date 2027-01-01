@@ -316,6 +316,15 @@ function renderStage() {
 }
 const workKinds = {solve:'写代码', review:'审查', talk:'和同事聊天', choose:'挑选任务', plan:'盘点项目'};
 const tokens = n => n >= 1e4 ? (n / 1e4).toFixed(1).replace(/\.0$/, '') + ' 万' : String(n);
+// The tightest window decides. An old reading, or one past its reset, confirms nothing.
+function room(usage, now = Date.now()) {
+  const tight = usage.windows.reduce((a, b) => b.usedPercent > a.usedPercent ? b : a);
+  const reset = tight.resetsAt * 1000, read = usage.readAt * 1000;
+  if (now - read > 3600000 || reset <= now) return '未确认，上次读数 ' + stamp(new Date(read));
+  const span = tight.minutes % 1440 ? Math.round(tight.minutes / 60) + ' 小时' : tight.minutes / 1440 + ' 天';
+  const left = Math.max(0, Math.floor(100 - tight.usedPercent));
+  return span + '窗口' + (usage.reached || !left ? '已用完' : '剩 ' + left + '%') + '，' + stamp(new Date(reset)) + ' 重置';
+}
 // What the agent itself reported: its own turns of the last 24 hours and its account.
 function work(m) {
   const usage = m.route?.usage, done = usage?.activity, rows = [];
@@ -331,9 +340,7 @@ function work(m) {
       rows.push(['最近在做', link]);
     }
   }
-  const week = usage.windows.reduce((a, b) => b.minutes > a.minutes ? b : a);
-  const left = week.resetsAt * 1000 <= Date.now() ? 100 : Math.max(0, 100 - week.usedPercent);
-  rows.push(['账号余量', Math.round(left) + '%，' + stamp(new Date(week.resetsAt * 1000)) + ' 重置']);
+  rows.push(['账号余量（同账号共用）', room(usage)]);
   return rows;
 }
 function renderDetail() {
