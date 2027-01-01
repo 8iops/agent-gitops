@@ -188,7 +188,7 @@ def test_individual_writer(monkeypatch, agent):
     assert slug == agent + "-of-8i"
     install = dict(id=12, app_id=broker.CATALOG["apps"][slug]["id"], suspended_at=None,
                    account=dict(type="Organization", id=10, login="re8ch"),
-                   permissions={key: "write" for key in ["contents", "issues", "administration", "actions", "pull_requests"]})
+                   permissions={key: "write" for key in ["contents", "issues", "administration", "actions", "pull_requests", "discussions"]})
     posts = []
     def auth(method, path, payload):
         if method == "GET":
@@ -204,7 +204,7 @@ def test_individual_writer(monkeypatch, agent):
     result = broker.resolve(auth, {10}, "re8ch/id-17", True, slug=slug)
     assert result == dict(actor=slug + "[bot]", token="fake", repository="re8ch/project")
     assert posts[-1] == dict(repository_ids=[17], permissions=dict(
-        contents="read", issues="write", actions="read", pull_requests="read"))
+        contents="read", issues="write", actions="read", pull_requests="read", discussions="write"))
     install["permissions"]["issues"] = "read"
     with pytest.raises(ValueError):
         broker.resolve(auth, {10}, "re8ch/id-17", True, slug=slug)

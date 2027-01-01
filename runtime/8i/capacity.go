@@ -31,9 +31,11 @@ type agentActivity struct {
 	Talks []activityTalk `json:"talks,omitempty"`
 }
 type activityTalk struct {
-	To         string `json:"to"`
-	Repository string `json:"repository"`
-	Number     whole  `json:"number"`
+	To string `json:"to"`
+	// Channel is empty for an Issue or PR comment. A direct message has no repository.
+	Channel    string `json:"channel,omitempty"`
+	Repository string `json:"repository,omitempty"`
+	Number     whole  `json:"number,omitempty"`
 	Title      string `json:"title"`
 	Text       string `json:"text"`
 	At         whole  `json:"at"`
@@ -81,6 +83,7 @@ var (
 	usageServices = map[string]bool{"chatgpt": true, "claude": true, "antigravity": true}
 	usagePool     = regexp.MustCompile(`^[a-f0-9]{16}$`)
 	turnKinds     = map[string]bool{"choose": true, "talk": true, "solve": true, "review": true, "plan": true}
+	talkChannels  = map[string]bool{"": true, "direct": true, "discussion": true}
 	activityPeer  = regexp.MustCompile(`^[a-z]{2,20}$`)
 	activityRepo  = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
 	usageLabel    = regexp.MustCompile(`^[A-Za-z0-9 ._()+-]{0,60}$`)
@@ -115,7 +118,11 @@ func (a agentActivity) formed() bool {
 		return false
 	}
 	for _, t := range a.Talks {
-		if !activityPeer.MatchString(t.To) || !activityRepo.MatchString(t.Repository) || t.Number < 1 || t.Number > 1<<31-1 ||
+		placed := activityRepo.MatchString(t.Repository) && t.Number >= 1 && t.Number <= 1<<31-1
+		if t.Channel == "direct" {
+			placed = t.Repository == "" && t.Number == 0
+		}
+		if !activityPeer.MatchString(t.To) || !placed || !talkChannels[t.Channel] ||
 			utf8.RuneCountInString(t.Title) > 160 || t.Text == "" || utf8.RuneCountInString(t.Text) > 600 || t.At < 1 || t.At > usageLastSecond {
 			return false
 		}

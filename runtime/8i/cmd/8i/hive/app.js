@@ -239,16 +239,19 @@ function replaceRows(box, rows, empty) {
 function talkRows() {
   const topics = new Map();
   for (const m of members) for (const t of m.route?.usage?.activity?.talks || []) {
-    const key = t.repository + '#' + t.number;
+    const key = t.channel === 'direct' ? '私信 · ' + [m.name, t.to[0].toUpperCase() + t.to.slice(1)].sort().join(' 和 ') : t.repository + '#' + t.number;
     if (!topics.has(key)) topics.set(key, []);
     topics.get(key).push({m, t});
   }
   return [...topics].map(([key, lines]) => ({key, lines: lines.sort((a, b) => a.t.at - b.t.at)}))
     .sort((a, b) => b.lines.at(-1).t.at - a.lines.at(-1).t.at).map(({key, lines}) => {
-      const card = el('article', 'chatter'), {t} = lines[0], link = el('a', '', t.title || key);
-      link.href = 'https://github.com/' + t.repository + '/issues/' + t.number;
-      link.target = '_blank'; link.rel = 'noopener'; link.dataset.ref = key;
-      card.append(link, el('small', '', key));
+      const card = el('article', 'chatter'), {t} = lines[0], direct = t.channel === 'direct', link = el(direct ? 'strong' : 'a', '', direct ? key : t.title || key);
+      link.dataset.ref = key; card.append(link);
+      if (!direct) {
+        link.href = 'https://github.com/' + t.repository + (t.channel === 'discussion' ? '/discussions/' : '/issues/') + t.number;
+        link.target = '_blank'; link.rel = 'noopener';
+        card.append(el('small', '', (t.channel === 'discussion' ? '讨论区 · ' : '') + key));
+      }
       for (const {m, t} of lines) {
         const line = el('div', 'said'), body = el('div'), who = el('strong', '', m.name + ' → ' + t.to[0].toUpperCase() + t.to.slice(1));
         who.append(el('small', '', ago(new Date(t.at * 1000).toISOString())));
