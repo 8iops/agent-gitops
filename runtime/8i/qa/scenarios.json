@@ -1,0 +1,22 @@
+{
+  "isolation": "loopback eighti_test and disposable local accounts",
+  "scenarios": {
+    "workflow": "TestPostgreSQLWorkflowLifecycle",
+    "mcp": "TestPostgreSQLRealMCPFiveTools",
+    "inbox": "TestPostgreSQLInbox",
+    "session": "test_workflow_permissions_sessions_and_durable_operation",
+    "model": "test_reviewed_model_task",
+    "presence": "test_external_presence_native_lifecycle"
+  },
+  "model": {
+    "repo": "onnx-community/SmolLM2-135M-Instruct-ONNX",
+    "revision": "b8a5c0f183b78c55955a5364f610c36668b5e681",
+    "artifacts": {
+      "onnx/model_int8.onnx": "0fab87142e3eb1fcacb881f8282e7473e62ad66920c347b81f088da6fda2da37",
+      "tokenizer.json": "7d27c493c729a66ecefc837280b05d948b1ed50d130eebdbf911b1b36cf38ed7"
+    },
+    "prompt": "Country: Italy\nCapital: Rome\nCountry: Japan\nCapital: Tokyo\nCountry: France\nCapital:",
+    "choices": ["London", "Paris", "Berlin"],
+    "answer": "Paris"
+  }
+}
