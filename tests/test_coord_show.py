@@ -80,7 +80,8 @@ def test_code_starts_at_the_first_change(tmp_path):
 def test_data_is_calculated_here_and_opens_the_same_view(tmp_path):
     pulls = [dict(number=3, title='旧的', created_at='2026-12-01T00:00:00Z'), dict(number=4, title='看 https://x', created_at='2026-12-02T00:00:00Z'),
              dict(number=5, title='新的', created_at='2026-12-03T00:00:00Z')]
-    api = reader(runs=RUNS, pulls=pulls)
+    touched = dict(RUNS[0], name='old', updated_at='2027-04-17T10:00:00Z')
+    api = reader(runs=[*RUNS, touched], pulls=pulls)
     show = s.Exhibits(api, tmp_path, 're8ch/product')
     checks, waiting = (show.data()['exhibits'][i] for i in (1, 2))
     assert checks == dict(id='data1', kind='data', title='默认分支最近 4 次检查', columns=['工作流', '失败', '次数', '中位分钟'],
