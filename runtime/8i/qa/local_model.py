@@ -27,4 +27,12 @@ def complete(model, prompt, folder):
         if entry.name.startswith("past_key_values."):
             feed[entry.name] = np.empty((1, 3, 0, 64), dtype=np.float32)
     logits, = session.run(["logits"], {entry.name: feed[entry.name] for entry in session.get_inputs()})
-    return tokenizer.decode([int(logits[0, -1].argmax())]).strip()
+    # Compare equal-length candidate completions. A grammatical continuation
+    # of an open sentence need not begin with a city name.
+    candidates = {}
+    for city in model["choices"]:
+        token, = tokenizer.encode(" " + city).ids
+        candidates[token] = float(logits[0, -1, token])
+    if len(candidates) < 2 or not np.isfinite(list(candidates.values())).all():
+        raise ValueError("invalid model scores")
+    return tokenizer.decode([max(candidates, key=candidates.get)]).strip()

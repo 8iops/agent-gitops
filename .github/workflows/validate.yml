@@ -149,6 +149,7 @@ jobs:
 
         '
   product-runtime:
+    permissions: {contents: read, actions: read}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -168,7 +169,13 @@ jobs:
         if grep -Fq '/runtime/stalwart-adapter' <<< "$deps"; then exit 1; fi
     - run: go test -C runtime/stalwart-adapter -race ./...
     - run: go test -C runtime/agent-town/tool-probe -race ./...
-    - run: bash runtime/8i/test-postgres.sh
+    - id: baseline
+      name: Check successful 8i scenarios for this revision
+      env: {GH_TOKEN: "${{ github.token }}"}
+      run: python3 runtime/8i/qa/revision.py
+    - name: Run the 8i product scenarios
+      if: steps.baseline.outputs.reuse != 'yes'
+      run: bash runtime/8i/test-postgres.sh
     - run: bash operations/customers/re8ch/test-database.sh
     - run: python3 operations/customers/re8ch/generate-catalog-plan.py --check
     - run: bash operations/customers/re8ch/test-catalog.sh
