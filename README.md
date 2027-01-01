@@ -34,22 +34,22 @@ pillars-infra/among-clusters, pillars-infra/among-clusters-website
 
 anysiteonearth/.github
 
-![desktop](anysiteonearth-re8ch-com/2027-01-01-1054-desktop.jpg)
-![phone](anysiteonearth-re8ch-com/2027-01-01-1054-phone.jpg)
+![desktop](anysiteonearth-re8ch-com/2027-01-01-1113-desktop.jpg)
+![phone](anysiteonearth-re8ch-com/2027-01-01-1113-phone.jpg)
 
 ## https://artifacthub.io/packages/headlamp/advanced-fabric/advanced-fabric/
 
 pillars-infra/headlamp-advanced-fabric
 
-![desktop](artifacthub-io-packages-headlamp-advanced-fabric-advanced-fabric/2027-01-01-1054-desktop.jpg)
+![desktop](artifacthub-io-packages-headlamp-advanced-fabric-advanced-fabric/2027-01-01-1113-desktop.jpg)
 ![phone](artifacthub-io-packages-headlamp-advanced-fabric-advanced-fabric/2027-01-01-1054-phone.jpg)
 
 ## https://asymmachine.github.io/tangle-body/
 
 asymmachine/tangle-body
 
-![desktop](asymmachine-github-io-tangle-body/2027-01-01-1054-desktop.jpg)
-![phone](asymmachine-github-io-tangle-body/2027-01-01-1054-phone.jpg)
+![desktop](asymmachine-github-io-tangle-body/2027-01-01-1113-desktop.jpg)
+![phone](asymmachine-github-io-tangle-body/2027-01-01-1113-phone.jpg)
 
 ## https://bifurc.org/
 
@@ -69,22 +69,22 @@ biziops/identity-gitops
 
 pillars-infra/.github
 
-![desktop](cluster-re8ch-com/2027-01-01-1054-desktop.jpg)
-![phone](cluster-re8ch-com/2027-01-01-1054-phone.jpg)
+![desktop](cluster-re8ch-com/2027-01-01-1113-desktop.jpg)
+![phone](cluster-re8ch-com/2027-01-01-1113-phone.jpg)
 
 ## https://image.re8ch.com/
 
 strata-silica/.github
 
-![desktop](image-re8ch-com/2027-01-01-1054-desktop.jpg)
-![phone](image-re8ch-com/2027-01-01-1054-phone.jpg)
+![desktop](image-re8ch-com/2027-01-01-1113-desktop.jpg)
+![phone](image-re8ch-com/2027-01-01-1113-phone.jpg)
 
 ## https://observable.re8ch.com/
 
 siren-observer/.github
 
-![desktop](observable-re8ch-com/2027-01-01-1054-desktop.jpg)
-![phone](observable-re8ch-com/2027-01-01-1054-phone.jpg)
+![desktop](observable-re8ch-com/2027-01-01-1113-desktop.jpg)
+![phone](observable-re8ch-com/2027-01-01-1113-phone.jpg)
 
 ## https://pbedge.org/
 
@@ -98,14 +98,14 @@ pillars-infra/public-edge-manager, pillars-infra/public-edge-website
 pillars-infra/network-gitops
 
 ![desktop](pillars-infra-github-io-network-gitops/2027-01-01-1054-desktop.jpg)
-![phone](pillars-infra-github-io-network-gitops/2027-01-01-1054-phone.jpg)
+![phone](pillars-infra-github-io-network-gitops/2027-01-01-1113-phone.jpg)
 
 ## https://re8ch.com/
 
 8iops/re8ch-plugin, biziops/.github, re8ch/.github
 
-![desktop](re8ch-com/2027-01-01-1054-desktop.jpg)
-![phone](re8ch-com/2027-01-01-1054-phone.jpg)
+![desktop](re8ch-com/2027-01-01-1113-desktop.jpg)
+![phone](re8ch-com/2027-01-01-1113-phone.jpg)
 
 ## https://re8ch.github.io/tool-distribution/
 
@@ -132,5 +132,5 @@ pillars-infra/advanced-fabrics-api, pillars-infra/advanced-fabrics-conformance
 
 strata-silica/storage-gitops
 
-![desktop](strata-silica-github-io-storage-gitops/2027-01-01-1054-desktop.jpg)
-![phone](strata-silica-github-io-storage-gitops/2027-01-01-1054-phone.jpg)
+![desktop](strata-silica-github-io-storage-gitops/2027-01-01-1113-desktop.jpg)
+![phone](strata-silica-github-io-storage-gitops/2027-01-01-1113-phone.jpg)

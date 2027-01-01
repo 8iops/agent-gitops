@@ -98,12 +98,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "anysiteonearth-re8ch-com/2027-01-01-1113-desktop.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.099
+     },
+     {
       "path": "anysiteonearth-re8ch-com/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "anysiteonearth-re8ch-com/2027-01-01-1113-phone.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.214
+     },
      {
       "path": "anysiteonearth-re8ch-com/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -119,6 +129,11 @@
    ],
    "shots": {
     "desktop": [
+     {
+      "path": "artifacthub-io-packages-headlamp-advanced-fabric-advanced-fabric/2027-01-01-1113-desktop.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.03
+     },
      {
       "path": "artifacthub-io-packages-headlamp-advanced-fabric-advanced-fabric/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -142,12 +157,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "asymmachine-github-io-tangle-body/2027-01-01-1113-desktop.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.167
+     },
+     {
       "path": "asymmachine-github-io-tangle-body/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "asymmachine-github-io-tangle-body/2027-01-01-1113-phone.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.361
+     },
      {
       "path": "asymmachine-github-io-tangle-body/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -208,12 +233,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "cluster-re8ch-com/2027-01-01-1113-desktop.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.099
+     },
+     {
       "path": "cluster-re8ch-com/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "cluster-re8ch-com/2027-01-01-1113-phone.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.158
+     },
      {
       "path": "cluster-re8ch-com/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -230,12 +265,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "image-re8ch-com/2027-01-01-1113-desktop.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.078
+     },
+     {
       "path": "image-re8ch-com/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "image-re8ch-com/2027-01-01-1113-phone.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.107
+     },
      {
       "path": "image-re8ch-com/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -252,12 +297,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "observable-re8ch-com/2027-01-01-1113-desktop.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.02
+     },
+     {
       "path": "observable-re8ch-com/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "observable-re8ch-com/2027-01-01-1113-phone.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.036
+     },
      {
       "path": "observable-re8ch-com/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -304,6 +359,11 @@
     ],
     "phone": [
      {
+      "path": "pillars-infra-github-io-network-gitops/2027-01-01-1113-phone.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.248
+     },
+     {
       "path": "pillars-infra-github-io-network-gitops/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
@@ -321,12 +381,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "re8ch-com/2027-01-01-1113-desktop.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.091
+     },
+     {
       "path": "re8ch-com/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "re8ch-com/2027-01-01-1113-phone.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.141
+     },
      {
       "path": "re8ch-com/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -410,12 +480,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "strata-silica-github-io-storage-gitops/2027-01-01-1113-desktop.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.09
+     },
+     {
       "path": "strata-silica-github-io-storage-gitops/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "strata-silica-github-io-storage-gitops/2027-01-01-1113-phone.jpg",
+      "at": "2027-01-01T11:13:36Z",
+      "changed": 0.176
+     },
      {
       "path": "strata-silica-github-io-storage-gitops/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
