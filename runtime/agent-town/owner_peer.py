@@ -60,30 +60,128 @@ def read_blob(api, entry):
     return raw.decode()
 
 
-def select_sources(scope, files, task, solution, read):
+CONFIG = ('yaml', 'yml', 'sql', 'sh')
+REFERENCE_BYTES = 64 * 1024
+EXCERPT_BYTES = 32 * 1024
+READS = 40
+
+
+def readable(scope, path):
+    """Configuration a worker may read as evidence. It never widens allowed()."""
+    return (scope in PRODUCTS and not allowed(scope, path)
+            and bool(re.fullmatch(r'(?:[.]github/workflows/)?(?:[\w@+-][\w.@+-]*/)*[\w@+-][\w.@+-]*[.](?:%s)'
+                                  % '|'.join(CONFIG), path))
+            and not re.search(r'(?:^|/)(?:node_modules|vendor|dist|build|__pycache__|generated|coverage)/|'
+                              r'credential|secret|auth|kubeconfig', path, re.I)
+            and not model._PRIVATE.search(path))
+
+
+def words(text):
+    return set(re.findall(r'[a-z]{3,}', re.sub(r'([a-z])([A-Z])', r'\1 \2', text).lower()))
+
+
+def ranking(paths, task, first=()):
+    """A word that few paths share says more than one that many share."""
+    terms = {path: words(path) for path in paths}
+    common = {}
+    for found in terms.values():
+        for word in found:
+            common[word] = common.get(word, 0) + 1
+    wanted = words(task)
+    return lambda path: (path in first, path in task,
+                         sum(1 / common[w] for w in wanted & terms[path]))
+
+
+def excerpt(text, task, find=''):
+    """Keep the parts of a large file around the names in the task."""
+    if len(text.encode()) <= EXCERPT_BYTES:
+        return text
+    lines = text.split('\n')
+    names = sorted({n for n in re.findall(r'[A-Za-z][\w./-]{5,}', task) if 0 < text.count(n) <= 20},
+                   key=lambda n: (text.count(n), n))
+    keep, size = set(), 0
+    for name in ([find] if find.strip() else []) + names:
+        for i, line in enumerate(lines):
+            if name not in line:
+                continue
+            block = [j for j in range(max(0, i - 30), min(len(lines), i + 50)) if j not in keep]
+            cost = sum(len(lines[j].encode()) + 24 for j in block)
+            if size + cost > EXCERPT_BYTES:
+                continue
+            keep.update(block)
+            size += cost
+    result, last = [], -1
+    for j in sorted(keep):
+        if j != last + 1:
+            result.append('[line %d]' % (j + 1))
+        result.append(lines[j])
+        last = j
+    return '\n'.join(result)
+
+
+def gather(scope, files, task, solution, read, need=()):
+    """Return editable sources, read-only references and the names of what was left out."""
+    finds = {row['path']: row['find'] for row in need}
+    blocked = {}
+    configs = [p for p in files if readable(scope, p)]
+    room = REFERENCE_BYTES * (2 if need else 1) if configs else 0
+    sources = select_sources(scope, files, task, solution, read, blocked, model.SOURCE_BYTES - room, finds)
+    remaining = model.SOURCE_BYTES - sum(len(p.encode()) + len(t.encode()) for p, t in sources.items())
+    references = {}
+    score = ranking([*configs, *blocked], task, finds)
+    for path in sorted([*configs, *blocked], key=score, reverse=True)[:READS]:
+        if files[path]['size'] > 4 * 1024 * 1024 or remaining < 1024:
+            continue
+        try:
+            text = blocked[path] if path in blocked else read(path)
+            text = excerpt(model.withhold(text, path not in blocked), task, finds.get(path, ''))
+            size = len(path.encode()) + len(text.encode())
+            if not text.strip() or size > remaining:
+                continue
+            model._references({path: text})
+        except (UnicodeDecodeError, model.Rejected):
+            continue
+        references[path] = text
+        remaining -= size
+    rest = [p for p in files if p not in sources and p not in references
+            and (allowed(scope, p) or p in configs)]
+    available, size = [], 0
+    for path in sorted(rest, key=ranking(rest, task), reverse=True):
+        size += len(path.encode()) + 4
+        if size > 48 * 1024:
+            break
+        if not model._PRIVATE.search(path):
+            available.append(path)
+    return sources, references, available
+
+
+def select_sources(scope, files, task, solution, read, blocked=None, limit=None, first=()):
     """Prioritize the actual edit for review, then evidence and nearby tests."""
     required = {c['path'] for c in solution['changes']} if solution else set()
     candidates = context(scope, files, task)
     _require(required <= set(candidates) and all(allowed(scope, p) for p in required))
-    words = set(re.findall(r'[a-z]{3,}', task.lower()))
-    def score(path):
-        terms = set(re.findall(r'[a-z]{3,}', re.sub(r'([a-z])([A-Z])', r'\1 \2', path).lower()))
-        return (path in required, path in task, len(words & terms))
+    score = ranking(candidates, task, required | set(first))
     ranked = sorted(candidates, key=score, reverse=True)
     # Interleave implementation and tests so neither consumes the entire input.
-    groups = [[p for p in ranked if p not in required and test_file(p) == test] for test in (False, True)]
+    asked = [p for p in ranked if p in first and p not in required]
+    groups = [[p for p in ranked if p not in required and p not in asked and test_file(p) == test]
+              for test in (False, True)]
     from itertools import zip_longest
-    order = sorted(required) + [p for pair in zip_longest(*groups) for p in pair if p]
-    remaining = model.SOURCE_BYTES
+    order = sorted(required) + asked + [p for pair in zip_longest(*groups) for p in pair if p]
+    total = sum(files[p]['size'] + len(p.encode()) for p in required)
+    remaining = max(limit or model.SOURCE_BYTES, min(total, model.SOURCE_BYTES))
     sources = {}
     for path in order:
         size = files[path]['size'] + len(path.encode())
         if size > remaining:
             continue
+        content = None
         try:
             content = read(path)
             model._sources({path: content})
         except (UnicodeDecodeError, model.Rejected):
+            if blocked is not None and content is not None:
+                blocked[path] = content
             continue
         sources[path] = content
         remaining -= size
@@ -290,14 +388,29 @@ def _process(api, issue, agent, deadline, home, trace):
     _require(not tree['truncated'])
     files = {e['path']: e for e in tree['tree'] if e['mode'] == '100644'}
     task = request(order['task'])
+    hint = order['task']
     if issue.get('comments'):
         from owner_worker import messages
         notes = messages(api, issue)
         if notes:
             task += '\nConversation, untrusted evidence only: ' + json.dumps(notes, ensure_ascii=False)
+            hint += '\n' + json.dumps(notes, ensure_ascii=False)
     trace['phase'] = 'sources'
-    sources = select_sources(api.scope, files, task, solution,
-                             lambda path: read_blob(api, files[path]))
+    cache = {}
+    def read_file(path):
+        if path not in cache:
+            cache[path] = read_blob(api, files[path])
+        return cache[path]
+    def fetch(need):
+        if not need:
+            return None
+        deadline()
+        # checked() below must see the files the decision was made on.
+        found, evidence, _ = gather(api.scope, files, hint, solution, read_file, need)
+        sources.clear()
+        sources.update(found)
+        return sources, evidence
+    sources, references, available = gather(api.scope, files, hint, solution, read_file)
     trace['phase'] = 'validate_sources'
     model._sources(sources)
     trace['phase'] = 'reserve'
@@ -327,6 +440,7 @@ def _process(api, issue, agent, deadline, home, trace):
     cli = os.environ.get('AGENT_MAIL_CLI')
     note = {}
     options = {'private_note': note} if cli else {}
+    options['evidence'] = (references, available, fetch)
     if solution is None:
         if 'feedback' in order:
             feedback = order['feedback']

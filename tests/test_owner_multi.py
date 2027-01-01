@@ -196,3 +196,45 @@ def test_delegate_schema_is_only_enabled_for_upgraded_orders(invoke):
     with pytest.raises(multi.Rejected):
         multi.solve('Check', {'a.py': '1'}, delegate_from='aurora')
     assert multi.deferred(multi.solve('Check', {'a.py': '1'}))
+
+
+def evidence(fetch, available=('src/b.py',)):
+    return {'app.yaml': 'a: 1\n'}, list(available), fetch
+
+
+def need(path='src/b.py'):
+    return [dict(path=path, find='')]
+
+
+def test_solver_may_ask_for_files_once(invoke):
+    fetch = Mock(return_value=({'src/b.py': '1'}, {}))
+    final = dict(plan=['Fix'], changes=[change(path='src/b.py')], evidencePeer='')
+    invoke.side_effect = [turn(dict(plan=['Missing b'], changes=[], evidencePeer='nebula', need=need()), 10),
+                          turn(final, 5)]
+    result = multi.solve('Fix', {'a.py': '1'}, delegate_from='zenith', evidence=evidence(fetch))
+    assert result == dict(plan=['Fix'], changes=final['changes'], tokens=15)
+    fetch.assert_called_once_with(need())
+    first, second = [json.loads(c.args[0])['data'] for c in invoke.call_args_list]
+    assert first['references'] == {'app.yaml': 'a: 1\n'} and first['available'] == ['src/b.py']
+    assert 'available' not in second and second['sources'] == {'src/b.py': '1'}
+    assert 'need' not in invoke.call_args.kwargs['schema']['properties']
+
+
+def test_unlisted_files_cannot_be_asked_for(invoke):
+    fetch = Mock(return_value=None)
+    invoke.return_value = turn(dict(plan=['Missing'], changes=[], need=need('secrets/key.pem')))
+    assert multi.deferred(multi.solve('Fix', {'a.py': '1'}, evidence=evidence(fetch)))
+    fetch.assert_called_once_with([])
+    invoke.assert_called_once()
+
+
+def test_references_cannot_be_edited(invoke):
+    invoke.return_value = turn(dict(plan=['Edit'], changes=[change('a: 1', 'a: 2', 'app.yaml')], need=[]))
+    with pytest.raises(multi.Rejected):
+        multi.solve('Fix', {'a.py': '1'}, evidence=evidence(Mock()))
+
+
+def test_reviewer_may_ask_before_rejecting(invoke):
+    fetch = Mock(return_value=({'a.py': '1'}, {'db.sql': 'select 1;'}))
+    invoke.side_effect = [turn(dict(approved=False, notes='Need b', need=need())), turn(dict(approved=True, notes='ok'))]
+    assert multi.review('Fix', {'a.py': '1'}, patch(change()), evidence=evidence(fetch))['approved'] is True
