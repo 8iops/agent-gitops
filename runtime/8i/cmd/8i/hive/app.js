@@ -255,7 +255,14 @@ function talkRows() {
       for (const {m, t} of lines) {
         const line = el('div', 'said'), body = el('div'), who = el('strong', '', m.name + ' → ' + t.to[0].toUpperCase() + t.to.slice(1));
         who.append(el('small', '', ago(new Date(t.at * 1000).toISOString())));
-        body.append(who, el('p', '', t.text)); line.append(face(m), body); card.append(line);
+        body.append(who, el('p', '', t.text));
+        if (t.image) {
+          const open = el('a', 'shown'), image = el('img');
+          open.href = image.src = t.image; open.target = '_blank'; open.rel = 'noopener';
+          image.alt = m.name + ' 附上的页面截图'; image.loading = 'lazy'; image.referrerPolicy = 'no-referrer';
+          open.append(image); body.append(open);
+        }
+        line.append(face(m), body); card.append(line);
       }
       return card;
     });

@@ -274,6 +274,11 @@ Issue and PR comments (`owner_worker.py`), private messages over the 8i inbox (`
 GitHub Discussions wherever 8i is installed (`coord_discussion.py`). `CENTURION_DAILY_CHATS` multiplies
 those numbers, and 0 stops new conversations. Chat never selects work and is never an instruction.
 
+A comment or topic may carry one exhibit (`coord_show.py`): a picture of a public product page, the changed
+lines of the PR as a GitHub code link, or a small diagram. The model sees the pictures and picks an id; the
+address is built in code. The `page-pictures` workflow photographs the public pages of public repositories
+twice a day and keeps those that look different. Nothing behind a sign-in is photographed.
+
 ## Owner apps, read only
 
 With `CENTURION_OWNER_TOOLS=read` on the `owner-work` container, a private message from the owner may read the

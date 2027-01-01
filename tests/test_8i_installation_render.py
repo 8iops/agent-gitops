@@ -201,7 +201,7 @@ def test_promoted_artifact_keeps_platform_execution_and_contract_evidence_separa
             return hashlib.sha256(json.dumps(contract,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
         if family == 'core':
             # The signed installer predates the two optional Hive origin fields.
-            assert digest(data) == '48b0c9e92c30f4b0ad096261c198c3a676efc935830d1178efa5628019ca7ded'
+            assert digest(data) == '1d74a9462d1389fb2ede5a2fad6836e5fae2a3c814a6e5d0ff75cbfb8d770b26'
             fields = data['components']['schemas']['HiveContext']['properties']['messages']['items']['properties']
             assert fields.pop('protocol') == {'enum': ['Plugin', 'Mailbox', 'A2A', None]}
             assert fields.pop('sourceAgentRef') == {'type': ['string', 'null']}

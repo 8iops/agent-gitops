@@ -151,6 +151,6 @@ func hiveAssets(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://re8ch.com; script-src 'self' https://brand-assets.re8ch.com; style-src 'self' 'unsafe-inline' https://brand-assets.re8ch.com; img-src 'self' data: https://brand-assets.re8ch.com; font-src 'self' https://brand-assets.re8ch.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://re8ch.com; script-src 'self' https://brand-assets.re8ch.com; style-src 'self' 'unsafe-inline' https://brand-assets.re8ch.com; img-src 'self' data: https://brand-assets.re8ch.com https://raw.githubusercontent.com/8iops/agent-gitops/page-pictures/; font-src 'self' https://brand-assets.re8ch.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 	w.Write(b)
 }
