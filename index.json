@@ -53,12 +53,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "advfab-org/2027-01-01-2253-desktop.jpg",
+      "at": "2027-01-01T22:53:01Z",
+      "changed": 0.011
+     },
+     {
       "path": "advfab-org/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "advfab-org/2027-01-01-2253-phone.jpg",
+      "at": "2027-01-01T22:53:01Z",
+      "changed": 0.02
+     },
      {
       "path": "advfab-org/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -76,12 +86,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "amocls-org/2027-01-01-2253-desktop.jpg",
+      "at": "2027-01-01T22:53:01Z",
+      "changed": 0.011
+     },
+     {
       "path": "amocls-org/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "amocls-org/2027-01-01-2253-phone.jpg",
+      "at": "2027-01-01T22:53:01Z",
+      "changed": 0.02
+     },
      {
       "path": "amocls-org/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -129,6 +149,11 @@
    ],
    "shots": {
     "desktop": [
+     {
+      "path": "artifacthub-io-packages-headlamp-advanced-fabric-advanced-fabric/2027-01-01-2253-desktop.jpg",
+      "at": "2027-01-01T22:53:01Z",
+      "changed": 0.03
+     },
      {
       "path": "artifacthub-io-packages-headlamp-advanced-fabric-advanced-fabric/2027-01-01-1113-desktop.jpg",
       "at": "2027-01-01T11:13:36Z",
@@ -233,6 +258,11 @@
    "shots": {
     "desktop": [
      {
+      "path": "cluster-re8ch-com/2027-01-01-2253-desktop.jpg",
+      "at": "2027-01-01T22:53:01Z",
+      "changed": 0.021
+     },
+     {
       "path": "cluster-re8ch-com/2027-01-01-1113-desktop.jpg",
       "at": "2027-01-01T11:13:36Z",
       "changed": 0.099
@@ -244,6 +274,11 @@
      }
     ],
     "phone": [
+     {
+      "path": "cluster-re8ch-com/2027-01-01-2253-phone.jpg",
+      "at": "2027-01-01T22:53:01Z",
+      "changed": 0.049
+     },
      {
       "path": "cluster-re8ch-com/2027-01-01-1113-phone.jpg",
       "at": "2027-01-01T11:13:36Z",
@@ -264,6 +299,11 @@
    ],
    "shots": {
     "desktop": [
+     {
+      "path": "image-re8ch-com/2027-01-01-2253-desktop.jpg",
+      "at": "2027-01-01T22:53:01Z",
+      "changed": 0.013
+     },
      {
       "path": "image-re8ch-com/2027-01-01-1113-desktop.jpg",
       "at": "2027-01-01T11:13:36Z",
@@ -297,6 +337,11 @@
    "shots": {
     "desktop": [
      {
+      "path": "observable-re8ch-com/2027-01-01-2253-desktop.jpg",
+      "at": "2027-01-01T22:53:01Z",
+      "changed": 0.084
+     },
+     {
       "path": "observable-re8ch-com/2027-01-01-1113-desktop.jpg",
       "at": "2027-01-01T11:13:36Z",
       "changed": 0.02
@@ -308,6 +353,11 @@
      }
     ],
     "phone": [
+     {
+      "path": "observable-re8ch-com/2027-01-01-2253-phone.jpg",
+      "at": "2027-01-01T22:53:01Z",
+      "changed": 0.134
+     },
      {
       "path": "observable-re8ch-com/2027-01-01-1113-phone.jpg",
       "at": "2027-01-01T11:13:36Z",
@@ -330,12 +380,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "pbedge-org/2027-01-01-2253-desktop.jpg",
+      "at": "2027-01-01T22:53:01Z",
+      "changed": 0.011
+     },
+     {
       "path": "pbedge-org/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "pbedge-org/2027-01-01-2253-phone.jpg",
+      "at": "2027-01-01T22:53:01Z",
+      "changed": 0.02
+     },
      {
       "path": "pbedge-org/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",

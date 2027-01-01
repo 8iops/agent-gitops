@@ -20,15 +20,15 @@ Generated from public pages. A new picture appears when a page looks different.
 
 pillars-infra/advanced-fabrics-core, pillars-infra/advanced-fabrics-website
 
-![desktop](advfab-org/2027-01-01-1054-desktop.jpg)
-![phone](advfab-org/2027-01-01-1054-phone.jpg)
+![desktop](advfab-org/2027-01-01-2253-desktop.jpg)
+![phone](advfab-org/2027-01-01-2253-phone.jpg)
 
 ## https://amocls.org/
 
 pillars-infra/among-clusters, pillars-infra/among-clusters-website
 
-![desktop](amocls-org/2027-01-01-1054-desktop.jpg)
-![phone](amocls-org/2027-01-01-1054-phone.jpg)
+![desktop](amocls-org/2027-01-01-2253-desktop.jpg)
+![phone](amocls-org/2027-01-01-2253-phone.jpg)
 
 ## https://anysiteonearth.re8ch.com/
 
@@ -41,7 +41,7 @@ anysiteonearth/.github
 
 pillars-infra/headlamp-advanced-fabric
 
-![desktop](artifacthub-io-packages-headlamp-advanced-fabric-advanced-fabric/2027-01-01-1113-desktop.jpg)
+![desktop](artifacthub-io-packages-headlamp-advanced-fabric-advanced-fabric/2027-01-01-2253-desktop.jpg)
 ![phone](artifacthub-io-packages-headlamp-advanced-fabric-advanced-fabric/2027-01-01-1054-phone.jpg)
 
 ## https://asymmachine.github.io/tangle-body/
@@ -69,29 +69,29 @@ biziops/identity-gitops
 
 pillars-infra/.github
 
-![desktop](cluster-re8ch-com/2027-01-01-1113-desktop.jpg)
-![phone](cluster-re8ch-com/2027-01-01-1113-phone.jpg)
+![desktop](cluster-re8ch-com/2027-01-01-2253-desktop.jpg)
+![phone](cluster-re8ch-com/2027-01-01-2253-phone.jpg)
 
 ## https://image.re8ch.com/
 
 strata-silica/.github
 
-![desktop](image-re8ch-com/2027-01-01-1113-desktop.jpg)
+![desktop](image-re8ch-com/2027-01-01-2253-desktop.jpg)
 ![phone](image-re8ch-com/2027-01-01-1113-phone.jpg)
 
 ## https://observable.re8ch.com/
 
 siren-observer/.github
 
-![desktop](observable-re8ch-com/2027-01-01-1113-desktop.jpg)
-![phone](observable-re8ch-com/2027-01-01-1113-phone.jpg)
+![desktop](observable-re8ch-com/2027-01-01-2253-desktop.jpg)
+![phone](observable-re8ch-com/2027-01-01-2253-phone.jpg)
 
 ## https://pbedge.org/
 
 pillars-infra/public-edge-manager, pillars-infra/public-edge-website
 
-![desktop](pbedge-org/2027-01-01-1054-desktop.jpg)
-![phone](pbedge-org/2027-01-01-1054-phone.jpg)
+![desktop](pbedge-org/2027-01-01-2253-desktop.jpg)
+![phone](pbedge-org/2027-01-01-2253-phone.jpg)
 
 ## https://pillars-infra.github.io/network-gitops/
 
