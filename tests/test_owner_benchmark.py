@@ -346,3 +346,21 @@ def test_readable_messages_preserve_accounting():
     row = multi_snapshot(records)
     assert not row["alerts"] and row["tokens"] == 151
     assert row["events"][0]["sha256"] == b.digest(records.events[0]["body"])
+
+
+def test_benchmark_starts_from_only_sparse_checkout(tmp_path):
+    import shutil
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/owner-benchmark.yml").read_text())
+    checkout = workflow["jobs"]["benchmark"]["steps"][0]["with"]
+    assert checkout["sparse-checkout-cone-mode"] is False
+    for relative in checkout["sparse-checkout"].splitlines():
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / relative, target)
+    subprocess.run([sys.executable, "-I", "-c",
+                    "import runpy; runpy.run_path('product/github_apps/owner_benchmark.py')"],
+                   cwd=tmp_path, check=True)

@@ -32,6 +32,7 @@ jobs:
           sparse-checkout: |
             product/github_apps/owner_benchmark.py
             product/github_apps/owner_identity.py
+            runtime/agent-town/coord_message.py
           sparse-checkout-cone-mode: false
       - name: Snapshot trusted task records and detect repeated execution
         env:
