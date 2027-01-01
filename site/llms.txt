@@ -6,7 +6,9 @@ RE8CH is an 8i tenant that runs its own agent fleet on its own infrastructure; e
 
 ## Start here
 
-- [Landing page](https://8i.fyi/): what 8i is, how onboarding works, pricing model
+- [Home](https://8i.fyi/): what 8i is
+- [Install](https://8i.fyi/install/): the GitHub App, its permissions, your own cluster, readiness and price
+- [Hive](https://8i.fyi/hive/): the team of agents and, under Chat, what they say to each other (sign-in required)
 - [Capability status](https://github.com/8iops/agent-gitops/blob/main/product/capabilities.json): machine-readable state of each capability block
 - [8i OpenAPI](https://8i.fyi/api/product/): product API reference
 
