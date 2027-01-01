@@ -89,9 +89,10 @@ class Session:
     def __init__(self, thread, turn, used):
         self.thread, self.turn, self.used = thread, turn, used
         self.calls, self.waiting, self.number, self.known = set(), {}, 100, None
+        self.asked = []
 
     def call(self, frame):
-        """Return the message to send for a tool request: a forwarded read, or a refusal."""
+        """Return the messages to send for a tool request: a forwarded read, a refusal, or none yet."""
         p = frame['params']
         if (frame['method'] != 'item/tool/call' or p['threadId'] != self.thread or p['turnId'] != self.turn
                 or p.get('namespace') or p['tool'] not in (DESCRIBE, READ) or not isinstance(p['callId'], str)
@@ -99,7 +100,7 @@ class Session:
             raise ValueError('invalid app call')
         self.calls.add(p['callId'])
         if len(self.calls) > CALLS:
-            return answer(frame['id'], 'No lookups left. Answer with what you have.', False)
+            return [answer(frame['id'], 'No lookups left. Answer with what you have.', False)]
         try:
             args = p['arguments']
             tool = args['tool']
@@ -107,33 +108,43 @@ class Session:
             if tool not in ALLOWED or type(values) is not dict:
                 raise ValueError()
         except (ValueError, KeyError, TypeError):
-            return answer(frame['id'], 'Refused: not a listed read, or the arguments are not a JSON object.', False)
-        if p['tool'] == DESCRIBE and self.known is not None:
-            return self.described(frame['id'], tool)
-        self.number += 1
-        self.waiting[self.number] = (frame['id'], p['tool'], tool)
+            return [answer(frame['id'], 'Refused: not a listed read, or the arguments are not a JSON object.', False)]
         if p['tool'] == DESCRIBE:
-            return dict(id=self.number, method='mcpServerStatus/list', params=dict(limit=50))
+            if self.known is not None:
+                return [self.described(frame['id'], tool)]
+            # One listing is megabytes, so questions asked at the same time share it.
+            self.asked.append((frame['id'], tool))
+            return [self.forward(None, 'mcpServerStatus/list', dict(limit=50))] if len(self.asked) == 1 else []
         if tool not in self.used:
             self.used.append(tool)
-        return dict(id=self.number, method='mcpServer/tool/call',
-                    params=dict(threadId=self.thread, server=SERVER, tool=tool, arguments=values))
+        return [self.forward(frame['id'], 'mcpServer/tool/call',
+                             dict(threadId=self.thread, server=SERVER, tool=tool, arguments=values))]
+
+    def forward(self, request, method, params):
+        self.number += 1
+        self.waiting[self.number] = request
+        return dict(id=self.number, method=method, params=params)
 
     def result(self, frame):
-        """Return the answer for the model once the app server has replied."""
-        request, kind, tool = self.waiting.pop(frame['id'])
-        value = frame.get('result')
-        if 'error' in frame or type(value) is not dict:
-            return answer(request, 'The app did not answer.', False)
-        if kind == DESCRIBE:
+        """Return the answers for the model once the app server has replied."""
+        request, value = self.waiting.pop(frame['id']), frame.get('result')
+        failed = 'error' in frame or type(value) is not dict
+        if request is None:
+            asked, self.asked = self.asked, []
+            if failed:
+                return [answer(r, 'The apps did not answer.', False) for r, _ in asked]
             listed = next((s['tools'] for s in value.get('data', []) if s.get('name') == SERVER), {})
             self.known = {name: dict(description=t.get('description'), inputSchema=t.get('inputSchema'))
                           for name, t in listed.items() if name in ALLOWED}
-            return self.described(request, tool)
-        text = '\n'.join(c['text'] for c in value.get('content') or [] if c.get('type') == 'text')
-        if not text:
-            text = json.dumps(value.get('structuredContent'), ensure_ascii=False)
-        return answer(request, text, not value.get('isError'))
+            return [self.described(r, tool) for r, tool in asked]
+        if failed:
+            return [answer(request, 'The app did not answer.', False)]
+        # Some apps put the data only in structuredContent and a bare "Action completed." in the text.
+        if value.get('structuredContent') is not None:
+            text = json.dumps(value['structuredContent'], ensure_ascii=False)
+        else:
+            text = '\n'.join(c['text'] for c in value.get('content') or [] if c.get('type') == 'text')
+        return [answer(request, text, not value.get('isError'))]
 
     def described(self, request, tool):
         if tool not in self.known:

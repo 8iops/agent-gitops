@@ -290,10 +290,12 @@ def _turn(channel, cwd, prompt, *, schema=None, documentation=True, used=None):
             frame = channel.receive()
             if 'id' in frame and 'method' in frame:
                 _require(turn and (documentation or apps))
-                channel.write(docs.reply(frame) if documentation else apps.call(frame))
+                for reply in [docs.reply(frame)] if documentation else apps.call(frame):
+                    channel.write(reply)
                 continue
             if apps and frame.get('id') in apps.waiting:
-                channel.write(apps.result(frame))
+                for reply in apps.result(frame):
+                    channel.write(reply)
                 continue
             if 'id' in frame:
                 _require(frame['id'] == 4 and turn is None and 'error' not in frame)

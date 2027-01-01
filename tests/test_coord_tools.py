@@ -88,19 +88,26 @@ def test_foreign_repeated_and_unopened_calls_stop_the_turn():
 def test_describe_limit_and_failures():
     status = dict(data=[dict(name='codex_apps', tools={'notion.search': dict(description='d', inputSchema={}, x=1)})])
     session = tools.Session('th', 'turn', [])
-    assert session.call(ask(name='describe_app_tool', tool='notion.search'))['method'] == 'mcpServerStatus/list'
-    shown = session.result(dict(id=101, result=status))['result']
-    assert shown['success'] and json.loads(shown['contentItems'][0]['text']) == dict(description='d', inputSchema={})
-    again = session.call(ask('c0', name='describe_app_tool', tool='notion.search'))
-    assert again['result'] == shown
-    session.call(ask('c2', tool='notion.search', arguments='{}'))
-    assert not session.result(dict(id=102, error=dict(message='x')))['result']['success']
-    session.call(ask('c3', tool='notion.search', arguments='{}'))
-    long = session.result(dict(id=103, result=dict(content=[dict(type='text', text='x' * 70000)])))
-    assert len(long['result']['contentItems'][0]['text']) < 60100
-    for n in range(4, 40):
+    describe = dict(name='describe_app_tool', tool='notion.search')
+    first, = session.call(ask('c1', **describe))
+    assert first['method'] == 'mcpServerStatus/list'
+    assert session.call(ask('c2', **describe)) == []  # shares the same listing
+    shown = session.result(dict(id=first['id'], result=status))
+    assert [a['id'] for a in shown] == ['r-c1', 'r-c2']
+    assert json.loads(shown[0]['result']['contentItems'][0]['text']) == dict(description='d', inputSchema={})
+    assert session.call(ask('c3', **describe))[0]['result'] == shown[0]['result']
+
+    def read(call, **reply):
+        sent, = session.call(ask(call, tool='notion.search', arguments='{}'))
+        return session.result(dict(id=sent['id'], **reply))[0]['result']
+    assert not read('c4', error=dict(message='x'))['success']
+    assert not read('c5', result=dict(isError=True, content=[dict(type='text', text='x')]))['success']
+    both = read('c6', result=dict(content=[dict(type='text', text='Action completed.')], structuredContent=dict(a=1)))
+    assert both['contentItems'][0]['text'] == '{"a": 1}'
+    assert len(read('c7', result=dict(content=[dict(type='text', text='x' * 70000)]))['contentItems'][0]['text']) < 60100
+    for n in range(8, 41):
         session.call(ask(f'c{n}', tool='notion.search', arguments='{}'))
-    assert session.call(ask('c41', tool='notion.search', arguments='{}'))['result']['success'] is False
+    assert session.call(ask('c41', tool='notion.search', arguments='{}'))[0]['result']['success'] is False
 
 
 def test_apps_reach_the_server_only_when_asked():
