@@ -314,16 +314,17 @@ def discover_forever(current, agent, lock, deadline):
     import coord_discussion
     sessions, talked = Sessions(), float('-inf')
     while True:
-        try:
-            discover_round(list(current), sessions, agent, lock, deadline)
-        except Exception as exc:
-            print('owner-discovery round', agent, type(exc).__name__, flush=True)
-        if time.monotonic() >= talked + coord_discussion.EVERY:
+        # A round takes long and starts again with every release, so the conversations come first.
+        if current and time.monotonic() >= talked + coord_discussion.EVERY:
             talked = time.monotonic()
             try:
                 coord_discussion.visit(list(current), sessions, agent, lock, deadline, Path('/owner'))
             except Exception as exc:
                 print('owner-discussion round', agent, type(exc).__name__, flush=True)
+        try:
+            discover_round(list(current), sessions, agent, lock, deadline)
+        except Exception as exc:
+            print('owner-discovery round', agent, type(exc).__name__, flush=True)
         time.sleep(60)
 
 
