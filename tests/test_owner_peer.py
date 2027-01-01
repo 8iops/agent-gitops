@@ -168,3 +168,77 @@ def test_verified_blob_on_pinned_tree():
     raw = b'changed'
     with pytest.raises(ValueError):
         p.read_blob(api, entry)
+
+
+SCOPE = 're8ch/id-1427102412'
+
+
+def gather(files, task='Fix counter', need=(), solution=None):
+    sizes = {path: dict(size=len(text.encode())) for path, text in files.items()}
+    return p.gather(SCOPE, sizes, task, solution, files.__getitem__, need)
+
+
+def test_configuration_is_evidence_and_never_editable():
+    files = {'src/a.py': 'n = 1\n', 'db/ledger.sql': 'select 1;\n', '.github/workflows/publish.yml': 'on: push\n',
+             'releases/app/resources.yaml': 'limit: 6GB\n', 'scripts/run.sh': 'true\n',
+             'secrets/app.yaml': 'a: b\n', 'dist/app.yaml': 'a: b\n', 'config/auth.yaml': 'a: b\n'}
+    sources, references, available = gather(files)
+    assert set(sources) == {'src/a.py'} and available == []
+    assert set(references) == {'db/ledger.sql', '.github/workflows/publish.yml',
+                               'releases/app/resources.yaml', 'scripts/run.sh'}
+    for path in references:
+        assert not p.allowed(SCOPE, path)
+        with pytest.raises(Rejected):
+            p.checked(sources, dict(tokens=1, plan=['x'], changes=[dict(path=path, old='a', new='b')]))
+
+
+def test_matching_file_is_supplied_with_lines_withheld():
+    code = 'start()\nconst session = {access_token: token.access_token}\nredirect()\n'
+    sources, references, _ = gather({'src/navigator.js': code, 'src/a.js': 'a()\n'})
+    assert set(sources) == {'src/a.js'}
+    assert references == {'src/navigator.js': 'start()\n[withheld]\nredirect()\n'}
+
+
+@pytest.mark.parametrize('text', [
+    'apiVersion: v1\nkind: Secret\ndata:\n  value: aHVudGVyMg==\n', 'password: hunter2\n', 'DB_PASSWORD=hunter2\n',
+    '- name: DB_PASSWORD\n  value: hunter2\n', 'token: |\n  hunter2\n  more\n', 'run --password hunter2\n',
+    "create role a password 'hunter2';\n", 'x: ' + 'aB3' * 20 + '\n', 'url: postgres://a:hunter2@db/x\n',
+    '{"kind": "Secret", "data": {"v": "aHVudGVyMg=="}}\n', 'clientSecret: hunter2\n',
+    '-----BEGIN RSA PRIVATE KEY-----\nhunter2\n-----END RSA PRIVATE KEY-----\n', 'x: glpat-hunter2\n'])
+def test_configuration_credentials_are_withheld(text):
+    shown = p.model.withhold('keep: 1\n---\n' + text + '---\nlast: 2\n', True)
+    assert 'keep: 1' in shown and 'last: 2' in shown and '[withheld]' in shown
+    assert not any(value in shown for value in ('hunter2', 'aHVudGVyMg', 'aB3aB3'))
+
+
+def test_digests_stay_visible():
+    text = 'image: example/app@sha256:' + 'a1' * 32 + '\n'
+    assert p.model.withhold(text, True) == text
+
+
+def test_large_file_is_cut_to_what_the_issue_names():
+    lines = ['item%d: %s' % (i, 'x' * 30) for i in range(5000)]
+    lines[3000] = 'maxUsedSpace: 6GB'
+    files = {'app/resources.yaml': '\n'.join(lines)}
+    _, references, _ = gather(files, 'Cap maxUsedSpace')
+    shown = references['app/resources.yaml']
+    assert 'maxUsedSpace: 6GB' in shown and '[line 2971]' in shown and len(shown) < p.EXCERPT_BYTES * 1.1
+    _, references, _ = gather(files, 'Other', [dict(path='app/resources.yaml', find='maxUsedSpace')])
+    assert 'maxUsedSpace: 6GB' in references['app/resources.yaml']
+
+
+def test_left_out_files_are_named_and_can_be_asked_for(monkeypatch):
+    monkeypatch.setattr(p.model, 'SOURCE_BYTES', 3000)
+    files = {'src/file%d.py' % i: 'x = %d\n' % i + '#' * 900 + '\n' for i in range(6)}
+    sources, _, available = gather(files)
+    assert set(sources) | set(available) == set(files) and available
+    wanted = available[-1]
+    sources, _, _ = gather(files, need=[dict(path=wanted, find='')])
+    assert wanted in sources
+
+
+def test_reviewed_changes_stay_in_sources():
+    changes = [dict(path='src/a.py'), dict(path='tests/test_a.py')]
+    files = {'src/a.py': 'n\n', 'tests/test_a.py': 't\n', 'app/big.yaml': 'a: 1\n' * 20000}
+    sources, _, _ = gather(files, solution=dict(changes=changes))
+    assert {'src/a.py', 'tests/test_a.py'} <= set(sources)
