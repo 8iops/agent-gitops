@@ -89,7 +89,8 @@ function show(state) {
   if (chosen.startsWith('w:') && ready() && !swarm()) go('');
 
   // The node program follows one hosted conversation: the one on screen.
-  const follow = app.account.state === 'signedIn' ? after(chosen, 'c:') : '';
+  // The app refuses one that the service has not listed yet, so after a start wait for the list.
+  const wanted = after(chosen, 'c:'), follow = app.account.state === 'signedIn' && hosted().some(r => r.ref === wanted) ? wanted : '';
   if (follow !== opened) { opened = follow; tell({do: 'cloudOpen', id: follow}); }
   if (chosen.startsWith('s:')) {
     const {agent, id} = sessionOf(chosen);
