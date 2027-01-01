@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 import re
 import json
+import time
+from http.client import HTTPException
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.error import HTTPError
 
@@ -24,12 +26,17 @@ def github_api(token):
                                    "Authorization": "Bearer " + token,
                                    "Content-Type": "application/json",
                                    "X-GitHub-Api-Version": "2026-03-10"})
-        try:
-            with opener.open(request, timeout=20) as response:
-                if response.status != 204:
-                    return json.load(response)
-        except HTTPError as error:
-            raise RuntimeError(f"GitHub {method} failed ({error.code})") from None
+        # A read may be sent again after a dropped connection. A write may already have happened.
+        for pause in (1, 3, None) if method == "GET" else (None,):
+            try:
+                with opener.open(request, timeout=20) as response:
+                    return json.load(response) if response.status != 204 else None
+            except HTTPError as error:
+                raise RuntimeError(f"GitHub {method} failed ({error.code})") from None
+            except (OSError, HTTPException):
+                if pause is None:
+                    raise
+                time.sleep(pause)
 
     return call
 
