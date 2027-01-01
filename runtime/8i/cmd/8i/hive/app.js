@@ -235,7 +235,30 @@ function replaceRows(box, rows, empty) {
   if (restore) rows.find(b => b.dataset.ref === prior.dataset.ref && b.dataset.message === prior.dataset.message)?.focus({preventScroll:true});
   box.scrollTop = top;
 }
+// What the agents say to each other on GitHub, one card per topic, the liveliest first.
+function talkRows() {
+  const topics = new Map();
+  for (const m of members) for (const t of m.route?.usage?.activity?.talks || []) {
+    const key = t.repository + '#' + t.number;
+    if (!topics.has(key)) topics.set(key, []);
+    topics.get(key).push({m, t});
+  }
+  return [...topics].map(([key, lines]) => ({key, lines: lines.sort((a, b) => a.t.at - b.t.at)}))
+    .sort((a, b) => b.lines.at(-1).t.at - a.lines.at(-1).t.at).map(({key, lines}) => {
+      const card = el('article', 'chatter'), {t} = lines[0], link = el('a', '', t.title || key);
+      link.href = 'https://github.com/' + t.repository + '/issues/' + t.number;
+      link.target = '_blank'; link.rel = 'noopener'; link.dataset.ref = key;
+      card.append(link, el('small', '', key));
+      for (const {m, t} of lines) {
+        const line = el('div', 'said'), body = el('div'), who = el('strong', '', m.name + ' → ' + t.to[0].toUpperCase() + t.to.slice(1));
+        who.append(el('small', '', ago(new Date(t.at * 1000).toISOString())));
+        body.append(who, el('p', '', t.text)); line.append(face(m), body); card.append(line);
+      }
+      return card;
+    });
+}
 function renderStream() {
+  if (stream === 'talks') return replaceRows($('eventsList'), talkRows(), '还没有收到同事之间的对话。');
   const events = recentEvents().filter(({x}) => stream === 'all' || (stream === 'open' ? !settled(x) : needsReview(x)));
   replaceRows($('eventsList'),events.map(({m,x}) => rowFor(m,x)),stream === 'all' ? '派发任务后，这里会显示你的最近进展。' : '没有符合条件的动态');
 }

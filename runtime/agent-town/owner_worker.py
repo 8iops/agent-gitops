@@ -494,9 +494,10 @@ def sayable(text):
     return text
 
 
-def open_chat(api, agent, board, result, key):
+def open_chat(api, agent, home, board, result, key):
     """Ask one colleague about something the scout has just read. Costs no extra turn."""
     import coord_github
+    import owner_multi as model
     number, target = result.get('askIssue'), result.get('askColleague')
     if not number or target not in identity.WORKERS or target == agent or not result.get('ask', '').strip():
         return
@@ -504,10 +505,31 @@ def open_chat(api, agent, board, result, key):
     _require('do not automate' not in item['labels'])
     kind = 'pr' if item['pr'] else 'issue'
     web = f"https://github.com/{api.root[7:]}/{'pull' if item['pr'] else 'issues'}/{number}"
+    text = sayable(result['ask'])
     coord_github.send(api, dict(repository=api.root[7:], number=number, kind=kind),
-                      f"[问 {target.capitalize()}]({web})：{sayable(result['ask'])}",
+                      f"[问 {target.capitalize()}]({web})：{text}",
                       hashlib.sha256(f'ask/{key}'.encode()).hexdigest())
+    model.said(home, target, api.root[7:], number, item['text'].split('\n', 1)[0], text)
     print('owner-chat asked', agent, target, number, flush=True)
+
+
+def may_talk(home, now=None):
+    """Chat is free until the account is mostly used, then CENTURION_CHAT_LIMIT turns a UTC day, spread out.
+
+    A comment that has to wait is not marked, so a later round answers it.
+    """
+    import owner_multi as model
+    now = int(time.time() if now is None else now)
+    try:
+        windows = json.loads((home / 'account.json').read_text())['windows']
+        used = max((w['usedPercent'] for w in windows if w['resetsAt'] > now), default=0)
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+    if used < float(os.getenv('CENTURION_CHAT_SLOW_AT', '80')):
+        return True
+    start = now - now % 86400
+    spent = sum(r['kind'] == 'talk' and r['at'] >= start for r in model.turns(home, now))
+    return spent < int(os.getenv('CENTURION_CHAT_LIMIT', '15')) * (now - start + 1) / 86400
 
 
 def daily_chat(api, agent, lock, deadline, home, board, items):
@@ -528,7 +550,7 @@ def daily_chat(api, agent, lock, deadline, home, board, items):
     fresh = [i for i in board if i['number'] not in locked and 'do not automate' not in i['labels']
              and f"{api.root}/{i['number']}" not in before
              and not (i['messages'] and coord_message.CHAT.match(i['messages'][-1]['text']))]
-    if not fresh or not lock.acquire(blocking=False):
+    if not fresh or not may_talk(home) or not lock.acquire(blocking=False):
         return
     try:
         item = max(fresh, key=lambda i: updated[i['number']])
@@ -547,7 +569,7 @@ def daily_chat(api, agent, lock, deadline, home, board, items):
                  messages=[dict(author=m['author'], text=m['text'][:2000]) for m in item['messages'][-CHAT_TURNS:]]))
         marker.write_text(json.dumps(dict(tokens=result['tokens'])))
         model.record(home, 'talk', result['tokens'], api.root[7:], item['number'])
-        open_chat(api, agent, board, dict(result, askIssue=item['number']), f"daily/{day}/{api.root}/{item['number']}/{agent}")
+        open_chat(api, agent, home, board, dict(result, askIssue=item['number']), f"daily/{day}/{api.root}/{item['number']}/{agent}")
     finally:
         lock.release()
 
@@ -593,7 +615,7 @@ def socialize(api, agent, lock, deadline, home, item, rows, since):
     _require(row['html_url'] == f'{web}#issuecomment-{cid}')
     key = hashlib.sha256(f'{api.root}/{number}/{cid}/{agent}'.encode()).hexdigest()
     marker = home / ('.social-' + key)
-    if marker.exists() or not lock.acquire(blocking=False):
+    if marker.exists() or not may_talk(home) or not lock.acquire(blocking=False):
         return
     try:
         model._text(text, model.TASK_BYTES)
@@ -633,6 +655,7 @@ def socialize(api, agent, lock, deadline, home, item, rows, since):
             target = dict(repository=api.root[7:], number=number,
                           kind='pr' if 'pull_request' in item else 'issue')
             coord_github.send(api, target, f'[回复 {author.capitalize()}]({row["html_url"]})：{reply}', key)
+            model.said(home, author, api.root[7:], number, item['title'], reply)
         else:
             receipt = api('POST', source + '/reactions', dict(content=action))
             _require(identity.worker(receipt['user'], agent) and receipt['content'] == action)
@@ -766,7 +789,7 @@ def discover(api, agent, lock, deadline, home, chooses=True):
         print('owner-choice', api.scope, agent, n, result['tokens'], flush=True)
         if not n:
             try:
-                open_chat(api, agent, board, result, key)
+                open_chat(api, agent, home, board, result, key)
             except Exception as exc:
                 print('owner-chat unavailable', agent, type(exc).__name__, flush=True)
             return

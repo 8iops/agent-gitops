@@ -299,6 +299,9 @@ kbd{font:12px system-ui;margin-left:16px}
 .person .state{font-size:11px}
 .person .state:before{width:6px;height:6px}
 .subject{color:var(--soft);font-size:13px}
+.chatter{padding:12px 4px;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
+.chatter>a{display:block;color:inherit;font-weight:600}.chatter small{color:var(--soft);font-weight:400}
+.said{display:flex;gap:8px;margin-top:10px}.said>div{min-width:0}.said strong small{margin-left:6px}.said p{margin:2px 0 0;line-height:1.55;white-space:pre-wrap}
 .person[data-message]{align-items:flex-start;padding-block:14px}
 .person[data-message] .face{width:24px;height:24px}
 .person[data-message]+.person[data-message]{border-top-color:var(--line)}

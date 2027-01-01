@@ -186,7 +186,7 @@ def test_usage_goes_from_the_private_socket_to_8i_once(monkeypatch):
     assert proxy.report_usage(Transport(), usage) == usage
     assert sent == [("https://eighti.service.re8ch.com/v1/hive/usage", dict(routeRef="direct:" + Z, usage=usage))]
     # A server that does not know the activity field yet still gets the account reading.
-    busy = dict(usage, activity=dict(kinds=[dict(kind="solve", turns=1, tokens=5)]))
+    busy = dict(usage, activity=dict(kinds=[dict(kind="solve", turns=1, tokens=5)], talks=[dict(text="x")]))
     handler.wfile = io.BytesIO(json.dumps(busy).encode())
     sent.clear()
     class Older(Transport):
@@ -196,6 +196,15 @@ def test_usage_goes_from_the_private_socket_to_8i_once(monkeypatch):
             return super().open(request, timeout)
     assert proxy.report_usage(Older(), usage) == busy
     assert [body["usage"] for _, body in sent] == [usage]
+    sent.clear()
+    class Newer(Transport):
+        def open(self, request, timeout):
+            if "talks" in json.loads(request.data)["usage"].get("activity", {}):
+                raise urllib.error.HTTPError(request.full_url, 400, "invalid_request", {}, None)
+            return super().open(request, timeout)
+    handler.wfile = io.BytesIO(json.dumps(busy).encode())
+    assert proxy.report_usage(Newer(), usage) == busy
+    assert [body["usage"]["activity"] for _, body in sent] == [dict(kinds=busy["activity"]["kinds"])]
 
 
 OWNED = dict(MESSAGE, sender="the-owner", threadRef="chat", owner=True, body="现在最该用哪个账号？")

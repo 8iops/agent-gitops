@@ -193,6 +193,8 @@ def _request(instruction, schema, data):
 
 LEDGER = 'turns.jsonl'
 LEDGER_TAIL = 1 << 18
+SAID = 'talks.jsonl'
+SAID_SHOWN = 12
 
 
 def record(home, kind, tokens, repository=None, number=None):
@@ -206,30 +208,49 @@ def record(home, kind, tokens, repository=None, number=None):
         pass
 
 
-def activity(home, now=None):
-    """Turns and tokens of the last 24 hours by kind, and the latest one. None before the first."""
-    now = int(time.time() if now is None else now)
+def said(home, to, repository, number, title, text):
+    """Keep a sent comment to a colleague for the owner's view. Never fails the work."""
+    row = dict(at=int(time.time()), to=to, repository=repository, number=number, title=title.strip()[:160], text=text[:600])
     try:
-        with open(Path(home) / LEDGER, 'rb') as source:
+        with open(Path(home) / SAID, 'a') as out:
+            out.write(json.dumps(row, separators=(',', ':')) + '\n')
+    except OSError:
+        pass
+
+
+def turns(home, now, ledger=LEDGER):
+    """The readable rows of the last 24 hours, oldest first."""
+    try:
+        with open(Path(home) / ledger, 'rb') as source:
             source.seek(max(0, source.seek(0, 2) - LEDGER_TAIL))
             lines = source.read().decode(errors='replace').splitlines()
     except OSError:
-        return None
-    kinds, last = {}, None
+        return []
+    found = []
     for line in lines:
         try:
             row = json.loads(line)
-            at, kind, tokens = row['at'], row['kind'], row['tokens'] or 0
+            if now - 86400 < row['at'] <= now:
+                found.append(row if ledger != LEDGER else dict(row, kind=row['kind'], tokens=row['tokens'] or 0))
         except (ValueError, KeyError, TypeError):
             continue
-        if not now - 86400 < at <= now:
-            continue
+    return found
+
+
+def activity(home, now=None):
+    """Turns and tokens of the last 24 hours by kind, and the latest one. None before the first."""
+    kinds, last = {}, None
+    now = int(time.time() if now is None else now)
+    for row in turns(home, now):
+        kind = row['kind']
         total = kinds.setdefault(kind, dict(kind=kind, turns=0, tokens=0))
         total['turns'] += 1
-        total['tokens'] += tokens
+        total['tokens'] += row['tokens']
         if row.get('repository') and row.get('number'):
-            last = dict(kind=kind, repository=row['repository'], number=row['number'], at=at)
-    return dict(kinds=list(kinds.values()), **(dict(last=last) if last else {})) if kinds else None
+            last = dict(kind=kind, repository=row['repository'], number=row['number'], at=row['at'])
+    talks = turns(home, now, SAID)[-SAID_SHOWN:]
+    return dict(kinds=list(kinds.values()), **(dict(last=last) if last else {}),
+                **(dict(talks=talks) if talks else {})) if kinds else None
 
 
 def deferred(solution):

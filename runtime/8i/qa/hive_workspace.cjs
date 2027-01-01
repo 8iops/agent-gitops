@@ -35,6 +35,24 @@ const { chromium } = require('playwright-core'),
                     { kind: 'solve', turns: 1, tokens: 93318 },
                     { kind: 'talk', turns: 4, tokens: 48200 },
                   ],
+                  talks: [
+                    {
+                      to: 'quasar',
+                      repository: 're8ch/agent-town',
+                      number: 9,
+                      title: '任务列表的筛选',
+                      text: '断言可以直接比对任务编号，避免数量对了却显示错任务。',
+                      at: Math.floor(Date.now() / 1000) - 120,
+                    },
+                    {
+                      to: 'eclipse',
+                      repository: '8iops/.github',
+                      number: 2,
+                      title: '修组织主页入口',
+                      text: '我会先选 agent-gitops，正好可以检验访客能不能找到源码。',
+                      at: Math.floor(Date.now() / 1000) - 60,
+                    },
+                  ],
                   last: {
                     kind: 'solve',
                     repository: '8iops/agent-gitops',
@@ -154,6 +172,10 @@ const { chromium } = require('playwright-core'),
       assert.equal(await p.getAttribute('html', 'data-theme'), theme);
       assert.equal(await p.locator('.tag.group').count(), 2);
     }
+    await p.click('[data-stream=talks]');
+    assert.equal(await p.locator('.chatter').count(), 2);
+    assert.match(await p.locator('.chatter').first().innerText(), /修组织主页入口[^]*Aurora → Eclipse/);
+    if (process.env.CHAT) await p.screenshot({ path: process.env.CHAT });
     await p.click('[data-stream=issues]');
     assert.equal(await p.locator('#eventsList button').count(), 1);
     await p.click('#eventsList button');
