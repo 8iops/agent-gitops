@@ -110,3 +110,15 @@ the two Roles and bindings through the reviewed bootstrap path and check the
 existing group mapping before applying them. Verify the resulting selector
 under its own workflow identity. An absent state remains unaccepted. A valid
 state still requires separate executor permissions before replay.
+
+## Merge gate
+
+The required `render` check runs `operations/releases/reconcile_gate.py`. It reads
+the permissions that `agent-runtime-reconcile` must prove absent from the workflow
+itself. It rejects a pull request when a manifest here gives one of them to the
+shared executor group in a scheduled namespace, or when a scheduled release has no
+declared read on its accepted state. `re8ch/service-backend` applies the same rule
+to the Roles it declares, in `tests/test_agent_runtime_reconcile_access.py`.
+
+The gate reads manifests, not the cluster. Access that was merged but not applied,
+or changed in the cluster by hand, still appears only in the scheduled run.

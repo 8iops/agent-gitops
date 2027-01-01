@@ -47,6 +47,8 @@ jobs:
     - run: python operations/cube-recovery/render.py --check
     - run: kubectl kustomize clusters/re8ch >/dev/null
     - run: python3 policies/validate.py
+    - name: Reject executor access that would stop agent-runtime-reconcile
+      run: python operations/releases/reconcile_gate.py
     - name: Validate native ToolHive operator bundle
       run: "python operations/releases/profile.py --contract contracts/agent-runtime-toolhive-operator.yaml\nkubectl kustomize releases/agent-runtime-toolhive-operator > \"$RUNNER_TEMP/toolhive-rendered.yaml\"\npython operations/releases/unified_bundle.py \\\n  --contract contracts/agent-runtime-toolhive-operator.yaml \\\n  --rendered \"$RUNNER_TEMP/toolhive-rendered.yaml\" \\\n  --output \"$RUNNER_TEMP/toolhive-release.bundle\"\n"
     - run: python -m pytest -q --ignore=api/tenant/qa --ignore=api/agent/qa --ignore=runtime/8i/qa
