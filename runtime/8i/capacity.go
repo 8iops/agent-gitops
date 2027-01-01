@@ -40,7 +40,20 @@ type activityTalk struct {
 	Text       string `json:"text"`
 	// Image is a published picture of a public page that the agent attached.
 	Image string `json:"image,omitempty"`
-	At    whole  `json:"at"`
+	// Data is a small table that the agent calculated from the repository of this talk.
+	Data *talkData `json:"data,omitempty"`
+	At   whole     `json:"at"`
+}
+type talkData struct {
+	Title   string    `json:"title"`
+	Columns []string  `json:"columns"`
+	Rows    []dataRow `json:"rows"`
+	// URL opens the same view on GitHub.
+	URL string `json:"url"`
+}
+type dataRow struct {
+	Label  string    `json:"label"`
+	Values []float64 `json:"values"`
 }
 type turnKind struct {
 	Kind   string `json:"kind"`
@@ -89,6 +102,7 @@ var (
 	activityPeer  = regexp.MustCompile(`^[a-z]{2,20}$`)
 	activityRepo  = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
 	talkImage     = regexp.MustCompile(`^https://raw\.githubusercontent\.com/8iops/agent-gitops/page-pictures/[a-z0-9-]{1,80}/\d{4}-\d\d-\d\d-\d{4}-(desktop|phone)\.jpg$`)
+	talkView      = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/(actions|pulls|pull/[0-9]{1,10}/files)(\?[A-Za-z0-9=%+.-]{1,300})?$`)
 	usageLabel    = regexp.MustCompile(`^[A-Za-z0-9 ._()+-]{0,60}$`)
 )
 
@@ -106,6 +120,29 @@ func (u agentUsage) formed() bool {
 		}
 	}
 	return u.Activity == nil || u.Activity.formed()
+}
+
+func (d talkData) formed() bool {
+	label := func(s string, most int) bool { return s != "" && utf8.RuneCountInString(s) <= most }
+	if !label(d.Title, 80) || !talkView.MatchString(d.URL) || len(d.Columns) < 1 || len(d.Columns) > 3 || len(d.Rows) < 2 || len(d.Rows) > 8 {
+		return false
+	}
+	for _, c := range d.Columns {
+		if !label(c, 20) {
+			return false
+		}
+	}
+	for _, r := range d.Rows {
+		if !label(r.Label, 60) || len(r.Values) < 1 || len(r.Values) > 3 {
+			return false
+		}
+		for _, v := range r.Values {
+			if !(v >= 0 && v <= 1e9) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (a agentActivity) formed() bool {
@@ -126,6 +163,7 @@ func (a agentActivity) formed() bool {
 			placed = t.Repository == "" && t.Number == 0
 		}
 		if !activityPeer.MatchString(t.To) || !placed || !talkChannels[t.Channel] || t.Image != "" && !talkImage.MatchString(t.Image) ||
+			t.Data != nil && !t.Data.formed() ||
 			utf8.RuneCountInString(t.Title) > 160 || t.Text == "" || utf8.RuneCountInString(t.Text) > 600 || t.At < 1 || t.At > usageLastSecond {
 			return false
 		}

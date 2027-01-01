@@ -3735,6 +3735,67 @@
                                   "type": "string",
                                   "pattern": "^https://raw\\.githubusercontent\\.com/8iops/agent-gitops/page-pictures/[a-z0-9-]{1,80}/\\d{4}-\\d\\d-\\d\\d-\\d{4}-(desktop|phone)\\.jpg$"
                                 },
+                                "data": {
+                                  "type": "object",
+                                  "properties": {
+                                    "title": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 80
+                                    },
+                                    "columns": {
+                                      "type": "array",
+                                      "minItems": 1,
+                                      "maxItems": 3,
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 20
+                                      }
+                                    },
+                                    "rows": {
+                                      "type": "array",
+                                      "minItems": 2,
+                                      "maxItems": 8,
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "label": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 60
+                                          },
+                                          "values": {
+                                            "type": "array",
+                                            "minItems": 1,
+                                            "maxItems": 3,
+                                            "items": {
+                                              "type": "number",
+                                              "minimum": 0,
+                                              "maximum": 1000000000
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "label",
+                                          "values"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "url": {
+                                      "type": "string",
+                                      "pattern": "^https://github\\.com/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/(actions|pulls|pull/[0-9]{1,10}/files)(\\?[A-Za-z0-9=%+.-]{1,300})?$"
+                                    }
+                                  },
+                                  "required": [
+                                    "title",
+                                    "columns",
+                                    "rows",
+                                    "url"
+                                  ],
+                                  "additionalProperties": false
+                                },
                                 "at": {
                                   "type": "integer",
                                   "minimum": 1,
@@ -6181,6 +6242,67 @@
                                   "image": {
                                     "type": "string",
                                     "pattern": "^https://raw\\.githubusercontent\\.com/8iops/agent-gitops/page-pictures/[a-z0-9-]{1,80}/\\d{4}-\\d\\d-\\d\\d-\\d{4}-(desktop|phone)\\.jpg$"
+                                  },
+                                  "data": {
+                                    "type": "object",
+                                    "properties": {
+                                      "title": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 80
+                                      },
+                                      "columns": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "maxItems": 3,
+                                        "items": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 20
+                                        }
+                                      },
+                                      "rows": {
+                                        "type": "array",
+                                        "minItems": 2,
+                                        "maxItems": 8,
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "label": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 60
+                                            },
+                                            "values": {
+                                              "type": "array",
+                                              "minItems": 1,
+                                              "maxItems": 3,
+                                              "items": {
+                                                "type": "number",
+                                                "minimum": 0,
+                                                "maximum": 1000000000
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "label",
+                                            "values"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "url": {
+                                        "type": "string",
+                                        "pattern": "^https://github\\.com/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/(actions|pulls|pull/[0-9]{1,10}/files)(\\?[A-Za-z0-9=%+.-]{1,300})?$"
+                                      }
+                                    },
+                                    "required": [
+                                      "title",
+                                      "columns",
+                                      "rows",
+                                      "url"
+                                    ],
+                                    "additionalProperties": false
                                   },
                                   "at": {
                                     "type": "integer",

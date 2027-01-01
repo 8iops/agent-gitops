@@ -1,10 +1,12 @@
-"""What a Centurion may attach to something it says: a page picture, changed code lines or a small diagram.
+"""What a Centurion may attach to something it says: a page picture, data with its view, changed code lines or a diagram.
 
 The model only chooses. Every address is built here from data that was read, so nothing it writes becomes a link.
 """
 import base64
+import calendar
 import json
 import re
+from statistics import median
 import time
 from urllib.parse import quote
 
@@ -23,11 +25,15 @@ STALE_SECONDS = 7 * 86400
 PICTURES = 2
 SNIPPETS = 4
 LINES = 12
+ROWS = 6
 HUNK = re.compile(r'@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@')
-ATTACHED = re.compile(r'\n\n(?:!\[([^\]\n]*)\]\(' + re.escape(RAW) + r'[^)\s]+\)|(https://github\.com/\S+#L\d+-L\d+)|(```mermaid\n.*?\n```))\s*\Z', re.S)
+VIEW = '打开同一个视图'
+ATTACHED = re.compile(r'\n\n(?:\[?!\[([^\]\n]*)\]\(' + re.escape(RAW) + r'[^)\s]+\)(?:\]\([^)\s]+\))?|(https://github\.com/\S+#L\d+-L\d+)|(```mermaid\n.*?\n```)|'
+                      r'(\*\*[^\n]+\*\*\n\n\|[^\[]*)\[' + VIEW + r'\]\([^)\s]+\))\s*\Z', re.S)
 NOTE = (' 能指给同事看的，就不要堆文字。exhibits 里列出了你可以附上的证据：picture 是产品公开页面的真实截图，图片已经给你看了；'
+        'data 是刚从这个仓库算出来的真实数字，会变成一张表，并带上能打开同一视图的链接；'
         'code 是这个 PR 改动的真实代码行；diagram 是你自己画的示意图，用 steps 写二到八条“从哪里到哪里”。'
-        'show 填你选的那一个的 id，没有帮助就填 none，不画图时 steps 留空数组。附了证据，话就缩短到一两句，直接说要看图里或代码里的哪一处。'
+        'show 填你选的那一个的 id，没有帮助就填 none，不画图时 steps 留空数组。附了证据，话就缩短到一两句，直接说要看图里、表里或代码里的哪一处。用 data 时说出是哪个数字让你这么想，不要自己另算或编数字。'
         '截图里看不到的不要说成看到了，只有手头的话题和证据真的有关才附。')
 
 
@@ -72,8 +78,9 @@ def _pictures(api, home, slug, said):
             _require(data[:3] == b'\xff\xd8\xff')
             local.write_bytes(data)
         host = url.removeprefix('https://').rstrip('/')
+        _require(re.fullmatch(r'https://[a-z0-9.-]+(?:/[\w./-]*)?', url))
         result.append(dict(kind='picture', page=host, device=DEVICES[device], taken=at, file=local,
-                           markdown=f'![{host} {DEVICES[device]}截图 {at[:10]}]({RAW}{path})', image=RAW + path))
+                           markdown=f'[![{host} {DEVICES[device]}截图 {at[:10]}]({RAW}{path})]({url})', keep=dict(image=RAW + path)))
     for old in store.iterdir():
         if time.time() - old.stat().st_mtime > STALE_SECONDS and all(old != r['file'] for r in result):
             old.unlink()
@@ -115,6 +122,56 @@ def _snippets(api, slug, number, said):
     return result
 
 
+def _table(slug, title, first, columns, rows, view, said):
+    """Rows of a label and its numbers, with the address where a colleague sees the same."""
+    url = f'https://github.com/{slug}/{view}'
+    kept = []
+    for label, *numbers in rows:
+        label = ' '.join(re.sub(r'[|`<>\[\]{}@*\\\\]', ' ', label).split())[:60]
+        if label and not re.search(r'https?:', label, re.I) and not SENSITIVE.search(label):
+            kept.append([label, *numbers])
+    if len(kept) < 2 or url in said:
+        return []
+    kept = kept[:ROWS]
+    lines = [f'**{title}**', '', '| ' + ' | '.join([first, *columns]) + ' |', '|---' + '|---:' * len(columns) + '|',
+             *('| ' + ' | '.join(map(str, row)) + ' |' for row in kept), '', f'[{VIEW}]({url})']
+    data = dict(title=title, columns=columns, rows=[dict(label=label, values=numbers) for label, *numbers in kept], url=url)
+    return [dict(kind='data', title=title, columns=[first, *columns], rows=kept, markdown='\n'.join(lines), keep=dict(data=data))]
+
+
+def _seconds(value):
+    return calendar.timegm(time.strptime(value, '%Y-%m-%dT%H:%M:%SZ'))
+
+
+def _checks(api, slug, said):
+    """The latest finished runs on the default branch, the workflow that fails most first."""
+    branch = quote(getattr(api, 'default_branch', 'main'), safe='')
+    names = {}
+    for run in api('GET', f'{api.root}/actions/runs?branch={branch}&status=completed&per_page=100', None)['workflow_runs']:
+        names.setdefault(run['name'] or '', []).append(run)
+    rows = [[name, sum(r['conclusion'] in ('failure', 'timed_out') for r in runs), len(runs),
+             round(median(_seconds(r['updated_at']) - _seconds(r['run_started_at']) for r in runs) / 60, 1)] for name, runs in names.items()]
+    count = sum(len(r) for r in names.values())
+    return _table(slug, f'默认分支最近 {count} 次检查', '工作流', ['失败', '次数', '中位分钟'],
+                  sorted(rows, key=lambda r: (-r[1], -r[3])), f'actions?query=branch%3A{branch}', said)
+
+
+def _waiting(api, slug, said):
+    """The open pull requests that wait the longest."""
+    now = time.time()
+    rows = [[f'{p["number"]} {p["title"]}', int((now - _seconds(p['created_at'])) // 86400)]
+            for p in api('GET', f'{api.root}/pulls?state=open&sort=created&direction=asc&per_page=20', None)]
+    return _table(slug, '等得最久的 PR', 'PR', ['已开天数'], rows, 'pulls?q=is%3Apr+is%3Aopen+sort%3Acreated-asc', said)
+
+
+def _sizes(api, slug, number, said):
+    """Where the change of this pull request is."""
+    files = sorted(api('GET', f'{api.root}/pulls/{number}/files?per_page=100', None),
+                   key=lambda f: -f['additions'] - f['deletions'])
+    return _table(slug, f'PR {number} 改动最多的文件', '文件', ['增加', '删除'],
+                  [[f['filename'][-60:], f['additions'], f['deletions']] for f in files], f'pull/{number}/files', said)
+
+
 def _diagram(steps):
     names, lines = {}, []
 
@@ -137,7 +194,10 @@ class Exhibits:
 
     def __init__(self, api, home, slug, pull=None, said=''):
         self.rows = {}
-        for read in (lambda: _pictures(api, home, slug, said), lambda: _snippets(api, slug, pull, said) if pull else []):
+        reads = [lambda: _pictures(api, home, slug, said), lambda: _checks(api, slug, said), lambda: _waiting(api, slug, said)]
+        if pull:
+            reads += [lambda: _sizes(api, slug, pull, said), lambda: _snippets(api, slug, pull, said)]
+        for read in reads:
             try:
                 for row in read():
                     self.rows[f'{row["kind"]}{1 + sum(r["kind"] == row["kind"] for r in self.rows.values())}'] = row
@@ -155,21 +215,21 @@ class Exhibits:
         return dict(show=dict(type='string', enum=['none', *self.rows, 'diagram']), steps=dict(type='array', items=step))
 
     def data(self):
-        hidden = ('markdown', 'image')
+        hidden = ('markdown', 'keep')
         return dict(exhibits=[dict(id=i, **{k: v for k, v in r.items() if k not in hidden and (k, r['kind']) != ('file', 'picture')})
                               for i, r in self.rows.items()])
 
     def chosen(self, choice):
-        """Markdown to put under the text and the picture's address. A diagram that is not usable is left out."""
+        """Markdown to put under the text, and what Hive shows of it. A diagram that is not usable is left out."""
         show = choice.get('show', 'none')
         if show in self.rows:
-            return '\n\n' + self.rows[show]['markdown'], self.rows[show].get('image')
+            return '\n\n' + self.rows[show]['markdown'], self.rows[show].get('keep', {})
         if show == 'diagram':
             try:
-                return '\n\n' + _diagram(choice.get('steps')), None
+                return '\n\n' + _diagram(choice.get('steps')), {}
             except (edits.Rejected, KeyError, TypeError, AttributeError):
                 pass
-        return '', None
+        return '', {}
 
 
 def words(body):
@@ -178,5 +238,5 @@ def words(body):
     match = ATTACHED.search(body)
     if not match:
         return body
-    note = match[1] and f'附图：{match[1]}' or match[2] and '附代码：' + match[2].split('/blob/')[-1].split('/', 1)[-1] or match[3]
+    note = match[1] and f'附图：{match[1]}' or match[2] and '附代码：' + match[2].split('/blob/')[-1].split('/', 1)[-1] or match[3] or '附数据：' + match[4].strip()
     return body[:match.start()] + f'\n（{note}）'

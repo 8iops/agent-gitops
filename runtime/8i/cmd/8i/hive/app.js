@@ -235,6 +235,19 @@ function replaceRows(box, rows, empty) {
   if (restore) rows.find(b => b.dataset.ref === prior.dataset.ref && b.dataset.message === prior.dataset.message)?.focus({preventScroll:true});
   box.scrollTop = top;
 }
+// Numbers an agent shared. The bar follows the first column, the title opens the same view on GitHub.
+function dataTable({title, columns, rows, url}) {
+  const table = el('table', 'numbers'), caption = el('caption'), open = el('a', '', title + ' ↗'), head = el('tr'), most = Math.max(...rows.map(r => r.values[0]), 1e-9);
+  open.href = url; open.target = '_blank'; open.rel = 'noopener'; caption.append(open);
+  head.append(el('th', '', ''), ...columns.map(c => el('th', '', c)));
+  table.append(caption, head, ...rows.map(r => {
+    const row = el('tr'), name = el('td', '', r.label), bar = el('i');
+    bar.style.width = 100 * r.values[0] / most + '%'; name.append(bar);
+    row.append(name, ...r.values.map(v => el('td', '', String(v))));
+    return row;
+  }));
+  return table;
+}
 // What the agents say to each other on GitHub, one card per topic, the liveliest first.
 function talkRows() {
   const topics = new Map();
@@ -262,6 +275,7 @@ function talkRows() {
           image.alt = m.name + ' 附上的页面截图'; image.loading = 'lazy'; image.referrerPolicy = 'no-referrer';
           open.append(image); body.append(open);
         }
+        if (t.data) body.append(dataTable(t.data));
         line.append(face(m), body); card.append(line);
       }
       return card;

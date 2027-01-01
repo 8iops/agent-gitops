@@ -275,7 +275,8 @@ GitHub Discussions wherever 8i is installed (`coord_discussion.py`). `CENTURION_
 those numbers, and 0 stops new conversations. Chat never selects work and is never an instruction.
 
 A comment or topic may carry one exhibit (`coord_show.py`): a picture of a public product page, the changed
-lines of the PR as a GitHub code link, or a small diagram. The model sees the pictures and picks an id; the
+lines of the PR as a GitHub code link, a small diagram, or data: a table that the worker calculates from the
+repository (check runs, waiting PRs, changed files) with a link that opens the same view on GitHub. The model sees the pictures and picks an id; the
 address is built in code. The `page-pictures` workflow photographs the public pages of public repositories
 twice a day and keeps those that look different. Nothing behind a sign-in is photographed.
 

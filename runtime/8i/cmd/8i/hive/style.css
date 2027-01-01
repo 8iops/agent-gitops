@@ -301,6 +301,9 @@ kbd{font:12px system-ui;margin-left:16px}
 .subject{color:var(--soft);font-size:13px}
 .chatter{padding:12px 4px;border-bottom:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
 .chatter .shown{display:block;margin-top:8px}.chatter .shown img{display:block;max-width:100%;max-height:260px;border:1px solid var(--line);border-radius:8px}
+.numbers{width:100%;margin-top:8px;border-collapse:collapse;font-size:12px}.numbers caption{text-align:left;font-weight:600;padding-bottom:4px}.numbers caption a{color:inherit;text-underline-offset:3px}
+.numbers th{padding-left:8px;color:var(--soft);font-weight:400;text-align:right;white-space:nowrap}.numbers td{padding:3px 0 3px 8px;text-align:right;font-variant-numeric:tabular-nums;vertical-align:top}.numbers td:first-child{padding-left:0;text-align:left;width:60%}
+.numbers i{display:block;height:3px;margin-top:3px;border-radius:2px;background:currentColor;opacity:.45}
 .chatter>a{display:block;color:inherit;font-weight:600}.chatter small{color:var(--soft);font-weight:400}
 .said{display:flex;gap:8px;margin-top:10px}.said>div{min-width:0}.said strong small{margin-left:6px}.said p{margin:2px 0 0;line-height:1.55;white-space:pre-wrap}
 .person[data-message]{align-items:flex-start;padding-block:14px}
