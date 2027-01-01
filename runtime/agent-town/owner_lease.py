@@ -82,6 +82,11 @@ def probe(ask=account_available):
                         proc.kill()
 
 
+def recent_activity(home):
+    from owner_multi import activity
+    return activity(home)
+
+
 class Lease:
     def __init__(self, bridge):
         self.bridge = bridge
@@ -100,6 +105,12 @@ class Lease:
         self.read_at = -math.inf
 
     def usage(self):
+        """The account reading with what this worker did lately."""
+        reading = self.account()
+        work = reading and recent_activity(self.home)
+        return dict(reading, activity=work) if work else reading
+
+    def account(self):
         """The last reading, renewed when it is old and no turn runs. Never fails a caller.
 
         An exhausted plan is worth reporting, so a subscription pause does not stop this.

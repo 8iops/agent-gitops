@@ -116,8 +116,8 @@ def test_success_retains_empty_fence(fixture, tmp_path, capsys):
     peer.process(fixture, ISSUE, 'zenith', lambda: None, tmp_path)
     marker, = tmp_path.glob('.peer-*')
     assert not marker.read_bytes()
-    usage = json.loads((tmp_path / 'peer-usage.jsonl').read_text())
-    assert usage['kind'] == 'solve' and usage['issue'] == 46 and 'tokens' in usage
+    usage = json.loads((tmp_path / 'turns.jsonl').read_text())
+    assert usage['kind'] == 'solve' and usage['number'] == 46 and 'tokens' in usage
     assert 'owner-peer 8i-solution-v1' in capsys.readouterr().out
 
 

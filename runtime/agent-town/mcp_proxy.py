@@ -1077,9 +1077,19 @@ def report_usage(transport, sent):
     req = urllib.request.Request("https://eighti.service.re8ch.com/v1/hive/usage",
         data=json.dumps(dict(routeRef="direct:" + os.environ["AGENT_TOWN_AGENT_REF"], usage=usage)).encode(),
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
-    with transport.open(req, timeout=20) as response:
-        if json.loads(response.read(4096))["result"]["accepted"] is not True:
-            raise BoundaryError("usage report unavailable")
+    try:
+        with transport.open(req, timeout=20) as response:
+            accepted = json.loads(response.read(4096))["result"]["accepted"]
+    except urllib.error.HTTPError as exc:
+        # A server from before the activity field rejects it. The account reading still counts.
+        if exc.code != 400 or "activity" not in usage:
+            raise
+        req.data = json.dumps(dict(routeRef="direct:" + os.environ["AGENT_TOWN_AGENT_REF"],
+                                   usage={k: v for k, v in usage.items() if k != "activity"})).encode()
+        with transport.open(req, timeout=20) as response:
+            accepted = json.loads(response.read(4096))["result"]["accepted"]
+    if accepted is not True:
+        raise BoundaryError("usage report unavailable")
     return usage
 
 

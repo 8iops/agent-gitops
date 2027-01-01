@@ -51,7 +51,17 @@ func TestUsageRefusesAnythingElse(t *testing.T) {
 	if !good().valid(now) {
 		t.Fatal("refused a good reading")
 	}
+	worked := func(u *agentUsage, kind, repository string) {
+		u.Activity = &agentActivity{Kinds: []turnKind{{Kind: kind, Turns: 3, Tokens: 93318}},
+			Last: &activityLast{Kind: kind, Repository: repository, Number: 179, At: whole(now.Unix())}}
+	}
+	if u := good(); func() bool { worked(&u, "solve", "8iops/agent-gitops"); return !u.valid(now) }() {
+		t.Fatal("refused good activity")
+	}
 	for name, change := range map[string]func(*agentUsage){
+		"activity kind":                func(u *agentUsage) { worked(u, "other", "8iops/agent-gitops") },
+		"activity link":                func(u *agentUsage) { worked(u, "solve", "8iops/agent-gitops/../x") },
+		"empty activity":               func(u *agentUsage) { u.Activity = &agentActivity{} },
 		"account in place of a digest": func(u *agentUsage) { u.Pool = "neo@example.com" },
 		"service":                      func(u *agentUsage) { u.Service = "other" },
 		"plan":                         func(u *agentUsage) { u.Plan = "<b>" },

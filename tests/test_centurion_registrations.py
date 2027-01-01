@@ -110,6 +110,7 @@ def test_bulk_misses_stay_private_explicit_selection_still_checks(registration, 
     inspect = Mock(return_value=(None,None,None))
     monkeypatch.setattr(coord_follow,'inspect',inspect)
     lookup = Mock()
+    folder.chmod(0o2770)  # What a volume mount with fsGroup leaves behind.
     coord_follow.follow(tmp_path, 'zenith', lookup, Lock(), Mock())
     inspect.assert_called_once_with('org/r1', lookup)
 

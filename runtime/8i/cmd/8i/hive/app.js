@@ -314,6 +314,28 @@ function renderStage() {
   $('picked').textContent = selected.size ? '已选 ' + selected.size + ' 位' : '点击蜂格选择收件人';
   $('compose').disabled = !selected.size;
 }
+const workKinds = {solve:'写代码', review:'审查', talk:'和同事聊天', choose:'挑选任务', plan:'盘点项目'};
+const tokens = n => n >= 1e4 ? (n / 1e4).toFixed(1).replace(/\.0$/, '') + ' 万' : String(n);
+// What the agent itself reported: its own turns of the last 24 hours and its account.
+function work(m) {
+  const usage = m.route?.usage, done = usage?.activity, rows = [];
+  if (m.local || !usage) return rows;
+  if (done) {
+    const total = done.kinds.reduce((sum, k) => sum + k.tokens, 0);
+    const kinds = Object.keys(workKinds).map(k => done.kinds.find(x => x.kind === k)).filter(Boolean);
+    rows.push(['24 小时内', kinds.map(k => workKinds[k.kind] + ' ' + k.turns + ' 次').join('，')], ['用量', tokens(total) + ' token']);
+    if (done.last) {
+      const link = el('a', '', workKinds[done.last.kind] + ' · ' + done.last.repository + ' #' + done.last.number);
+      link.href = 'https://github.com/' + done.last.repository + '/issues/' + done.last.number;
+      link.target = '_blank'; link.rel = 'noopener';
+      rows.push(['最近在做', link]);
+    }
+  }
+  const week = usage.windows.reduce((a, b) => b.minutes > a.minutes ? b : a);
+  const left = week.resetsAt * 1000 <= Date.now() ? 100 : Math.max(0, 100 - week.usedPercent);
+  rows.push(['账号余量', Math.round(left) + '%，' + stamp(new Date(week.resetsAt * 1000)) + ' 重置']);
+  return rows;
+}
 function renderDetail() {
   const group = picked(), m = group.length === 1 && !multi ? group[0] : null;
   const who = $('who'), signals = $('signals');
@@ -335,8 +357,8 @@ function renderDetail() {
       ['本机进程', !m.local.online || m.cli.running == null ? '未确认' : m.cli.running ? '运行中' : '未运行'],
       ['CLI 登录', !m.local.online || m.cli.signedIn == null ? '未确认' : m.cli.signedIn ? '已登录' : '待登录'],
       ['任务派发', !enabled(m) ? '暂不可派发' : m.local.online ? '仅你可派发' : '离线排队']] :
-      [['签到', checkin(m)], ['任务', task(m)], ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权'], ['标识', m.ref]];
-    for (const [k, v] of rows) { const box = el('div'); box.append(el('dt', '', k), el('dd', '', v)); signals.append(box); }
+      [['签到', checkin(m)], ['任务', task(m)], ...work(m), ['派发权限', enabled(m) ? '有效至 ' + stamp(m.route.expiresAt) : '没有授权'], ['标识', m.ref]];
+    for (const [k, v] of rows) { const box = el('div'); const value = el('dd', '', v instanceof Node ? '' : v); if (v instanceof Node) value.append(v); box.append(el('dt', '', k), value); signals.append(box); }
     if (m.local) { const b = el('button', 'quiet', '移除这台电脑'); b.onclick = () => removeNode(m.local); signals.append(b); }
   } else if (multi) {
     const title = el('div');

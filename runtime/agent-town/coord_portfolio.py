@@ -75,6 +75,7 @@ def infer(lock, deadline, record, dest, stage, prompt, schema, data):
         scan.save(dest, record)
         answer = model._request(prompt, schema, data)
         record['tokens'] += answer['tokens']
+        model.record(dest.parent, 'plan', answer['tokens'])
         return answer
 
 
