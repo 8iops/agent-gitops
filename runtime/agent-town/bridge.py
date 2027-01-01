@@ -402,10 +402,10 @@ def fixed_git(workspace, arguments):
     for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE', 'GIT_SSL_CAINFO'):
         if name in os.environ:
             environment[name] = os.environ[name]
-    result = subprocess.run(model_command(['git', '-C', str(workspace), *arguments]), text=True, capture_output=True, timeout=60, env=environment)
+    result = subprocess.run(model_command(['git', '-C', str(workspace), *arguments]), capture_output=True, timeout=60, env=environment)
     if result.returncode:
         raise RuntimeError('fixed source operation failed')
-    return result.stdout
+    return result.stdout.decode('utf-8')
 
 def final_result(reply):
     """Only an explicit final line declares an outcome; a completed turn alone does not."""
