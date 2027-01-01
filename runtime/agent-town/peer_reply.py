@@ -48,6 +48,8 @@ OWNER_TASK = ("You are {agent}. Your owner sent you this message. Answer it dire
 ATTEMPTS = 3
 NO_REPLY = "这条消息没能得到回复，不会再自动重试。请换一种说法重新发送，并去掉其中的密钥或特殊字符。"
 
+PEER_CLOSED = "这条消息没能得到回复，已关闭，不会自动重试。"
+
 
 def owned(agent, message):
     """The proxy compares the sender with the release's pinned owner and sets this flag.
@@ -113,21 +115,35 @@ def respond(agent, message, home, lease, lock):
         return respond_owner(agent, message, home, lease, lock)
     if not verified(agent, message) or message.get("replyTo", "") is not None:
         raise ValueError("not a direct peer")
-    body = message["body"]
-    edits._plain(body)
-    edits._require(body.strip() and len(body.encode()) <= 8192)
-    ref = message["messageRef"]
+    body, ref = message["body"], message["messageRef"]
     event = "inbox-" + sha256((message["routeRef"] + "/" + ref).encode()).hexdigest()
     digest = sha256(body.encode()).hexdigest()
+    # The inbox is read oldest first, so a message that is never answered blocks all later ones.
+    closed = dict(event_id=event, publicReply=PEER_CLOSED, tools=[], token_usage=0,
+                  status="completed", model_auth="chatgpt-account")
+    try:
+        edits._plain(body)
+        edits._require(body.strip() and len(body.encode()) <= 8192)
+    except edits.Rejected:
+        return closed
     with closing(sqlite3.connect(home / "peer-replies.sqlite")) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS replies(
             event TEXT PRIMARY KEY, digest TEXT, created INTEGER, result TEXT)""")
         row = db.execute("SELECT digest,result FROM replies WHERE event=?", (event,)).fetchone()
         if row:
             edits._require(row[0] == digest)
-            if row[1] is None:
-                raise edits.Unconfirmed("review pending peer turn")
-            return json.loads(row[1])
+            if row[1]:
+                return json.loads(row[1])
+            # The turn was interrupted, unless the lock shows that it still runs. Spend no second one.
+            if not lock.acquire(blocking=False):
+                raise BlockingIOError()
+            try:
+                with db:
+                    db.execute("UPDATE replies SET result=? WHERE event=? AND result IS NULL",
+                               (json.dumps(closed), event))
+                return json.loads(db.execute("SELECT result FROM replies WHERE event=?", (event,)).fetchone()[0])
+            finally:
+                lock.release()
         lease()
         if not lock.acquire(blocking=False):
             raise BlockingIOError()
