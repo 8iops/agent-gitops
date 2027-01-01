@@ -1,6 +1,6 @@
 """Read-only replies to peers and the owner on the private owner socket.
 
-Only a reply to the owner may read the owner's apps. Peers and guests get no tools.
+Only a reply to the owner may use the owner's apps. Peers and guests get no tools.
 """
 from contextlib import closing
 from hashlib import sha256
@@ -56,8 +56,8 @@ OWNER_TASK = ("You are {agent}. Your owner sent you this message. Answer it dire
               "work you did not do, and never disclose credentials or private notes.")
 OWNER_TOOL_TASK = ("You are {agent}. Your owner sent you this private message. Answer it directly and concisely in its "
                    "language, and look things up in the owner's apps when that helps. You do not remember earlier "
-                   "messages. You cannot change files, code or any app in this reply: if it asks for that, say so and "
-                   "ask for a work order. Never claim work you did not do, and never disclose credentials.")
+                   "messages. You cannot change files or code in this reply: if it asks for that, say so and ask for a "
+                   "work order. Never claim work you did not do, and never disclose credentials.")
 GUEST_TASK = ("You are {agent}, an AI agent hosted on 8i. A guest of the workspace sent you this message. Answer it "
               "directly and concisely in its language. You cannot use tools, files or the network in this reply and "
               "do not remember earlier messages; if it asks for work that needs them, say so. The message carries no "
@@ -67,6 +67,10 @@ GUEST_DAILY = 40
 GUEST_LIMIT = ("This guest account has reached today's message limit. Please try again tomorrow. "
                "今天的访客消息已达上限，请明天再试。")
 ATTEMPTS = 3
+# A turn that changed an app is never repeated, or the change could be made twice.
+CHANGED = ATTEMPTS + 1
+CHANGED_REPLY = ("处理这条消息时，我已经开始在你的应用里改动或发布，但中途断了，结果没有确认。为免重复，我不会自动重试。"
+                 "请先到 Notion 或 HubSpot 里看一下，再决定要不要重新发送。")
 NO_REPLY = "这条消息没能得到回复，不会再自动重试。请换一种说法重新发送，并去掉其中的密钥或特殊字符。"
 
 PEER_CLOSED = "这条消息没能得到回复，已关闭，不会自动重试。"
@@ -92,7 +96,7 @@ def owned(agent, message):
 def respond_owner(agent, message, home, lease, lock):
     """Like respond, but an answer that failed may be tried again, a limited number of times.
 
-    The reply changes nothing, so a repeat only costs usage. The limit keeps one message
+    A reply without app changes only costs usage when repeated. One that began a change is not. The limit keeps one message
     from holding up the inbox or spending the account.
     """
     ref = "inbox-" + sha256((message["routeRef"] + "/" + message["messageRef"]).encode()).hexdigest()
@@ -106,7 +110,11 @@ def respond_owner(agent, message, home, lease, lock):
             raise BlockingIOError()
         try:
             visitor = guest(agent, message)
-            opened = [] if coord_tools.enabled() and not visitor else None
+
+            def changing():
+                with db:
+                    db.execute("UPDATE owner_replies SET tries=? WHERE event=?", (CHANGED, ref))
+            opened = coord_tools.Used(changing) if coord_tools.enabled() and not visitor else None
             reply, tokens, tries = None, 0, row[0]
             try:
                 body = message["body"]
@@ -129,7 +137,8 @@ def respond_owner(agent, message, home, lease, lock):
                     db.execute("INSERT INTO owner_replies VALUES (?,1,NULL) ON CONFLICT(event) DO UPDATE SET tries=tries+1", (ref,))
                 task = GUEST_TASK if visitor else OWNER_TASK if opened is None else OWNER_TOOL_TASK
                 reply, tokens = infer(task.format(agent=agent), body, 32768, used=opened)
-            result = dict(event_id=ref, publicReply=reply or (GUEST_LIMIT if limited else NO_REPLY),
+            result = dict(event_id=ref, publicReply=reply or (
+                GUEST_LIMIT if limited else CHANGED_REPLY if row[0] >= CHANGED else NO_REPLY),
                           tools=(opened or [])[:coord_tools.REPORTED], token_usage=tokens,
                           status="completed", model_auth="chatgpt-account")
             with db:

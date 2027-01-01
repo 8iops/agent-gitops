@@ -25,14 +25,14 @@ OWNER = dict(routeRef='direct:' + Z, messageRef='msg_' + 'a' * 32, threadRef='',
 def test_the_model_never_sees_the_apps_themselves():
     config = tomllib.loads('\n'.join(tools.SETTINGS))
     assert config['apps'] == dict(_default=dict(enabled=False, destructive_enabled=False, open_world_enabled=False))
-    assert [s['name'] for s in tools.SPECS] == ['describe_app_tool', 'read_app']
-    assert all(set(s['inputSchema']['properties']['tool']['enum']) == tools.ALLOWED for s in tools.SPECS)
+    assert [s['name'] for s in tools.specs()] == ['describe_app_tool', 'read_app']
+    assert all(set(s['inputSchema']['properties']['tool']['enum']) == tools.READS for s in tools.specs())
 
 
-def test_no_listed_tool_changes_anything():
+def test_no_listed_read_changes_anything():
     verbs = {'send', 'create', 'update', 'delete', 'trash', 'archive', 'forward', 'reply', 'draft', 'share', 'write',
              'modify', 'apply', 'move', 'copy', 'upload', 'merge', 'respond', 'execute', 'exec', 'manage', 'label'}
-    for tool in tools.ALLOWED:
+    for tool in tools.READS:
         assert not verbs & set(tool.split('.')[1].replace('merge_request', '').replace('-', '_').split('_')), tool
 
 
@@ -126,7 +126,7 @@ def test_apps_reach_the_server_only_when_asked():
 
 
 @pytest.mark.parametrize('flag,who,opened', [
-    ('read', 'owner', True), ('', 'owner', False), ('write', 'owner', False), ('read', 'guest', False)])
+    ('read', 'owner', True), ('', 'owner', False), ('write', 'owner', True), ('yes', 'owner', False), ('write', 'guest', False), ('read', 'guest', False)])
 def test_only_the_owner_gets_the_apps(tmp_path, monkeypatch, flag, who, opened):
     monkeypatch.setenv('CENTURION_OWNER_TOOLS', flag)
 
@@ -164,3 +164,66 @@ def test_proxy_checks_the_reported_tools(monkeypatch, owner, used, ok):
     else:
         with pytest.raises(proxy.BoundaryError):
             proxy.peer_request(message)
+
+
+def change(call, tool, name='change_app'):
+    return ask(call, name=name, tool=tool, arguments='{}')
+
+
+POST, PAGE = 'hubspot.manage_social_posts', 'notion.notion-create-pages'
+
+
+def test_changes_need_the_write_level(monkeypatch):
+    monkeypatch.setenv('CENTURION_OWNER_TOOLS', 'read')
+    session = tools.Session('th', 'turn', tools.Used())
+    with pytest.raises(ValueError):
+        session.call(change('c1', PAGE))
+    for name in ('read_app', 'describe_app_tool'):
+        assert session.call(change(name, PAGE, name))[0]['result']['success'] is False
+    monkeypatch.setenv('CENTURION_OWNER_TOOLS', 'write')
+    assert [s['name'] for s in tools.specs()] == ['describe_app_tool', 'read_app', 'change_app']
+    session = tools.Session('th', 'turn', tools.Used())
+    assert session.call(change('c1', PAGE))[0]['params']['tool'] == PAGE
+    assert session.call(change('c2', PAGE, 'read_app'))[0]['result']['success'] is False
+    assert session.call(change('c3', 'gmail.search_emails'))[0]['result']['success'] is False
+
+
+def test_changes_never_touch_mail_calendars_money_or_deletion():
+    for tool in tools.CHANGES:
+        app, name = tool.split('.')
+        assert app in ('notion', 'hubspot')
+        assert not {'delete', 'email', 'calendar', 'ad', 'ads', 'checkout'} & set(name.replace('-', '_').split('_')), tool
+
+
+def test_nothing_is_published_after_private_data_was_read(monkeypatch):
+    monkeypatch.setenv('CENTURION_OWNER_TOOLS', 'write')
+    session = tools.Session('th', 'turn', tools.Used())
+    assert 'method' in session.call(change('c1', POST))[0]
+    session.call(change('c2', 'gmail.search_emails', 'read_app'))
+    assert session.call(change('c3', POST))[0]['result']['success'] is False
+    assert 'method' in session.call(change('c4', PAGE))[0]
+
+
+def test_changes_are_limited_and_announced_once(monkeypatch):
+    monkeypatch.setenv('CENTURION_OWNER_TOOLS', 'write')
+    told = Mock()
+    session = tools.Session('th', 'turn', tools.Used(told))
+    for n in range(tools.CHANGED):
+        assert 'method' in session.call(change(f'c{n}', PAGE))[0]
+    assert session.call(change('last', PAGE))[0]['result']['success'] is False
+    told.assert_called_once_with()
+
+
+def test_an_interrupted_change_is_never_repeated(tmp_path, monkeypatch):
+    monkeypatch.setenv('CENTURION_OWNER_TOOLS', 'write')
+    turns = []
+
+    def invoke(prompt, *, schema, documentation, used=None):
+        turns.append(1)
+        used.changing()
+        raise edits.Unconfirmed('x')
+    monkeypatch.setattr(peer.edits, '_invoke', invoke)
+    with pytest.raises(edits.Unconfirmed):
+        peer.respond(Z, OWNER, tmp_path, lambda: None, threading.Lock())
+    result = peer.respond(Z, OWNER, tmp_path, lambda: None, threading.Lock())
+    assert len(turns) == 1 and result['publicReply'] == peer.CHANGED_REPLY
