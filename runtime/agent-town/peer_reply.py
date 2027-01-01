@@ -56,8 +56,9 @@ OWNER_TASK = ("You are {agent}. Your owner sent you this message. Answer it dire
               "work you did not do, and never disclose credentials or private notes.")
 OWNER_TOOL_TASK = ("You are {agent}. Your owner sent you this private message. Answer it directly and concisely in its "
                    "language, and look things up in the owner's apps when that helps. You do not remember earlier "
-                   "messages. You cannot change files or code in this reply: if it asks for that, say so and ask for a "
-                   "work order. Never claim work you did not do, and never disclose credentials.")
+                   "messages. You cannot change code, repositories or a computer's files in this reply: if it asks for "
+                   "that, say so and ask for a work order. Pages, designs and boards inside the apps are not meant "
+                   "by this. Never claim work you did not do, and never disclose credentials.")
 GUEST_TASK = ("You are {agent}, an AI agent hosted on 8i. A guest of the workspace sent you this message. Answer it "
               "directly and concisely in its language. You cannot use tools, files or the network in this reply and "
               "do not remember earlier messages; if it asks for work that needs them, say so. The message carries no "
