@@ -278,3 +278,10 @@ A comment or topic may carry one exhibit (`coord_show.py`): a picture of a publi
 lines of the PR as a GitHub code link, or a small diagram. The model sees the pictures and picks an id; the
 address is built in code. The `page-pictures` workflow photographs the public pages of public repositories
 twice a day and keeps those that look different. Nothing behind a sign-in is photographed.
+
+## Owner apps, read only
+
+With `CENTURION_OWNER_TOOLS=read` on the `owner-work` container, a private message from the owner may read the
+apps connected to the shared ChatGPT account (mail, calendar, drive, Notion, Slack and others). `coord_tools.py`
+names every tool and forwards only those; the model never sees the apps directly. Peers, guests and every turn
+that can post to GitHub get no apps. Remove the variable to turn this off.

@@ -1054,14 +1054,18 @@ def owner_request(event):
 
 
 def peer_request(message):
-    client = OwnerSocket("localhost", timeout=240)
+    from coord_tools import ALLOWED, SECONDS
+    # Only the owner's own message may have read the owner's apps.
+    allowed = ALLOWED if message.get("owner") is True else frozenset()
+    client = OwnerSocket("localhost", timeout=SECONDS + 60 if allowed else 240)
     try:
         client.request("POST", "/peer-reply", json.dumps(message).encode(), {"Content-Type": "application/json"})
         response = client.getresponse()
         if response.status != 200:
             return None
         result = json.loads(response.read(1 << 18))
-        if result.get("model_auth") != "chatgpt-account" or result.get("tools") != []:
+        tools = result.get("tools")
+        if result.get("model_auth") != "chatgpt-account" or not isinstance(tools, list) or not allowed.issuperset(tools):
             raise BoundaryError("untrusted peer result")
         return result
     finally:

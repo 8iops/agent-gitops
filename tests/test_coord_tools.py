@@ -1,0 +1,166 @@
+import json
+from pathlib import Path
+import sys
+import threading
+import tomllib
+from unittest.mock import Mock, patch
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'runtime/agent-town'))
+try:
+    import owner_multi  # loaded here because peer_reply imports it later
+    import coord_tools as tools
+    import mcp_proxy as proxy
+    import owner_edits as edits
+    import peer_reply as peer
+finally:
+    sys.path.pop(0)
+
+Z = 'centurion-zenith'
+OWNER = dict(routeRef='direct:' + Z, messageRef='msg_' + 'a' * 32, threadRef='', sender='owner',
+             replyTo=None, body='今天有什么会？', owner=True)
+
+
+def test_the_model_never_sees_the_apps_themselves():
+    config = tomllib.loads('\n'.join(tools.SETTINGS))
+    assert config['apps'] == dict(_default=dict(enabled=False, destructive_enabled=False, open_world_enabled=False))
+    assert [s['name'] for s in tools.SPECS] == ['describe_app_tool', 'read_app']
+    assert all(set(s['inputSchema']['properties']['tool']['enum']) == tools.ALLOWED for s in tools.SPECS)
+
+
+def test_no_listed_tool_changes_anything():
+    verbs = {'send', 'create', 'update', 'delete', 'trash', 'archive', 'forward', 'reply', 'draft', 'share', 'write',
+             'modify', 'apply', 'move', 'copy', 'upload', 'merge', 'respond', 'execute', 'exec', 'manage', 'label'}
+    for tool in tools.ALLOWED:
+        assert not verbs & set(tool.split('.')[1].replace('merge_request', '').replace('-', '_').split('_')), tool
+
+
+def ask(call='c1', name='read_app', turn='turn', **args):
+    return dict(id='r-' + call, method='item/tool/call',
+                params=dict(threadId='th', turnId=turn, callId=call, tool=name, arguments=args))
+
+
+def run(events, used):
+    replies = iter([dict(account=dict(type='chatgpt')), dict(thread=dict(id='th'))])
+    done = [dict(method='item/completed', params=dict(threadId='th', turnId='turn',
+                 item=dict(type='agentMessage', text='{"reply":"ok"}'))),
+            dict(method='turn/completed', params=dict(threadId='th', turn=dict(id='turn', status='completed')))]
+    frames = iter([dict(id=4, result=dict(turn=dict(id='turn'))), *events, *done])
+    channel = Mock()
+    channel.request = lambda n, method, params: {} if n == 1 else next(replies)
+    channel.receive = lambda: next(frames)
+    assert edits._turn(channel, '/tmp/clean', 'x', schema={}, documentation=False, used=used)[0] == '{"reply":"ok"}'
+    return [c.args[0] for c in channel.write.call_args_list]
+
+
+def test_a_listed_read_is_forwarded_and_answered():
+    used = []
+    shown = dict(method='item/started', params=dict(threadId='th', turnId='turn',
+                 item=dict(type='dynamicToolCall', tool='read_app')))
+    sent = run([shown, ask(tool='gmail.search_emails', arguments='{"query":"x"}'),
+                dict(id=101, result=dict(content=[dict(type='text', text='found')]))], used)
+    assert sent[0] == dict(id=101, method='mcpServer/tool/call', params=dict(
+        threadId='th', server='codex_apps', tool='gmail.search_emails', arguments=dict(query='x')))
+    assert sent[1] == dict(id='r-c1', result=dict(success=True, contentItems=[dict(type='inputText', text='found')]))
+    assert used == ['gmail.search_emails']
+
+
+@pytest.mark.parametrize('args', [
+    dict(tool='gmail.send_email', arguments='{}'), dict(tool='gmail.search_emails', arguments='[]'),
+    dict(tool='gmail.search_emails', arguments='no'), dict(tool=['gmail.search_emails'], arguments='{}'), {}])
+def test_anything_else_is_refused_and_never_forwarded(args):
+    used = []
+    reply, = run([ask(**args)], used)
+    assert reply['id'] == 'r-c1' and reply['result']['success'] is False and used == []
+
+
+def test_foreign_repeated_and_unopened_calls_stop_the_turn():
+    good = dict(tool='gmail.search_emails', arguments='{}')
+    for events, used in (([ask(turn='other', **good)], []), ([ask(name='exec', **good)], []),
+                         ([ask(**good), ask(**good)], []), ([ask(**good)], None),
+                         ([dict(method='item/started', params=dict(threadId='th', turnId='turn', item=dict(
+                             type='mcpToolCall', server='codex_apps', tool='gmail.search_emails')))], [])):
+        with pytest.raises(edits.Unconfirmed):
+            run(events, used)
+
+
+def test_describe_limit_and_failures():
+    status = dict(data=[dict(name='codex_apps', tools={'notion.search': dict(description='d', inputSchema={}, x=1)})])
+    session = tools.Session('th', 'turn', [])
+    describe = dict(name='describe_app_tool', tool='notion.search')
+    first, = session.call(ask('c1', **describe))
+    assert first['method'] == 'mcpServerStatus/list'
+    assert session.call(ask('c2', **describe)) == []  # shares the same listing
+    shown = session.result(dict(id=first['id'], result=status))
+    assert [a['id'] for a in shown] == ['r-c1', 'r-c2']
+    assert json.loads(shown[0]['result']['contentItems'][0]['text']) == dict(description='d', inputSchema={})
+    assert session.call(ask('c3', **describe))[0]['result'] == shown[0]['result']
+
+    def read(call, **reply):
+        sent, = session.call(ask(call, tool='notion.search', arguments='{}'))
+        return session.result(dict(id=sent['id'], **reply))[0]['result']
+    assert not read('c4', error=dict(message='x'))['success']
+    assert not read('c5', result=dict(isError=True, content=[dict(type='text', text='x')]))['success']
+    both = read('c6', result=dict(content=[dict(type='text', text='Action completed.')], structuredContent=dict(a=1)))
+    assert both['contentItems'][0]['text'] == '{"a": 1}'
+    assert len(read('c7', result=dict(content=[dict(type='text', text='x' * 70000)]))['contentItems'][0]['text']) < 60100
+    for n in range(8, 41):
+        session.call(ask(f'c{n}', tool='notion.search', arguments='{}'))
+    assert session.call(ask('c41', tool='notion.search', arguments='{}'))[0]['result']['success'] is False
+
+
+def test_apps_reach_the_server_only_when_asked():
+    import os
+    import stat
+    auth = Mock(st_uid=os.getuid(), st_nlink=1, st_mode=stat.S_IFREG | 0o600)
+    for used in (None, []):
+        with patch.object(Path, 'lstat', return_value=auth), patch.object(Path, 'is_symlink', return_value=False), \
+                patch.object(os.path, 'lexists', return_value=False), \
+                patch.object(edits, '_turn', return_value=('{}', 0)), patch.object(edits.subprocess, 'Popen') as launch:
+            edits._invoke('x', documentation=False, used=used)
+        args = launch.call_args.args[0]
+        assert ('features.apps=true' in args) == (used is not None)
+        if used is not None:
+            assert args.index('features.apps=true') > args.index('features.apps=false')
+
+
+@pytest.mark.parametrize('flag,who,opened', [
+    ('read', 'owner', True), ('', 'owner', False), ('write', 'owner', False), ('read', 'guest', False)])
+def test_only_the_owner_gets_the_apps(tmp_path, monkeypatch, flag, who, opened):
+    monkeypatch.setenv('CENTURION_OWNER_TOOLS', flag)
+
+    def invoke(prompt, *, schema, documentation, used=None):
+        assert (used is not None) == opened
+        if opened:
+            used.append('google_calendar.search_events')
+        return '{"reply":"ok"}', 5
+    monkeypatch.setattr(peer.edits, '_invoke', invoke)
+    message = OWNER if who == 'owner' else dict({k: v for k, v in OWNER.items() if k != 'owner'}, guest=True)
+    result = peer.respond(Z, message, tmp_path, lambda: None, threading.Lock())
+    assert result['tools'] == (['google_calendar.search_events'] if opened else [])
+
+
+def test_a_colleague_never_gets_the_apps(tmp_path, monkeypatch):
+    monkeypatch.setenv('CENTURION_OWNER_TOOLS', 'read')
+
+    def invoke(prompt, *, schema, documentation):
+        return '{"reply":"ok"}', 5
+    monkeypatch.setattr(peer.edits, '_invoke', invoke)
+    message = {k: v for k, v in OWNER.items() if k != 'owner'}
+    message['sender'] = peer.PEERS['centurion-solaris']
+    assert peer.respond(Z, message, tmp_path, lambda: None, threading.Lock())['tools'] == []
+
+
+@pytest.mark.parametrize('owner,used,ok', [
+    (True, ['gmail.read_email'], True), (True, ['gmail.send_email'], False), (False, ['gmail.read_email'], False),
+    (False, [], True)])
+def test_proxy_checks_the_reported_tools(monkeypatch, owner, used, ok):
+    response = Mock(status=200, read=lambda n: json.dumps(dict(model_auth='chatgpt-account', tools=used)).encode())
+    monkeypatch.setattr(proxy, 'OwnerSocket', lambda *a, **kw: Mock(getresponse=lambda: response))
+    message = dict(OWNER, owner=owner)
+    if ok:
+        assert proxy.peer_request(message)['tools'] == used
+    else:
+        with pytest.raises(proxy.BoundaryError):
+            proxy.peer_request(message)

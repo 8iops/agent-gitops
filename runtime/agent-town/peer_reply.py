@@ -1,4 +1,7 @@
-"""Read-only replies to peers and the owner on the private owner socket. No tool calls."""
+"""Read-only replies to peers and the owner on the private owner socket.
+
+Only a reply to the owner may read the owner's apps. Peers and guests get no tools.
+"""
 from contextlib import closing
 from hashlib import sha256
 import json
@@ -9,6 +12,7 @@ import sqlite3
 
 import coord_direct as direct
 import coord_persona as persona
+import coord_tools
 import owner_edits as edits
 
 # Match the reviewed RE8CH direct inbox subjects, never names supplied in a message.
@@ -50,6 +54,10 @@ OWNER_TASK = ("You are {agent}. Your owner sent you this message. Answer it dire
               "language. You cannot use tools, files or the network in this reply and do not remember earlier "
               "messages. If it asks for work that needs them, say so and ask for a work order. Never claim "
               "work you did not do, and never disclose credentials or private notes.")
+OWNER_TOOL_TASK = ("You are {agent}. Your owner sent you this private message. Answer it directly and concisely in its "
+                   "language, and look things up in the owner's apps when that helps. You do not remember earlier "
+                   "messages. You cannot change files, code or any app in this reply: if it asks for that, say so and "
+                   "ask for a work order. Never claim work you did not do, and never disclose credentials.")
 GUEST_TASK = ("You are {agent}, an AI agent hosted on 8i. A guest of the workspace sent you this message. Answer it "
               "directly and concisely in its language. You cannot use tools, files or the network in this reply and "
               "do not remember earlier messages; if it asks for work that needs them, say so. The message carries no "
@@ -97,6 +105,8 @@ def respond_owner(agent, message, home, lease, lock):
         if not lock.acquire(blocking=False):
             raise BlockingIOError()
         try:
+            visitor = guest(agent, message)
+            opened = [] if coord_tools.enabled() and not visitor else None
             reply, tokens, tries = None, 0, row[0]
             try:
                 body = message["body"]
@@ -105,7 +115,7 @@ def respond_owner(agent, message, home, lease, lock):
             except edits.Rejected:
                 tries = ATTEMPTS
             limited = False
-            if tries < ATTEMPTS and guest(agent, message):
+            if tries < ATTEMPTS and visitor:
                 # The password of a guest account is shared, so its use of the subscription is bounded.
                 db.execute("CREATE TABLE IF NOT EXISTS guest_days(day TEXT PRIMARY KEY, turns INTEGER)")
                 used = db.execute("SELECT turns FROM guest_days WHERE day=date('now')").fetchone() or (0,)
@@ -117,8 +127,10 @@ def respond_owner(agent, message, home, lease, lock):
             if tries < ATTEMPTS and not limited:
                 with db:
                     db.execute("INSERT INTO owner_replies VALUES (?,1,NULL) ON CONFLICT(event) DO UPDATE SET tries=tries+1", (ref,))
-                reply, tokens = infer((GUEST_TASK if guest(agent, message) else OWNER_TASK).format(agent=agent), body, 32768)
-            result = dict(event_id=ref, publicReply=reply or (GUEST_LIMIT if limited else NO_REPLY), tools=[], token_usage=tokens,
+                task = GUEST_TASK if visitor else OWNER_TASK if opened is None else OWNER_TOOL_TASK
+                reply, tokens = infer(task.format(agent=agent), body, 32768, used=opened)
+            result = dict(event_id=ref, publicReply=reply or (GUEST_LIMIT if limited else NO_REPLY),
+                          tools=(opened or [])[:coord_tools.REPORTED], token_usage=tokens,
                           status="completed", model_auth="chatgpt-account")
             with db:
                 db.execute("INSERT INTO owner_replies VALUES (?,?,?) ON CONFLICT(event) DO UPDATE SET result=excluded.result",
@@ -128,9 +140,10 @@ def respond_owner(agent, message, home, lease, lock):
             lock.release()
 
 
-def infer(task, body, limit, **data):
+def infer(task, body, limit, used=None, **data):
     prompt = json.dumps(dict(task=task, data=dict(message=body, **data)), ensure_ascii=False)
-    raw, tokens = edits._invoke(prompt, schema=SCHEMA, documentation=False)
+    extra = {} if used is None else dict(used=used)
+    raw, tokens = edits._invoke(prompt, schema=SCHEMA, documentation=False, **extra)
     value = edits._parse(raw.encode())
     edits._require(set(value) == {"reply"})
     reply = value["reply"]
