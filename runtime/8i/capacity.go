@@ -3,6 +3,7 @@ package eighti
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"regexp"
@@ -18,18 +19,34 @@ type agentUsage struct {
 	Pool    string        `json:"pool"`
 	Windows []usageWindow `json:"windows"`
 	Reached bool          `json:"reached,omitempty"`
-	ReadAt  int64         `json:"readAt"`
+	ReadAt  whole         `json:"readAt"`
 }
 type usageWindow struct {
 	Name    string  `json:"name,omitempty"`
-	Minutes int     `json:"minutes"`
+	Minutes whole   `json:"minutes"`
 	Used    float64 `json:"usedPercent"`
-	Resets  int64   `json:"resetsAt"`
+	Resets  whole   `json:"resetsAt"`
+}
+
+// whole reads any JSON integer. JSON Schema counts 1.0 as one, encoding/json does not.
+type whole int64
+
+func (n *whole) UnmarshalJSON(raw []byte) error {
+	var v float64
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return err
+	}
+	if v != math.Trunc(v) || math.Abs(v) > 1<<53 {
+		return errors.New("not a whole number")
+	}
+	*n = whole(v)
+	return nil
 }
 
 const (
-	usageStale = time.Hour
-	usageSlack = 10 // percentage points an account may run ahead of its window
+	usageStale      = time.Hour
+	usageLastSecond = 4102444800 // 2100-01-01, so a number always fits
+	usageSlack      = 10         // percentage points an account may run ahead of its window
 )
 
 var (
@@ -38,17 +55,29 @@ var (
 	usageLabel    = regexp.MustCompile(`^[A-Za-z0-9 ._()+-]{0,60}$`)
 )
 
-func (u agentUsage) valid(now time.Time) bool {
+func (u agentUsage) valid(now time.Time) bool { return u.formed() && u.timely(now) }
+
+// formed matches the published schema. timely needs a clock, which no schema has.
+func (u agentUsage) formed() bool {
 	if !usageServices[u.Service] || !usageLabel.MatchString(u.Plan) || !usagePool.MatchString(u.Pool) ||
-		len(u.Windows) < 1 || len(u.Windows) > 8 || u.ReadAt <= 0 || u.ReadAt > now.Add(5*time.Minute).Unix() {
+		len(u.Windows) < 1 || len(u.Windows) > 8 || u.ReadAt < 1 || u.ReadAt > usageLastSecond {
 		return false
 	}
 	for _, w := range u.Windows {
-		if !usageLabel.MatchString(w.Name) || w.Minutes < 1 || w.Minutes > 60*24*366 || !(w.Used >= 0 && w.Used <= 1000) || w.Resets <= 0 || w.Resets > now.AddDate(2, 0, 0).Unix() {
+		if !usageLabel.MatchString(w.Name) || w.Minutes < 1 || w.Minutes > 60*24*366 || !(w.Used >= 0 && w.Used <= 1000) || w.Resets < 1 || w.Resets > usageLastSecond {
 			return false
 		}
 	}
 	return true
+}
+
+func (u agentUsage) timely(now time.Time) bool {
+	for _, w := range u.Windows {
+		if int64(w.Resets) > now.AddDate(2, 0, 0).Unix() {
+			return false
+		}
+	}
+	return int64(u.ReadAt) <= now.Add(5*time.Minute).Unix()
 }
 
 // usageReport stores what a hosted agent read about its own account. It is separate from
@@ -58,8 +87,11 @@ func (r *Runtime) usageReport(ctx context.Context, req *http.Request, p Principa
 		Route string     `json:"routeRef"`
 		Usage agentUsage `json:"usage"`
 	}
-	if decode(req, &in) != nil || !inboxText(in.Route, 128) || !in.Usage.valid(time.Now()) {
+	if decode(req, &in) != nil || !inboxText(in.Route, 128) || !in.Usage.formed() {
 		return nil, fail(400, "invalid_usage")
+	}
+	if !in.Usage.timely(time.Now()) {
+		return nil, fail(409, "usage_clock_mismatch")
 	}
 	if !r.usageColumn {
 		return nil, fail(503, "usage_not_installed")
@@ -122,12 +154,12 @@ func capacity(agents []capacityAgent, now time.Time) (accounts []*capacityAccoun
 	}
 	for key, u := range latest {
 		c := &capacityAccount{Service: u.Service, Plan: u.Plan, Pool: u.Pool, Pace: "go", Left: 100, room: math.Inf(1),
-			ReadAt: time.Unix(u.ReadAt, 0).UTC(), Stale: now.Sub(time.Unix(u.ReadAt, 0)) > usageStale, Agents: members[key]}
+			ReadAt: time.Unix(int64(u.ReadAt), 0).UTC(), Stale: now.Sub(time.Unix(int64(u.ReadAt), 0)) > usageStale, Agents: members[key]}
 		full := false
 		for _, w := range u.Windows {
 			span := float64(w.Minutes) * 60
-			elapsed := 100 * (1 - float64(w.Resets-now.Unix())/span)
-			if w.Resets <= now.Unix() {
+			elapsed := 100 * (1 - float64(int64(w.Resets)-now.Unix())/span)
+			if int64(w.Resets) <= now.Unix() {
 				w.Used, elapsed = 0, 0 // a new window began after the reading
 			} else if u.Reached && w.Used >= 99 {
 				full = true

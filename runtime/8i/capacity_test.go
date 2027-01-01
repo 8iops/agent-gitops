@@ -8,10 +8,10 @@ import (
 func TestCapacityPrefersExpiringRoom(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	use := func(pool string, age time.Duration, windows ...usageWindow) *agentUsage {
-		return &agentUsage{Service: "chatgpt", Pool: pool, Windows: windows, ReadAt: now.Add(-age).Unix()}
+		return &agentUsage{Service: "chatgpt", Pool: pool, Windows: windows, ReadAt: whole(now.Add(-age).Unix())}
 	}
 	week := func(used float64, left time.Duration) usageWindow {
-		return usageWindow{Minutes: 7 * 24 * 60, Used: used, Resets: now.Add(left).Unix()}
+		return usageWindow{Minutes: 7 * 24 * 60, Used: used, Resets: whole(now.Add(left).Unix())}
 	}
 	const a, b, c, d = "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "cccccccccccccccc", "dddddddddddddddd"
 	accounts, unknown := capacity([]capacityAgent{
@@ -45,8 +45,8 @@ func TestCapacityPrefersExpiringRoom(t *testing.T) {
 func TestUsageRefusesAnythingElse(t *testing.T) {
 	now := time.Now()
 	good := func() agentUsage {
-		return agentUsage{Service: "claude", Plan: "Max", Pool: "0123456789abcdef", ReadAt: now.Unix(),
-			Windows: []usageWindow{{Minutes: 300, Used: 10, Resets: now.Add(time.Hour).Unix()}}}
+		return agentUsage{Service: "claude", Plan: "Max", Pool: "0123456789abcdef", ReadAt: whole(now.Unix()),
+			Windows: []usageWindow{{Minutes: 300, Used: 10, Resets: whole(now.Add(time.Hour).Unix())}}}
 	}
 	if !good().valid(now) {
 		t.Fatal("refused a good reading")
@@ -58,7 +58,7 @@ func TestUsageRefusesAnythingElse(t *testing.T) {
 		"no window":                    func(u *agentUsage) { u.Windows = nil },
 		"negative use":                 func(u *agentUsage) { u.Windows[0].Used = -1 },
 		"no length":                    func(u *agentUsage) { u.Windows[0].Minutes = 0 },
-		"future":                       func(u *agentUsage) { u.ReadAt = now.Add(time.Hour).Unix() },
+		"future":                       func(u *agentUsage) { u.ReadAt = whole(now.Add(time.Hour).Unix()) },
 	} {
 		if u := good(); func() bool { change(&u); return u.valid(now) }() {
 			t.Fatal("accepted", name)

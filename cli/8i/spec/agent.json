@@ -3662,7 +3662,8 @@
                             },
                             "resetsAt": {
                               "type": "integer",
-                              "minimum": 1
+                              "minimum": 1,
+                              "maximum": 4102444800
                             }
                           },
                           "required": [
@@ -3678,7 +3679,8 @@
                       },
                       "readAt": {
                         "type": "integer",
-                        "minimum": 1
+                        "minimum": 1,
+                        "maximum": 4102444800
                       }
                     },
                     "required": [
@@ -5950,7 +5952,8 @@
                               },
                               "resetsAt": {
                                 "type": "integer",
-                                "minimum": 1
+                                "minimum": 1,
+                                "maximum": 4102444800
                               }
                             },
                             "required": [
@@ -5966,7 +5969,8 @@
                         },
                         "readAt": {
                           "type": "integer",
-                          "minimum": 1
+                          "minimum": 1,
+                          "maximum": 4102444800
                         }
                       },
                       "required": [
