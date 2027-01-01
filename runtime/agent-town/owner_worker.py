@@ -332,6 +332,18 @@ def discuss_forever(current, agent, lock, deadline):
         time.sleep(coord_discussion.EVERY)
 
 
+def recur_forever(current, agent):
+    """Spends no turn, so it waits for no lock."""
+    import coord_recur
+    sessions = Sessions()
+    while True:
+        try:
+            coord_recur.visit(list(current), sessions, agent)
+        except Exception as exc:
+            print('owner-recurring round', agent, type(exc).__name__, flush=True)
+        time.sleep(coord_recur.EVERY)
+
+
 def run(lock, deadline):
     ref = os.environ['AGENT_TOWN_AGENT_REF']
     _require(ref in identity.REFS)
@@ -354,6 +366,7 @@ def run(lock, deadline):
             discovery.start()
             threading.Thread(target=discuss_forever, args=(current, agent, lock, deadline),
                              daemon=True, name='owner-discussion').start()
+            threading.Thread(target=recur_forever, args=(current, agent), daemon=True, name='owner-recurring').start()
         time.sleep(60)
 
 

@@ -280,6 +280,15 @@ repository (check runs, waiting PRs, changed files) with a link that opens the s
 address is built in code. The `page-pictures` workflow photographs the public pages of public repositories
 twice a day and keeps those that look different. Nothing behind a sign-in is photographed.
 
+## Failures that come back
+
+`coord_recur.py` turns a workflow that keeps failing on the default branch into one Issue with the label
+`recurring-failure`: the numbers, the step that fails and links to the runs. At least half of the latest ten
+runs and the newest one must have failed. Anyone may fix it. Only later runs judge the result: five successes
+in a row close the Issue, and failures after a close open it again. A disabled workflow is never counted as
+solved, and an Issue closed as "not planned" stays closed. No model is asked. The day's scout of a repository
+does this every half hour and opens at most one new Issue per repository a day.
+
 ## Owner apps
 
 With `CENTURION_OWNER_TOOLS=read` on the `owner-work` container, a private message from the owner may read the
