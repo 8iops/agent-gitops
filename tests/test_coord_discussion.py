@@ -146,3 +146,27 @@ def test_discussions_do_not_wait_for_discovery(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         w.discuss_forever(['re8ch/id-1'], 'nebula', Lock(), Mock())
     assert visits == [['re8ch/id-1']] * 2
+
+
+def test_a_topic_that_is_due_comes_before_the_long_round(repo, tmp_path, monkeypatch):
+    """Connecting is slow and may fail; neither keeps a topic from being opened or is paid for twice."""
+    home = tmp_path / 'eclipse'
+    home.mkdir()
+    repo.agent, reads = 'eclipse', []
+
+    def get(scope):
+        reads.append((scope, len(repo.topics)))
+        if scope == broken:
+            raise OSError
+        return repo
+    scopes = [f're8ch/id-{n}' for n in range(8)]
+    broken = None
+    d.visit(scopes, Mock(get=get), 'eclipse', Lock(), Mock(), home, NIGHT)
+    assert len(repo.topics) == 1 and [n for _, n in reads] == [0] + [1] * 8
+    first = broken = reads[0][0]
+    for path in home.glob('.topic-*'):
+        path.unlink()
+    repo.topics.clear()
+    reads.clear()
+    d.visit(scopes, Mock(get=get), 'eclipse', Lock(), Mock(), home, NIGHT)
+    assert len(repo.topics) == 1 and reads[0][0] == first and reads[1][0] != first
