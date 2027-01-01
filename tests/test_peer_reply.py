@@ -8,6 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'runtime/agent-town'))
 try:
+    import owner_multi  # loaded here because peer_reply imports it later
     import peer_reply as peer
     import mcp_proxy as proxy
 finally:
