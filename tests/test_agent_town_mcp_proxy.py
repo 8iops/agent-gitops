@@ -937,8 +937,8 @@ def test_catalog_rejects_batch():
 
 
 @pytest.mark.parametrize("sender,body,expected", [
-    ("owner", ORDER, "private"), ("someone", ORDER, "ordinary"),
-    ("someone", "hello", "ordinary"), ("owner", "hello", "chat"), ("owner", ORDER.replace("v1", "v2"), "invalid"),
+    ("owner", ORDER, "private"), ("someone", ORDER, "unrouted"),
+    ("someone", "hello", "unrouted"), ("owner", "hello", "chat"), ("owner", ORDER.replace("v1", "v2"), "invalid"),
     ("owner", ORDER, "exhausted")
 ])
 def test_private_subscription_is_only_for_the_owner(monkeypatch, sender, body, expected):
@@ -984,10 +984,10 @@ def test_private_subscription_is_only_for_the_owner(monkeypatch, sender, body, e
             proxy.poll_inbox(Client())
         assert err.value.code == 429 and "ack" not in calls
     else:
-        assert proxy.poll_inbox(Client()) == ("rejected" if expected == "invalid" else "delivered")
+        assert proxy.poll_inbox(Client()) == {"invalid": "rejected", "unrouted": "unrouted"}.get(expected, "delivered")
         assert calls.count("ack") == 1
     assert calls.count("private") == int(expected in ("private", "exhausted"))
-    assert calls.count("event") == int(expected == "ordinary")
+    assert "event" not in calls
     assert calls.count("chat") == int(expected == "chat")
 
 

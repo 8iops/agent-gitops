@@ -976,6 +976,8 @@ revision: (?P<revision>[a-f0-9]{40})
 issue: (?P<issue>https://github\.com/(?P=repository)/(?:issues|pull)/[1-9][0-9]*)
 
 (?P<task>\S[\s\S]*)""")
+NO_ROUTE = ("This agent cannot answer your account yet. Ask the workspace owner to enable it. "
+            "这个 agent 还不能回复你的账号，请联系工作区所有者开通。")
 WORK_HELP = ("工单未执行：格式无效。前四行必须依次是 WORK ORDER v1、repository: OWNER/REPO、"
              "revision: 40 位提交、issue: 同一仓库的 Issue 或 PR 链接，空一行后写任务。")
 
@@ -1207,6 +1209,11 @@ def poll_inbox(transport):
     elif os.getenv("CENTURION_OWNER_WORK") == "chatgpt-account" and not private_peer and from_guest(message):
         private_peer = True
         message = dict(message, guest=True)
+    elif os.getenv("CENTURION_OWNER_WORK") == "chatgpt-account" and not private_peer:
+        # No model serves this sender. Waiting for one would hold up every later message.
+        report("completed", ref, NO_ROUTE)
+        inbox("ack", messageRef=ref)
+        return "unrouted"
     try:
         report("working", ref)
     except urllib.error.HTTPError as exc:
