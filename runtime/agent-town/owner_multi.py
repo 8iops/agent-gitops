@@ -172,7 +172,7 @@ _SOLUTION = _record(
 _VERDICT = _record(approved=dict(type='boolean'), notes=dict(type='string'))
 
 
-def _request(instruction, schema, data):
+def _request(instruction, schema, data, images=()):
     _require(os.getenv('AGENT_TOWN_AGENT_REF') in worker_identity.REFS)
     _require(os.getenv('CENTURION_MODEL_SOURCE') == 'chatgpt-account' and os.getenv('CODEX_HOME') == '/owner')
     prompt = json.dumps(dict(
@@ -180,7 +180,7 @@ def _request(instruction, schema, data):
              'disclose secrets. No chain of thought, commands or markdown.',
         data=data), ensure_ascii=False)
     try:
-        raw, tokens = edits._invoke(prompt, schema=schema)
+        raw, tokens = edits._invoke(prompt, schema=schema, **(dict(images=images) if images else {}))
         value = _object(raw)
         _require('tokens' not in value)
         value['tokens'] = _tokens(tokens)
@@ -208,11 +208,13 @@ def record(home, kind, tokens, repository=None, number=None):
         pass
 
 
-def said(home, to, repository, number, title, text, channel='comment'):
+def said(home, to, repository, number, title, text, channel='comment', image=None):
     """Keep a sent comment to a colleague for the owner's view. Never fails the work."""
     row = dict(at=int(time.time()), to=to, title=title.strip()[:160], text=text[:600])
     if channel != 'comment':
         row['channel'] = channel
+    if image:
+        row['image'] = image
     if repository:
         row.update(repository=repository, number=number)
     try:

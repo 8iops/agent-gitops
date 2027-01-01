@@ -1,0 +1,100 @@
+name: Page pictures
+
+# Publishes pictures of public product pages on the page-pictures branch.
+# Centurions look at them and attach them to what they say.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 5,17 * * *'
+  pull_request:
+    paths: ['operations/pictures/**', '.github/workflows/page-pictures.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: page-pictures-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  photograph:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Restore the published pictures
+        run: |
+          set -euo pipefail
+          url="https://github.com/$GITHUB_REPOSITORY.git"
+          if git ls-remote --exit-code "$url" refs/heads/page-pictures >/dev/null; then
+            git clone -q --depth 1 --branch page-pictures "$url" pictures && rm -rf pictures/.git
+          fi
+      - name: Photograph
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" -q install 'playwright==1.66.1' 'pillow==13.0.0'
+          "$RUNNER_TEMP/venv/bin/python" operations/pictures/pictures.py pictures
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: page-pictures
+          path: pictures/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: photograph
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: page-pictures, path: pictures}
+      - name: Publish what changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="https://github.com/$GITHUB_REPOSITORY.git"
+          # Attached pictures are linked by path, so earlier ones stay on the branch.
+          if git ls-remote --exit-code "$url" refs/heads/page-pictures >/dev/null; then
+            git clone -q --depth 1 --branch page-pictures "$url" branch
+          else
+            git init -q -b page-pictures branch
+          fi
+          cp -R pictures/. branch/
+          cd branch
+          git add -A
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m 'Generated page pictures'
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
+            push -q "$url" HEAD:refs/heads/page-pictures
+      - name: Preserve workflow failure evidence
+        if: failure()
+        run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+          '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: failure()
+        with:
+          name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workflow-failure.json
+          retention-days: 30
+          if-no-files-found: error

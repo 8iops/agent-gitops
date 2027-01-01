@@ -255,7 +255,7 @@ class _Channel:
             return msg['result']
 
 
-def _turn(channel, cwd, prompt, *, schema=None, documentation=True):
+def _turn(channel, cwd, prompt, *, schema=None, documentation=True, images=()):
     channel.request(1, 'initialize', dict(clientInfo=dict(name='eighti', title='8i', version='1.0'),
                                           capabilities=dict(experimentalApi=True)))
     channel.send(None, 'initialized', {})
@@ -278,7 +278,8 @@ def _turn(channel, cwd, prompt, *, schema=None, documentation=True):
     thread = start['thread']['id']
     _require(thread and start.get('modelProvider', 'openai') == 'openai')
     try:
-        channel.send(4, 'turn/start', dict(threadId=thread, input=[dict(type='text', text=prompt)],
+        channel.send(4, 'turn/start', dict(threadId=thread, input=[dict(type='text', text=prompt),
+                            *(dict(type='localImage', path=str(p)) for p in images)],
                      sandboxPolicy=dict(type='readOnly', networkAccess=False), outputSchema=schema))
         answer = tokens = turn = observed = None
         while True:
@@ -324,7 +325,7 @@ def _turn(channel, cwd, prompt, *, schema=None, documentation=True):
         raise Unconfirmed('owner edit turn requires reconciliation') from None
 
 
-def _invoke(prompt, *, schema=None, documentation=True):
+def _invoke(prompt, *, schema=None, documentation=True, images=()):
     home = Path('/owner')
     auth = (home / 'auth.json').lstat()
     _require(stat.S_ISREG(auth.st_mode) and auth.st_uid == os.getuid() and
@@ -339,7 +340,7 @@ def _invoke(prompt, *, schema=None, documentation=True):
         with subprocess.Popen(command, shell=False, cwd=cwd, env=env, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
             try:
-                return _turn(_Channel(proc), cwd, prompt, schema=schema, documentation=documentation)
+                return _turn(_Channel(proc), cwd, prompt, schema=schema, documentation=documentation, images=images)
             finally:
                 if proc.poll() is None:
                     proc.terminate()

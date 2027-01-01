@@ -38,7 +38,9 @@ type activityTalk struct {
 	Number     whole  `json:"number,omitempty"`
 	Title      string `json:"title"`
 	Text       string `json:"text"`
-	At         whole  `json:"at"`
+	// Image is a published picture of a public page that the agent attached.
+	Image string `json:"image,omitempty"`
+	At    whole  `json:"at"`
 }
 type turnKind struct {
 	Kind   string `json:"kind"`
@@ -86,6 +88,7 @@ var (
 	talkChannels  = map[string]bool{"": true, "direct": true, "discussion": true}
 	activityPeer  = regexp.MustCompile(`^[a-z]{2,20}$`)
 	activityRepo  = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
+	talkImage     = regexp.MustCompile(`^https://raw\.githubusercontent\.com/8iops/agent-gitops/page-pictures/[a-z0-9-]{1,80}/\d{4}-\d\d-\d\d-\d{4}-(desktop|phone)\.jpg$`)
 	usageLabel    = regexp.MustCompile(`^[A-Za-z0-9 ._()+-]{0,60}$`)
 )
 
@@ -122,7 +125,7 @@ func (a agentActivity) formed() bool {
 		if t.Channel == "direct" {
 			placed = t.Repository == "" && t.Number == 0
 		}
-		if !activityPeer.MatchString(t.To) || !placed || !talkChannels[t.Channel] ||
+		if !activityPeer.MatchString(t.To) || !placed || !talkChannels[t.Channel] || t.Image != "" && !talkImage.MatchString(t.Image) ||
 			utf8.RuneCountInString(t.Title) > 160 || t.Text == "" || utf8.RuneCountInString(t.Text) > 600 || t.At < 1 || t.At > usageLastSecond {
 			return false
 		}

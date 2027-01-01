@@ -3731,6 +3731,10 @@
                                   "minLength": 1,
                                   "maxLength": 600
                                 },
+                                "image": {
+                                  "type": "string",
+                                  "pattern": "^https://raw\\.githubusercontent\\.com/8iops/agent-gitops/page-pictures/[a-z0-9-]{1,80}/\\d{4}-\\d\\d-\\d\\d-\\d{4}-(desktop|phone)\\.jpg$"
+                                },
                                 "at": {
                                   "type": "integer",
                                   "minimum": 1,
@@ -6173,6 +6177,10 @@
                                     "type": "string",
                                     "minLength": 1,
                                     "maxLength": 600
+                                  },
+                                  "image": {
+                                    "type": "string",
+                                    "pattern": "^https://raw\\.githubusercontent\\.com/8iops/agent-gitops/page-pictures/[a-z0-9-]{1,80}/\\d{4}-\\d\\d-\\d\\d-\\d{4}-(desktop|phone)\\.jpg$"
                                   },
                                   "at": {
                                     "type": "integer",
