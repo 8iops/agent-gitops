@@ -1,0 +1,428 @@
+{
+ "pages": [
+  {
+   "url": "https://8i.fyi/",
+   "repositories": [
+    "8iops/agent-gitops"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "8i-fyi/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "8i-fyi/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://8iops.github.io/agent-gitops/",
+   "repositories": [
+    "8iops/.github"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "8iops-github-io-agent-gitops/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "8iops-github-io-agent-gitops/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://advfab.org/",
+   "repositories": [
+    "pillars-infra/advanced-fabrics-core",
+    "pillars-infra/advanced-fabrics-website"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "advfab-org/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "advfab-org/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://amocls.org/",
+   "repositories": [
+    "pillars-infra/among-clusters",
+    "pillars-infra/among-clusters-website"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "amocls-org/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "amocls-org/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://anysiteonearth.re8ch.com/",
+   "repositories": [
+    "anysiteonearth/.github"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "anysiteonearth-re8ch-com/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "anysiteonearth-re8ch-com/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://artifacthub.io/packages/headlamp/advanced-fabric/advanced-fabric/",
+   "repositories": [
+    "pillars-infra/headlamp-advanced-fabric"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "artifacthub-io-packages-headlamp-advanced-fabric-advanced-fabric/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "artifacthub-io-packages-headlamp-advanced-fabric-advanced-fabric/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://asymmachine.github.io/tangle-body/",
+   "repositories": [
+    "asymmachine/tangle-body"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "asymmachine-github-io-tangle-body/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "asymmachine-github-io-tangle-body/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://bifurc.org/",
+   "repositories": [
+    "biziops/bifurcate"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "bifurc-org/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "bifurc-org/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://bzops.net/",
+   "repositories": [
+    "biziops/identity-gitops"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "bzops-net/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "bzops-net/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://cluster.re8ch.com/",
+   "repositories": [
+    "pillars-infra/.github"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "cluster-re8ch-com/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "cluster-re8ch-com/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://image.re8ch.com/",
+   "repositories": [
+    "strata-silica/.github"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "image-re8ch-com/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "image-re8ch-com/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://observable.re8ch.com/",
+   "repositories": [
+    "siren-observer/.github"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "observable-re8ch-com/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "observable-re8ch-com/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://pbedge.org/",
+   "repositories": [
+    "pillars-infra/public-edge-manager",
+    "pillars-infra/public-edge-website"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "pbedge-org/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "pbedge-org/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://pillars-infra.github.io/network-gitops/",
+   "repositories": [
+    "pillars-infra/network-gitops"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "pillars-infra-github-io-network-gitops/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "pillars-infra-github-io-network-gitops/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://re8ch.com/",
+   "repositories": [
+    "8iops/re8ch-plugin",
+    "biziops/.github",
+    "re8ch/.github"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "re8ch-com/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "re8ch-com/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://re8ch.github.io/tool-distribution/",
+   "repositories": [
+    "re8ch/tool-distribution"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "re8ch-github-io-tool-distribution/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "re8ch-github-io-tool-distribution/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://siren-observer.github.io/observability-gitops/",
+   "repositories": [
+    "siren-observer/observability-gitops"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "siren-observer-github-io-observability-gitops/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "siren-observer-github-io-observability-gitops/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://spec.advfab.org/",
+   "repositories": [
+    "pillars-infra/advanced-fabrics-api",
+    "pillars-infra/advanced-fabrics-conformance"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "spec-advfab-org/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "spec-advfab-org/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://strata-silica.github.io/storage-gitops/",
+   "repositories": [
+    "strata-silica/storage-gitops"
+   ],
+   "shots": {
+    "desktop": [
+     {
+      "path": "strata-silica-github-io-storage-gitops/2027-01-01-1054-desktop.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ],
+    "phone": [
+     {
+      "path": "strata-silica-github-io-storage-gitops/2027-01-01-1054-phone.jpg",
+      "at": "2027-01-01T10:54:28Z",
+      "changed": 1.0
+     }
+    ]
+   }
+  }
+ ]
+}
