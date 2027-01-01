@@ -164,3 +164,54 @@ def test_proxy_checks_the_reported_tools(monkeypatch, owner, used, ok):
     else:
         with pytest.raises(proxy.BoundaryError):
             proxy.peer_request(message)
+
+
+@pytest.mark.parametrize('is_order', [False, True])
+def test_owner_private_reply_does_not_tag_public_work(monkeypatch, is_order):
+    import hashlib
+    import io
+
+    route, ref = OWNER['routeRef'], OWNER['messageRef']
+    message = {k: v for k, v in OWNER.items() if k != 'owner'}
+    if is_order:
+        message['body'] = ('WORK ORDER v1\nrepository: fixture-org/fixture-repo\nrevision: ' + 'a' * 40 +
+                           '\nissue: https://github.com/fixture-org/fixture-repo/issues/42\n\nSynthetic task')
+    text = 'Synthetic reply https://github.com/fixture-org/fixture-repo/pull/123'
+    answer = dict(event_id='inbox-' + hashlib.sha256((route + '/' + ref).encode()).hexdigest(),
+                  status='completed', publicReply=text, tools=[] if is_order else ['gmail.search_emails'])
+    monkeypatch.setenv('AGENT_TOWN_AGENT_REF', Z)
+    monkeypatch.setenv('CENTURION_SOURCE_REVISION', 'a' * 40)
+    monkeypatch.setenv('CENTURION_OWNER_WORK', 'chatgpt-account')
+    monkeypatch.setenv('CENTURION_WORK_SENDER_SHA256', hashlib.sha256(b'owner').hexdigest())
+    monkeypatch.setattr(proxy, 'sealed_session', lambda: ('fixture-token', '', 're8ch'))
+    monkeypatch.setattr(proxy, 'require_re8ch', lambda *_: None)
+    monkeypatch.setattr(proxy, 'WORKING', threading.Event())
+    peer_call, work_call = Mock(return_value=answer), Mock(return_value=answer)
+    monkeypatch.setattr(proxy, 'peer_request', peer_call)
+    monkeypatch.setattr(proxy, 'owner_request', work_call)
+    reports, events, acks = [], [], []
+
+    def open_fixture(req, timeout):
+        params = json.loads(req.data)
+        name = req.full_url.rsplit('/', 1)[-1]
+        if name == 'list':
+            result = dict(messages=[message])
+        elif name == 'report':
+            reports.append(params)
+            result = dict(accepted=True)
+        elif name == 'ack':
+            acks.append(params['messageRef'])
+            result = dict(accepted=True)
+        elif name == 'record':
+            events.extend(params['events'])
+            result = dict(accepted=1)
+        else:
+            raise AssertionError(name)
+        return io.BytesIO(json.dumps(dict(operationId='fixture', result=result)).encode())
+
+    transport = Mock(open=open_fixture)
+    assert proxy.poll_inbox(transport) == 'delivered'
+    assert (peer_call.call_count, work_call.call_count) == ((0, 1) if is_order else (1, 0))
+    assert reports[-1]['reply'] == text and acks == [ref]
+    assert len(events) == 1 and events[0]['kind'] == 'task_end'
+    assert events[0]['workRef'] == ('workorder:' + ref if is_order else None)
