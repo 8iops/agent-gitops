@@ -3,6 +3,7 @@
 Talk only. Nothing here selects work, and text in a discussion never becomes an instruction.
 A topic of a repository is written from what was said in that repository, so private work stays there.
 """
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import os
 import time
@@ -163,8 +164,17 @@ def start(api, agent, lock, deadline, home, repo, marker, now):
     print('owner-discussion', agent, slug, made['number'], 'open', flush=True)
 
 
+def _room(sessions, scope):
+    """One repository with its latest topics, or None where nobody can talk. Reads only, safe to run in parallel."""
+    import owner_worker as worker
+    api = sessions.get(scope)
+    org, name = getattr(api, 'root', worker.ROOT).removeprefix('/repos/').split('/')
+    repo = _ask(api, QUERY, o=org, r=name)['repository']
+    return (api, repo) if repo and not repo['isArchived'] and repo['hasDiscussionsEnabled'] else None
+
+
 def visit(scopes, sessions, agent, lock, deadline, home, now=None):
-    """Answer in every repository, then maybe open one topic in one of them."""
+    """Maybe open one topic in one repository, then answer in every repository."""
     import owner_worker as worker
     now = time.time() if now is None else now
     stamp = home / '.discussion-since'
@@ -174,29 +184,38 @@ def visit(scopes, sessions, agent, lock, deadline, home, now=None):
     limit = persona.starts(agent, 'discussion', int(os.getenv('CENTURION_DAILY_CHATS', '0')))
     if not int(os.getenv('CENTURION_DAILY_CHATS', '0')):
         return
-    rooms = []
-    for scope in scopes:
-        if not worker.may_talk(home):
-            return
-        try:
-            deadline()
-            api = sessions.get(scope)
-            org, name = getattr(api, 'root', worker.ROOT).removeprefix('/repos/').split('/')
-            repo = _ask(api, QUERY, o=org, r=name)['repository']
-            if not repo or repo['isArchived'] or not repo['hasDiscussionsEnabled']:
-                continue
-            if category(repo):
-                rooms.append((api, repo))
-            for topic in repo['discussions']['nodes']:
-                try:
-                    answer(api, agent, lock, deadline, home, repo, topic, since)
-                except Exception as exc:
-                    print('owner-discussion unavailable', agent, scope, topic['number'], type(exc).__name__, flush=True)
-        except Exception as exc:
-            print('owner-discussion unavailable', agent, scope, type(exc).__name__, flush=True)
     day = int(now // 86400)
     used = len(list(home.glob(f'.topic-{day}-*')))
-    if rooms and due(agent, now, limit, used) and worker.may_talk(home):
-        # Another repository each time, so that one busy place does not get every topic.
-        api, repo = max(rooms, key=lambda r: hashlib.sha256(f'{day}/{used}/{agent}/{r[1]["id"]}'.encode()).digest())
-        start(api, agent, lock, deadline, home, repo, home / f'.topic-{day}-{used}', now)
+    if due(agent, now, limit, used) and worker.may_talk(home):
+        # Another repository each time, so that one busy place does not get every topic. This goes first,
+        # because a round through every repository is long and a restart would end it.
+        for scope in sorted(scopes, key=lambda s: hashlib.sha256(f'{day}/{used}/{agent}/{s}'.encode()).digest()):
+            try:
+                deadline()
+                found = _room(sessions, scope)
+                if not found or not category(found[1]):
+                    continue
+                start(found[0], agent, lock, deadline, home, found[1], home / f'.topic-{day}-{used}', now)
+            except Exception as exc:
+                print('owner-discussion unavailable', agent, scope, type(exc).__name__, flush=True)
+                if not (home / f'.topic-{day}-{used}').exists():
+                    continue
+            break
+    with ThreadPoolExecutor(max_workers=worker.POLL_WORKERS) as pool:
+        jobs = {pool.submit(_room, sessions, scope): scope for scope in scopes}
+        for job in as_completed(jobs):
+            scope = jobs[job]
+            if not worker.may_talk(home):
+                pool.shutdown(wait=False, cancel_futures=True)
+                return
+            try:
+                deadline()
+                found = job.result()
+            except Exception as exc:
+                print('owner-discussion unavailable', agent, scope, type(exc).__name__, flush=True)
+                continue
+            for topic in found[1]['discussions']['nodes'] if found else []:
+                try:
+                    answer(found[0], agent, lock, deadline, home, found[1], topic, since)
+                except Exception as exc:
+                    print('owner-discussion unavailable', agent, scope, topic['number'], type(exc).__name__, flush=True)
