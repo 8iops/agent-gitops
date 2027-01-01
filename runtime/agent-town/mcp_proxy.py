@@ -991,6 +991,14 @@ def calls_tool(body):
                for m in (value if isinstance(value, list) else [value]))
 
 
+def from_owner(message):
+    """The service records the sender from the authenticated principal, never from the text."""
+    owner = os.getenv("CENTURION_WORK_SENDER_SHA256", "")
+    sender = message.get("sender")
+    return bool(re.fullmatch(r"[a-f0-9]{64}", owner) and isinstance(sender, str)
+                and hmac.compare_digest(hashlib.sha256(sender.encode()).hexdigest(), owner))
+
+
 def work_order(message):
     """Return None for chat, a match for a valid order, or False for a malformed one.
 
@@ -998,10 +1006,7 @@ def work_order(message):
     one owner whose digest the reviewed release pins can open the work lane;
     from anyone else the same text stays an ordinary, unauthorized message.
     """
-    owner = os.getenv("CENTURION_WORK_SENDER_SHA256", "")
-    sender = message.get("sender")
-    if (not re.fullmatch(r"[a-f0-9]{64}", owner) or not isinstance(sender, str)
-            or not hmac.compare_digest(hashlib.sha256(sender.encode()).hexdigest(), owner)):
+    if not from_owner(message):
         return None
     body = message["body"].replace("\r\n", "\n")
     if not body.startswith("WORK ORDER"):
@@ -1140,6 +1145,9 @@ def poll_inbox(transport):
         event.update(task_ref="centurion-work", source_repository=order["repository"],
                      source_revision=order["revision"], source_url=order["issue"],
                      task_title="8i work order", task_context=order["task"])
+    elif os.getenv("CENTURION_OWNER_WORK") == "chatgpt-account" and from_owner(message):
+        private_peer = True
+        message = dict(message, owner=True)
     try:
         report("working", ref)
     except urllib.error.HTTPError as exc:

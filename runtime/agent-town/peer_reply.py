@@ -1,4 +1,4 @@
-"""Read-only replies on the private owner socket. No work orders or tool calls."""
+"""Read-only replies to peers and the owner on the private owner socket. No tool calls."""
 from contextlib import closing
 from hashlib import sha256
 import json
@@ -37,7 +37,80 @@ def verified(agent, message):
             and re.fullmatch(r"msg_[a-f0-9]{32}", message["messageRef"]) is not None)
 
 
+PEER_TASK = ("Respond briefly in the sender's language to this peer message. "
+             "For a receipt request acknowledge only what you received. For project "
+             "updates summarize evidence, blockers and next owner. No external actions, "
+             "work orders, credentials, tools or private notes. No claims about unseen work.")
+OWNER_TASK = ("You are {agent}. Your owner sent you this message. Answer it directly and concisely in its "
+              "language. You cannot use tools, files or the network in this reply and do not remember earlier "
+              "messages. If it asks for work that needs them, say so and ask for a work order. Never claim "
+              "work you did not do, and never disclose credentials or private notes.")
+ATTEMPTS = 3
+NO_REPLY = "这条消息没能得到回复，不会再自动重试。请换一种说法重新发送，并去掉其中的密钥或特殊字符。"
+
+
+def owned(agent, message):
+    """The proxy compares the sender with the release's pinned owner and sets this flag.
+
+    Only that proxy can reach this socket, as for work orders.
+    """
+    return (agent in PEERS and isinstance(message, dict) and message.get("owner") is True
+            and message.get("routeRef") == "direct:" + agent and isinstance(message.get("body"), str)
+            and isinstance(message.get("messageRef"), str)
+            and re.fullmatch(r"msg_[a-f0-9]{32}", message["messageRef"]) is not None)
+
+
+def respond_owner(agent, message, home, lease, lock):
+    """Like respond, but an answer that failed may be tried again, a limited number of times.
+
+    The reply changes nothing, so a repeat only costs usage. The limit keeps one message
+    from holding up the inbox or spending the account.
+    """
+    ref = "inbox-" + sha256((message["routeRef"] + "/" + message["messageRef"]).encode()).hexdigest()
+    with closing(sqlite3.connect(home / "peer-replies.sqlite")) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS owner_replies(event TEXT PRIMARY KEY, tries INTEGER, result TEXT)")
+        row = db.execute("SELECT tries,result FROM owner_replies WHERE event=?", (ref,)).fetchone() or (0, None)
+        if row[1]:
+            return json.loads(row[1])
+        lease()
+        if not lock.acquire(blocking=False):
+            raise BlockingIOError()
+        try:
+            reply, tokens, tries = None, 0, row[0]
+            try:
+                body = message["body"]
+                edits._plain(body)
+                edits._require(body.strip() and len(body.encode()) <= 32768)
+            except edits.Rejected:
+                tries = ATTEMPTS
+            if tries < ATTEMPTS:
+                with db:
+                    db.execute("INSERT INTO owner_replies VALUES (?,1,NULL) ON CONFLICT(event) DO UPDATE SET tries=tries+1", (ref,))
+                reply, tokens = infer(OWNER_TASK.format(agent=agent), body, 32768)
+            result = dict(event_id=ref, publicReply=reply or NO_REPLY, tools=[], token_usage=tokens,
+                          status="completed", model_auth="chatgpt-account")
+            with db:
+                db.execute("INSERT INTO owner_replies VALUES (?,?,?) ON CONFLICT(event) DO UPDATE SET result=excluded.result",
+                           (ref, tries, json.dumps(result)))
+            return result
+        finally:
+            lock.release()
+
+
+def infer(task, body, limit):
+    prompt = json.dumps(dict(task=task, data=dict(message=body)), ensure_ascii=False)
+    raw, tokens = edits._invoke(prompt, schema=SCHEMA, documentation=False)
+    value = edits._parse(raw.encode())
+    edits._require(set(value) == {"reply"})
+    reply = value["reply"]
+    edits._plain(reply)
+    edits._require(reply.strip() and len(reply.encode()) <= limit)
+    return reply, tokens
+
+
 def respond(agent, message, home, lease, lock):
+    if owned(agent, message):
+        return respond_owner(agent, message, home, lease, lock)
     if not verified(agent, message) or message.get("replyTo", "") is not None:
         raise ValueError("not a direct peer")
     body = message["body"]
@@ -62,18 +135,7 @@ def respond(agent, message, home, lease, lock):
             # Commit before inference. An interrupted call cannot silently spend another turn.
             with db:
                 db.execute("INSERT INTO replies VALUES (?,?,unixepoch(),NULL)", (event, digest))
-            prompt = json.dumps(dict(
-                task=("Respond briefly in the sender's language to this peer message. "
-                      "For a receipt request acknowledge only what you received. For project "
-                      "updates summarize evidence, blockers and next owner. No external actions, "
-                      "work orders, credentials, tools or private notes. No claims about unseen work."),
-                data=dict(message=body)), ensure_ascii=False)
-            raw, tokens = edits._invoke(prompt, schema=SCHEMA, documentation=False)
-            value = edits._parse(raw.encode())
-            edits._require(set(value) == {"reply"})
-            reply = value["reply"]
-            edits._plain(reply)
-            edits._require(reply.strip() and len(reply.encode()) <= 8192)
+            reply, tokens = infer(PEER_TASK, body, 8192)
             result = dict(event_id=event, publicReply=reply, tools=[], token_usage=tokens,
                           status="completed", model_auth="chatgpt-account")
             with db:
@@ -102,7 +164,7 @@ def handler(bridge, lease):
                 return super().do_POST()
             try:
                 size = int(self.headers["Content-Length"])
-                edits._require(0 < size <= 64000)
+                edits._require(0 < size <= 1 << 17)
                 result = respond(os.environ["AGENT_TOWN_AGENT_REF"], json.loads(self.rfile.read(size)),
                                  Path("/owner"), lease, bridge.LOCK)
                 data = json.dumps(result).encode()

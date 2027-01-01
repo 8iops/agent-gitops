@@ -170,3 +170,83 @@ def test_usage_goes_from_the_private_socket_to_8i_once(monkeypatch):
     assert proxy.report_usage(Transport(), None) == usage
     assert proxy.report_usage(Transport(), usage) == usage
     assert sent == [("https://eighti.service.re8ch.com/v1/hive/usage", dict(routeRef="direct:" + Z, usage=usage))]
+
+
+OWNED = dict(MESSAGE, sender="the-owner", threadRef="chat", owner=True, body="现在最该用哪个账号？")
+
+
+def test_owner_answer_is_retried_a_limited_number_of_times(tmp_path, monkeypatch):
+    outcomes, prompts = [peer.edits.Unconfirmed("lost"), '{"reply":"Claude"}'], []
+    def invoke(prompt, *, schema, documentation):
+        assert documentation is False and schema == peer.SCHEMA
+        prompts.append(prompt)
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome, 7
+    monkeypatch.setattr(peer.edits, "_invoke", invoke)
+    lock = threading.Lock()
+    def respond(**change):
+        try:
+            return peer.respond(Z, dict(OWNED, **change), tmp_path, lambda: None, lock)
+        finally:
+            assert not lock.locked()
+    with pytest.raises(peer.edits.Unconfirmed):
+        respond()
+    answer = respond()
+    assert answer["publicReply"] == "Claude" and answer["tools"] == [] and OWNED["body"] in prompts[1]
+    assert respond() == answer and len(prompts) == 2
+    # Never an endless retry, and the inbox moves on.
+    outcomes[:] = [peer.edits.Unconfirmed("lost")] * 9
+    other = "msg_" + "c" * 32
+    for _ in range(peer.ATTEMPTS):
+        with pytest.raises(peer.edits.Unconfirmed):
+            respond(messageRef=other)
+    assert respond(messageRef=other)["publicReply"] == peer.NO_REPLY
+    assert len(prompts) == 2 + peer.ATTEMPTS
+    # Text this lane refuses is answered without a model call.
+    assert respond(messageRef="msg_" + "d" * 32, body="a\x07b")["publicReply"] == peer.NO_REPLY
+    assert len(prompts) == 2 + peer.ATTEMPTS
+
+
+def test_a_busy_or_paused_worker_spends_no_attempt(tmp_path, monkeypatch):
+    monkeypatch.setattr(peer.edits, "_invoke", lambda *a, **kw: ('{"reply":"ok"}', 1))
+    lock = threading.Lock()
+    def paused():
+        raise RuntimeError("usage window")
+    for _ in range(peer.ATTEMPTS + 1):
+        with lock, pytest.raises(BlockingIOError):
+            peer.respond(Z, OWNED, tmp_path, lambda: None, lock)
+        with pytest.raises(RuntimeError):
+            peer.respond(Z, OWNED, tmp_path, paused, lock)
+    assert peer.respond(Z, OWNED, tmp_path, lambda: None, lock)["publicReply"] == "ok"
+
+
+@pytest.mark.parametrize("sender,lane", [("the-owner", "subscription"), ("someone", "gateway")])
+def test_only_the_pinned_owner_uses_the_subscription(monkeypatch, sender, lane):
+    import io
+    import json
+    incoming = {k: v for k, v in dict(OWNED, sender=sender).items() if k != "owner"}
+    event = "inbox-" + hashlib.sha256((incoming["routeRef"] + "/" + incoming["messageRef"]).encode()).hexdigest()
+    answer = dict(status="completed", event_id=event, publicReply="ok", tools=[])
+    for key, value in dict(AGENT_TOWN_AGENT_REF=Z, CENTURION_OWNER_WORK="chatgpt-account",
+                           CENTURION_SOURCE_REVISION="a" * 40,
+                           CENTURION_WORK_SENDER_SHA256=hashlib.sha256(b"the-owner").hexdigest()).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("private-bearer", "", "re8ch"))
+    monkeypatch.setattr(proxy, "require_re8ch", lambda *_: None)
+    used = []
+    def subscription(message):
+        assert message == dict(incoming, owner=True) and peer.owned(Z, message)
+        used.append("subscription")
+        return answer
+    monkeypatch.setattr(proxy, "peer_request", subscription)
+    class Client:
+        def open(self, request, timeout):
+            name = request.full_url.split("/")[-1]
+            if name == "event":
+                used.append("gateway")
+                return io.BytesIO(json.dumps(answer).encode())
+            return io.BytesIO(json.dumps({"operationId": "op", "result": {"accepted": True, "messages": [incoming]}}).encode())
+    assert proxy.poll_inbox(Client()) == "delivered"
+    assert used == [lane]
