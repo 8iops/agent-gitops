@@ -11,6 +11,8 @@ import zlib
 KINDS = {"8i-multi-v1", "8i-solution-v1", "8i-review-v1", "8i-evidence-reply-v1", "8i-interest-v1"}
 TRAILER = re.compile(r"\n\n<!-- (8i-[a-z-]+-v1):([A-Za-z0-9+/]+=*) -->\Z")
 MAX_BYTES = 65000
+# A colleague's question or answer. The names are written by our own code.
+CHAT = re.compile(r'^<!-- 8i-coordinator-v1:[a-f0-9]{64} -->\n\[(?:回复|问) ([A-Za-z]+)\]\([^)\s]*\)：')
 
 
 def _prose(text):

@@ -237,6 +237,17 @@ def process(api, issue, agent, deadline, home=Path('/owner')):
             os.close(trace['fd'])
 
 
+def _usage(home, kind, api, issue, tokens):
+    """Record what a paid turn used. Accounting never fails the work."""
+    record = json.dumps(dict(event='8i-peer-usage-v1', kind=kind, scope=api.scope, issue=issue['number'],
+                             tokens=tokens, at=int(time.time())), separators=(',', ':'))
+    try:
+        with open(home / 'peer-usage.jsonl', 'a') as out:
+            out.write(record + '\n')
+    except OSError:
+        pass
+
+
 def _send_note(cli, note, url, key, home):
     """One attempt per event, independent of the verified GitHub result."""
     if not note:
@@ -338,6 +349,7 @@ def _process(api, issue, agent, deadline, home, trace):
         if order.get('chooseEvidencePeer') is True:
             options['delegate_from'] = agent
         solution = model.solve(task, sources, **options)
+        _usage(home, 'solve', api, issue, solution.get('tokens'))
         trace['phase'] = 'distinct'
         distinct(order, solution)
         trace['phase'] = 'validate_solution'
@@ -350,6 +362,7 @@ def _process(api, issue, agent, deadline, home, trace):
         checked(sources, solution)
         trace['phase'] = 'review'
         review = model.review(task, sources, solution, **options)
+        _usage(home, 'review', api, issue, review.get('tokens'))
         prefix = REVIEW
         payload.update(reviewer=agent, digest=digest(solution), review=review)
     trace['phase'] = 'encode'
