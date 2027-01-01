@@ -29,7 +29,7 @@ if [ -z "$store" ]; then
   cp "$helpers/sparkle/LICENSE" "$contents/Resources/Sparkle-LICENSE"
   # An installed app takes only updates that the private half of this key signed. That half is
   # in the login keychain of the build Mac. Changing it here cuts off every installed app.
-  key=@SPARKLE_PUBLIC_KEY@
+  key=nTUkf37w576I3Ors+9lteIFLbQrPtHUfO96Vi05r7jY=
   plutil -replace SUPublicEDKey -string "$key" "$contents/Info.plist"
   plutil -replace SUFeedURL -string https://8i.fyi/mac/appcast.xml "$contents/Info.plist"
   plutil -replace SUEnableAutomaticChecks -bool YES "$contents/Info.plist"
