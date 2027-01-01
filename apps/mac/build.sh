@@ -40,7 +40,8 @@ if [ "$variant" = STORE ]; then
   if [ $updates = yes ] || [ -d "$app/Contents/Frameworks/Sparkle.framework" ]; then echo "the store build has an updater"; exit 1; fi
 elif [ $updates = no ]; then echo "the build has no updater"; exit 1; fi
 
-notarize() { xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait --timeout 20m; }
+# The accelerated upload address cannot be reached from every network.
+notarize() { xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --no-s3-acceleration --wait --timeout 20m; }
 # The app gets its own ticket, so that a copy opens the first time without a network.
 if [ -n "${NOTARY_PROFILE:-}" ]; then
   ditto -c -k --keepParent "$app" dist/app.zip
