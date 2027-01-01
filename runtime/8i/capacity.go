@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"time"
+	"unicode/utf8"
 )
 
 // agentUsage is what an agent's own CLI says about the account it runs on. Pool is an
@@ -26,6 +27,16 @@ type agentUsage struct {
 type agentActivity struct {
 	Kinds []turnKind    `json:"kinds"`
 	Last  *activityLast `json:"last,omitempty"`
+	// Talks are the latest comments the agent sent to colleagues, oldest first.
+	Talks []activityTalk `json:"talks,omitempty"`
+}
+type activityTalk struct {
+	To         string `json:"to"`
+	Repository string `json:"repository"`
+	Number     whole  `json:"number"`
+	Title      string `json:"title"`
+	Text       string `json:"text"`
+	At         whole  `json:"at"`
 }
 type turnKind struct {
 	Kind   string `json:"kind"`
@@ -70,6 +81,7 @@ var (
 	usageServices = map[string]bool{"chatgpt": true, "claude": true, "antigravity": true}
 	usagePool     = regexp.MustCompile(`^[a-f0-9]{16}$`)
 	turnKinds     = map[string]bool{"choose": true, "talk": true, "solve": true, "review": true, "plan": true}
+	activityPeer  = regexp.MustCompile(`^[a-z]{2,20}$`)
 	activityRepo  = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
 	usageLabel    = regexp.MustCompile(`^[A-Za-z0-9 ._()+-]{0,60}$`)
 )
@@ -96,6 +108,15 @@ func (a agentActivity) formed() bool {
 	}
 	for _, k := range a.Kinds {
 		if !turnKinds[k.Kind] || k.Turns < 1 || k.Turns > 1e6 || k.Tokens < 0 || k.Tokens > 1e12 {
+			return false
+		}
+	}
+	if len(a.Talks) > 12 {
+		return false
+	}
+	for _, t := range a.Talks {
+		if !activityPeer.MatchString(t.To) || !activityRepo.MatchString(t.Repository) || t.Number < 1 || t.Number > 1<<31-1 ||
+			utf8.RuneCountInString(t.Title) > 160 || t.Text == "" || utf8.RuneCountInString(t.Text) > 600 || t.At < 1 || t.At > usageLastSecond {
 			return false
 		}
 	}

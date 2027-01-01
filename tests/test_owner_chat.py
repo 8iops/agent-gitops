@@ -74,7 +74,6 @@ def repo(monkeypatch):
                                       ask='这里为什么不校验空值？'))
     api.send = Mock()
     monkeypatch.setenv('CENTURION_DAILY_CHATS', '0')
-    monkeypatch.delenv('CENTURION_CHAT_LIMIT', raising=False)
     monkeypatch.setattr(w, 'covered', lambda *args: set())
     monkeypatch.setattr(w, 'socialize', lambda *args: None)
     monkeypatch.setattr(owner_multi, '_request', api.turn)
@@ -160,22 +159,36 @@ def test_activity_counts_one_day_and_names_the_latest_work(tmp_path):
         last=dict(kind='solve', repository='a/b', number=7, at=now - 50))
 
 
-def test_chat_limit_is_spread_over_the_day(tmp_path, monkeypatch):
+def test_chat_slows_only_when_the_account_is_mostly_used(tmp_path, monkeypatch):
     day = 20_000 * 86400
-    talked = lambda n: (tmp_path / owner_multi.LEDGER).write_text('\n'.join(
-        [json.dumps(dict(at=day - 60, kind='talk', tokens=1))] * 9 + [json.dumps(dict(at=day + 1, kind='solve', tokens=1))] * 9
-        + [json.dumps(dict(at=day + 2, kind='talk', tokens=1))] * n))
-    monkeypatch.delenv('CENTURION_CHAT_LIMIT', raising=False)
+    def set_used(used, resets=day + 90000):
+        (tmp_path / 'account.json').write_text(json.dumps(dict(windows=[dict(usedPercent=used, resetsAt=resets)])))
+    def talked(n):
+        (tmp_path / owner_multi.LEDGER).write_text('\n'.join(
+            [json.dumps(dict(at=day - 60, kind='talk', tokens=1))] * 9
+            + [json.dumps(dict(at=day + 1, kind='solve', tokens=1))] * 9
+            + [json.dumps(dict(at=day + 2, kind='talk', tokens=1))] * n))
+    monkeypatch.setenv('CENTURION_CHAT_LIMIT', '15')
+    monkeypatch.setenv('CENTURION_CHAT_SLOW_AT', '80')
     talked(99)
     assert w.may_talk(tmp_path, day + 10)
-    monkeypatch.setenv('CENTURION_CHAT_LIMIT', '15')
-    talked(0)
+    set_used(79)
     assert w.may_talk(tmp_path, day + 10)
+    set_used(95, day)
+    assert w.may_talk(tmp_path, day + 10)
+    set_used(80)
+    assert not w.may_talk(tmp_path, day + 10)
     talked(1)
     assert not w.may_talk(tmp_path, day + 10)
     assert w.may_talk(tmp_path, day + 43200)
     talked(15)
     assert not w.may_talk(tmp_path, day + 86399)
-    monkeypatch.setenv('CENTURION_CHAT_LIMIT', '0')
-    talked(0)
-    assert not w.may_talk(tmp_path, day + 43200)
+
+
+def test_sent_comments_are_reported_latest_last(tmp_path):
+    owner_multi.record(tmp_path, 'talk', 5, 'a/b', 7)
+    for n in range(14):
+        owner_multi.said(tmp_path, 'aurora', 'a/b', 7, ' 标题 ', '第%d句' % n)
+    talks = owner_multi.activity(tmp_path)['talks']
+    assert len(talks) == 12 and talks[-1]['text'] == '第13句'
+    assert talks[-1].items() >= dict(to='aurora', repository='a/b', number=7, title='标题').items()

@@ -124,6 +124,8 @@ class Lease:
             for flag in ("owner-revoked", "provider-stop.json"):
                 require(not os.path.lexists(self.home / flag))
             self.reading = probe(account_usage)
+            # The worker process slows colleague chat by this.
+            (self.home / "account.json").write_text(json.dumps(self.reading))
         except Exception as exc:
             print("owner-usage unavailable", type(exc).__name__, flush=True)
         finally:

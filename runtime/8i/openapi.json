@@ -3696,6 +3696,51 @@
                               "at"
                             ],
                             "additionalProperties": false
+                          },
+                          "talks": {
+                            "type": "array",
+                            "maxItems": 12,
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "to": {
+                                  "type": "string",
+                                  "pattern": "^[a-z]{2,20}$"
+                                },
+                                "repository": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$"
+                                },
+                                "number": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 2147483647
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "maxLength": 160
+                                },
+                                "text": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 600
+                                },
+                                "at": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 4102444800
+                                }
+                              },
+                              "required": [
+                                "to",
+                                "repository",
+                                "number",
+                                "title",
+                                "text",
+                                "at"
+                              ],
+                              "additionalProperties": false
+                            }
                           }
                         },
                         "required": [
@@ -6065,6 +6110,51 @@
                                 "at"
                               ],
                               "additionalProperties": false
+                            },
+                            "talks": {
+                              "type": "array",
+                              "maxItems": 12,
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "to": {
+                                    "type": "string",
+                                    "pattern": "^[a-z]{2,20}$"
+                                  },
+                                  "repository": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$"
+                                  },
+                                  "number": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 2147483647
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "maxLength": 160
+                                  },
+                                  "text": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 600
+                                  },
+                                  "at": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 4102444800
+                                  }
+                                },
+                                "required": [
+                                  "to",
+                                  "repository",
+                                  "number",
+                                  "title",
+                                  "text",
+                                  "at"
+                                ],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": [

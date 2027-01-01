@@ -1067,27 +1067,31 @@ def report_usage(transport, sent):
     try:
         client.request("GET", "/usage")
         response = client.getresponse()
-        usage = json.loads(response.read(1 << 14)) if response.status == 200 else None
+        usage = json.loads(response.read(1 << 16)) if response.status == 200 else None
     finally:
         client.close()
     if not usage or usage == sent:
         return sent
     token, _, _ = sealed_session()
     require_re8ch(transport, token)
-    req = urllib.request.Request("https://eighti.service.re8ch.com/v1/hive/usage",
-        data=json.dumps(dict(routeRef="direct:" + os.environ["AGENT_TOWN_AGENT_REF"], usage=usage)).encode(),
-        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
-    try:
-        with transport.open(req, timeout=20) as response:
-            accepted = json.loads(response.read(4096))["result"]["accepted"]
-    except urllib.error.HTTPError as exc:
-        # A server from before the activity field rejects it. The account reading still counts.
-        if exc.code != 400 or "activity" not in usage:
-            raise
-        req.data = json.dumps(dict(routeRef="direct:" + os.environ["AGENT_TOWN_AGENT_REF"],
-                                   usage={k: v for k, v in usage.items() if k != "activity"})).encode()
-        with transport.open(req, timeout=20) as response:
-            accepted = json.loads(response.read(4096))["result"]["accepted"]
+    # A server from before a field rejects it. What it does know still counts.
+    work = usage.get("activity") or {}
+    forms = [usage]
+    if "talks" in work:
+        forms.append(dict(usage, activity={k: v for k, v in work.items() if k != "talks"}))
+    if work:
+        forms.append({k: v for k, v in usage.items() if k != "activity"})
+    for form in forms:
+        req = urllib.request.Request("https://eighti.service.re8ch.com/v1/hive/usage",
+            data=json.dumps(dict(routeRef="direct:" + os.environ["AGENT_TOWN_AGENT_REF"], usage=form)).encode(),
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        try:
+            with transport.open(req, timeout=20) as response:
+                accepted = json.loads(response.read(4096))["result"]["accepted"]
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code != 400 or form is forms[-1]:
+                raise
     if accepted is not True:
         raise BoundaryError("usage report unavailable")
     return usage
