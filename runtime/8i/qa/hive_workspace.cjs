@@ -20,6 +20,30 @@ const { chromium } = require('playwright-core'),
         routeRef: 'direct:centurion-' + label.toLowerCase(),
         seenAt: new Date(Date.now() - i * 35000).toISOString(),
         expiresAt: '2099-01-01',
+        usage:
+          label === 'Aurora'
+            ? {
+                service: 'chatgpt',
+                plan: 'business',
+                pool: '0123456789abcdef',
+                readAt: Math.floor(Date.now() / 1000),
+                windows: [
+                  { minutes: 10080, usedPercent: 9, resetsAt: Math.floor(Date.now() / 1000) + 500000 },
+                ],
+                activity: {
+                  kinds: [
+                    { kind: 'solve', turns: 1, tokens: 93318 },
+                    { kind: 'talk', turns: 4, tokens: 48200 },
+                  ],
+                  last: {
+                    kind: 'solve',
+                    repository: '8iops/agent-gitops',
+                    number: 179,
+                    at: Math.floor(Date.now() / 1000) - 60,
+                  },
+                },
+              }
+            : null,
       }));
     const messages = routes.slice(0, 6).map(({ routeRef }, i) => ({
       routeRef,
@@ -147,6 +171,17 @@ const { chromium } = require('playwright-core'),
     await p.click('#roster button');
     assert.match(await p.innerText('#picked'), /已选 1/);
     await p.click('#multi');
+    await p.click('#roster button:has-text("Aurora")');
+    const signals = await p.innerText('#signals');
+    assert.match(signals, /写代码 1 次，和同事聊天 4 次/);
+    assert.match(signals, /14\.2 万 token/);
+    assert.match(signals, /91%/);
+    assert.equal(
+      await p.getAttribute('#signals a', 'href'),
+      'https://github.com/8iops/agent-gitops/issues/179',
+    );
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+    await p.click('#back');
     await p.setViewportSize({ width: 390, height: 840 });
     await p.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
     await p.waitForSelector('html[data-theme=light]');

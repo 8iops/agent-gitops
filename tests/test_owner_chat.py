@@ -73,11 +73,27 @@ def repo(monkeypatch):
     api.turn = Mock(return_value=dict(issue=0, tokens=4, reason='', askIssue=1, askColleague='nebula',
                                       ask='这里为什么不校验空值？'))
     api.send = Mock()
+    monkeypatch.setenv('CENTURION_DAILY_CHATS', '0')
     monkeypatch.setattr(w, 'covered', lambda *args: set())
     monkeypatch.setattr(w, 'socialize', lambda *args: None)
     monkeypatch.setattr(owner_multi, '_request', api.turn)
     monkeypatch.setattr(coord_github, 'send', api.send)
     return api
+
+
+def test_daily_chat_once_then_off(repo, tmp_path, monkeypatch):
+    monkeypatch.setenv('CENTURION_DAILY_CHATS', '1')
+    monkeypatch.setitem(repo.turn.return_value, 'askIssue', 0)
+    w.discover(repo, 'aurora', Lock(), Mock(), tmp_path)
+    assert repo.turn.call_count == 2 and repo.send.call_count == 1
+    w.discover(repo, 'aurora', Lock(), Mock(), tmp_path)
+    w.discover(repo, 'zenith', Lock(), Mock(), tmp_path, False)
+    assert repo.turn.call_count == 2
+    # The next day another Issue is needed. This one was already discussed.
+    for marker in tmp_path.glob('.chat-*'):
+        marker.unlink()
+    w.discover(repo, 'aurora', Lock(), Mock(), tmp_path)
+    assert repo.turn.call_count == 2
 
 
 def test_others_do_not_pay_and_the_scout_asks_a_colleague(repo, tmp_path):
@@ -130,3 +146,14 @@ def test_reply_sees_the_conversation(tmp_path, monkeypatch):
     data = ask.call_args.args[2]
     assert ask.call_count == 1 and data['agent'] == 'nebula' and data['comment'] == '你怎么看？'
     assert data['description'] == '空值丢失' and json.dumps(data).count('8i-coordinator') == 0
+
+
+def test_activity_counts_one_day_and_names_the_latest_work(tmp_path):
+    assert owner_multi.activity(tmp_path) is None
+    now = 1_800_000_000
+    rows = [dict(at=now - 90000, kind='solve', tokens=9), dict(at=now - 50, kind='solve', tokens=90, repository='a/b', number=7),
+            dict(at=now - 40, kind='choose', tokens=12, repository='a/b', number=None), dict(at=now - 30, kind='choose', tokens=None)]
+    (tmp_path / owner_multi.LEDGER).write_text('cut off\n' + '\n'.join(map(json.dumps, rows)) + '\n')
+    assert owner_multi.activity(tmp_path, now) == dict(
+        kinds=[dict(kind='solve', turns=1, tokens=90), dict(kind='choose', turns=2, tokens=12)],
+        last=dict(kind='solve', repository='a/b', number=7, at=now - 50))

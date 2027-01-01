@@ -84,6 +84,9 @@ def inspect(slug, lookup):
 
 def follow(home, agent, lookup, lock, deadline):
     folder = home / ".grant-requests"
+    # Mounting the volume for a new pod adds group access. Take it back from our own directory.
+    if folder.is_dir() and not folder.is_symlink() and folder.stat().st_uid == os.getuid():
+        folder.chmod(0o700)
     scan.private_directory(folder)
     path = home / ".portfolio-selected.json"
     selected = json.loads(path.read_bytes()) if path.is_file() else []

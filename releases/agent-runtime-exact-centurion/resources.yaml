@@ -191,6 +191,8 @@ spec:
           value: gpt-6.2-sol
         - name: CENTURION_MODEL_SOURCE
           value: chatgpt-account
+        - name: CENTURION_DAILY_CHATS
+          value: '1'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -433,6 +435,8 @@ spec:
           value: gpt-6.2-sol
         - name: CENTURION_MODEL_SOURCE
           value: chatgpt-account
+        - name: CENTURION_DAILY_CHATS
+          value: '1'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -675,6 +679,8 @@ spec:
           value: gpt-6.2-sol
         - name: CENTURION_MODEL_SOURCE
           value: chatgpt-account
+        - name: CENTURION_DAILY_CHATS
+          value: '1'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -917,6 +923,8 @@ spec:
           value: gpt-6.2-sol
         - name: CENTURION_MODEL_SOURCE
           value: chatgpt-account
+        - name: CENTURION_DAILY_CHATS
+          value: '1'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -1159,6 +1167,8 @@ spec:
           value: gpt-6.2-sol
         - name: CENTURION_MODEL_SOURCE
           value: chatgpt-account
+        - name: CENTURION_DAILY_CHATS
+          value: '1'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -1401,6 +1411,8 @@ spec:
           value: gpt-6.2-sol
         - name: CENTURION_MODEL_SOURCE
           value: chatgpt-account
+        - name: CENTURION_DAILY_CHATS
+          value: '1'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -1643,6 +1655,8 @@ spec:
           value: gpt-6.2-sol
         - name: CENTURION_MODEL_SOURCE
           value: chatgpt-account
+        - name: CENTURION_DAILY_CHATS
+          value: '1'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -1885,6 +1899,8 @@ spec:
           value: gpt-6.2-sol
         - name: CENTURION_MODEL_SOURCE
           value: chatgpt-account
+        - name: CENTURION_DAILY_CHATS
+          value: '1'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -2136,6 +2152,8 @@ spec:
           value: gpt-6.2-sol
         - name: CENTURION_MODEL_SOURCE
           value: chatgpt-account
+        - name: CENTURION_DAILY_CHATS
+          value: '1'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -2407,6 +2425,8 @@ spec:
           value: gpt-6.2-sol
         - name: CENTURION_MODEL_SOURCE
           value: chatgpt-account
+        - name: CENTURION_DAILY_CHATS
+          value: '1'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy

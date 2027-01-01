@@ -20,6 +20,23 @@ type agentUsage struct {
 	Windows []usageWindow `json:"windows"`
 	Reached bool          `json:"reached,omitempty"`
 	ReadAt  whole         `json:"readAt"`
+	// Activity is what a hosted agent spent its own turns on in the last 24 hours.
+	Activity *agentActivity `json:"activity,omitempty"`
+}
+type agentActivity struct {
+	Kinds []turnKind    `json:"kinds"`
+	Last  *activityLast `json:"last,omitempty"`
+}
+type turnKind struct {
+	Kind   string `json:"kind"`
+	Turns  whole  `json:"turns"`
+	Tokens whole  `json:"tokens"`
+}
+type activityLast struct {
+	Kind       string `json:"kind"`
+	Repository string `json:"repository"`
+	Number     whole  `json:"number"`
+	At         whole  `json:"at"`
 }
 type usageWindow struct {
 	Name    string  `json:"name,omitempty"`
@@ -52,6 +69,8 @@ const (
 var (
 	usageServices = map[string]bool{"chatgpt": true, "claude": true, "antigravity": true}
 	usagePool     = regexp.MustCompile(`^[a-f0-9]{16}$`)
+	turnKinds     = map[string]bool{"choose": true, "talk": true, "solve": true, "review": true, "plan": true}
+	activityRepo  = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
 	usageLabel    = regexp.MustCompile(`^[A-Za-z0-9 ._()+-]{0,60}$`)
 )
 
@@ -68,7 +87,21 @@ func (u agentUsage) formed() bool {
 			return false
 		}
 	}
-	return true
+	return u.Activity == nil || u.Activity.formed()
+}
+
+func (a agentActivity) formed() bool {
+	if len(a.Kinds) < 1 || len(a.Kinds) > len(turnKinds) {
+		return false
+	}
+	for _, k := range a.Kinds {
+		if !turnKinds[k.Kind] || k.Turns < 1 || k.Turns > 1e6 || k.Tokens < 0 || k.Tokens > 1e12 {
+			return false
+		}
+	}
+	l := a.Last
+	return l == nil || turnKinds[l.Kind] && activityRepo.MatchString(l.Repository) &&
+		l.Number >= 1 && l.Number <= 1<<31-1 && l.At >= 1 && l.At <= usageLastSecond
 }
 
 func (u agentUsage) timely(now time.Time) bool {
