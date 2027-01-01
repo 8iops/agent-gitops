@@ -130,6 +130,9 @@ def layer(old, new):
     check(frozen == current and old[DOCKERFILE][0] == new[DOCKERFILE][0], "non-Python Dockerfile change")
     check(before.items() <= after.items(), "removed or remapped runtime file")
     changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)} - {DOCKERFILE}
+    # No COPY reads the top-level README, so a text change there does not alter the image.
+    if "README" not in new[DOCKERFILE][1].decode():
+        changed -= {ROOT + "README.md"}
     check(changed and changed <= set(after.values()), "empty delta or build dependency changed")
     check((set(after.values()) - set(before.values())) <= changed, "new COPY of unchanged input")
 

@@ -106,3 +106,15 @@ def test_app_and_coord_delta(monkeypatch):
                         (p.DOCKERFILE,updated.replace("RUN check", "RUN unsafe"))]:
         with pytest.raises(ValueError):
             p.layer(old,{**new,key:blob(change)})
+
+
+def test_readme_is_not_an_image_input(pair):
+    old, new = pair
+    readme = p.ROOT + "README.md"
+    payload, sources = p.layer({**old, readme: blob("a")}, {**new, readme: blob("b")})
+    assert (payload, sources) == p.layer(old, new) and readme not in sources
+    with pytest.raises(ValueError):
+        p.layer({**old, readme: blob("a")}, {**old, readme: blob("b")})
+    copied = new[p.DOCKERFILE][1].decode() + "COPY runtime/agent-town/README.md /app/\n"
+    with pytest.raises(ValueError):
+        p.layer({**old, readme: blob("a")}, {**new, p.DOCKERFILE: blob(copied), readme: blob("b")})
