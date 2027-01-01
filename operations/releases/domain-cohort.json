@@ -1,6 +1,6 @@
 {
   "domain": "agent-runtime",
-  "sourceObjects": 413,
+  "sourceObjects": 409,
   "releases": [
     {
       "name": "agent-runtime-domain-ai-operations",
@@ -51,12 +51,6 @@
       "contract": "contracts/agent-runtime-domain-git-workspaces.yaml"
     },
     {
-      "name": "agent-runtime-domain-gitops-system",
-      "namespace": "gitops-system",
-      "objects": 1,
-      "contract": "contracts/agent-runtime-domain-gitops-system.yaml"
-    },
-    {
       "name": "agent-runtime-domain-llm-gateway",
       "namespace": "llm-gateway",
       "objects": 5,
@@ -87,7 +81,7 @@
       "contract": "contracts/agent-runtime-domain-toolhive-system.yaml"
     }
   ],
-  "publishableObjects": 328,
+  "publishableObjects": 327,
   "deferred": [
     {
       "identity": "apps/Deployment/tenant-infrastructure/re8ch-catalog-runtime",
@@ -111,10 +105,6 @@
     },
     {
       "identity": "batch/Job/ai-operations/re8ch-owner-pilot-workspace-v4",
-      "reason": "one-shot-job-platform-owned"
-    },
-    {
-      "identity": "batch/Job/gitops-system/retire-toolhive-session-redis-v3",
       "reason": "one-shot-job-platform-owned"
     },
     {
@@ -298,10 +288,6 @@
       "reason": "platform-owned-rbac"
     },
     {
-      "identity": "rbac.authorization.k8s.io/Role/toolhive-system/retire-toolhive-session-redis",
-      "reason": "platform-owned-rbac"
-    },
-    {
       "identity": "rbac.authorization.k8s.io/RoleBinding/anycam/credential-broker-secret-injector",
       "reason": "platform-owned-rbac"
     },
@@ -411,10 +397,6 @@
     },
     {
       "identity": "rbac.authorization.k8s.io/RoleBinding/toolhive-system/kyverno-toolhive-pull-secret-target",
-      "reason": "platform-owned-rbac"
-    },
-    {
-      "identity": "rbac.authorization.k8s.io/RoleBinding/toolhive-system/retire-toolhive-session-redis",
       "reason": "platform-owned-rbac"
     },
     {
