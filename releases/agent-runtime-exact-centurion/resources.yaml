@@ -1383,6 +1383,8 @@ spec:
               optional: true
         - name: CENTURION_WORK_SENDER_SHA256
           value: 397efc16481b2a27866da72540b4dc732b27071b946bad1da7f3dab8881c363b
+        - name: CENTURION_CHAT_SENDER_SHA256
+          value: 64bd806161058c081a3c9644b5ff8ba304e19890f40408e2e4e920bad4fa2cc5
         - name: CENTURION_OWNER_WORK
           value: chatgpt-account
         securityContext:

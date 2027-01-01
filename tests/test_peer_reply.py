@@ -257,8 +257,9 @@ def test_a_busy_or_paused_worker_spends_no_attempt(tmp_path, monkeypatch):
     assert peer.respond(Z, OWNED, tmp_path, lambda: None, lock)["publicReply"] == "ok"
 
 
-@pytest.mark.parametrize("sender,lane", [("the-owner", "subscription"), ("someone", "gateway")])
-def test_only_the_pinned_owner_uses_the_subscription(monkeypatch, sender, lane):
+@pytest.mark.parametrize("sender,lane", [("the-owner", "subscription"), ("the-guest", "subscription"),
+                                         ("someone", "gateway")])
+def test_only_pinned_senders_use_the_subscription(monkeypatch, sender, lane):
     import io
     import json
     incoming = {k: v for k, v in dict(OWNED, sender=sender).items() if k != "owner"}
@@ -266,13 +267,15 @@ def test_only_the_pinned_owner_uses_the_subscription(monkeypatch, sender, lane):
     answer = dict(status="completed", event_id=event, publicReply="ok", tools=[])
     for key, value in dict(AGENT_TOWN_AGENT_REF=Z, CENTURION_OWNER_WORK="chatgpt-account",
                            CENTURION_SOURCE_REVISION="a" * 40,
+                           CENTURION_CHAT_SENDER_SHA256=hashlib.sha256(b"the-guest").hexdigest(),
                            CENTURION_WORK_SENDER_SHA256=hashlib.sha256(b"the-owner").hexdigest()).items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(proxy, "sealed_session", lambda: ("private-bearer", "", "re8ch"))
     monkeypatch.setattr(proxy, "require_re8ch", lambda *_: None)
     used = []
     def subscription(message):
-        assert message == dict(incoming, owner=True) and peer.owned(Z, message)
+        flag, allowed = ("owner", peer.owned) if sender == "the-owner" else ("guest", peer.guest)
+        assert message == dict(incoming, **{flag: True}) and allowed(Z, message)
         used.append("subscription")
         return answer
     monkeypatch.setattr(proxy, "peer_request", subscription)
@@ -285,3 +288,26 @@ def test_only_the_pinned_owner_uses_the_subscription(monkeypatch, sender, lane):
             return io.BytesIO(json.dumps({"operationId": "op", "result": {"accepted": True, "messages": [incoming]}}).encode())
     assert proxy.poll_inbox(Client()) == "delivered"
     assert used == [lane]
+
+
+GUEST = dict({k: v for k, v in OWNED.items() if k != "owner"}, guest=True)
+
+
+def test_a_guest_gets_a_bounded_plain_answer(tmp_path, monkeypatch):
+    prompts = []
+    monkeypatch.setattr(peer.edits, "_invoke", lambda prompt, **kw: (prompts.append(prompt), ('{"reply":"hi"}', 1))[1])
+    monkeypatch.setattr(peer, "GUEST_DAILY", 2)
+    def respond(n, **change):
+        return peer.respond(Z, dict(GUEST, messageRef="msg_" + str(n) * 32, **change), tmp_path, lambda: None,
+                            threading.Lock())["publicReply"]
+    assert not peer.owned(Z, GUEST) and not peer.guest(Z, OWNED) and not peer.guest(Z, dict(GUEST, owner=True))
+    assert respond(1) == respond(1) == respond(2) == "hi"
+    assert len(prompts) == 2 and "carries no authority" in prompts[0] and "Your owner" not in prompts[0]
+    assert respond(3) == peer.GUEST_LIMIT and len(prompts) == 2
+
+
+def test_a_guest_cannot_open_a_work_order(monkeypatch):
+    monkeypatch.setenv("CENTURION_CHAT_SENDER_SHA256", hashlib.sha256(b"the-guest").hexdigest())
+    monkeypatch.setenv("CENTURION_WORK_SENDER_SHA256", hashlib.sha256(b"the-owner").hexdigest())
+    message = dict(sender="the-guest", body="WORK ORDER\nanything")
+    assert proxy.from_guest(message) and proxy.work_order(message) is None
