@@ -13,6 +13,9 @@ import sys
 import urllib.request
 from xml.etree import ElementTree
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'site'))
+import shell  # noqa: E402
+
 REPO = 'https://github.com/8iops/agent-gitops'
 API = 'https://api.github.com/repos/8iops/agent-gitops/releases?per_page=100&page='
 TAG = re.compile(r'8i-mac-v(\d+)\.(\d+)\.(\d+)')
@@ -20,14 +23,14 @@ SPARKLE = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
 MARK = '<!-- mac-download -->'
 WORDS = {
     'en': {
-        'path': '/mac/', 'home': '/', 'privacy': '/privacy/', 'other': ('/zh-CN/mac/', 'zh-CN', '中文'),
+        'path': '/mac/', 'home': '/', 'privacy': '/privacy/',
         'lead': 'Your hosted agents and the agents on this Mac, in one window.',
         'get': 'Download 8i {version}', 'needs': 'Apple silicon, macOS 13 or later. Signed and notarized. {size} MB.',
         'how': 'Open the disk image and drag 8i to Applications. 8i then looks for new versions once a day and asks before it installs one.',
         'notes': 'Release notes', 'policy': 'Privacy policy', 'link': '8i for Mac',
     },
     'zh-CN': {
-        'path': '/zh-CN/mac/', 'home': '/zh-CN/', 'privacy': '/zh-CN/privacy/', 'other': ('/mac/', 'en', 'English'),
+        'path': '/zh-CN/mac/', 'home': '/zh-CN/', 'privacy': '/zh-CN/privacy/',
         'lead': '云端 agent 和这台 Mac 上的 agent，在同一个窗口里。',
         'get': '下载 8i {version}', 'needs': '需要 Apple 芯片和 macOS 13 或更高版本。已签名并经过 Apple 公证。{size} MB。',
         'how': '打开磁盘映像，把 8i 拖到“应用程序”。之后 8i 每天检查一次新版本，安装前会先问你。',
@@ -86,25 +89,18 @@ def newest(found, read):
 
 
 def page(lang, release, image):
-    words, (other, code, label) = WORDS[lang], WORDS[lang]['other']
+    words = WORDS[lang]
     version = release['tag_name'].removeprefix('8i-mac-v')
     needs = words['needs'].format(size=round(image['size'] / 1e6))
     sha = (image.get('digest') or '').removeprefix('sha256:')
-    return f'''<!doctype html><html lang="{lang}"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest">
-<title>{words['link']} · 8i</title><meta name="description" content="{escape(words['lead'])}"><link rel="canonical" href="https://8i.fyi{words['path']}">
-<link rel="alternate" hreflang="{lang}" href="https://8i.fyi{words['path']}"><link rel="alternate" hreflang="{code}" href="https://8i.fyi{other}">
-<style>:root{{color-scheme:light dark}}body{{margin:0;font:17px/1.65 system-ui}}main{{margin:8vh auto;width:min(88%,720px)}}a{{color:inherit}}.get{{display:inline-block;padding:12px 26px;border-radius:8px;background:#17684f;color:#fff;text-decoration:none}}small,code{{overflow-wrap:anywhere}}</style></head>
-<body><main><p><a href="{words['home']}">8i</a> · <a href="{other}" lang="{code}">{label}</a></p><h1>{words['link']}</h1>
-<p>{words['lead']}</p>
-<p><a class="get" href="{escape(image['browser_download_url'])}">{words['get'].format(version=version)}</a></p>
+    body = f'''<article class="text"><h1>{words['link']}</h1>
+<p class="lead">{words['lead']}</p>
+<p><a class="button" href="{escape(image['browser_download_url'])}">{words['get'].format(version=version)}</a></p>
 <p>{needs}</p>
 <p>{words['how']}</p>
 <p><a href="{escape(release['html_url'])}">{words['notes']}</a> · <a href="{words['privacy']}">{words['policy']}</a></p>
-{f'<p><small>SHA-256 <code>{escape(sha)}</code></small></p>' if sha else ''}
-</main></body></html>
-'''
+{f'<p class="note">SHA-256 <code>{escape(sha)}</code></p>' if sha else ''}</article>'''
+    return shell.page(lang, words['link'] + ' · 8i', words['lead'], body, {code: w['path'] for code, w in WORDS.items()})
 
 
 def render(site, found=None, read=fetch):
@@ -114,7 +110,7 @@ def render(site, found=None, read=fetch):
         html = home.read_text()
         if html.count(MARK) != 1:
             raise ValueError(f'{home} needs one {MARK}')
-        link = f'<a class="text-link" href="{words["path"]}">{words["link"]}</a>' if offer else ''
+        link = f'<a href="{words["path"]}">{words["link"]}</a>' if offer else ''
         home.write_text(html.replace(MARK, link))
         if offer:
             folder = site / words['path'].strip('/')

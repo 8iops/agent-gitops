@@ -182,31 +182,43 @@ const { chromium } = require('playwright-core'),
     await p.click('[data-pass=open]');
     assert.deepEqual(await positions(), before);
     await p.click('[data-pass=all]');
-    for (const [option, theme] of [
-      ['light', 'light'],
-      ['dark', 'dark'],
-      ['auto', 'dark'],
-    ]) {
-      await p.selectOption('#appearance', option);
-      assert.equal(await p.getAttribute('html', 'data-theme'), theme);
+    for (const theme of ['light', 'dark']) {
+      await p.emulateMedia({ colorScheme: theme });
+      await p.waitForSelector(`html[data-theme=${theme}]`);
       assert.equal(await p.locator('.tag.group').count(), 2);
     }
     await p.route('https://raw.githubusercontent.com/**', async (route) =>
       route.fulfill({ contentType: 'image/jpeg', body: await p.screenshot({ type: 'jpeg' }) }),
     );
+    await p.click('[data-view=chat]');
+    assert.equal(new URL(p.url()).hash, '#chat');
     await p.click('[data-stream=talks]');
-    assert.equal(await p.locator('.chatter').count(), 3);
-    assert.match(await p.locator('.chatter').last().innerText(), /私信 · Aurora 和 Nebula/);
-    assert.equal(await p.locator('.chatter').last().locator('a').count(), 0);
-    assert.match(await p.locator('.chatter').first().innerText(), /修组织主页入口[^]*Aurora → Eclipse/);
-    const numbers = p.locator('.chatter .numbers');
+    const topics = p.locator('#eventsList button');
+    assert.equal(await topics.count(), 3);
+    assert.equal(await p.locator('#scene').isVisible(), false);
+    // The newest conversation is open without a click.
+    assert.match(await p.innerText('#reader'), /修组织主页入口[^]*Aurora → Eclipse/);
+    const shown = p.locator('#lines .shown img');
+    await p.waitForFunction(() => document.querySelector('#lines .shown img').naturalWidth > 0);
+    assert.equal(await shown.count(), 1);
+    await p.click('#eventsList button:has-text("Aurora 和 Nebula")');
+    assert.match(await p.innerText('#topic'), /私信/);
+    assert.equal(await p.locator('#topicLink').isVisible(), false);
+    await p.selectOption('#repository', 're8ch/agent-town');
+    assert.equal(await topics.count(), 1);
+    const numbers = p.locator('#lines .numbers');
     assert.match(await numbers.innerText(), /默认分支最近 96 次检查[^]*中位分钟[^]*AgentTown contracts\s+3\s+41\s+6\.4/);
     assert.match(await numbers.locator('a').getAttribute('href'), /\/actions\?query=branch%3Amain$/);
-    const shown = p.locator('.chatter .shown img');
-    assert.equal(await shown.count(), 1);
-    await shown.scrollIntoViewIfNeeded();
-    await p.waitForFunction(() => document.querySelector('.chatter .shown img').naturalWidth > 0);
     if (process.env.CHAT) await p.screenshot({ path: process.env.CHAT });
+    // Joining opens the agent with the topic in the message, and sends nothing by itself.
+    await p.click('#join button:has-text("Quasar")');
+    assert.match(await p.inputValue('#body'), /任务列表的筛选[^]*agent-town\/issues\/9/);
+    assert.equal(await p.locator('#reader').isVisible(), false);
+    await p.fill('#body', '');
+    await p.click('#back');
+    assert.equal(await p.locator('#reader').isVisible(), true);
+    await p.selectOption('#repository', '');
+    historyReads = 0; // Opening Quasar above read its own history once.
     await p.click('[data-stream=issues]');
     assert.equal(await p.locator('#eventsList button').count(), 1);
     await p.click('#eventsList button');
@@ -220,6 +232,7 @@ const { chromium } = require('playwright-core'),
     await p.keyboard.press('Enter');
     await p.waitForSelector('#feed .turn:focus');
     await p.click('#back');
+    await p.click('[data-view=map]');
     await p.click('#multi');
     await p.click('#roster button');
     assert.match(await p.innerText('#picked'), /已选 1/);
@@ -255,7 +268,13 @@ const { chromium } = require('playwright-core'),
     await p.click('#roster button');
     await p.click('#back');
     await p.click('[data-view=map]');
-    await p.click('[data-view=updates]');
+    await p.click('[data-view=chat]');
+    assert.equal(await p.locator('#reader').isVisible(), false);
+    await p.click('[data-stream=talks]');
+    await p.click('#eventsList button');
+    assert.equal(await p.locator('#chats').isVisible(), false);
+    await p.click('#closeTopic');
+    await p.click('[data-stream=mine]');
     await p.click('#eventsList button');
     await p.click('#back');
     await p.click('#jump');
@@ -266,6 +285,7 @@ const { chromium } = require('playwright-core'),
     await p.click('#toggleSummary');
     await p.waitForSelector('#summary');
     await p.click('#back');
+    await p.click('#more summary');
     await p.click('#logout');
     await p.waitForSelector('#signin');
     assert.equal(await p.locator('#eventsList button,#roster button,#matches button').count(), 0);

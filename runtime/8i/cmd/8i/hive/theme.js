@@ -15,18 +15,4 @@
   light.addEventListener('change', () => {
     if (root.dataset.themePreference === 'auto') root.dataset.theme = light.matches ? 'light' : 'dark';
   });
-  document.addEventListener('DOMContentLoaded', () => {
-    const nav = document.getElementById('navigator'), picker = document.getElementById('appearance');
-    if (!picker) return; // The Mac app's page has its own appearance setting.
-    const sync = () => { picker.value = root.dataset.themePreference || 'auto'; };
-    sync();
-    window.addEventListener('re8ch-theme-change', sync);
-    picker.onchange = () => {
-      const mode = picker.value;
-      try { localStorage.setItem('re8ch-product-theme',mode); } catch {}
-      nav.setAttribute('theme', mode);
-      root.dataset.themePreference = mode;
-      root.dataset.theme = mode === 'auto' ? (light.matches ? 'light' : 'dark') : mode;
-    };
-  });
 })();

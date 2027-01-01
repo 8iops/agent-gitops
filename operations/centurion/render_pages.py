@@ -1,17 +1,17 @@
 """Render the public Centurion pages. Availability is read by the browser, never baked in."""
 import base64
-from html import escape
 import json
 from pathlib import Path
 import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'operations/site'))
+import shell  # noqa: E402
+
+BASE = shell.BASE
 PORTRAITS = ROOT / 'runtime/8i/cmd/8i/hive/portraits.json'
-BASE = 'https://8i.fyi'
-HIVE = 'https://eighti.service.re8ch.com/hive/'
-CDN = 'https://brand-assets.re8ch.com/dist/navigator/20261231-cf27760/re8ch-navigator'
-FOOT = 'https://brand-assets.re8ch.com/dist/footer/20261225-0de5be3/re8ch-footer'
+HIVE = '/hive/'
 
 # Names and roles match the public roster in town/presence/worker/src/index.js.
 AGENTS = {
@@ -54,34 +54,9 @@ def path(lang, name=''):
     return LOCALES[lang]['home'] + 'centurion/' + (name.lower() + '/' if name else '')
 
 
-def shell(lang, name, title, description, body):
-    words = LOCALES[lang]
-    options = json.dumps([{'value': code, 'label': label, 'href': path(code, name)}
-                          for code, label in (('en', 'English'), ('zh-CN', '中文（中国）'))],
-                         ensure_ascii=False)
-    links = json.dumps([{'label': '8i', 'href': words['home']},
-                        {'label': words['title'], 'href': path(lang)},
-                        {'label': 'Hive ↗', 'href': HIVE}], ensure_ascii=False)
-    common = f'locale="{lang}" language-mode="available" language-options="{escape(options)}"'
-    alternates = ''.join(f'<link rel="alternate" hreflang="{code}" href="{BASE}{path(code, name)}">'
-                         for code in LOCALES)
-    return f'''<!doctype html>
-<html lang="{lang}"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{escape(title)} · 8i</title><meta name="description" content="{escape(description)}">
-<link rel="canonical" href="{BASE}{path(lang, name)}">{alternates}
-<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest">
-<link rel="stylesheet" href="/centurion/centurion.css"><script defer src="/centurion/centurion.js"></script>
-<link rel="stylesheet" href="{CDN}.css"><script defer src="{CDN}.js"></script>
-<link rel="stylesheet" href="{FOOT}.css"><script defer src="{FOOT}.js"></script>
-</head><body>
-<re8ch-navigator product="8iops" site-account="/hive/" home-href="{words['home']}" extra-actions="[]" links="{escape(links)}" {common}></re8ch-navigator>
-<main>
-{body}
-</main>
-<re8ch-footer active-product="8iops" {common}></re8ch-footer>
-</body></html>
-'''
+def frame(lang, name, title, description, body):
+    return shell.page(lang, title + ' · 8i', description, body, {code: path(code, name) for code in LOCALES},
+                      head='<script defer src="/centurion/centurion.js"></script>\n')
 
 
 def status(words, name):
@@ -114,9 +89,9 @@ def render(site):
         root.mkdir(parents=True, exist_ok=True)
         body = (f'<h1>{words["title"]}</h1><p class="lead">{words["lead"]}</p>'
                 f'{cards(lang, AGENTS)}<p class="note">{words["about"]}</p>'
-                f'<p><a class="button" href="{HIVE}">{words["hive"]} ↗</a> '
+                f'<p><a class="button" href="{HIVE}">{words["hive"]}</a> '
                 f'<span class="note">{words["hive_note"]}</span></p>')
-        (root / 'index.html').write_text(shell(lang, '', words['title'], words['lead'], body))
+        (root / 'index.html').write_text(frame(lang, '', words['title'], words['lead'], body))
         urls.append(path(lang))
         for name, roles in AGENTS.items():
             role = roles[column]
@@ -127,14 +102,14 @@ def render(site):
                     f'<p class="lead">{description}</p></div></div>'
                     f'<dl><div><dt>{words["status"]}</dt><dd>{status(words, name)}</dd></div>'
                     f'<div><dt>{words["role"]}</dt><dd>{role}</dd></div></dl>'
-                    f'<p><a class="button" href="{HIVE}#thread/centurion-{name.lower()}">{words["hive"]} ↗</a> '
+                    f'<p><a class="button" href="{HIVE}#thread/centurion-{name.lower()}">{words["hive"]}</a> '
                     f'<span class="note">{words["hive_note"]}</span></p>'
                     f'<section data-work="{name}" hidden><h2>{words["work"]}</h2><ul></ul></section>'
                     f'<p class="note">{words["about"]}</p>'
                     f'<h2>{words["others"]}</h2>{cards(lang, [n for n in AGENTS if n != name])}')
             page = root / name.lower()
             page.mkdir(exist_ok=True)
-            (page / 'index.html').write_text(shell(lang, name, name, description, body))
+            (page / 'index.html').write_text(frame(lang, name, name, description, body))
             urls.append(path(lang, name))
 
     sitemap = site / 'sitemap.xml'

@@ -15,8 +15,8 @@ def test_every_agent_has_a_page_in_both_languages(tmp_path):
     pages.render(tmp_path)
     pages.render(tmp_path)
     locations = [node.text for node in ElementTree.parse(tmp_path / 'sitemap.xml').getroot().iter() if node.tag.endswith('loc')]
-    assert len(locations) == len(set(locations)) == 1 + 2 * (1 + len(pages.AGENTS))
-    for url in locations[1:]:
+    assert len(locations) == len(set(locations)) == 3 + 2 * (1 + len(pages.AGENTS))
+    for url in locations[3:]:
         html = (tmp_path / url.removeprefix(pages.BASE + '/') / 'index.html').read_text()
         assert f'<link rel="canonical" href="{url}">' in html
         # Status is read at view time; a page must never claim it on its own.

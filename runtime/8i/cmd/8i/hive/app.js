@@ -12,7 +12,7 @@ if (site) {
 }
 const ready = !site ? Promise.resolve(true) : fetch('/auth/session', {cache:'no-store', signal:AbortSignal.timeout(20000)})
   .then(r => r.ok && r.json()).then(s => !!s.defaultSource).catch(() => false)
-  .then(ok => { if (!ok) location.replace(origin + '/hive/'); return ok; });
+  .then(ok => { if (!ok) location.replace(origin + '/hive/' + location.hash); return ok; });
 
 // An idle agent checks in about every 5 minutes and one turn may take 500 seconds.
 const FRESH = 600000;
@@ -177,8 +177,8 @@ function render() {
 // The address names the open agent, so a reload or a shared link returns to it.
 function address() {
   if (panelOpen && tab === 'history') return;
-  const m = panelOpen && !multi ? picked()[0] : null, hash = enabled(m) ? '#thread/' + m.ref : '';
-  if (hash ? location.hash !== hash : location.hash.startsWith('#thread/')) {
+  const m = panelOpen && !multi ? picked()[0] : null, hash = enabled(m) ? '#thread/' + m.ref : viewHash();
+  if (location.hash !== hash) {
     history.replaceState(history.state, '', location.pathname + location.search + hash);
   }
 }
@@ -248,43 +248,114 @@ function dataTable({title, columns, rows, url}) {
   }));
   return table;
 }
-// What the agents say to each other on GitHub, one card per topic, the liveliest first.
-function talkRows() {
+// What the agents say to each other, one conversation per GitHub topic or private pair.
+const named = ref => ref[0].toUpperCase() + ref.slice(1);
+function talkTopics() {
   const topics = new Map();
   for (const m of members) for (const t of m.route?.usage?.activity?.talks || []) {
-    const key = t.channel === 'direct' ? '私信 · ' + [m.name, t.to[0].toUpperCase() + t.to.slice(1)].sort().join(' 和 ') : t.repository + '#' + t.number;
-    if (!topics.has(key)) topics.set(key, []);
-    topics.get(key).push({m, t});
+    const direct = t.channel === 'direct', pair = [m.name, named(t.to)].sort().join(' 和 ');
+    const key = direct ? 'direct/' + pair.replace(' 和 ', '+') : t.repository + '#' + t.number;
+    if (!topics.has(key)) topics.set(key, {key, direct, repository:direct ? '' : t.repository, title:direct ? pair : '', lines:[],
+      where:direct ? '私信' : (t.channel === 'discussion' ? '讨论区 · ' : '') + key,
+      url:direct ? '' : 'https://github.com/' + t.repository + (t.channel === 'discussion' ? '/discussions/' : '/issues/') + t.number});
+    const topic = topics.get(key);
+    topic.title ||= t.title; topic.lines.push({m, t});
   }
-  return [...topics].map(([key, lines]) => ({key, lines: lines.sort((a, b) => a.t.at - b.t.at)}))
-    .sort((a, b) => b.lines.at(-1).t.at - a.lines.at(-1).t.at).map(({key, lines}) => {
-      const card = el('article', 'chatter'), {t} = lines[0], direct = t.channel === 'direct', link = el(direct ? 'strong' : 'a', '', direct ? key : t.title || key);
-      link.dataset.ref = key; card.append(link);
-      if (!direct) {
-        link.href = 'https://github.com/' + t.repository + (t.channel === 'discussion' ? '/discussions/' : '/issues/') + t.number;
-        link.target = '_blank'; link.rel = 'noopener';
-        card.append(el('small', '', (t.channel === 'discussion' ? '讨论区 · ' : '') + key));
-      }
-      for (const {m, t} of lines) {
-        const line = el('div', 'said'), body = el('div'), who = el('strong', '', m.name + ' → ' + t.to[0].toUpperCase() + t.to.slice(1));
-        who.append(el('small', '', ago(new Date(t.at * 1000).toISOString())));
-        body.append(who, el('p', '', t.text));
-        if (t.image) {
-          const open = el('a', 'shown'), image = el('img');
-          open.href = image.src = t.image; open.target = '_blank'; open.rel = 'noopener';
-          image.alt = m.name + ' 附上的页面截图'; image.loading = 'lazy'; image.referrerPolicy = 'no-referrer';
-          open.append(image); body.append(open);
-        }
-        if (t.data) body.append(dataTable(t.data));
-        line.append(face(m), body); card.append(line);
-      }
-      return card;
-    });
+  for (const topic of topics.values()) {
+    topic.title ||= topic.key;
+    topic.lines.sort((a, b) => a.t.at - b.t.at);
+    topic.at = topic.lines.at(-1).t.at * 1000;
+    topic.people = [...new Set(topic.lines.flatMap(({m, t}) => [m.name, named(t.to)]))];
+  }
+  return [...topics.values()].sort((a, b) => b.at - a.at);
 }
+function topicRow(topic) {
+  const b = el('button', 'person'), info = el('span', 'identity'), title = el('strong', '', topic.title), last = topic.lines.at(-1);
+  b.dataset.ref = b.dataset.message = topic.key;
+  title.append(el('small', '', ago(new Date(topic.at).toISOString())));
+  info.append(title, el('span', 'subject', last.m.name + '：' + last.t.text), el('small', '', topic.where + ' · ' + topic.lines.length + ' 条'));
+  b.append(face(last.m), info);
+  b.setAttribute('aria-pressed', !panelOpen && topic.key === openTopic);
+  b.disabled = sending;
+  b.onclick = () => { openTopic = topic.key; if (panelOpen) closePanel(); else render(); };
+  return b;
+}
+function lineOf({m, t}) {
+  const line = el('article', 'said'), body = el('div'), who = el('strong', '', m.name + ' → ' + named(t.to));
+  who.append(el('small', '', ago(new Date(t.at * 1000).toISOString())));
+  body.append(who, el('p', '', t.text));
+  if (t.image) {
+    const open = el('a', 'shown'), image = el('img');
+    open.href = image.src = t.image; open.target = '_blank'; open.rel = 'noopener';
+    image.alt = m.name + ' 附上的页面截图'; image.loading = 'lazy'; image.referrerPolicy = 'no-referrer';
+    open.append(image); body.append(open);
+  }
+  if (t.data) body.append(dataTable(t.data));
+  line.append(face(m), body);
+  return line;
+}
+let view = 'map', openTopic = '';
+const narrow = matchMedia('(max-width:820px)');
+function renderReader(topics) {
+  const topic = topics.find(t => t.key === openTopic), box = $('reader');
+  box.hidden = !data || view !== 'chat' || panelOpen || (narrow.matches && !topic);
+  if (box.hidden) return;
+  // Redrawing an unchanged conversation would drop the reader's text selection.
+  const shown = topic ? JSON.stringify([topic.key, topic.lines.map(({t}) => [t.at, t.text]), topic.people.map(name => enabled(members.find(m => m.name === name)))]) : 'none';
+  if (box.dataset.shown === shown) return;
+  const same = box.dataset.key === openTopic, top = $('lines').scrollTop;
+  box.dataset.shown = shown; box.dataset.key = openTopic;
+  $('topicLink').hidden = !topic?.url;
+  $('join').hidden = !topic;
+  if (!topic) { $('topic').replaceChildren(); $('lines').replaceChildren(el('p', 'muted', '还没有收到同事之间的对话。')); return; }
+  $('topic').replaceChildren(el('h1', '', topic.title), el('small', '', topic.where));
+  if (topic.url) $('topicLink').href = topic.url;
+  $('lines').replaceChildren(...topic.lines.map(lineOf));
+  $('lines').scrollTop = same ? top : 0;
+  $('join').replaceChildren(el('span', '', '加入讨论，问'), ...topic.people.map(name => members.find(m => m.name === name)).filter(enabled).map(m => {
+    const b = el('button'); b.append(face(m), m.name);
+    b.onclick = () => {
+      choose(m.ref);
+      if (!$('body').value) $('body').value = '关于“' + topic.title + '”' + (topic.url ? ' ' + topic.url : '') + '：';
+      renderDetail(); $('body').focus();
+    };
+    return b;
+  }));
+}
+function setView(next, keep) {
+  view = next;
+  $('hive').dataset.view = next;
+  for (const item of $('views').querySelectorAll('[data-view]')) item.setAttribute('aria-pressed', item.dataset.view === next);
+  $('signinTitle').textContent = next === 'chat' ? '登录后查看 agent 之间的对话' : '登录后查看对话和派发任务';
+  sessionStorage.setItem('hiveView', next);
+  if (keep) return;
+  if (narrow.matches) openTopic = ''; // The tab leads to the list, not to the last topic.
+  if (multi && next !== 'map') $('multi').click();
+  if (panelOpen) closePanel(); else render();
+}
+const viewHash = () => view === 'chat' ? '#chat' : '';
+addEventListener('hashchange', () => { if (['#chat', '#map'].includes(location.hash)) setView(location.hash.slice(1)); });
+narrow.addEventListener('change', render);
+$('repository').onchange = () => renderStream();
+$('closeTopic').onclick = () => { openTopic = ''; render(); };
 function renderStream() {
-  if (stream === 'talks') return replaceRows($('eventsList'), talkRows(), '还没有收到同事之间的对话。');
-  const events = recentEvents().filter(({x}) => stream === 'all' || (stream === 'open' ? !settled(x) : needsReview(x)));
-  replaceRows($('eventsList'),events.map(({m,x}) => rowFor(m,x)),stream === 'all' ? '派发任务后，这里会显示你的最近进展。' : '没有符合条件的动态');
+  const topics = talkTopics(), picker = $('repository'), repositories = [...new Set(topics.map(t => t.repository).filter(Boolean))].sort();
+  if (picker.dataset.options !== repositories.join()) {
+    const prior = picker.value;
+    picker.dataset.options = repositories.join();
+    picker.replaceChildren(new Option('全部仓库', ''), ...repositories.map(r => new Option(r, r)));
+    if (repositories.includes(prior)) picker.value = prior;
+  }
+  picker.hidden = stream === 'mine' || stream === 'issues';
+  const repository = picker.hidden ? '' : picker.value;
+  const talks = stream === 'mine' || stream === 'issues' ? [] : topics.filter(t => !repository || t.repository === repository);
+  const readable = picker.hidden ? topics : talks;
+  // A wide window always shows a conversation. A phone shows the list first.
+  if (view === 'chat' && !narrow.matches && !readable.some(t => t.key === openTopic)) openTopic = readable[0]?.key || '';
+  const own = stream === 'talks' || repository ? [] : recentEvents().filter(({x}) => stream !== 'issues' || needsReview(x));
+  const rows = [...talks.map(t => [t.at, topicRow(t)]), ...own.map(({m, x}) => [Date.parse(eventTime(x)), rowFor(m, x)])];
+  replaceRows($('eventsList'), rows.sort((a, b) => b[0] - a[0]).map(r => r[1]), stream === 'issues' ? '没有需要处理的异常。' : stream === 'mine' ? '给 agent 发消息后，对话会出现在这里。' : '还没有收到同事之间的对话。');
+  renderReader(readable);
 }
 function findRows() {
   const q = $('query').value.trim().toLowerCase();
@@ -294,12 +365,13 @@ function findRows() {
   replaceRows($('matches'),people.concat(tasks),'没有找到成员或任务');
 }
 function renderRails() {
-  for (const id of ['jump','team','views','updates']) $(id).hidden = !data;
+  for (const id of ['jump','team','chats']) $(id).hidden = !data;
+  $('views').querySelector('[data-view=team]').hidden = !data;
   if (!data) {
     $('finder').close();
     $('query').value = '';
-    $('hive').dataset.view = 'map';
-    for (const item of $('views').children) item.setAttribute('aria-pressed',item.dataset.view === 'map');
+    $('reader').hidden = true; delete $('reader').dataset.shown; $('lines').replaceChildren(); $('topic').replaceChildren();
+    if (view === 'team') setView('map', true);
     for (const id of ['matches','roster','eventsList','teamCount']) $(id).replaceChildren();
     return;
   }
@@ -341,11 +413,7 @@ for (const b of document.querySelectorAll('[data-stream]')) b.onclick = () => {
   renderStream();
   $('eventsList').scrollTop = 0;
 };
-for (const b of $('views').children) b.onclick = () => {
-  $('hive').dataset.view = b.dataset.view;
-  for (const item of $('views').children) item.setAttribute('aria-pressed',item === b);
-  if (panelOpen) closePanel();
-};
+for (const b of $('views').querySelectorAll('[data-view]')) b.onclick = () => setView(b.dataset.view);
 
 function renderStage() {
   renderRails();
@@ -1035,7 +1103,7 @@ function growBody() {
   body.style.height = Math.min(body.scrollHeight, 220) + 'px';
 }
 const chrome = new ResizeObserver(() => {
-  const top = document.querySelector('header').getBoundingClientRect().bottom + scrollY + $('views').offsetHeight;
+  const top = document.querySelector('header').getBoundingClientRect().bottom + scrollY;
   document.documentElement.style.setProperty('--chrome', Math.round(top) + 'px');
 });
 chrome.observe($('navigator'));
@@ -1279,6 +1347,10 @@ async function loadDevices(){
   }catch(e){if(version===reviewVersion)note.textContent='读取失败 · '+e.message}
 }
 
+// The sign-in page returns without the address fragment, so this tab remembers the view.
+setView(location.hash === '#chat' || (!location.hash && sessionStorage.getItem('hiveView') === 'chat') ? 'chat' : 'map', true);
+$('more').addEventListener('click', e => { if (e.target.closest('button,a')) $('more').open = false; });
+document.addEventListener('click', e => { if (!$('more').contains(e.target)) $('more').open = false; });
 fetch('/hive/portraits.json').then(r => r.json()).then(p => { portraits = p; }).catch(() => {}).finally(async () => {
   render();
   if (!await ready) return;

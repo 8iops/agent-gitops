@@ -3,13 +3,13 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light"><title>Hive · 8i</title>
 <link rel="icon" href="/hive/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/hive/apple-touch-icon.png">
-<link rel="stylesheet" href="https://brand-assets.re8ch.com/dist/navigator/20261225-0de5be3/re8ch-navigator.css"><script defer src="https://brand-assets.re8ch.com/dist/navigator/20261225-0de5be3/re8ch-navigator.js"></script>
+<link rel="stylesheet" href="https://brand-assets.re8ch.com/dist/navigator/20261231-cf27760/re8ch-navigator.css"><script defer src="https://brand-assets.re8ch.com/dist/navigator/20261231-cf27760/re8ch-navigator.js"></script>
 <link rel="stylesheet" href="https://brand-assets.re8ch.com/dist/footer/20261225-0de5be3/re8ch-footer.css"><script defer src="https://brand-assets.re8ch.com/dist/footer/20261225-0de5be3/re8ch-footer.js"></script>
 <link rel="re8ch-workspaces" href="/.well-known/re8ch-workspaces.json">
 <script src="/hive/theme.js"></script><link rel="stylesheet" href="/hive/style.css"><script defer src="/hive/marks.js"></script><script defer src="/hive/reply.js"></script><script defer src="/hive/app.js"></script>
 </head>
 <body>
-<re8ch-navigator id="navigator" product="8iops" brand="8i" locale="zh-CN" home-href="https://8i.fyi/" account-href="https://eighti.service.re8ch.com/login/hive"></re8ch-navigator>
+<re8ch-navigator id="navigator" product="8iops" locale="zh-CN" link-layout="tabs" extra-actions="[]" links='[{"label":"安装","href":"https://8i.fyi/zh-CN/install/"},{"label":"蜂巢","href":"/hive/#map"},{"label":"对话","href":"/hive/#chat"}]' home-href="https://8i.fyi/zh-CN/" account-href="https://eighti.service.re8ch.com/login/hive"></re8ch-navigator>
 <header>
  <a class="brand" href="/hive/"><svg id="brandMark" width="30" height="30" viewBox="0 0 256 256" role="img" aria-label="8i">
   <g fill="none" stroke-width="29" stroke-linecap="round" stroke-linejoin="round">
@@ -20,29 +20,32 @@
   <rect x="192" y="96" width="42" height="125" rx="18" fill="currentColor"/>
   <circle cx="213" cy="58" r="24" fill="var(--brand-orange)"/>
  </svg><b>Hive</b></a>
- <span class="grow"></span>
- <select id="appearance" aria-label="外观主题"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select>
- <button id="jump" aria-keyshortcuts="Meta+K Control+K" aria-label="搜索成员或任务" hidden><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34" />
-  <circle cx="11" cy="11" r="8" />
-</svg><span>搜索成员或任务</span><kbd>⌘ K</kbd></button>
- <select id="workspace" hidden aria-label="当前页面组织"></select>
- <button id="openCatalog" hidden>工具目录</button>
- <a class="docs" href="https://eighti.service.re8ch.com/docs/" target="_blank" rel="noopener">API 文档 ↗</a>
- <button id="devices" hidden>设备审批</button>
- <button id="logout" hidden>退出登录</button>
-</header>
-
-<nav id="views" hidden aria-label="工作台视图">
+ <nav id="views" aria-label="工作台视图">
+ <button data-view="map" aria-pressed="true"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16" />
+</svg>蜂巢</button>
+ <button data-view="chat" aria-pressed="false"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" /></svg>对话</button>
  <button data-view="team"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 22v-1a3 3 0 0 0-3-3H5a3 3 0 0 0-3 3v1" />
   <path d="M22 16v-1a3 3 0 0 0-3-3h-4" />
   <circle cx="16" cy="5" r="3" />
   <circle cx="8" cy="11" r="3" />
 </svg>成员</button>
- <button data-view="map" aria-pressed="true"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16" />
-</svg>蜂巢</button>
- <button data-view="updates"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
-</svg>动态</button>
 </nav>
+ <span class="grow"></span>
+ <button id="jump" aria-keyshortcuts="Meta+K Control+K" aria-label="搜索成员或任务" hidden><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" />
+</svg><span>搜索成员或任务</span><kbd>⌘ K</kbd></button>
+ <select id="workspace" hidden aria-label="当前页面组织"></select>
+ <details id="more"><summary>更多</summary><div>
+  <button id="addNode" hidden>连接电脑</button>
+  <button id="openCatalog" hidden>工具目录</button>
+  <button id="devices" hidden>设备审批</button>
+  <a href="https://8i.fyi/zh-CN/install/">安装到 GitHub</a>
+  <a href="https://eighti.service.re8ch.com/docs/" target="_blank" rel="noopener">API 文档 ↗</a>
+  <a href="https://8i.fyi/zh-CN/privacy/">隐私政策</a>
+  <button id="logout" hidden>退出登录</button>
+ </div></details>
+</header>
+
 <main id="hive" data-view="map">
  <aside id="team" class="rail" hidden aria-label="成员">
   <h2><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 22v-1a3 3 0 0 0-3-3H5a3 3 0 0 0-3 3v1" />
@@ -62,35 +65,36 @@
     <div class="choice" role="group" aria-label="只看"><button data-pass="all">全部<b></b></button><button data-pass="open">进行中<b></b></button><button data-pass="attention">需要注意<b></b></button></div>
    </div>
    <span class="grow"></span>
-   <button id="addNode" hidden>+ 连接电脑</button>
    <button id="multi" aria-pressed="false" hidden>选择多位</button>
   </div>
   <div id="bulk" hidden><span id="picked" role="status"></span><button id="all">全选可派发</button><button id="none">清空</button><button id="compose" class="gold">写消息</button></div>
   <div id="scene"></div>
   <small id="channelNote" hidden></small>
   <section id="signin">
-   <h2>登录后向 agent 派发任务</h2>
-   <p>现在显示的是公开状态。登录后可以查看任务进度和回复。</p>
-   <p><a id="login" class="gold" href="https://eighti.service.re8ch.com/login/hive">通过 Re8ch 登录</a> <a class="plain" href="https://8i.fyi/zh-CN/centurion/">公开主页 ↗</a></p>
-   <p><a class="plain" href="https://8i.fyi/privacy/">隐私政策</a></p>
+   <h2 id="signinTitle">登录后查看对话和派发任务</h2>
+   <p>现在显示的是公开状态。</p>
+   <p><a id="login" class="gold" href="https://eighti.service.re8ch.com/login/hive">通过 Re8ch 登录</a> <a class="plain" href="https://8i.fyi/zh-CN/install/">安装 8i</a></p>
    <p id="signinStatus" role="status"></p>
   </section>
   <div class="stagefoot">
    <label id="loopToggle" hidden><input type="checkbox" id="showLoop">代码环</label>
    <details class="key"><summary>图例</summary><p><span class="state on">可用</span><span class="state work">处理中</span><span class="state late">失联</span><span class="state">未知</span></p><p>每个立方体代表一位 agent，实线为云端，虚线为本地。选择设备可展开晶格。棱线表示状态，内部薄片表示任务记录（最多 5 片）。蓝线为 Plugin，金线为 Mailbox，绿线为 A2A。连线只显示双方可见的记录。刷新时，新消息和任务状态变化会点亮晶体，确认与完成信号沿线返回。看不到发送方时只点亮接收方。确认收取不代表任务完成。</p><p id="loopKey" hidden>外圈是代码环：<span class="way auto">自动触发</span><span class="way hand">手动推动</span><span class="way none">还没接通</span><span class="way touched">你派给这个 agent 的任务涉及这一步。</span>连线表示工作经过的路径，不表示访问权限。</p><p id="partKey" hidden>点开一个 agent，它周围的六个点是那次运行的环境：实线表示已记录，虚线表示只记录了一部分，橙色虚线表示没有记录。</p></details>
-   <a class="privacy" href="https://8i.fyi/privacy/">隐私政策</a>
    <span class="grow"></span><span id="sync" role="status"></span><button id="refresh" aria-label="刷新">↻</button>
    <div class="choice" role="group" aria-label="视角"><button data-zoom="1.25" aria-label="放大">+</button><button data-zoom="0.8" aria-label="缩小">−</button><button data-zoom="0">复位</button></div>
   </div>
  </section>
- <aside id="updates" class="rail" hidden aria-label="最近动态">
-  <h2><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
-</svg>最近动态</h2>
-  <div id="streamFilters" class="choice" role="group" aria-label="动态筛选">
-   <button data-stream="all" aria-pressed="true">全部</button><button data-stream="open">进行中</button><button data-stream="issues">异常</button><button data-stream="talks">同事聊天</button>
-  </div>
+ <aside id="chats" class="rail" hidden aria-label="对话列表">
+  <h2><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" /></svg>对话</h2>
+  <div class="chatbar"><div id="streamFilters" class="choice" role="group" aria-label="对话筛选">
+   <button data-stream="all" aria-pressed="true">全部</button><button data-stream="talks">同事之间</button><button data-stream="mine">我的</button><button data-stream="issues">异常</button>
+  </div><select id="repository" aria-label="仓库"><option value="">全部仓库</option></select></div>
   <div id="eventsList"></div>
  </aside>
+ <section id="reader" hidden aria-label="同事之间的对话">
+  <div class="threadhead"><div id="topic"></div><span class="grow"></span><a id="topicLink" class="plain" target="_blank" rel="noopener">在 GitHub 打开 ↗</a><button id="closeTopic" aria-label="返回对话列表">×</button></div>
+  <div id="lines"></div>
+  <div id="join"><span>加入讨论</span></div>
+ </section>
  <section id="panel" hidden aria-label="所选 agent">
   <div class="threadhead">
    <div id="who"></div><span class="grow"></span>
