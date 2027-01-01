@@ -22,13 +22,11 @@ OWNER = dict(routeRef='direct:' + Z, messageRef='msg_' + 'a' * 32, threadRef='',
              replyTo=None, body='今天有什么会？', owner=True)
 
 
-def test_every_app_is_closed_except_named_tools():
-    apps = tomllib.loads('\n'.join(tools.settings()))['apps']
-    assert apps.pop('_default') == dict(enabled=False, destructive_enabled=False, open_world_enabled=False)
-    assert set(apps) == {c for c, _ in tools.APPS.values()}
-    for app in apps.values():
-        assert app['default_tools_enabled'] is False and app['destructive_enabled'] is False
-        assert app['tools'] and all(t == dict(enabled=True) for t in app['tools'].values())
+def test_the_model_never_sees_the_apps_themselves():
+    config = tomllib.loads('\n'.join(tools.SETTINGS))
+    assert config['apps'] == dict(_default=dict(enabled=False, destructive_enabled=False, open_world_enabled=False))
+    assert [s['name'] for s in tools.SPECS] == ['describe_app_tool', 'read_app']
+    assert all(set(s['inputSchema']['properties']['tool']['enum']) == tools.ALLOWED for s in tools.SPECS)
 
 
 def test_no_listed_tool_changes_anything():
@@ -38,11 +36,12 @@ def test_no_listed_tool_changes_anything():
         assert not verbs & set(tool.split('.')[1].replace('merge_request', '').replace('-', '_').split('_')), tool
 
 
-def started(**item):
-    return dict(method='item/started', params=dict(threadId='th', turnId='turn', item=dict(type='mcpToolCall', **item)))
+def ask(call='c1', name='read_app', turn='turn', **args):
+    return dict(id='r-' + call, method='item/tool/call',
+                params=dict(threadId='th', turnId=turn, callId=call, tool=name, arguments=args))
 
 
-def turn(events, used):
+def run(events, used):
     replies = iter([dict(account=dict(type='chatgpt')), dict(thread=dict(id='th'))])
     done = [dict(method='item/completed', params=dict(threadId='th', turnId='turn',
                  item=dict(type='agentMessage', text='{"reply":"ok"}'))),
@@ -51,19 +50,57 @@ def turn(events, used):
     channel = Mock()
     channel.request = lambda n, method, params: {} if n == 1 else next(replies)
     channel.receive = lambda: next(frames)
-    return edits._turn(channel, '/tmp/clean', 'x', schema={}, documentation=False, used=used)
+    assert edits._turn(channel, '/tmp/clean', 'x', schema={}, documentation=False, used=used)[0] == '{"reply":"ok"}'
+    return [c.args[0] for c in channel.write.call_args_list]
 
 
-def test_turn_collects_only_listed_tools():
+def test_a_listed_read_is_forwarded_and_answered():
     used = []
-    read = started(server='codex_apps', tool='gmail.search_emails')
-    assert turn([read, read], used)[0] == '{"reply":"ok"}'
+    shown = dict(method='item/started', params=dict(threadId='th', turnId='turn',
+                 item=dict(type='dynamicToolCall', tool='read_app')))
+    sent = run([shown, ask(tool='gmail.search_emails', arguments='{"query":"x"}'),
+                dict(id=101, result=dict(content=[dict(type='text', text='found')]))], used)
+    assert sent[0] == dict(id=101, method='mcpServer/tool/call', params=dict(
+        threadId='th', server='codex_apps', tool='gmail.search_emails', arguments=dict(query='x')))
+    assert sent[1] == dict(id='r-c1', result=dict(success=True, contentItems=[dict(type='inputText', text='found')]))
     assert used == ['gmail.search_emails']
-    for item in (dict(server='codex_apps', tool='gmail.send_email'), dict(server='other', tool='gmail.search_emails')):
+
+
+@pytest.mark.parametrize('args', [
+    dict(tool='gmail.send_email', arguments='{}'), dict(tool='gmail.search_emails', arguments='[]'),
+    dict(tool='gmail.search_emails', arguments='no'), dict(tool=['gmail.search_emails'], arguments='{}'), {}])
+def test_anything_else_is_refused_and_never_forwarded(args):
+    used = []
+    reply, = run([ask(**args)], used)
+    assert reply['id'] == 'r-c1' and reply['result']['success'] is False and used == []
+
+
+def test_foreign_repeated_and_unopened_calls_stop_the_turn():
+    good = dict(tool='gmail.search_emails', arguments='{}')
+    for events, used in (([ask(turn='other', **good)], []), ([ask(name='exec', **good)], []),
+                         ([ask(**good), ask(**good)], []), ([ask(**good)], None),
+                         ([dict(method='item/started', params=dict(threadId='th', turnId='turn', item=dict(
+                             type='mcpToolCall', server='codex_apps', tool='gmail.search_emails')))], [])):
         with pytest.raises(edits.Unconfirmed):
-            turn([started(**item)], [])
-    with pytest.raises(edits.Unconfirmed):
-        turn([read], None)
+            run(events, used)
+
+
+def test_describe_limit_and_failures():
+    status = dict(data=[dict(name='codex_apps', tools={'notion.search': dict(description='d', inputSchema={}, x=1)})])
+    session = tools.Session('th', 'turn', [])
+    assert session.call(ask(name='describe_app_tool', tool='notion.search'))['method'] == 'mcpServerStatus/list'
+    shown = session.result(dict(id=101, result=status))['result']
+    assert shown['success'] and json.loads(shown['contentItems'][0]['text']) == dict(description='d', inputSchema={})
+    again = session.call(ask('c0', name='describe_app_tool', tool='notion.search'))
+    assert again['result'] == shown
+    session.call(ask('c2', tool='notion.search', arguments='{}'))
+    assert not session.result(dict(id=102, error=dict(message='x')))['result']['success']
+    session.call(ask('c3', tool='notion.search', arguments='{}'))
+    long = session.result(dict(id=103, result=dict(content=[dict(type='text', text='x' * 70000)])))
+    assert len(long['result']['contentItems'][0]['text']) < 60100
+    for n in range(4, 40):
+        session.call(ask(f'c{n}', tool='notion.search', arguments='{}'))
+    assert session.call(ask('c41', tool='notion.search', arguments='{}'))['result']['success'] is False
 
 
 def test_apps_reach_the_server_only_when_asked():

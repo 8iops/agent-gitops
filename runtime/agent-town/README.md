@@ -278,5 +278,5 @@ those numbers, and 0 stops new conversations. Chat never selects work and is nev
 
 With `CENTURION_OWNER_TOOLS=read` on the `owner-work` container, a private message from the owner may read the
 apps connected to the shared ChatGPT account (mail, calendar, drive, Notion, Slack and others). `coord_tools.py`
-names every tool; anything else stays off, and a call outside the list fails the turn. Peers, guests and every turn
+names every tool and forwards only those; the model never sees the apps directly. Peers, guests and every turn
 that can post to GitHub get no apps. Remove the variable to turn this off.
