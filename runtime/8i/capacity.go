@@ -206,7 +206,7 @@ func capacity(agents []capacityAgent, now time.Time) (accounts []*capacityAccoun
 	return accounts, unknown
 }
 
-const capacityGuide = "Accounts are ordered best first. Agents under one account share its usage, so moving work between them saves nothing. pace: go = room for work; slow = used faster than the window passes, send only what cannot wait; full = wait for resetsAt. stale = the reading is over an hour old. agentsWithoutUsage have not reported, which says nothing about what they have left. For a Centurion the reading covers work orders and messages between Centurions; an ordinary message runs on the workspace's model gateway instead."
+const capacityGuide = "Accounts are ordered best first. Agents under one account share its usage, so moving work between them saves nothing. pace: go = room for work; slow = used faster than the window passes, send only what cannot wait; full = wait for resetsAt. stale = the reading is over an hour old. agentsWithoutUsage have not reported, which says nothing about what they have left. A Centurion uses it for its owner and for other Centurions; messages from anyone else run on the workspace's model gateway instead."
 
 // capacityOf joins what the two snapshots already show this caller.
 func capacityOf(hive hiveSnapshot, nodes nodeSnapshot, now time.Time) any {

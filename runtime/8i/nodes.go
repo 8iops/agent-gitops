@@ -356,9 +356,13 @@ func (r *Runtime) syncNode(ctx context.Context, req *http.Request) (any, error) 
 		return nil, fail(400, "invalid_sync")
 	}
 	seen := map[string]bool{}
-	for _, a := range in.Agents {
-		if !nodeAgents[a.ID] || seen[a.ID] || !nodeVersion.MatchString(a.Version) || a.Usage != nil && !a.Usage.valid(time.Now()) {
+	for i, a := range in.Agents {
+		if !nodeAgents[a.ID] || seen[a.ID] || !nodeVersion.MatchString(a.Version) {
 			return nil, fail(400, "invalid_agent")
+		}
+		// A bad reading, such as one from a wrong clock, must not take the computer offline.
+		if a.Usage != nil && !a.Usage.valid(time.Now()) {
+			in.Agents[i].Usage = nil
 		}
 		seen[a.ID] = true
 	}

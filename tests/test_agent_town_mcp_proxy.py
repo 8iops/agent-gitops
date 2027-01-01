@@ -927,10 +927,10 @@ def test_catalog_rejects_batch():
 
 @pytest.mark.parametrize("sender,body,expected", [
     ("owner", ORDER, "private"), ("someone", ORDER, "ordinary"),
-    ("owner", "hello", "ordinary"), ("owner", ORDER.replace("v1", "v2"), "invalid"),
+    ("someone", "hello", "ordinary"), ("owner", "hello", "chat"), ("owner", ORDER.replace("v1", "v2"), "invalid"),
     ("owner", ORDER, "exhausted")
 ])
-def test_private_subscription_is_owner_work_only(monkeypatch, sender, body, expected):
+def test_private_subscription_is_only_for_the_owner(monkeypatch, sender, body, expected):
     import hashlib
     import io
     monkeypatch.setenv("CENTURION_OWNER_WORK", "chatgpt-account")
@@ -949,6 +949,12 @@ def test_private_subscription_is_owner_work_only(monkeypatch, sender, body, expe
             raise urllib.error.HTTPError("owner-work", 429, "quota", {}, None)
         return dict(event_id=event["event_id"], status="completed", task_result="READY", publicReply="ok")
     monkeypatch.setattr(proxy, "owner_request", private)
+    def chat(message):
+        assert message["owner"] is True and not proxy.WORKING.is_set()
+        calls.append("chat")
+        ref = hashlib.sha256((message["routeRef"] + "/" + message["messageRef"]).encode()).hexdigest()
+        return dict(event_id="inbox-" + ref, status="completed", publicReply="ok", tools=[])
+    monkeypatch.setattr(proxy, "peer_request", chat)
     class Client:
         def open(self, request, timeout):
             name = request.full_url.split("/")[-1]
@@ -971,6 +977,7 @@ def test_private_subscription_is_owner_work_only(monkeypatch, sender, body, expe
         assert calls.count("ack") == 1
     assert calls.count("private") == int(expected in ("private", "exhausted"))
     assert calls.count("event") == int(expected == "ordinary")
+    assert calls.count("chat") == int(expected == "chat")
 
 
 @pytest.mark.parametrize("mode", ["chatgpt-account", "gateway"])
