@@ -27,6 +27,12 @@ def address(text):
     return None if host == 'github.com' or host.endswith('.github.com') else f'https://{host}{url.path.rstrip("/")}/'
 
 
+def public(url):
+    """Where a visit ended. A product may move to its own domain, but a sign-in page shows no product."""
+    return address(url) is not None and not re.search(r'(?:^|[./-])(?:auth|sso|oauth\w*|log-?in|sign-?in|accounts?)(?:[./-]|$)',
+                                                      url.removeprefix('https://'), re.I)
+
+
 def sites(orgs=code_tree.ORGS):
     """Page address to the public repositories it belongs to. An organization's page belongs to its profile."""
     found = {}
@@ -80,7 +86,7 @@ def photograph(browser, url, device):
         page = context.new_page()
         reply = page.goto(url, wait_until='load', timeout=45000)
         # A page that now asks for a sign-in or fails is not the product's public page.
-        if not reply or reply.status != 200 or urlsplit(page.url).netloc.removeprefix('www.') != urlsplit(url).netloc.removeprefix('www.'):
+        if not reply or reply.status != 200 or not public(page.url):
             raise ValueError(f'answered {reply and reply.status} from {urlsplit(page.url).netloc}')
         page.wait_for_timeout(4000)
         return page.screenshot(type='jpeg', quality=QUALITY, animations='disabled')

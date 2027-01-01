@@ -22,6 +22,12 @@ def test_only_public_pages():
         assert p.address(bad) is None, bad
 
 
+def test_a_sign_in_page_is_not_a_product_page():
+    assert p.public('https://srn.observer/') and p.public('https://8i.fyi/authors/')
+    for url in ('https://auth.re8ch.com/', 'https://a.example/login', 'https://a.example/sign-in/x', 'https://a.example/?next=1'):
+        assert not p.public(url), url
+
+
 def test_sites_join_repositories_of_one_page(monkeypatch):
     monkeypatch.setattr(p.code_tree, 'api', lambda path: dict(blog='https://8i.fyi'))
     row = dict(private=False, archived=False, fork=False)
