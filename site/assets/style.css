@@ -31,6 +31,7 @@ code{font:.88em ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhe
 th,td{padding:10px 16px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:500;color:var(--dim);font-size:14px}td:last-child{padding-right:0}
 summary{cursor:pointer;font-weight:600}details{padding:14px 0;border-top:1px solid var(--line)}details:last-of-type{border-bottom:1px solid var(--line)}
 .comb{position:relative;height:clamp(300px,42vw,500px)}
+.comb.loading>a{visibility:hidden}
 .comb canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:pan-y}
 .cells{position:absolute;inset:0;pointer-events:none}.tag{position:absolute;left:0;top:0;white-space:nowrap;font-size:12.5px;line-height:1.3}
 .tag.group{color:var(--dim)}.tag.cell{display:grid;justify-items:center;gap:5px;padding:0;border:0;background:none;color:var(--ink);font:500 12.5px/1.3 inherit;font-family:inherit}

@@ -21,4 +21,5 @@ async function show() {
 }
 // Without WebGL or the data, the plain list of links stays.
 const list = [...box.childNodes];
-show().catch(() => box.replaceChildren(...list));
+box.classList.add('loading');
+show().catch(() => box.replaceChildren(...list)).finally(() => box.classList.remove('loading'));

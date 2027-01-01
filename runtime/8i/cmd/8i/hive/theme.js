@@ -15,4 +15,10 @@
   light.addEventListener('change', () => {
     if (root.dataset.themePreference === 'auto') root.dataset.theme = light.matches ? 'light' : 'dark';
   });
+  // The navigator crops a 62px mark to 30px, which suits padded marks. The 8i mark has no padding.
+  customElements.whenDefined('re8ch-navigator').then(() => {
+    const fit = new CSSStyleSheet();
+    fit.replaceSync('.re8ch-nav .re8ch-nav__mark{width:30px}.re8ch-nav .re8ch-nav__mark img{width:26px;height:26px}');
+    for (const nav of document.querySelectorAll('re8ch-navigator')) if (nav.shadowRoot) nav.shadowRoot.adoptedStyleSheets = [...nav.shadowRoot.adoptedStyleSheets, fit];
+  });
 })();
