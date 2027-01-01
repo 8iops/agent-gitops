@@ -93,7 +93,8 @@ CHANGES = PUBLISHES | {
     'hubspot.manage_crm_objects', 'hubspot.manage_campaign_objects',
     # Figma's use_figma runs any script, and Canva's URL imports can carry data out: both stay closed.
     'canva.create-design', 'canva.create-design-from-brand-template', 'canva.copy-design', 'canva.resize-design',
-    'canva.autofill-design', 'canva.edit-design', 'figma.generate_diagram'}
+    # A diagram needs a board to go on, so a new empty file may be made for it.
+    'canva.autofill-design', 'canva.edit-design', 'figma.create_new_file', 'figma.generate_diagram'}
 ALLOWED = READS | CHANGES
 # Strangers can write into these, or they hold what must not become public.
 PRIVATE = ('gmail', 'google_calendar', 'google_contacts', 'google_drive', 'microsoft_outlook_email',
