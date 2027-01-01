@@ -193,6 +193,8 @@ spec:
           value: chatgpt-account
         - name: CENTURION_DAILY_CHATS
           value: '1'
+        - name: CENTURION_CHAT_LIMIT
+          value: '15'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -437,6 +439,8 @@ spec:
           value: chatgpt-account
         - name: CENTURION_DAILY_CHATS
           value: '1'
+        - name: CENTURION_CHAT_LIMIT
+          value: '15'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -681,6 +685,8 @@ spec:
           value: chatgpt-account
         - name: CENTURION_DAILY_CHATS
           value: '1'
+        - name: CENTURION_CHAT_LIMIT
+          value: '15'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -925,6 +931,8 @@ spec:
           value: chatgpt-account
         - name: CENTURION_DAILY_CHATS
           value: '1'
+        - name: CENTURION_CHAT_LIMIT
+          value: '15'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -1169,6 +1177,8 @@ spec:
           value: chatgpt-account
         - name: CENTURION_DAILY_CHATS
           value: '1'
+        - name: CENTURION_CHAT_LIMIT
+          value: '15'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -1413,6 +1423,8 @@ spec:
           value: chatgpt-account
         - name: CENTURION_DAILY_CHATS
           value: '1'
+        - name: CENTURION_CHAT_LIMIT
+          value: '15'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -1657,6 +1669,8 @@ spec:
           value: chatgpt-account
         - name: CENTURION_DAILY_CHATS
           value: '1'
+        - name: CENTURION_CHAT_LIMIT
+          value: '15'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -1901,6 +1915,8 @@ spec:
           value: chatgpt-account
         - name: CENTURION_DAILY_CHATS
           value: '1'
+        - name: CENTURION_CHAT_LIMIT
+          value: '15'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -2154,6 +2170,8 @@ spec:
           value: chatgpt-account
         - name: CENTURION_DAILY_CHATS
           value: '1'
+        - name: CENTURION_CHAT_LIMIT
+          value: '15'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy
@@ -2427,6 +2445,8 @@ spec:
           value: chatgpt-account
         - name: CENTURION_DAILY_CHATS
           value: '1'
+        - name: CENTURION_CHAT_LIMIT
+          value: '15'
         - name: HTTPS_PROXY
           value: http://mihomos-node-cn-local.egress-fabric.svc.cluster.local:17891
         - name: https_proxy

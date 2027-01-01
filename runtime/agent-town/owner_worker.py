@@ -510,6 +510,21 @@ def open_chat(api, agent, board, result, key):
     print('owner-chat asked', agent, target, number, flush=True)
 
 
+def may_talk(home, now=None):
+    """Spread CENTURION_CHAT_LIMIT paid chat turns over the UTC day. Unset means no limit, 0 silence.
+
+    A comment that has to wait is not marked, so a later round answers it.
+    """
+    import owner_multi as model
+    limit = os.getenv('CENTURION_CHAT_LIMIT', '')
+    if not limit:
+        return True
+    now = int(time.time() if now is None else now)
+    start = now - now % 86400
+    spent = sum(r['kind'] == 'talk' and r['at'] >= start for r in model.turns(home, now))
+    return spent < int(limit) * (now - start + 1) / 86400
+
+
 def daily_chat(api, agent, lock, deadline, home, board, items):
     """Start a limited number of conversations a day, also where nothing has changed."""
     import owner_multi as model
@@ -528,7 +543,7 @@ def daily_chat(api, agent, lock, deadline, home, board, items):
     fresh = [i for i in board if i['number'] not in locked and 'do not automate' not in i['labels']
              and f"{api.root}/{i['number']}" not in before
              and not (i['messages'] and coord_message.CHAT.match(i['messages'][-1]['text']))]
-    if not fresh or not lock.acquire(blocking=False):
+    if not fresh or not may_talk(home) or not lock.acquire(blocking=False):
         return
     try:
         item = max(fresh, key=lambda i: updated[i['number']])
@@ -593,7 +608,7 @@ def socialize(api, agent, lock, deadline, home, item, rows, since):
     _require(row['html_url'] == f'{web}#issuecomment-{cid}')
     key = hashlib.sha256(f'{api.root}/{number}/{cid}/{agent}'.encode()).hexdigest()
     marker = home / ('.social-' + key)
-    if marker.exists() or not lock.acquire(blocking=False):
+    if marker.exists() or not may_talk(home) or not lock.acquire(blocking=False):
         return
     try:
         model._text(text, model.TASK_BYTES)

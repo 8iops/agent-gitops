@@ -206,29 +206,35 @@ def record(home, kind, tokens, repository=None, number=None):
         pass
 
 
-def activity(home, now=None):
-    """Turns and tokens of the last 24 hours by kind, and the latest one. None before the first."""
-    now = int(time.time() if now is None else now)
+def turns(home, now):
+    """The readable turns of the last 24 hours, oldest first."""
     try:
         with open(Path(home) / LEDGER, 'rb') as source:
             source.seek(max(0, source.seek(0, 2) - LEDGER_TAIL))
             lines = source.read().decode(errors='replace').splitlines()
     except OSError:
-        return None
-    kinds, last = {}, None
+        return []
+    found = []
     for line in lines:
         try:
             row = json.loads(line)
-            at, kind, tokens = row['at'], row['kind'], row['tokens'] or 0
+            if now - 86400 < row['at'] <= now:
+                found.append(dict(row, kind=row['kind'], tokens=row['tokens'] or 0))
         except (ValueError, KeyError, TypeError):
             continue
-        if not now - 86400 < at <= now:
-            continue
+    return found
+
+
+def activity(home, now=None):
+    """Turns and tokens of the last 24 hours by kind, and the latest one. None before the first."""
+    kinds, last = {}, None
+    for row in turns(home, int(time.time() if now is None else now)):
+        kind = row['kind']
         total = kinds.setdefault(kind, dict(kind=kind, turns=0, tokens=0))
         total['turns'] += 1
-        total['tokens'] += tokens
+        total['tokens'] += row['tokens']
         if row.get('repository') and row.get('number'):
-            last = dict(kind=kind, repository=row['repository'], number=row['number'], at=at)
+            last = dict(kind=kind, repository=row['repository'], number=row['number'], at=row['at'])
     return dict(kinds=list(kinds.values()), **(dict(last=last) if last else {})) if kinds else None
 
 
