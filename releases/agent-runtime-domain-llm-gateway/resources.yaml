@@ -5,7 +5,7 @@ metadata:
   name: litellm
   namespace: llm-gateway
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: litellm
@@ -367,15 +367,13 @@ metadata:
   name: litellm
   namespace: llm-gateway
 spec:
-  externalTrafficPolicy: Cluster
   ports:
   - name: http
-    nodePort: 30400
     port: 4000
     targetPort: http
   selector:
     app.kubernetes.io/name: litellm
-  type: NodePort
+  type: ClusterIP
 ---
 apiVersion: v1
 kind: Service
