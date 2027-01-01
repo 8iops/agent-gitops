@@ -32,7 +32,9 @@ def test_the_model_never_sees_the_apps_themselves():
 def test_no_listed_read_changes_anything():
     verbs = {'send', 'create', 'update', 'delete', 'trash', 'archive', 'forward', 'reply', 'draft', 'share', 'write',
              'modify', 'apply', 'move', 'copy', 'upload', 'merge', 'respond', 'execute', 'exec', 'manage', 'label'}
-    for tool in tools.READS:
+    # A job's status, a draft's text, and a bookkeeping id that Figma asks for before reading.
+    reads = {'canva.get-create-design-async-job', 'vidiq.vidiq_social_post_draft_get', 'figma.create_session'}
+    for tool in tools.READS - reads:
         assert not verbs & set(tool.split('.')[1].replace('merge_request', '').replace('-', '_').split('_')), tool
 
 
@@ -191,7 +193,8 @@ def test_changes_need_the_write_level(monkeypatch):
 def test_changes_never_touch_mail_calendars_money_or_deletion():
     for tool in tools.CHANGES:
         app, name = tool.split('.')
-        assert app in ('notion', 'hubspot')
+        assert app in ('notion', 'hubspot', 'canva', 'figma', 'vidiq', 'ahrefs')
+        assert app not in ('vidiq', 'ahrefs') or tool in tools.PUBLISHES
         assert not {'delete', 'email', 'calendar', 'ad', 'ads', 'checkout'} & set(name.replace('-', '_').split('_')), tool
 
 
@@ -202,6 +205,21 @@ def test_nothing_is_published_after_private_data_was_read(monkeypatch):
     session.call(change('c2', 'gmail.search_emails', 'read_app'))
     assert session.call(change('c3', POST))[0]['result']['success'] is False
     assert 'method' in session.call(change('c4', PAGE))[0]
+
+
+@pytest.mark.parametrize('read', ('supabase.query_logs', 'zoom.search_meetings'))
+@pytest.mark.parametrize('post', ('vidiq.vidiq_social_post_publish', 'ahrefs.social-media-post-create'))
+def test_new_private_apps_close_every_way_to_publish(monkeypatch, read, post):
+    monkeypatch.setenv('CENTURION_OWNER_TOOLS', 'write')
+    session = tools.Session('th', 'turn', tools.Used())
+    assert 'method' in session.call(change('c1', read, 'read_app'))[0]
+    assert session.call(change('c2', post))[0]['result']['success'] is False
+
+
+@pytest.mark.parametrize('tool', ('figma.use_figma', 'supabase.execute_sql', 'canva.upload-asset-from-url',
+                                  'vidiq.vidiq_generate_video', 'zoom.meeting_create', 'stripe.stripe_api_write'))
+def test_risky_tools_of_the_new_apps_stay_closed(tool):
+    assert tool not in tools.ALLOWED
 
 
 def test_changes_are_limited_and_announced_once(monkeypatch):
