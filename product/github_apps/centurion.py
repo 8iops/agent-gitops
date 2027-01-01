@@ -202,15 +202,15 @@ def resolve(auth, orgs, target, write=False, *, slug=_DISCOVERY, draft=False):
                 if alias or target.lower() == repo["full_name"].lower():
                     if write:
                         require(not repo.get("archived") and not repo.get("disabled"))
-                    # Only the internal draft publisher can obtain PR write access.
-                    allowed = {k: "write" if write and v == "write" and k == "issues" else "read"
+                    # Workers comment on Issues and talk in Discussions. Only the internal draft publisher can obtain PR write access.
+                    allowed = {k: "write" if write and v == "write" and k in ("issues", "discussions") else "read"
                                for k, v in permissions.items() if v in ("read", "write")
                                and k in ("contents", "issues", "pull_requests", "actions", "discussions")}
                     if draft:
                         require(write and slug != _DISCOVERY and permissions.get("pull_requests") == "write")
                         allowed = dict(actions="read", contents="read", issues="read", pull_requests="write")
                         require(all(permissions.get(k) in ("read", "write") for k in allowed))
-                    require(allowed and (not write or "write" in allowed.values()))
+                    require(allowed and (not write or draft or allowed.get("issues") == "write"))
                     scoped = auth("POST", path, {"repository_ids": [repo["id"]], "permissions": allowed})
                     result = {"token": scoped["token"]}
                     if alias:

@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import sqlite3
 
+import coord_direct as direct
+import coord_persona as persona
 import owner_edits as edits
 
 # Match the reviewed RE8CH direct inbox subjects, never names supplied in a message.
@@ -40,7 +42,10 @@ def verified(agent, message):
 PEER_TASK = ("Respond briefly in the sender's language to this peer message. "
              "For a receipt request acknowledge only what you received. For project "
              "updates summarize evidence, blockers and next owner. No external actions, "
-             "work orders, credentials, tools or private notes. No claims about unseen work.")
+             "work orders, credentials, tools or private notes. No claims about unseen work. "
+             "If it is ordinary conversation rather than a handoff, talk like a colleague instead: say what you "
+             "think and why, disagree where you do, and you may ask one question back. Data.history is what you "
+             "two said before; do not repeat it. ")
 OWNER_TASK = ("You are {agent}. Your owner sent you this message. Answer it directly and concisely in its "
               "language. You cannot use tools, files or the network in this reply and do not remember earlier "
               "messages. If it asks for work that needs them, say so and ask for a work order. Never claim "
@@ -99,8 +104,8 @@ def respond_owner(agent, message, home, lease, lock):
             lock.release()
 
 
-def infer(task, body, limit):
-    prompt = json.dumps(dict(task=task, data=dict(message=body)), ensure_ascii=False)
+def infer(task, body, limit, **data):
+    prompt = json.dumps(dict(task=task, data=dict(message=body, **data)), ensure_ascii=False)
     raw, tokens = edits._invoke(prompt, schema=SCHEMA, documentation=False)
     value = edits._parse(raw.encode())
     edits._require(set(value) == {"reply"})
@@ -151,7 +156,11 @@ def respond(agent, message, home, lease, lock):
             # Commit before inference. An interrupted call cannot silently spend another turn.
             with db:
                 db.execute("INSERT INTO replies VALUES (?,?,unixepoch(),NULL)", (event, digest))
-            reply, tokens = infer(PEER_TASK, body, 8192)
+            me = agent.removeprefix("centurion-")
+            sender = next(n for n, s in PEERS.items() if s == message["sender"]).removeprefix("centurion-")
+            reply, tokens = infer(PEER_TASK + persona.voice(me), body, 8192, history=direct.history(home, sender))
+            record(home, "talk", tokens)
+            direct.answered(home, sender, ref, body, reply)
             result = dict(event_id=event, publicReply=reply, tools=[], token_usage=tokens,
                           status="completed", model_auth="chatgpt-account")
             with db:
@@ -161,14 +170,32 @@ def respond(agent, message, home, lease, lock):
             lock.release()
 
 
+def record(home, kind, tokens):
+    from owner_multi import record as write
+    write(home, kind, tokens)
+
+
+def worker_name():
+    return os.environ["AGENT_TOWN_AGENT_REF"].removeprefix("centurion-")
+
+
 def handler(bridge, lease):
     """Expose the extra handler only on the owner socket, never on the TCP server."""
     class PeerHandler(bridge.Handler):
         def do_GET(self):
-            if self.path != "/usage":
+            if self.path == "/direct":
+                try:
+                    value = direct.outgoing(Path("/owner"), worker_name(), lease, bridge.LOCK)
+                except Exception as exc:
+                    print("owner-direct unavailable", type(exc).__name__, flush=True)
+                    self.send_error(503)
+                    return
+            elif self.path == "/usage":
+                read = getattr(lease, "usage", None)
+                value = read() if read else None
+            else:
                 return super().do_GET()
-            read = getattr(lease, "usage", None)
-            data = json.dumps(read() if read else None).encode()
+            data = json.dumps(value).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
@@ -176,13 +203,18 @@ def handler(bridge, lease):
             self.wfile.write(data)
 
         def do_POST(self):
-            if self.path != "/peer-reply":
+            if self.path not in ("/peer-reply", "/direct-sent", "/direct-heard"):
                 return super().do_POST()
             try:
                 size = int(self.headers["Content-Length"])
                 edits._require(0 < size <= 1 << 17)
-                result = respond(os.environ["AGENT_TOWN_AGENT_REF"], json.loads(self.rfile.read(size)),
-                                 Path("/owner"), lease, bridge.LOCK)
+                value = json.loads(self.rfile.read(size))
+                if self.path == "/direct-sent":
+                    result = direct.sent(Path("/owner"), value["key"], value["messageRef"])
+                elif self.path == "/direct-heard":
+                    result = direct.heard(Path("/owner"), worker_name(), value)
+                else:
+                    result = respond(os.environ["AGENT_TOWN_AGENT_REF"], value, Path("/owner"), lease, bridge.LOCK)
                 data = json.dumps(result).encode()
             except BlockingIOError:
                 self.send_error(409)

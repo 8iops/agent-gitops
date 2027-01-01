@@ -53,8 +53,10 @@ func TestUsageRefusesAnythingElse(t *testing.T) {
 	}
 	worked := func(u *agentUsage, kind, repository string) {
 		u.Activity = &agentActivity{Kinds: []turnKind{{Kind: kind, Turns: 3, Tokens: 93318}},
-			Last:  &activityLast{Kind: kind, Repository: repository, Number: 179, At: whole(now.Unix())},
-			Talks: []activityTalk{{To: "aurora", Repository: "a/b", Number: 2, Title: "标题", Text: "你怎么看？", At: whole(now.Unix())}}}
+			Last: &activityLast{Kind: kind, Repository: repository, Number: 179, At: whole(now.Unix())},
+			Talks: []activityTalk{{To: "aurora", Repository: "a/b", Number: 2, Title: "标题", Text: "你怎么看？", At: whole(now.Unix())},
+				{To: "nebula", Channel: "direct", Text: "私下问一句。", At: whole(now.Unix())},
+				{To: "nebula", Channel: "discussion", Repository: "a/b", Number: 3, Text: "开个话题。", At: whole(now.Unix())}}}
 	}
 	if u := good(); func() bool { worked(&u, "solve", "8iops/agent-gitops"); return !u.valid(now) }() {
 		t.Fatal("refused good activity")
@@ -65,6 +67,14 @@ func TestUsageRefusesAnythingElse(t *testing.T) {
 		"talk to an address": func(u *agentUsage) {
 			worked(u, "talk", "8iops/agent-gitops")
 			u.Activity.Talks = []activityTalk{{To: "neo@example.com", Repository: "a/b", Number: 1, Text: "x", At: 1}}
+		},
+		"comment without a place": func(u *agentUsage) {
+			worked(u, "talk", "8iops/agent-gitops")
+			u.Activity.Talks = []activityTalk{{To: "aurora", Text: "x", At: 1}}
+		},
+		"unknown channel": func(u *agentUsage) {
+			worked(u, "talk", "8iops/agent-gitops")
+			u.Activity.Talks = []activityTalk{{To: "aurora", Channel: "email", Repository: "a/b", Number: 1, Text: "x", At: 1}}
 		},
 		"empty activity":               func(u *agentUsage) { u.Activity = &agentActivity{} },
 		"account in place of a digest": func(u *agentUsage) { u.Pool = "neo@example.com" },

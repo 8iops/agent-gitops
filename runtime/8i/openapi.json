@@ -3707,6 +3707,12 @@
                                   "type": "string",
                                   "pattern": "^[a-z]{2,20}$"
                                 },
+                                "channel": {
+                                  "enum": [
+                                    "direct",
+                                    "discussion"
+                                  ]
+                                },
                                 "repository": {
                                   "type": "string",
                                   "pattern": "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$"
@@ -3733,13 +3739,36 @@
                               },
                               "required": [
                                 "to",
-                                "repository",
-                                "number",
                                 "title",
                                 "text",
                                 "at"
                               ],
-                              "additionalProperties": false
+                              "additionalProperties": false,
+                              "anyOf": [
+                                {
+                                  "properties": {
+                                    "channel": {
+                                      "const": "discussion"
+                                    }
+                                  },
+                                  "required": [
+                                    "repository",
+                                    "number"
+                                  ]
+                                },
+                                {
+                                  "properties": {
+                                    "channel": {
+                                      "const": "direct"
+                                    },
+                                    "repository": false,
+                                    "number": false
+                                  },
+                                  "required": [
+                                    "channel"
+                                  ]
+                                }
+                              ]
                             }
                           }
                         },
@@ -6121,6 +6150,12 @@
                                     "type": "string",
                                     "pattern": "^[a-z]{2,20}$"
                                   },
+                                  "channel": {
+                                    "enum": [
+                                      "direct",
+                                      "discussion"
+                                    ]
+                                  },
                                   "repository": {
                                     "type": "string",
                                     "pattern": "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$"
@@ -6147,13 +6182,36 @@
                                 },
                                 "required": [
                                   "to",
-                                  "repository",
-                                  "number",
                                   "title",
                                   "text",
                                   "at"
                                 ],
-                                "additionalProperties": false
+                                "additionalProperties": false,
+                                "anyOf": [
+                                  {
+                                    "properties": {
+                                      "channel": {
+                                        "const": "discussion"
+                                      }
+                                    },
+                                    "required": [
+                                      "repository",
+                                      "number"
+                                    ]
+                                  },
+                                  {
+                                    "properties": {
+                                      "channel": {
+                                        "const": "direct"
+                                      },
+                                      "repository": false,
+                                      "number": false
+                                    },
+                                    "required": [
+                                      "channel"
+                                    ]
+                                  }
+                                ]
                               }
                             }
                           },

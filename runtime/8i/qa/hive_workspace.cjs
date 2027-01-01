@@ -52,6 +52,13 @@ const { chromium } = require('playwright-core'),
                       text: '我会先选 agent-gitops，正好可以检验访客能不能找到源码。',
                       at: Math.floor(Date.now() / 1000) - 60,
                     },
+                    {
+                      to: 'nebula',
+                      channel: 'direct',
+                      title: '',
+                      text: '我觉得先量一量更好，你怎么看？',
+                      at: Math.floor(Date.now() / 1000) - 180,
+                    },
                   ],
                   last: {
                     kind: 'solve',
@@ -173,7 +180,9 @@ const { chromium } = require('playwright-core'),
       assert.equal(await p.locator('.tag.group').count(), 2);
     }
     await p.click('[data-stream=talks]');
-    assert.equal(await p.locator('.chatter').count(), 2);
+    assert.equal(await p.locator('.chatter').count(), 3);
+    assert.match(await p.locator('.chatter').last().innerText(), /私信 · Aurora 和 Nebula/);
+    assert.equal(await p.locator('.chatter').last().locator('a').count(), 0);
     assert.match(await p.locator('.chatter').first().innerText(), /修组织主页入口[^]*Aurora → Eclipse/);
     if (process.env.CHAT) await p.screenshot({ path: process.env.CHAT });
     await p.click('[data-stream=issues]');

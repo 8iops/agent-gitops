@@ -1059,6 +1059,36 @@ def peer_request(message):
         client.close()
 
 
+def owner_call(method, path, value=None):
+    client = OwnerSocket("localhost", timeout=240)
+    try:
+        client.request(method, path, None if value is None else json.dumps(value).encode(),
+                       {"Content-Type": "application/json"})
+        response = client.getresponse()
+        if response.status != 200:
+            raise BoundaryError("owner worker unavailable")
+        return json.loads(response.read(1 << 16))
+    finally:
+        client.close()
+
+
+def carry_direct():
+    """Send what this worker wants to say to a colleague. Only the ten fixed workers are reachable."""
+    if os.getenv("CENTURION_OWNER_WORK") != "chatgpt-account" or WORKING.is_set():
+        return
+    note = owner_call("GET", "/direct")
+    if not note:
+        return
+    target = "centurion-" + note["to"]
+    if target not in worker_identity.REFS or target == os.environ["AGENT_TOWN_AGENT_REF"]:
+        raise BoundaryError("unknown colleague")
+    import coord_a2a
+    from coord_a2a_client import build_client
+    receipt = coord_a2a.send(build_client(), target, note["body"], note["key"])
+    owner_call("POST", "/direct-sent", dict(key=note["key"], messageRef=receipt["messageRef"]))
+    print("8i direct sent", note["to"], flush=True)
+
+
 def report_usage(transport, sent):
     """Tell 8i how much of this worker's own subscription is used. Returns what was sent."""
     if os.getenv("CENTURION_OWNER_WORK") != "chatgpt-account" or WORKING.is_set():
@@ -1147,6 +1177,11 @@ def poll_inbox(transport):
             if message.get("replyTo", "") is not None:
                 if not re.fullmatch(r"msg_[a-f0-9]{32}", message.get("replyTo") or ""):
                     raise BoundaryError("invalid reply reference")
+                try:
+                    owner_call("POST", "/direct-heard", message)
+                except Exception as exc:
+                    # Losing one line of a chat must not hold up the inbox.
+                    print("8i direct reply not kept", type(exc).__name__, flush=True)
                 inbox("ack", messageRef=ref)
                 return "received"
             private_peer = True
@@ -1299,6 +1334,10 @@ def inbox_loop():
         except Exception as exc:
             status = "deferred " + type(exc).__name__
         print("8i inbox", status, flush=True)
+        try:
+            carry_direct()
+        except Exception as exc:
+            print("8i direct deferred", type(exc).__name__, flush=True)
         try:
             usage = report_usage(transport, usage)
         except Exception as exc:

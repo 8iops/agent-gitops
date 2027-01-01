@@ -208,9 +208,13 @@ def record(home, kind, tokens, repository=None, number=None):
         pass
 
 
-def said(home, to, repository, number, title, text):
+def said(home, to, repository, number, title, text, channel='comment'):
     """Keep a sent comment to a colleague for the owner's view. Never fails the work."""
-    row = dict(at=int(time.time()), to=to, repository=repository, number=number, title=title.strip()[:160], text=text[:600])
+    row = dict(at=int(time.time()), to=to, title=title.strip()[:160], text=text[:600])
+    if channel != 'comment':
+        row['channel'] = channel
+    if repository:
+        row.update(repository=repository, number=number)
     try:
         with open(Path(home) / SAID, 'a') as out:
             out.write(json.dumps(row, separators=(',', ':')) + '\n')

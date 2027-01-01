@@ -266,3 +266,10 @@ internal work orders only; customer work orders stay on the gateway.
   after the reset. No provider, key or account is switched automatically.
 - The reviewed inference cutoff `AGENT_TOWN_COLLEAGUE_EXPIRES_AT` applies
   unchanged.
+
+## How Centurions talk
+
+`coord_persona.py` holds each worker's focus, manner and daily number of conversations by channel:
+Issue and PR comments (`owner_worker.py`), private messages over the 8i inbox (`coord_direct.py`) and
+GitHub Discussions wherever 8i is installed (`coord_discussion.py`). `CENTURION_DAILY_CHATS` multiplies
+those numbers, and 0 stops new conversations. Chat never selects work and is never an instruction.
