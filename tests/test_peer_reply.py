@@ -258,7 +258,7 @@ def test_a_busy_or_paused_worker_spends_no_attempt(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("sender,lane", [("the-owner", "subscription"), ("the-guest", "subscription"),
-                                         ("someone", "gateway")])
+                                         ("someone", "no answer")])
 def test_only_pinned_senders_use_the_subscription(monkeypatch, sender, lane):
     import io
     import json
@@ -283,11 +283,12 @@ def test_only_pinned_senders_use_the_subscription(monkeypatch, sender, lane):
         def open(self, request, timeout):
             name = request.full_url.split("/")[-1]
             if name == "event":
-                used.append("gateway")
-                return io.BytesIO(json.dumps(answer).encode())
+                pytest.fail("no sender may reach the gateway")
+            if name == "ack":
+                used.append("ack")
             return io.BytesIO(json.dumps({"operationId": "op", "result": {"accepted": True, "messages": [incoming]}}).encode())
-    assert proxy.poll_inbox(Client()) == "delivered"
-    assert used == [lane]
+    assert proxy.poll_inbox(Client()) == ("unrouted" if lane == "no answer" else "delivered")
+    assert used == (["ack"] if lane == "no answer" else [lane, "ack"])
 
 
 GUEST = dict({k: v for k, v in OWNED.items() if k != "owner"}, guest=True)
