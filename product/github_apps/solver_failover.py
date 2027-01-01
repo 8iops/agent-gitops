@@ -172,3 +172,47 @@ def resume_unposted(api):
     response = api("POST", q.ROOT + f"/issues/{n}/comments", {"body": body})
     q.require(response["user"]["login"] == "github-actions[bot]" and response["body"] == body)
     return state
+
+
+def refresh_base(api):
+    """Issue a new fence to the same solver when main changed before any result."""
+    import owner_peer as peer
+    q.require_trusted_workflow()
+    if (q.SCOPE == q.REPO or os.getenv("OWNER_PEER") != "1"
+            or os.getenv("GITHUB_REF_PROTECTED") != "true"):
+        return None
+    slot = queue.slot(api)
+    if not slot:
+        return None
+    n = slot["issue"]
+    old = q.status(api, n)
+    if (not old or old.get("multi") is not True or old["state"] != "unconfirmed"
+            or old["fence"] != slot["fence"] or old["expires"] != slot["expires"]
+            or old["revision"] == os.getenv("GITHUB_SHA") or old.get("round", 1) != 1
+            or any(k in old for k in ("consumed", "run", "handoff", "receipt", "decision",
+                                     "feedback_sha256", "failover"))):
+        return None
+    fresh = queue.review(api, n, True)
+    if (not fresh or fresh[0]["revision"] != os.getenv("GITHUB_SHA")
+            or any(old.get(k) != v for k, v in fresh[0].items() if k != "revision")):
+        return None
+    path = f"/issues/{n}/comments"
+    order, solution, verdict = peer.read(q.pages(api, path), old)
+    if not order or solution is not None or verdict is not None or order["task"] != fresh[1]:
+        return None
+    saved = dict(old, revision=fresh[0]["revision"], refreshed_from=old["oid"],
+                 fence=secrets.token_hex(16), expires=int(time.time()) + q.LEASE_SECONDS)
+    updated = dict(order, revision=saved["revision"], fence=saved["fence"])
+    body = queue.coord_message.encode(queue.ORDER, updated)
+    q.require(len(body.encode()) <= 65000)
+    if q.head(api, n) != old["oid"] or not queue.acquire(api, slot, saved):
+        return None
+    state = q.advance(api, old, saved)
+    if not state:
+        return None
+    q.require(queue.valid(api, state) and q.head(api, n) == state["oid"]
+              and queue.slot(api)["fence"] == state["fence"]
+              and peer.read(q.pages(api, path), old) == (order, None, None))
+    receipt = api("POST", q.ROOT + path, {"body": body})
+    q.require(receipt["user"]["login"] == "github-actions[bot]" and receipt["body"] == body)
+    return state
