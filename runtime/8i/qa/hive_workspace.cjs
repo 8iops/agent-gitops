@@ -43,7 +43,19 @@ const { chromium } = require('playwright-core'),
                   },
                 },
               }
-            : null,
+            : ['Eclipse', 'Magnetar', 'Nebula'].includes(label)
+              ? {
+                  service: 'chatgpt', plan: 'business', pool: '0123456789abcdef',
+                  readAt: Math.floor(Date.now() / 1000) - (label === 'Magnetar' ? 7200 : 60),
+                  reached: label === 'Eclipse',
+                  windows: label === 'Eclipse'
+                    ? [
+                        { minutes: 300, usedPercent: 100, resetsAt: Math.floor(Date.now() / 1000) + 1800 },
+                        { minutes: 10080, usedPercent: 10, resetsAt: Math.floor(Date.now() / 1000) + 500000 },
+                      ]
+                    : [{ minutes: 10080, usedPercent: 90, resetsAt: Math.floor(Date.now() / 1000) - 10 }],
+                }
+              : null,
       }));
     const messages = routes.slice(0, 6).map(({ routeRef }, i) => ({
       routeRef,
@@ -182,6 +194,15 @@ const { chromium } = require('playwright-core'),
     );
     if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
     await p.click('#back');
+    for (const [name, expected] of [
+      ['Eclipse', /已达限额.*最紧窗口 0%/],
+      ['Magnetar', /未知，等待读数刷新/],
+      ['Nebula', /未知，重置后待读取/],
+    ]) {
+      await p.click('#roster button:has-text("' + name + '")');
+      assert.match(await p.innerText('#signals'), expected);
+      await p.click('#back');
+    }
     await p.setViewportSize({ width: 390, height: 840 });
     await p.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
     await p.waitForSelector('html[data-theme=light]');
