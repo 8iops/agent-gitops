@@ -18,8 +18,10 @@ else
  fi
 fi
 name="eighti-test-$RANDOM-$RANDOM"
+reports=$(mktemp -d)
 cleanup(){
  original=$?
+ rm -rf "$reports"
  if ! timeout 20s docker rm -f "$name" >/dev/null 2>&1; then
   echo '8i disposable PostgreSQL cleanup failed; inspect the named local test container' >&2
   exit 1
@@ -58,7 +60,15 @@ SQL
 port=$(timeout 5s docker port "$name" 5432/tcp | sed 's/.*://')
 export EIGHTI_TEST_DATABASE_URL="postgres://eighti_runtime@127.0.0.1:$port/eighti_test?sslmode=disable"
 export EIGHTI_TEST_ADMIN_DATABASE_URL="postgres://postgres@127.0.0.1:$port/eighti_test?sslmode=disable"
-go test -race -count=1 ./...
-go test -tags providerqa -race -count=1 -run "Stalwart|PrivateProjection" .
+# Run the normal suite once, with the disposable database already available.
+go test -race -json -count=1 ./... >"$reports/go.jsonl" || {
+ python3 -c 'import json,sys; [print(v["Output"],end="") for v in map(json.loads,sys.stdin) if "Output" in v]' <"$reports/go.jsonl"
+ exit 1
+}
+# Compile the tagged build and run only its additional test cases.
+tagged=$(awk '/^\/\/go:build providerqa$/{enabled[FILENAME]=1} enabled[FILENAME] && /^func Test/{split($2,a,"\\(");print a[1]}' ./*_test.go | paste -sd'|' -)
+test -n "$tagged"
+go test -tags providerqa -race -count=1 -run "^($tagged)$" ./...
 python3 generate_openapi.py --check
-python3 -m pytest qa -q
+python3 -m pytest qa -q --junitxml="$reports/pytest.xml"
+python3 qa/baseline.py "$reports"

@@ -402,10 +402,10 @@ def fixed_git(workspace, arguments):
     for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'CURL_CA_BUNDLE', 'GIT_SSL_CAINFO'):
         if name in os.environ:
             environment[name] = os.environ[name]
-    result = subprocess.run(model_command(['git', '-C', str(workspace), *arguments]), text=True, capture_output=True, timeout=60, env=environment)
+    result = subprocess.run(model_command(['git', '-C', str(workspace), *arguments]), capture_output=True, timeout=60, env=environment)
     if result.returncode:
         raise RuntimeError('fixed source operation failed')
-    return result.stdout
+    return result.stdout.decode('utf-8')
 
 def final_result(reply):
     """Only an explicit final line declares an outcome; a completed turn alone does not."""
@@ -445,7 +445,8 @@ def work_reply(reply, patch, error):
         if len(full.encode()) <= WORK_REPLY_BYTES and '\0' not in patch and not re.search(SECRET_REPLY, patch):
             return full
         note += '（内容较长或含敏感字样，未附在回复里）'
-    room = WORK_REPLY_BYTES - len(note.encode()) - 2
+    note = note.encode()[:max(0, WORK_REPLY_BYTES - 2)].decode(errors='ignore')
+    room = max(0, WORK_REPLY_BYTES - len(note.encode()) - 2)
     return reply.encode()[:room].decode(errors='ignore') + '\n\n' + note
 
 

@@ -35,6 +35,23 @@ def binding():
                 expiresAt="2099-01-01T00:00:00Z", model="deepseek-v4-flash")
 
 
+def test_work_patch_preserves_crlf(tmp_path):
+    import subprocess
+    def git(*args, data=None):
+        return subprocess.check_output(["git", "-C", str(tmp_path), *args], input=data)
+    git("init", "-q")
+    git("config", "core.autocrlf", "false")
+    f = tmp_path / "example.txt"
+    f.write_bytes(b"old\r\n")
+    git("add", ".")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "base")
+    f.write_bytes(b"new\r\n")
+    patch = native.bridge.collect_work(tmp_path, "HEAD")
+    git("restore", "--source=HEAD", "--staged", "--worktree", ".")
+    git("apply", "-", data=patch.encode())
+    assert f.read_bytes() == b"new\r\n"
+
+
 def test_distinct_statefulsets_and_private_credentials():
     docs = render.render(DIRECTORY, {A: binding(), B: binding()}, IMAGE)
     assert len(docs) == 6
@@ -134,6 +151,13 @@ def test_tenant_only_native_has_no_guest_tools(monkeypatch):
     monkeypatch.setenv("AGENT_TOWN_RE8CH_MCP_URL", "http://127.0.0.1:8766/mcp")
     with pytest.raises(ValueError):
         native.bridge.AppServer()
+
+
+def test_work_reply_bounds_multibyte_error():
+    bridge = native.bridge
+    result = bridge.work_reply("summary", "", "错误" * 20000)
+    assert "补丁被拒绝" in result
+    assert len(result.encode()) <= bridge.WORK_REPLY_BYTES
 
 
 def test_native_git_uses_node_local_global_route():

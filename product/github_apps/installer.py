@@ -1,9 +1,9 @@
 """Trusted 8i worker adapter. Bindings come from authorized private state only."""
 from dataclasses import dataclass
-from http.client import HTTPException
 import re
 import json
 import time
+from http.client import HTTPException
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.error import HTTPError
 
@@ -15,11 +15,8 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-RETRY_SECONDS = (1, 3)
-
-
 def repeatable(method, path):
-    """Reads and installation tokens. Repeating any other write could apply it twice."""
+    """After a dropped connection, a read or a token request may be sent again. Another write may already have happened."""
     return (method == "GET" or (method == "DELETE" and path == "/installation/token")
             or (method == "POST" and re.fullmatch(r"/app/installations/[0-9]+/access_tokens", path) is not None))
 
@@ -35,17 +32,16 @@ def github_api(token):
                                    "Authorization": "Bearer " + token,
                                    "Content-Type": "application/json",
                                    "X-GitHub-Api-Version": "2026-03-10"})
-        for delay in (*(RETRY_SECONDS if repeatable(method, path) else ()), None):
+        for pause in (1, 3, None) if repeatable(method, path) else (None,):
             try:
                 with opener.open(request, timeout=20) as response:
                     return json.load(response) if response.status != 204 else None
             except HTTPError as error:
                 raise RuntimeError(f"GitHub {method} failed ({error.code})") from None
             except (OSError, HTTPException):
-                # No answer arrived. The link to GitHub drops single connections.
-                if delay is None:
+                if pause is None:
                     raise
-                time.sleep(delay)
+                time.sleep(pause)
 
     return call
 

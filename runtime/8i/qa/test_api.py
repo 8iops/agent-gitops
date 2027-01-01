@@ -144,3 +144,35 @@ def test_nul_text_is_explicit_client_error(api,path,body):
  with pytest.raises(jsonschema.ValidationError):jsonschema.validate(body,DOC['paths'][path]['post']['requestBody']['content']['application/json']['schema'])
  response=requests.post(api+path,json=body,headers={'Authorization':'Bearer owner'},timeout=5)
  assert response.status_code==400,response.text
+
+
+def test_reviewed_model_task(api, tmp_path):
+    from local_model import complete
+
+    model = json.loads((ROOT / "qa/scenarios.json").read_text())["model"]
+
+    def call(method, path, body=None, user="model-user", expected=200):
+        response = requests.request(method, api + "/v1/" + path, json=body,
+                                    headers={"Authorization": "Bearer " + user},
+                                    allow_redirects=False, timeout=5)
+        assert response.status_code == expected
+        return response.json().get("result")
+
+    created = call("POST", "skills", {"name": "model-canary", "description": "Synthetic completion",
+                                      "workflow": "Complete the sentence with a city.", "visibility": "personal"})
+    ref = created["skillRef"]
+    call("POST", "workflows/review", {"skillRef": ref, "publish": True}, user="reviewer")
+    loaded = call("POST", "skills/load", {"skillRef": ref, "instruction": model["prompt"]})
+    assert loaded["task"] == model["prompt"]
+    answer = complete(model, loaded["task"], tmp_path)
+    assert answer == model["answer"]
+    session = call("POST", "sessions", {"displayName": "Canary", "activityCategory": "testing"})["agentRef"]
+    route = "sessions/" + session
+    try:
+        call("POST", route + "/describe", {"displayName": answer, "activityCategory": "testing"})
+        own = [a for a in call("GET", "agents")["agents"] if a["agentRef"] == session]
+        assert [a["displayName"] for a in own] == [answer]
+        assert all(a["agentRef"] != session for a in call("GET", "agents", user="foreign")["agents"])
+    finally:
+        call("DELETE", route)
+    assert all(a["agentRef"] != session for a in call("GET", "agents")["agents"])

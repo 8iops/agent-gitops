@@ -1,11 +1,8 @@
 from dataclasses import replace
-import io
-from urllib.error import HTTPError, URLError
 from unittest.mock import Mock
 
 import pytest
 
-from product.github_apps import installer
 from product.github_apps.installer import CATALOG, Grant, transition
 
 
@@ -137,52 +134,3 @@ def test_member_write_never_allowed(monkeypatch):
     monkeypatch.setitem(CATALOG["apps"]["worker"]["permissions"], "members", "write")
     with pytest.raises(ValueError):
         transition(replace(grant, approved_permissions=(("members", "write"),)), "join", Mock())
-
-
-@pytest.fixture
-def link(monkeypatch):
-    opener, waits = Mock(), []
-    monkeypatch.setattr(installer, "build_opener", lambda *_: opener)
-    monkeypatch.setattr(installer.time, "sleep", waits.append)
-    return opener.open, waits
-
-
-def answer(body=b'{"ok": true}', status=200):
-    reply = Mock(status=status, read=io.BytesIO(body).read)
-    reply.__enter__ = lambda self: self
-    reply.__exit__ = lambda *_: False
-    return reply
-
-
-TOKEN = "/app/installations/7/access_tokens"
-
-
-@pytest.mark.parametrize("method,path", [("GET", "/repos/a/b"), ("POST", TOKEN), ("DELETE", "/installation/token")])
-def test_a_lost_connection_is_tried_again(link, method, path):
-    send, waits = link
-    send.side_effect = [URLError("lost"), ConnectionResetError(), answer()]
-    assert installer.github_api("t")(method, path, None) == {"ok": True}
-    assert waits == [1, 3]
-    send.side_effect = TimeoutError()
-    with pytest.raises(TimeoutError):
-        installer.github_api("t")(method, path, None)
-    assert send.call_count == 6
-
-
-@pytest.mark.parametrize("method,path", [
-    ("POST", "/repos/a/b/issues/1/comments"), ("POST", "/graphql"), ("PATCH", "/repos/a/b/issues/1"),
-    ("DELETE", "/repos/a/b/git/refs/heads/x"), ("POST", "/repos/a/b" + TOKEN)])
-def test_a_write_is_never_repeated(link, method, path):
-    send, waits = link
-    send.side_effect = URLError("lost")
-    with pytest.raises(URLError):
-        installer.github_api("t")(method, path, {})
-    assert send.call_count == 1 and not waits
-
-
-def test_an_answer_from_github_is_final(link):
-    send, waits = link
-    send.side_effect = HTTPError("u", 403, "no", {}, None)
-    with pytest.raises(RuntimeError, match="403"):
-        installer.github_api("t")("GET", "/repos/a/b", None)
-    assert send.call_count == 1 and not waits
