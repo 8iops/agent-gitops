@@ -187,7 +187,7 @@ func TestPostgreSQLPlugin(t *testing.T) {
 	alice, bob, stranger := connect("plugin/alice"), connect("plugin/bob"), connect("elsewhere/alice")
 
 	tools, err := alice.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 14 {
+	if err != nil || len(tools.Tools) != 15 {
 		t.Fatal(len(tools.Tools), err)
 	}
 	for _, v := range tools.Tools {
@@ -253,6 +253,30 @@ func TestPostgreSQLPlugin(t *testing.T) {
 	list = call(alice, "list_centurions", M{}, "")
 	if a := list["centurions"].([]any)[0].(M); a["available"] != true || a["unfinishedTasks"] != 0.0 {
 		t.Fatal(a)
+	}
+	// The Centurion reports its own usage, and only its own.
+	if got := call(alice, "list_capacity", M{}, ""); len(got["accounts"].([]any)) != 0 || len(got["agentsWithoutUsage"].([]any)) != 1 {
+		t.Fatal(got)
+	}
+	usage := func(who, pool string, status int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"routeRef":"direct:centurion-aurora","usage":{"service":"chatgpt","plan":"business","pool":"%s","windows":[{"minutes":10080,"usedPercent":2,"resetsAt":%d}],"readAt":%d}}`,
+			pool, time.Now().Add(100*time.Hour).Unix(), time.Now().Unix())
+		req, _ := http.NewRequest("POST", server.URL+"/v1/hive/usage", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+who)
+		if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != status {
+			t.Fatal("usage", who, res, err)
+		}
+	}
+	usage("plugin/alice", "0123456789abcdef", 403)
+	usage("plugin/aurora", "someone@example.com", 400)
+	usage("plugin/aurora", "0123456789abcdef", 200)
+	account := call(alice, "list_capacity", M{}, "")["accounts"].([]any)[0].(M)
+	if account["pace"] != "go" || account["leftPercent"] != 98.0 || account["agents"].([]any)[0].(M)["agent"] != "centurion-aurora" {
+		t.Fatal(account)
+	}
+	if got := call(stranger, "list_capacity", M{}, ""); len(got["accounts"].([]any)) != 0 {
+		t.Fatal("another organization's usage", got)
 	}
 	second := call(alice, "send_task", M{"centurion": "Aurora", "message": strings.Repeat("长", 400)}, "")
 	tasks := call(alice, "list_tasks", M{"centurion": "Aurora", "limit": 1}, "")["tasks"].([]any)

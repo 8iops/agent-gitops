@@ -13,6 +13,8 @@ pub mod node_agents;
 pub mod node_cloud;
 pub mod node_sessions;
 pub mod node_swarm;
+#[cfg(unix)]
+pub mod node_usage;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 pub fn commitment(v: &Value) -> String {

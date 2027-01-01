@@ -119,3 +119,48 @@ def test_read_only_no_turn():
     owner.account_available(channel)
     assert [c.args[1] for c in channel.request.call_args_list] == [
         "initialize", "account/read", "account/rateLimits/read"]
+
+
+RATES = dict(primary=dict(usedPercent=2, windowDurationMins=10080, resetsAt=1799370721),
+             secondary=None, rateLimitReachedType=None)
+
+
+def usage_channel(rates, kind="chatgpt"):
+    channel = Mock()
+    channel.request.side_effect = [
+        {}, {"account": {"type": kind, "email": "Neo@Example.com", "planType": "business"}},
+        {"rateLimits": rates, "accountId": "w-1"}]
+    return channel
+
+
+def test_usage_hides_the_account():
+    usage = owner.account_usage(usage_channel(RATES))
+    # The same account as in cli/8i/src/node_usage.rs.
+    assert usage["pool"] == "354ac558abe2abed"
+    assert usage["windows"] == [dict(minutes=10080, usedPercent=2, resetsAt=1799370721)]
+    assert "example" not in str(usage).lower() and "w-1" not in str(usage)
+    full = owner.account_usage(usage_channel(dict(RATES, rateLimitReachedType="primary")))
+    assert full["reached"] is True
+    for channel in (usage_channel(RATES, "apiKey"), usage_channel(dict(RATES, primary=None))):
+        with pytest.raises(ValueError):
+            owner.account_usage(channel)
+
+
+def test_usage_is_cached_and_never_runs_beside_a_turn(setup):
+    lease, clock = setup
+    owner.probe.return_value = dict(readAt=1)
+    with lease.bridge.LOCK:
+        assert lease.usage() is None
+    owner.probe.assert_not_called()
+    # A subscription pause is when the reading matters most.
+    (lease.home / "subscription-pause.json").write_text('{"until": 2999999999}')
+    assert lease.usage() == lease.usage() == dict(readAt=1)
+    owner.probe.assert_called_once_with(owner.account_usage)
+    clock.now += owner.USAGE_AGE
+    owner.probe.side_effect = ValueError()
+    assert lease.usage() == dict(readAt=1) and not lease.bridge.LOCK.locked()
+    assert lease.usage() and owner.probe.call_count == 2
+    clock.now += owner.USAGE_AGE
+    (lease.home / "owner-revoked").touch()
+    lease.usage()
+    assert owner.probe.call_count == 2

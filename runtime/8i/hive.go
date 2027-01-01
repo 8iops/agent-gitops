@@ -79,7 +79,7 @@ func (r *Runtime) hiveContext(ctx context.Context, req *http.Request, p Principa
 	r.renewInbox(ctx, p)
 	var raw []byte
 	err := r.s.db.QueryRowContext(ctx, `WITH routes AS (
- SELECT r.route_ref,r.agent_ref,r.recipient,r.label,h.seen_at,least(g.expires_at,r.expires_at) AS expiry
+ SELECT r.route_ref,r.agent_ref,r.recipient,r.label,h.seen_at,to_jsonb(h)->'usage' AS usage,least(g.expires_at,r.expires_at) AS expiry
  FROM eighti.inbox_routes r JOIN eighti.inbox_grants g USING(tenant,route_ref)
  LEFT JOIN eighti.hive_presence h USING(tenant,route_ref)
  WHERE r.tenant=$1 AND g.sender=$2 AND r.expires_at>now() AND g.expires_at>now() AND r.route_kind='agent'
@@ -92,7 +92,7 @@ func (r *Runtime) hiveContext(ctx context.Context, req *http.Request, p Principa
  AND src.agent_ref=coalesce(to_jsonb(m)->>'hive_source',$3::jsonb->m.message_ref->>1) AND src.route_ref<>m.route_ref)
  SELECT jsonb_build_object('organizationRef',$1::text,
  'routes',coalesce((SELECT jsonb_agg(jsonb_build_object(
- 'routeRef',route_ref,'agentRef',agent_ref,'label',label,'seenAt',seen_at,'expiresAt',expiry) ORDER BY agent_ref) FROM routes),'[]'),
+ 'routeRef',route_ref,'agentRef',agent_ref,'label',label,'seenAt',seen_at,'expiresAt',expiry,'usage',nullif(usage,'null')) ORDER BY agent_ref) FROM routes),'[]'),
  'messages',coalesce((SELECT jsonb_agg(jsonb_build_object('routeRef',route_ref,'messageRef',message_ref,
  'protocol',protocol,'sourceAgentRef',source,'body',body,'createdAt',created_at,'ackedAt',acked_at,'state',coalesce(state,CASE WHEN acked_at IS NULL THEN 'queued' ELSE 'received' END),
  'updatedAt',updated_at,'reply',reply,'tools',tools) ORDER BY created_at,message_ref) FROM visible),'[]'))`, p.Organization, p.Subject, r.live.snapshot(p, r.inboxOrigin)).Scan(&raw)

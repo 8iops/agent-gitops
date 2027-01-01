@@ -8,6 +8,7 @@ use crate::{
     node_agents::{self, Agent, Mode, Outcome, Progress},
     node_cloud, node_sessions,
     node_swarm::{Act, Member, Part, Slot, Step, Swarms},
+    node_usage,
 };
 use anyhow::{bail, ensure, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -477,6 +478,7 @@ pub(crate) enum Event {
     Synced(Result<Value, Refusal>),
     /// The owner's hosted agents and other computers, for display only.
     Around(Value),
+    Usage(serde_json::Map<String, Value>),
     Progress(String, Progress),
     /// The report for this task is settled, so the slot is free.
     Closed(String, Result<(), Refusal>, Option<Outcome>),
@@ -575,6 +577,9 @@ struct Node {
     options: Options,
     agents: Vec<Agent>,
     inventory_ack: bool,
+    /// What each agent last said about its subscription, for a service that takes it.
+    usage: serde_json::Map<String, Value>,
+    accepts_usage: bool,
     events: mpsc::UnboundedSender<Event>,
     waiting: BTreeMap<String, Task>,
     approved: VecDeque<Task>,
@@ -608,10 +613,17 @@ impl Node {
             .into_iter()
             .map(str::to_owned)
             .collect::<Vec<_>>();
+        let usage = self.accepts_usage.then(|| self.usage.clone());
         let (api, events) = (self.api.clone(), self.events.clone());
         tokio::spawn(async move {
             sleep(pause).await;
-            let agents = node_agents::inventory(&local, detailed).await;
+            let mut agents = node_agents::inventory(&local, detailed).await;
+            for row in &mut agents {
+                let id = row["id"].as_str().unwrap_or_default().to_owned();
+                if let Some(found) = usage.as_ref().and_then(|u| u.get(&id)) {
+                    row["usage"] = found.clone();
+                }
+            }
             let body = json!({"agents":agents,"active":active,"wait":wait});
             let _ = events.send(Event::Synced(api.runtime("sync", &body).await));
         });
@@ -1072,6 +1084,8 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
         options,
         agents,
         inventory_ack: false,
+        usage: Default::default(),
+        accepts_usage: false,
         events,
         waiting: BTreeMap::new(),
         approved: VecDeque::new(),
@@ -1088,6 +1102,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
     let mut pause = 2;
     let mut checked = Instant::now();
     let mut looked = None::<Instant>;
+    let mut measured = None::<Instant>;
     loop {
         let event = tokio::select! {
             event = inbox.recv() => event.context("event channel closed")?,
@@ -1120,6 +1135,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
                     node.around = hive;
                 }
             }
+            Event::Usage(usage) => node.usage = usage,
             Event::Closed(id, done, outcome) => node.closed(id, done, outcome),
             Event::Client(id) => {
                 node.state.cloud_client = Some(id);
@@ -1136,6 +1152,7 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
             }
             Event::Synced(Ok(work)) => {
                 node.inventory_ack = work["reportedAgents"].is_array();
+                node.accepts_usage = work["acceptsUsage"] == true;
                 if node.inventory_ack && node_agents::companion() {
                     emit(json!({"event":"inventory","reported":work["reportedAgents"]}));
                 }
@@ -1164,6 +1181,13 @@ async fn run(store: Store, state: State, mut options: Options) -> Result<()> {
                 if looked.is_none_or(|t| t.elapsed() > Duration::from_secs(30)) {
                     looked = Some(Instant::now());
                     node.look_around();
+                }
+                if node.accepts_usage && measured.is_none_or(|t| t.elapsed() > node_usage::EVERY) {
+                    measured = Some(Instant::now());
+                    let (agents, events) = (node.agents.clone(), node.events.clone());
+                    tokio::spawn(async move {
+                        let _ = events.send(Event::Usage(node_usage::read(agents).await));
+                    });
                 }
                 node.sync(true, Duration::ZERO);
             }

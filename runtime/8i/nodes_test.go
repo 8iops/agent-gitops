@@ -342,6 +342,20 @@ func testPluginNodes(t *testing.T, r *Runtime, owner, other, node, token string)
 		t.Fatal(v)
 	}
 	tool(other, "get_local_task", map[string]any{"taskRef": ref}, "not among")
+	// A computer says how much of its own subscription is used. Only its owner sees that.
+	reading := fmt.Sprintf(`{"agents":[{"id":"claude","version":"2.1.0","usage":{"service":"claude","plan":"Max","pool":"0123456789abcdef","windows":[{"name":"Weekly","minutes":10080,"usedPercent":64,"resetsAt":%d}],"readAt":%d}}],"active":[],"wait":false}`, time.Now().Add(11*time.Hour).Unix(), time.Now().Unix())
+	if w := post("/v1/node/sync", token, reading); w.Code != 200 || !strings.Contains(w.Body.String(), `"acceptsUsage":true`) {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := post("/v1/node/sync", token, strings.Replace(reading, "0123456789abcdef", "a@b.c", 1)); w.Code != 400 {
+		t.Fatal("accepted an account name", w.Code)
+	}
+	if v := tool(owner, "list_capacity", map[string]any{}, "")["accounts"].([]any); len(v) != 1 || v[0].(map[string]any)["leftPercent"] != 36.0 || v[0].(map[string]any)["agents"].([]any)[0].(map[string]any)["nodeRef"] != node {
+		t.Fatal(v)
+	}
+	if v := tool(other, "list_capacity", map[string]any{}, "")["accounts"].([]any); len(v) != 0 {
+		t.Fatal("another person's computer", v)
+	}
 	tool(other, "cancel_local_task", map[string]any{"taskRef": ref}, "already ended")
 	if w := post("/v1/node/report", token, `{"taskRef":"`+ref.(string)+`","state":"working","reply":"","steps":[]}`); w.Code != 200 {
 		t.Fatal(w.Body)

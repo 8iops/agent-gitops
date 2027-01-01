@@ -83,7 +83,10 @@ operation('/v1/catalog','get','listCatalog','Catalog')
 operation('/v1/catalog/invoke','post','invokeCatalog','Invocation',obj({"serverRef":nonempty,"revisionRef":nonempty,"toolName":nonempty,"arguments":{"type":"object"}},('serverRef','revisionRef','toolName','arguments')))
 operation('/v1/operations/{operationId}','get','getOperation','Operation',parameters=[{"name":"operationId","in":"path","required":True,"schema":ID}])
 nullableString={"type":["string","null"]}
-hiveRoutes=obj({"routeRef":text,"agentRef":text,"label":text,"seenAt":nullableString,"expiresAt":text})
+usageLabel={"type":"string","pattern":"^[A-Za-z0-9 ._()+-]{0,60}$"}
+usageWindow=obj({"name":usageLabel,"minutes":{"type":"integer","minimum":1,"maximum":527040},"usedPercent":{"type":"number","minimum":0,"maximum":1000},"resetsAt":{"type":"integer","minimum":1,"maximum":4102444800}},("minutes","usedPercent","resetsAt"))
+USAGE=obj({"service":{"enum":["chatgpt","claude","antigravity"]},"plan":usageLabel,"pool":{"type":"string","pattern":"^[a-f0-9]{16}$"},"windows":{"type":"array","minItems":1,"maxItems":8,"items":usageWindow},"reached":{"type":"boolean"},"readAt":{"type":"integer","minimum":1,"maximum":4102444800}},("service","pool","windows","readAt"))
+hiveRoutes=obj({"routeRef":text,"agentRef":text,"label":text,"seenAt":nullableString,"expiresAt":text,"usage":{"oneOf":[USAGE,{"type":"null"}]}})
 hiveMessages=obj({"protocol":{"enum":["Plugin","Mailbox","A2A",None]},"sourceAgentRef":nullableString,"routeRef":text,"messageRef":text,"body":text,"createdAt":text,"ackedAt":nullableString,"state":text,"updatedAt":nullableString,"reply":nullableString,"tools":{"type":["array","null"],"items":text}})
 resultTypes["HiveContext"]=obj({"organizationRef":text,"routes":{"type":"array","items":hiveRoutes},"messages":{"type":"array","items":hiveMessages}},("organizationRef","routes","messages"))
 resultTypes["HiveAccepted"]=obj({"accepted":{"type":"boolean"}},("accepted",))
@@ -92,6 +95,7 @@ def variant(states,message=False,reply=False):
  props=dict(routeRef=dict(type='string',pattern='^[a-zA-Z0-9_.:-]{1,128}$'),state=dict(type='string',enum=states),messageRef=dict(type='string',pattern='^msg_[a-zA-Z0-9_-]{1,124}$') if message else dict(const=''),reply=dict(type='string',pattern=r'^[^\x00]*\S[^\x00]*$',maxLength=8192) if reply else dict(const=''),tools=dict(type='array',maxItems=32 if message else 0,items=dict(type='string',pattern='^[a-zA-Z0-9_.:-]{1,120}$')))
  return dict(type='object',properties=props,required=['routeRef','state']+['messageRef']*message+['reply']*reply,additionalProperties=False)
 operation("/v1/hive/report","post","reportHiveActivity","HiveAccepted",dict(oneOf=[variant(['idle']),variant(['working','deferred'],True),variant(['completed'],True,True)]))
+operation("/v1/hive/usage","post","reportAgentUsage","HiveAccepted",obj({"routeRef":meaningful(128),"usage":USAGE},("routeRef","usage")))
 operation("/v1/hive/grade","post","gradeWorkOrder","HiveAccepted",{**obj({"messageRef":meaningful(128),"passed":dict(type="integer",minimum=0,maximum=10000),"failed":dict(type="integer",minimum=0,maximum=10000)},("messageRef","passed","failed")),"anyOf":[{"properties":{"passed":{"minimum":1}}},{"properties":{"failed":{"minimum":1}}}]})
 resultTypes["InboxReceipt"]=obj({"messageRef":text,"ackedAt":{"type":["string","null"],"format":"date-time"}},("messageRef","ackedAt"))
 fields={"routeRef":text,"replyTo":{"type":["string","null"]},"messageRef":text,"sender":text,"threadRef":text,"body":text,"createdAt":{"type":"string","format":"date-time"}}

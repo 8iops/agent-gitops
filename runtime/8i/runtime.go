@@ -18,6 +18,7 @@ type Runtime struct {
 	live                    liveOrigins
 	inboxOrigin, nodeOrigin bool
 	inboxRenewal            bool
+	usageColumn             bool
 	installedCatalogPath    string
 	catalogAuthority        *directoryAuthority
 	installation            *InstallationAuthority

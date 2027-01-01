@@ -1054,6 +1054,30 @@ def peer_request(message):
         client.close()
 
 
+def report_usage(transport, sent):
+    """Tell 8i how much of this worker's own subscription is used. Returns what was sent."""
+    if os.getenv("CENTURION_OWNER_WORK") != "chatgpt-account" or WORKING.is_set():
+        return sent
+    client = OwnerSocket("localhost", timeout=60)
+    try:
+        client.request("GET", "/usage")
+        response = client.getresponse()
+        usage = json.loads(response.read(1 << 14)) if response.status == 200 else None
+    finally:
+        client.close()
+    if not usage or usage == sent:
+        return sent
+    token, _, _ = sealed_session()
+    require_re8ch(transport, token)
+    req = urllib.request.Request("https://eighti.service.re8ch.com/v1/hive/usage",
+        data=json.dumps(dict(routeRef="direct:" + os.environ["AGENT_TOWN_AGENT_REF"], usage=usage)).encode(),
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    with transport.open(req, timeout=20) as response:
+        if json.loads(response.read(4096))["result"]["accepted"] is not True:
+            raise BoundaryError("usage report unavailable")
+    return usage
+
+
 def poll_inbox(transport):
     agent = os.environ["AGENT_TOWN_AGENT_REF"]
     route = "direct:" + agent
@@ -1233,7 +1257,7 @@ def sync_history(transport, known):
 
 
 def inbox_loop():
-    known = set()
+    known, usage = set(), None
     transport = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     offset = int(hashlib.sha256(os.environ["AGENT_TOWN_AGENT_REF"].encode()).hexdigest(), 16) % 300
     while True:
@@ -1253,6 +1277,10 @@ def inbox_loop():
         except Exception as exc:
             status = "deferred " + type(exc).__name__
         print("8i inbox", status, flush=True)
+        try:
+            usage = report_usage(transport, usage)
+        except Exception as exc:
+            print("8i usage deferred", type(exc).__name__, flush=True)
         try:
             sync_history(transport, known)
         except Exception as exc:

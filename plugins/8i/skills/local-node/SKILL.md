@@ -5,7 +5,7 @@ description: Run a task through 8i on one of the person's own computers, with th
 
 # Use a local node
 
-1. Call `list_local_nodes`. Use the computer the person named. If none was named and more than one is online, ask which.
+1. Call `list_local_nodes`. Use the computer the person named. If none was named and more than one is online, ask which. If the person did not name a CLI, `list_capacity` shows which subscription has room.
 2. Say what will run and where, then call `send_local_task`. The CLI there sees none of this conversation, so the message must stand alone.
 3. Tell the person to approve the task in the 8i app on that computer. Nothing runs before that, and no setting skips it. Never suggest a way around it.
 4. When they say it is approved, or ask, call `get_local_task`.

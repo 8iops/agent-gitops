@@ -325,10 +325,11 @@ func (r *Runtime) nodeHive(ctx context.Context, req *http.Request) (any, error) 
 }
 
 type nodeAgent struct {
-	ID       string `json:"id"`
-	Version  string `json:"version"`
-	SignedIn *bool  `json:"signedIn,omitempty"`
-	Running  *bool  `json:"running,omitempty"`
+	ID       string      `json:"id"`
+	Version  string      `json:"version"`
+	SignedIn *bool       `json:"signedIn,omitempty"`
+	Running  *bool       `json:"running,omitempty"`
+	Usage    *agentUsage `json:"usage,omitempty"`
 }
 type nodeTask struct {
 	Ref     string    `json:"taskRef"`
@@ -356,7 +357,7 @@ func (r *Runtime) syncNode(ctx context.Context, req *http.Request) (any, error) 
 	}
 	seen := map[string]bool{}
 	for _, a := range in.Agents {
-		if !nodeAgents[a.ID] || seen[a.ID] || !nodeVersion.MatchString(a.Version) {
+		if !nodeAgents[a.ID] || seen[a.ID] || !nodeVersion.MatchString(a.Version) || a.Usage != nil && !a.Usage.valid(time.Now()) {
 			return nil, fail(400, "invalid_agent")
 		}
 		seen[a.ID] = true
@@ -386,7 +387,7 @@ func (r *Runtime) syncNode(ctx context.Context, req *http.Request) (any, error) 
 			return nil, err
 		}
 		if len(tasks) > 0 || len(cancel) > 0 || !in.Wait || time.Now().After(deadline) {
-			return map[string]any{"tasks": tasks, "cancel": cancel, "reportedAgents": json.RawMessage(reported)}, nil
+			return map[string]any{"tasks": tasks, "cancel": cancel, "reportedAgents": json.RawMessage(reported), "acceptsUsage": true}, nil
 		}
 		select {
 		case <-ctx.Done():

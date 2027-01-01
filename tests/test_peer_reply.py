@@ -123,3 +123,50 @@ def test_ordinary_peer_cannot_enter_work_lane(monkeypatch, ready, terminal, targ
         return
     assert proxy.poll_inbox(Client()) == ("delivered" if ready else "deferred")
     assert calls.count("ack") == int(ready)
+
+
+def test_usage_goes_from_the_private_socket_to_8i_once(monkeypatch):
+    import io
+    import json
+    usage = dict(service="chatgpt", plan="business", pool="0123456789abcdef", readAt=1,
+                 windows=[dict(name="", minutes=10080, usedPercent=2, resetsAt=2)])
+    class Base:
+        def do_GET(self):
+            self.passed = True
+        send_response = send_header = lambda self, *a: None
+        end_headers = lambda self: None
+    class Bridge:
+        Handler = Base
+    class Lease:
+        def usage(self):
+            return usage
+    handler = object.__new__(peer.handler(Bridge, Lease()))
+    handler.path, handler.wfile = "/usage", io.BytesIO()
+    handler.do_GET()
+    assert json.loads(handler.wfile.getvalue()) == usage and not hasattr(handler, "passed")
+    handler.path = "/healthz"
+    handler.do_GET()
+    assert handler.passed
+
+    class Reply(io.BytesIO):
+        status = 200
+    class Socket:
+        def __init__(self, *a, **kw): pass
+        def request(self, method, path): assert (method, path) == ("GET", "/usage")
+        def getresponse(self): return Reply(handler.wfile.getvalue())
+        def close(self): pass
+    sent = []
+    class Transport:
+        def open(self, request, timeout):
+            sent.append((request.full_url, json.loads(request.data)))
+            return Reply(b'{"result":{"accepted":true}}')
+    monkeypatch.setattr(proxy, "OwnerSocket", Socket)
+    monkeypatch.setattr(proxy, "sealed_session", lambda: ("fixture", None, None))
+    monkeypatch.setattr(proxy, "require_re8ch", lambda *a: None)
+    monkeypatch.setenv("AGENT_TOWN_AGENT_REF", Z)
+    monkeypatch.delenv("CENTURION_OWNER_WORK", raising=False)
+    assert proxy.report_usage(Transport(), None) is None and not sent
+    monkeypatch.setenv("CENTURION_OWNER_WORK", "chatgpt-account")
+    assert proxy.report_usage(Transport(), None) == usage
+    assert proxy.report_usage(Transport(), usage) == usage
+    assert sent == [("https://eighti.service.re8ch.com/v1/hive/usage", dict(routeRef="direct:" + Z, usage=usage))]

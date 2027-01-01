@@ -152,7 +152,7 @@ pub async fn read(
 // ---- Codex: its own app server ----
 
 /// One question to `codex app-server`, the interface that Codex offers to other apps.
-async fn codex_ask(codex: Option<&Agent>, method: &str, params: Value) -> Result<Value> {
+pub(crate) async fn codex_ask(codex: Option<&Agent>, method: &str, params: Value) -> Result<Value> {
     let codex = codex.context("no Codex program")?;
     let mut child = Command::new(&codex.path)
         .arg("app-server")

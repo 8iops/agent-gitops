@@ -1,9 +1,11 @@
 """Renew the native owner session daily after a read-only subscription check."""
+import hashlib
 import json
 import math
 import os
 from product.github_apps import owner_identity as worker_identity
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import time
@@ -12,6 +14,7 @@ import owner_edits as edits
 
 
 DAY = 86400
+USAGE_AGE = 1800
 MARGIN = 300  # An edit turn has a 180s upper bound.
 
 
@@ -33,7 +36,26 @@ def account_available(channel):
             require(type(used) in (int, float) and 0 <= used < 100)
 
 
-def probe():
+def account_usage(channel):
+    """What official Codex reports about the plan. The account itself leaves as a digest."""
+    channel.request(1, "initialize", dict(clientInfo=dict(name="eighti", title="8i", version="1.0")))
+    channel.send(None, "initialized", {})
+    account = channel.request(2, "account/read", dict(refreshToken=False)).get("account")
+    require(account and account.get("type") == "chatgpt" and account.get("email"))
+    answer = channel.request(3, "account/rateLimits/read", {})
+    rates = answer["rateLimits"]
+    windows = [dict(minutes=w["windowDurationMins"], usedPercent=w["usedPercent"], resetsAt=w["resetsAt"])
+               for w in (rates.get("primary"), rates.get("secondary"))
+               if w and w.get("windowDurationMins") and w.get("resetsAt")]
+    require(windows)
+    # cli/8i/src/node_usage.rs makes the same digest, so one account is one pool everywhere.
+    owner = account["email"].strip().lower() + "\n" + (answer.get("accountId") or "")
+    return dict(service="chatgpt", plan=re.sub(r"[^A-Za-z0-9 ._()+-]", "", account.get("planType") or "")[:60],
+                pool=hashlib.sha256(("chatgpt\n" + owner).encode()).hexdigest()[:16], windows=windows,
+                reached=bool(rates.get("rateLimitReachedType")), readAt=int(time.time()))
+
+
+def probe(ask=account_available):
     home = Path("/owner")
     auth = (home / "auth.json").lstat()
     require(auth.st_uid == os.getuid() and auth.st_nlink == 1)
@@ -49,7 +71,7 @@ def probe():
             try:
                 channel = edits._Channel(proc)
                 channel.end = time.monotonic() + 30
-                account_available(channel)
+                return ask(channel)
             finally:
                 if proc.poll() is None:
                     proc.terminate()
@@ -72,6 +94,28 @@ class Lease:
                 and os.getenv("CENTURION_OWNER_RENEWAL") == "daily")
         self.valid_until = 0
         self.retry_at = 0
+        self.reading = None
+        self.read_at = -math.inf
+
+    def usage(self):
+        """The last reading, renewed when it is old and no turn runs. Never fails a caller.
+
+        An exhausted plan is worth reporting, so a subscription pause does not stop this.
+        """
+        now = time.monotonic()
+        if now - self.read_at < USAGE_AGE or not self.bridge.LOCK.acquire(blocking=False):
+            return self.reading
+        try:
+            self.read_at = now
+            self.bridge.chatgpt_account_ready()
+            for flag in ("owner-revoked", "provider-stop.json"):
+                require(not os.path.lexists(self.home / flag))
+            self.reading = probe(account_usage)
+        except Exception as exc:
+            print("owner-usage unavailable", type(exc).__name__, flush=True)
+        finally:
+            self.bridge.LOCK.release()
+        return self.reading
 
     def check(self):
         self.bridge.chatgpt_account_ready()
