@@ -109,14 +109,20 @@ def layout(files):
     return targets, frozen + lines[end:]
 
 
-def imports(blob, package=None):
+def relative(blob):
+    return {(node.level, node.module) for node in ast.walk(ast.parse(blob))
+            if isinstance(node, ast.ImportFrom) and node.level}
+
+
+def imports(blob, package=None, inherited=frozenset()):
     names = set()
     for node in ast.walk(ast.parse(blob)):
         if isinstance(node, ast.Import):
             names.update(item.name.split(".")[0] for item in node.names)
         elif isinstance(node, ast.ImportFrom):
             if node.level:
-                check(package is not None and node.level == 1 and node.module
+                # The parent image already runs this file with the same import.
+                check((node.level, node.module) in inherited or package is not None and node.level == 1 and node.module
                       and (not package or APPS + node.module + ".py" in package), "relative import")
                 continue
             names.add(node.module.split(".")[0])
@@ -147,7 +153,9 @@ def layer(old, new):
                   "collision with earlier build input")
             check(Path(source).stem not in sys.stdlib_module_names, "standard library shadow")
             data = new[source][1]
-            check(imports(data, set(after.values()) if source.startswith(APPS) else None) <= known, "new Python dependency")
+            inherited = relative(old[source][1]) if target in before else frozenset()
+            check(imports(data, set(after.values()) if source.startswith(APPS) else None, inherited) <= known,
+                  "new Python dependency")
             info = tarfile.TarInfo(target)
             info.size, info.mode = len(data), 0o644
             tar.addfile(info, io.BytesIO(data))
