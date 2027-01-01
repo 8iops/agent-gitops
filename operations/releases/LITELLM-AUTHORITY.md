@@ -30,3 +30,7 @@ LiteLLM encrypts the credentials in its database with `LITELLM_SALT_KEY` from th
 write-only `litellm-salt` Secret. The Secret must exist before the release.
 Changing it makes the stored credentials unreadable unless they are re-encrypted
 in the same step, so it is not part of scheduled rotation.
+
+The gateway is retired: the LiteLLM Deployment runs zero replicas and its Service
+is cluster-internal. PostgreSQL stays up so that its records remain readable. Do
+not scale the gateway up again without a new owner decision.
