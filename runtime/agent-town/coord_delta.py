@@ -69,8 +69,10 @@ class Decision:
             previous = json.loads(self.path.read_text())
         except (FileNotFoundError, ValueError):
             previous = {}
-        self.current = {str(i['number']): digest([i, replies.get(i['number'])])
-                        for i in board if i['available']}
+        # Talk between colleagues informs a turn but never pays for one.
+        self.current = {str(i['number']): digest([dict(i, messages=[
+                            m for m in i['messages'] if not coord_message.CHAT.match(m['text'])]),
+                            replies.get(i['number'])]) for i in board if i['available']}
         context = [dict(number=i['number'], title=i['text'].split('\n', 1)[0], pr=i['pr'])
                    for i in board if not i['available']]
         self.prs = digest([r for r in context if r['pr']])

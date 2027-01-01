@@ -235,7 +235,7 @@ def test_claims_are_served_while_discovery_is_still_running(fleet, monkeypatch):
             raise EndRun()
 
     monkeypatch.setattr(worker, 'discover', discover)
-    monkeypatch.setattr(worker, 'time', SimpleNamespace(monotonic=lambda: 0, sleep=sleep))
+    monkeypatch.setattr(worker, 'time', SimpleNamespace(monotonic=lambda: 0, time=lambda: 0, sleep=sleep))
     try:
         with pytest.raises(EndRun):
             worker.run(threading.Lock(), lambda: None)
@@ -244,7 +244,7 @@ def test_claims_are_served_while_discovery_is_still_running(fleet, monkeypatch):
         # Let discovery finish its round and park it. Otherwise it goes on into the next test.
         parked = threading.Event()
         monkeypatch.setattr(worker, 'time', SimpleNamespace(
-            monotonic=lambda: 0, sleep=lambda _: (parked.set(), threading.Event().wait())))
+            monotonic=lambda: 0, time=lambda: 0, sleep=lambda _: (parked.set(), threading.Event().wait())))
         finish.set()
         assert parked.wait(5)
 
