@@ -14,6 +14,7 @@ from test_owner_chat import owner_multi, repo, w  # noqa: F401
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'runtime/agent-town'))
 try:
+    import coord_delta  # noqa: F401
     import coord_tree
 finally:
     sys.path.pop(0)
@@ -55,34 +56,39 @@ def test_rollouts_collapse_and_text_is_bounded():
     items = code_tree.build(rows, public)
     assert '(+29 repos)' in code_tree.text(items, 9999) and len(code_tree.groups(items)) == 1
     many = code_tree.build([pr('o/r1', n, f'2026-12-27T{n % 24:02}:00:00Z', f'标题 {n}') for n in range(1, 500)], public)
+    quiet = code_tree.build([pr('o/r2', 1, '2026-12-20T00:00:00Z', 'Quiet')], public)
+    brief = code_tree.text(code_tree.spread(many + quiet, 3), 1000)
+    assert brief.count('o/r1#') == 3 and 'Quiet' in brief
     short = code_tree.text(many, 1000)
     assert len(short.encode()) <= 1000 and short.splitlines()[1].startswith('23:00')
 
 
 def published(text='2026-12-27\n20:37 ◆ o/r#1 Done', stamp=STAMP):
-    raw = json.dumps(dict(generatedAt=stamp, text=text)).encode()
+    raw = json.dumps(dict(generatedAt=stamp, text=text, byRepository={'o/r': 'own'})).encode()
     return dict(encoding='base64', size=len(raw), content=base64.encodebytes(raw).decode())
 
 
 def test_cache_survives_failures_and_expires(tmp_path):
     api = Mock(return_value=published())
-    assert coord_tree.progress(tmp_path, NOW) == {}
+    assert coord_tree.progress(tmp_path, now=NOW) == {}
     coord_tree.refresh(api, tmp_path)
     coord_tree.refresh(api, tmp_path)
     assert api.call_count == 1
-    assert 'o/r#1' in coord_tree.progress(tmp_path, NOW)['progress']
+    assert coord_tree.progress(tmp_path, 'O/R', NOW)['progress']['here'] == 'own'
+    assert 'here' not in coord_tree.progress(tmp_path, 'o/other', NOW)['progress']
+    assert 'o/r#1' in coord_tree.progress(tmp_path, now=NOW)['progress']['everywhere']
     later = 10 ** 11
     for bad in (published('x' * 9000), published('token = "abc"'), published(stamp='never')):
         with pytest.raises(ValueError):
             coord_tree.refresh(Mock(return_value=bad), tmp_path, later)
-    assert 'o/r#1' in coord_tree.progress(tmp_path, NOW)['progress']
-    assert coord_tree.progress(tmp_path, NOW + 86400) == {}
+    assert 'o/r#1' in coord_tree.progress(tmp_path, now=NOW)['progress']['everywhere']
+    assert coord_tree.progress(tmp_path, now=NOW + 86400) == {}
 
 
 def test_choice_and_chat_read_the_tree_but_a_new_tree_buys_nothing(repo, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setenv('CENTURION_DAILY_CHATS', '1')
     tree = dict(progress='first')
-    monkeypatch.setattr(coord_tree, 'progress', lambda home: dict(tree))
+    monkeypatch.setattr(coord_tree, 'progress', lambda home, repository=None: dict(tree))
     w.discover(repo, 'aurora', Lock(), Mock(), tmp_path)
     assert [c.args[2]['progress'] for c in repo.turn.call_args_list] == ['first', 'first']
     tree['progress'] = 'second'

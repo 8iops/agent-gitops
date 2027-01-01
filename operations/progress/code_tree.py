@@ -13,7 +13,9 @@ ORGS = ('re8ch', '8iops', 'pillars-infra', 'strata-silica', 'biziops', 'siren-ob
         'anysiteonearth', 'garageband-mcp', 'seeisbelieving', 'asymmachine', 'motor-muscle-sim', 'helio-logistics')
 DAYS = 7
 TITLE = 90
-AGENT_BYTES = 6000
+AGENT_BYTES = 4500
+OWN_BYTES = 1500
+PER_REPOSITORY = 3
 REFERENCE = re.compile(
     r'(?<![\w./-])(?:https://github\.com/)?([A-Za-z0-9-]+/[A-Za-z0-9_.-]+?)(?:#|/(?:pull|issues)/)([1-9]\d*)\b')
 SECRET = re.compile(r'-----BEGIN|\bgh[pousr]_|github_pat_|\bsk-[\w-]{16,}|Bearer\s+\S{10,}|://[^/\s]+:[^/\s]+@')
@@ -112,6 +114,16 @@ def text(items, limit):
     return '\n'.join(lines)
 
 
+def spread(items, most):
+    """The latest few of each repository, so a busy one does not hide the others."""
+    count, out = {}, []
+    for item in items:
+        count[item['repo']] = count.get(item['repo'], 0) + 1
+        if count[item['repo']] <= most:
+            out.append(dict(item, refs=item['refs'][:2]))
+    return out
+
+
 def page(items, now, count):
     """Human page. Titles are data, so they stay inside a code block."""
     body = text(items, 200_000).replace('```', "'''")
@@ -138,15 +150,20 @@ def main():
         rows = [row for part in pool.map(lambda slug: merged(slug, since), public) for row in part]
     items = build(rows, public)
     stamp = now.strftime('%Y-%m-%dT%H:%M:%SZ')
-    brief = text(items, AGENT_BYTES)
+    brief = text(spread(items, PER_REPOSITORY), AGENT_BYTES)
+    own = {slug.lower(): text([i for i in items if i['repo'] == slug], OWN_BYTES)
+           for slug in sorted({i['repo'] for i in items})}
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'README.md').write_text(page(items, stamp, len(public)))
     (args.out / 'tree.json').write_text(json.dumps(
-        dict(generatedAt=stamp, days=DAYS, repositories=len(public), merged=len(items), text=brief),
+        dict(generatedAt=stamp, days=DAYS, repositories=len(public), merged=len(items), text=brief,
+             byRepository=own),
         ensure_ascii=False, indent=1) + '\n')
-    source = sum(len((r['title'] + r['body']).encode()) for r in rows)
-    print(f'{len(public)} repositories, {len(items)} merged PRs, {sum(bool(i["refs"]) for i in items)} with cross links; '
-          f'agent text {len(brief.encode())} bytes, same PRs as titles and bodies {source} bytes', file=sys.stderr)
+    print(json.dumps(dict(
+        repositories=len(public), merged=len(items), linked=sum(bool(i['refs']) for i in items),
+        agentBytes=len(brief.encode()), shown=brief.count(' ◆ '),
+        ownBytesMax=max((len(t.encode()) for t in own.values()), default=0),
+        sourceBytes=sum(len((r['title'] + r['body']).encode()) for r in rows))), file=sys.stderr)
 
 
 if __name__ == '__main__':
