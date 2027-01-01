@@ -234,6 +234,7 @@ def test_claims_are_served_while_discovery_is_still_running(fleet, monkeypatch):
         if len(passes) == 3:
             raise EndRun()
 
+    monkeypatch.setattr(worker, 'discuss_forever', Mock())
     monkeypatch.setattr(worker, 'discover', discover)
     monkeypatch.setattr(worker, 'time', SimpleNamespace(monotonic=lambda: 0, time=lambda: 0, sleep=sleep))
     try:

@@ -311,21 +311,25 @@ def discover_round(scopes, sessions, agent, lock, deadline, home=Path('/owner'))
 
 
 def discover_forever(current, agent, lock, deadline):
-    import coord_discussion
-    sessions, talked = Sessions(), float('-inf')
+    sessions = Sessions()
     while True:
-        # A round takes long and starts again with every release, so the conversations come first.
-        if current and time.monotonic() >= talked + coord_discussion.EVERY:
-            talked = time.monotonic()
-            try:
-                coord_discussion.visit(list(current), sessions, agent, lock, deadline, Path('/owner'))
-            except Exception as exc:
-                print('owner-discussion round', agent, type(exc).__name__, flush=True)
         try:
             discover_round(list(current), sessions, agent, lock, deadline)
         except Exception as exc:
             print('owner-discovery round', agent, type(exc).__name__, flush=True)
         time.sleep(60)
+
+
+def discuss_forever(current, agent, lock, deadline):
+    """Its own loop: a discovery round takes long, and the first reads after a start can fail."""
+    import coord_discussion
+    sessions = Sessions()
+    while True:
+        try:
+            coord_discussion.visit(list(current), sessions, agent, lock, deadline, Path('/owner'))
+        except Exception as exc:
+            print('owner-discussion round', agent, type(exc).__name__, flush=True)
+        time.sleep(coord_discussion.EVERY)
 
 
 def run(lock, deadline):
@@ -348,6 +352,8 @@ def run(lock, deadline):
             discovery = threading.Thread(target=discover_forever, args=(current, agent, lock, deadline),
                                          daemon=True, name='owner-discovery')
             discovery.start()
+            threading.Thread(target=discuss_forever, args=(current, agent, lock, deadline),
+                             daemon=True, name='owner-discussion').start()
         time.sleep(60)
 
 

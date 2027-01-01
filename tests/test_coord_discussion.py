@@ -127,17 +127,22 @@ def test_what_was_said_elsewhere_stays_there(repo, tmp_path):
     assert [r['title'] for r in repo.turn.call_args.args[2]['lately']] == ['re8ch/product']
 
 
-def test_discussions_come_before_the_long_round(monkeypatch):
-    order, current = [], []
+def test_discussions_do_not_wait_for_discovery(monkeypatch):
+    visits = []
+
+    def visit(scopes, *args):
+        visits.append(scopes)
+        if len(visits) == 1:
+            raise ValueError('the connections are not ready yet')
 
     def rest(seconds):
-        if current:
+        assert seconds == d.EVERY
+        if len(visits) == 2:
             raise KeyboardInterrupt
-        current.append('re8ch/id-1')  # the grants arrive after the start
-    monkeypatch.setattr(w, 'discover_round', lambda scopes, *a: order.append(('round', scopes)))
-    monkeypatch.setattr(d, 'visit', lambda scopes, *a: order.append(('visit', scopes)))
+    monkeypatch.setattr(w, 'discover_round', Mock(side_effect=AssertionError))
+    monkeypatch.setattr(d, 'visit', visit)
     monkeypatch.setattr(w.time, 'sleep', rest)
     monkeypatch.setitem(sys.modules, 'coord_discussion', d)
     with pytest.raises(KeyboardInterrupt):
-        w.discover_forever(current, 'nebula', Lock(), Mock())
-    assert order == [('round', []), ('visit', ['re8ch/id-1']), ('round', ['re8ch/id-1'])]
+        w.discuss_forever(['re8ch/id-1'], 'nebula', Lock(), Mock())
+    assert visits == [['re8ch/id-1']] * 2
