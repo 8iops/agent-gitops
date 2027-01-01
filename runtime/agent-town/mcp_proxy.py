@@ -999,6 +999,13 @@ def from_owner(message):
                 and hmac.compare_digest(hashlib.sha256(sender.encode()).hexdigest(), owner))
 
 
+def from_guest(message):
+    """A sender this release pins for plain chat only: never work orders, never owner standing."""
+    guests, sender = os.getenv("CENTURION_CHAT_SENDER_SHA256", ""), message.get("sender")
+    return bool(re.fullmatch(r"[a-f0-9]{64}", guests) and isinstance(sender, str)
+                and hmac.compare_digest(hashlib.sha256(sender.encode()).hexdigest(), guests))
+
+
 def work_order(message):
     """Return None for chat, a match for a valid order, or False for a malformed one.
 
@@ -1197,6 +1204,9 @@ def poll_inbox(transport):
     elif os.getenv("CENTURION_OWNER_WORK") == "chatgpt-account" and from_owner(message):
         private_peer = True
         message = dict(message, owner=True)
+    elif os.getenv("CENTURION_OWNER_WORK") == "chatgpt-account" and not private_peer and from_guest(message):
+        private_peer = True
+        message = dict(message, guest=True)
     try:
         report("working", ref)
     except urllib.error.HTTPError as exc:
