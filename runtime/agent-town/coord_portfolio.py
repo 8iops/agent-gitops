@@ -5,6 +5,7 @@ from pathlib import Path
 import threading
 import time
 
+import coord_tree
 import owner_multi as model
 from owner_edits import SENSITIVE, _require
 import scan_runtime as scan
@@ -113,12 +114,13 @@ def assess(snapshot, notes, home, lock, deadline):
     record = dict(tokens=0, observed=snapshot['observed_at'], repositories=len(board),
                   organizations=len({s.split('/')[0] for s in board}),
                   guidance=[c['url'] for c in notes], sampled={}, unavailable=[])
+    tree = coord_tree.progress(home)
     plan = infer(lock, deadline, record, dest, 'choose',
                  'Consider these portfolio changes and the conversation. No fixed priority or quota. Woomou is the owner. Independently choose which '
                  'repositories to inspect or return an empty list if there is nothing worth doing. '
-                 'Use only exact catalog names.',
+                 'Use only exact catalog names.' + (coord_tree.NOTE if tree else ''),
                  model._record(repositories=dict(type='array', items=dict(type='string'))),
-                 dict(messages=notes, catalog=board))
+                 dict(messages=notes, catalog=board, **tree))
     selected = list(dict.fromkeys(plan['repositories']))
     _require(set(selected) <= board.keys())
     scan.save(home / '.portfolio-selected.json', selected)
