@@ -122,6 +122,10 @@ class Served:
 SERVED = Served()
 
 
+def direct_service():
+    return os.getenv("CENTURION_NATIVE") == "1" and os.getenv("CENTURION_MODEL_SOURCE") == "litellm"
+
+
 class Relay:
     def __init__(self):
         self.endpoint_file = os.environ['RE8CH_MODEL_ENDPOINT_FILE']
@@ -167,8 +171,7 @@ class Relay:
                     self.retry_at = max(self.retry_at, time.monotonic() + delay)
                     self.backoff = min(60, self.backoff * 2)
                     e.hdrs = {'Retry-After': str(delay)}
-            if e.code == 402 and not (os.getenv("CENTURION_NATIVE") == "1"
-                                      and os.getenv("CENTURION_MODEL_SOURCE") == "litellm"):
+            if e.code == 402 and not direct_service():
                 self.exhausted.set()
             e.close()
             raise
@@ -178,6 +181,40 @@ class Relay:
             self.backoff = 1
         SERVED.add(response.headers.get('x-litellm-model-name'))
         return response, key, min(admission, getattr(response, 'controlled_expires_at', admission)), authorization
+
+
+def stream_payload(event):
+    payload = b'\n'.join(line[5:].lstrip(b' ') for line in event.split(b'\n')
+                         if line.startswith(b'data:'))
+    if not payload.strip().startswith(b'{'):
+        return None
+    try:
+        return json.loads(payload)
+    except (ValueError, RecursionError):
+        return None
+
+
+def stream_failure(value):
+    """Interpret error envelopes only, never model output or quoted text."""
+    if not isinstance(value, dict) or value.get('type') not in (None, 'error') or not value.get('error'):
+        return None
+    detail = json.dumps(value['error']).lower()
+    if re.search(r'\bno[ _]+credits[ _]+remaining\b|insufficient_quota|credit_balance_exhausted|budget_?(?:exceeded|exhausted)|'
+                 r'insufficient (?:credits|balance)|payment[ _]required|(?:http|status(?:_code)?)[^0-9]{0,12}402', detail):
+        return dict(code='insufficient_quota', message='Provider credit or budget exhausted (insufficient_quota).')
+    if re.search(r'\b429\b|rate[ _]limit', detail):
+        return dict(code='rate_limit_exceeded', message='Provider rate limited.')
+    # Existing typed Responses errors keep their established protocol and semantics.
+    # For a bare error, preserve known terminal/provider-policy codes, not raw text.
+    if value.get('type') == 'error':
+        return None
+    code = value['error'].get('code') if isinstance(value['error'], dict) else None
+    if isinstance(code, str) and code in {
+        'invalid_prompt', 'misalignment_policy_violation', 'content_filter',
+        'policy_capacity_unavailable', 'server_is_overloaded', 'usage_not_included',
+    }:
+        return dict(code=code, message='Provider request did not complete.')
+    return dict(code='server_error', message='Provider stream failed.')
 
 
 def handler(relay):
@@ -232,6 +269,7 @@ def handler(relay):
                     if len(raw) > MAX_EVENT: raise ValueError('model response exceeds boundary')
                     self.wfile.write(raw.replace(key.encode(), b'[credential withheld]')); return
                 event = bytearray()
+                last_sequence = -1
                 while True:
                     line = response.readline(MAX_EVENT + 1)
                     if not line:
@@ -242,6 +280,22 @@ def handler(relay):
                     if line in (b'\n', b'\r\n'):
                         _, _, current_authorization = relay.admission()
                         if dt.datetime.now(dt.timezone.utc) >= deadline or current_authorization != authorization: raise ValueError('original model admission ended')
+                        payload = stream_payload(event)
+                        sequence = payload.get('sequence_number') if isinstance(payload, dict) else None
+                        error = stream_failure(payload)
+                        if error:
+                            if error['code'] == 'insufficient_quota' and not direct_service():
+                                relay.exhausted.set()
+                            # Codex 0.174 accepts a minimal response.error envelope;
+                            # keep sequence numbers monotonic without inventing a response ID.
+                            next_sequence = max(last_sequence + 1, sequence if type(sequence) is int and 0 <= sequence < 2**31 else 0)
+                            failure = dict(type='response.failed', sequence_number=next_sequence,
+                                           response=dict(status='failed', error=error))
+                            self.wfile.write(b'event: response.failed\ndata: ' + json.dumps(failure).encode() + b'\n\n')
+                            self.wfile.flush()
+                            return
+                        if type(sequence) is int and 0 <= sequence < 2**31:
+                            last_sequence = max(last_sequence, sequence)
                         self.wfile.write(bytes(event).replace(key.encode(), b'[credential withheld]'))
                         self.wfile.flush(); event.clear()
             except Exception:

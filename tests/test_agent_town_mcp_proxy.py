@@ -452,7 +452,7 @@ def test_directory_allows_organization_selection_without_tenant_pin(monkeypatch,
         assert "x-re8ch-tenant" not in dict((k.lower(), v) for k, v in requests[-1].header_items())
 
 
-@pytest.mark.parametrize("outcome", ["idle", "deferred", "delivered"])
+@pytest.mark.parametrize("outcome", ["idle", "deferred", "delivered", "blocked"])
 def test_idle_inbox_and_receipt_order(monkeypatch, outcome):
     import io
     monkeypatch.setenv("AGENT_TOWN_AGENT_REF", "centurion-eclipse")
@@ -465,6 +465,8 @@ def test_idle_inbox_and_receipt_order(monkeypatch, outcome):
             calls.append(request.full_url.split("/")[-1])
             if calls[-1] == "report":
                 state = json.loads(request.data)["state"]
+                if outcome == "blocked" and state == "completed":
+                    assert json.loads(request.data)["reply"] == "额度已耗尽"
                 calls[-1] = state
                 result = {"result": {"accepted": True}}
             elif calls[-1] == "record":
@@ -473,7 +475,9 @@ def test_idle_inbox_and_receipt_order(monkeypatch, outcome):
                 assert data["sessionRef"] == "direct:centurion-eclipse"
                 event = data["events"][0]
                 assert len(data["events"]) == 1
-                if outcome == "delivered":
+                if outcome == "blocked":
+                    assert (event["outcome"], event["errorClass"]) == ("error", "agent-blocked")
+                elif outcome == "delivered":
                     assert (event["workRef"], event["outcome"], event["errorClass"]) == (
                         "github:pr:8iops/agent-gitops#7", "ok", "result-undeclared")
                 else:
@@ -486,12 +490,19 @@ def test_idle_inbox_and_receipt_order(monkeypatch, outcome):
                 assert data["task_ref"] == "centurion-inbox"
                 result = {"event_id": data["event_id"], "status": "completed" if outcome == "delivered" else "failed",
                           "publicReply": "Opened https://github.com/8iops/agent-gitops/pull/7 ."}
+                if outcome == "blocked":
+                    result.update(status="completed", turn_status="failed", task_result="BLOCKED",
+                                  provider_budget_stopped=True, publicReply="额度已耗尽")
             else:
                 assert request.get_header("Authorization") == "Bearer private-bearer"
                 messages = [] if outcome == "idle" else [dict(routeRef="direct:centurion-eclipse",
                     messageRef="msg_1", sender="user", threadRef="thread", body="hi")]
                 result = {"operationId": "op", "result": {"messages": messages}}
             return io.BytesIO(json.dumps(result).encode())
+    if outcome == "blocked":
+        assert proxy.poll_inbox(Client()) == "delivered"
+        assert calls == ["list", "working", "event", "completed", "ack", "record"]
+        return
     assert proxy.poll_inbox(Client()) == outcome
     assert calls == {"idle": ["list", "idle"], "deferred": ["list", "working", "event", "deferred", "record"], "delivered": ["list", "working", "event", "completed", "ack", "record"]}[outcome]
 
