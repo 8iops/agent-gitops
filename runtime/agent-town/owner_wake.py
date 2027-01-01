@@ -16,10 +16,12 @@ FLOW = '.github/workflows/owner-dispatch.yml'
 TEMPLATES = frozenset({
     # product/github_apps/templates/owner-dispatch-default.yml.in
     '40d0a3b87837d47738d7f6d1c1fb0fd6a48402a9422d49588a20361747023a07',
+    '52f1158042c0c96e43c53f3a0df927c64f2fe735c6be8093ed213bb0854547a1',
     'e398e12d46455c7153166871dc98a60fc292810d2d64497b2d1c72f99b229b2d',
     'e5e57f574d2f9e1f5c3af9272d690cfcb802c5e2026b04d443838052c64f8b1d',
     # product/github_apps/templates/owner-dispatch.yml.in
     '4848aac342e7b21b0c6bf838fbba2c1097113977a3d9a747254835c083ac88cb',
+    'ac220039172baa44719f5d1de386d3517f35b902561813b90471b4fb5d3e3171',
     'acfcc2e686c8edce5fde3f946ee543c3194fe67d81fd3488587dbacab6cd15bf',
     '1c9934fead6502ccc0d054aa469101285a15b3b1feff9f410ec7365f0ce6549a',
     '94f80d572299895803a0238dc843a8b6d27e910c85cb7d558b7f9f7a3a178a17',
