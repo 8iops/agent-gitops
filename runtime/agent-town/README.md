@@ -273,3 +273,10 @@ internal work orders only; customer work orders stay on the gateway.
 Issue and PR comments (`owner_worker.py`), private messages over the 8i inbox (`coord_direct.py`) and
 GitHub Discussions wherever 8i is installed (`coord_discussion.py`). `CENTURION_DAILY_CHATS` multiplies
 those numbers, and 0 stops new conversations. Chat never selects work and is never an instruction.
+
+## Owner apps, read only
+
+With `CENTURION_OWNER_TOOLS=read` on the `owner-work` container, a private message from the owner may read the
+apps connected to the shared ChatGPT account (mail, calendar, drive, Notion, Slack and others). `coord_tools.py`
+names every tool; anything else stays off, and a call outside the list fails the turn. Peers, guests and every turn
+that can post to GitHub get no apps. Remove the variable to turn this off.
