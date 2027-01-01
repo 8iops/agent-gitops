@@ -984,3 +984,42 @@ def test_branch_values_do_not_change_rest_path(name):
     from product.github_apps.owner_links import branch_param
     with pytest.raises(ValueError):
         branch_param(name)
+
+
+def test_new_main_reissues_only_unanswered_order_to_same_solver(stalled, monkeypatch):
+    import owner_peer as peer
+    f, api, old = stalled
+    api.extra.append(dict(id=80, user=dict(type="User", login="owner"), body="Look at the new example"))
+    api.rev = "d" * 40
+    monkeypatch.setenv("GITHUB_SHA", api.rev)
+    state = f.refresh_base(api)
+    assert state["agent"] == old["agent"] and state["fence"] != old["fence"]
+    assert state["refreshed_from"] == old["oid"] and state["revision"] == api.rev
+    assert m.pending(api) == state and m.valid(api, state)
+    order, solution, verdict = peer.read(q.pages(api, "/issues/1/comments"), state)
+    assert order["history"] == [dict(pr=3)] and order["revision"] == api.rev
+    assert solution is None and verdict is None
+    assert not f.refresh_base(api) and len(api.comments) == 2
+
+
+@pytest.mark.parametrize("change", ["old_event", "edited_task", "result", "covered", "unprotected"])
+def test_new_main_respects_existing_results_and_ownership(stalled, monkeypatch, change):
+    f, api, old = stalled
+    api.rev = "d" * 40
+    monkeypatch.setenv("GITHUB_SHA", api.rev)
+    if change == "old_event":
+        monkeypatch.setenv("GITHUB_SHA", "b" * 40)
+    elif change == "edited_task":
+        api.items[1]["body"] += "second task"
+    elif change == "result":
+        from product.github_apps import owner_identity as identity
+        login, uid = identity.account(old["agent"])
+        result = dict(issue=1, agent=old["agent"], fence=old["fence"], solution=dict(changes=[]))
+        api.extra.append(dict(id=81, user=dict(type="Bot", login=login, id=uid), created_at=2, updated_at=2,
+                              body="8i-solution-v1\n" + json.dumps(result)))
+    elif change == "covered":
+        api.prs = 1
+    else:
+        monkeypatch.setenv("GITHUB_REF_PROTECTED", "false")
+    assert not f.refresh_base(api)
+    assert q.status(api, 1) == old and len(api.comments) == 1

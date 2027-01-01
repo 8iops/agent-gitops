@@ -169,6 +169,10 @@ def coordinate(api):
     if resume_unposted(api):
         print("Reconciled one verified pre-publication interruption")
         return
+    from .solver_failover import refresh_base
+    if refresh_base(api):
+        print("Reissued unfinished work against the current main revision")
+        return
     state = queue.pending(api)
     if not state:
         from .solver_failover import transfer
