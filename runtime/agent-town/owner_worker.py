@@ -274,9 +274,9 @@ def poll_claims(scopes, sessions, agent, lock, deadline, seen, home=Path('/owner
                         print('owner-edit deferred', scope, agent, number, flush=True)
                     finally:
                         lock.release()
-            except Exception:
+            except Exception as exc:
                 sessions.drop(scope)
-                print('owner-edit poll unavailable', scope, agent, flush=True)
+                print('owner-edit poll unavailable', scope, agent, type(exc).__name__, flush=True)
 
 
 def discover_round(scopes, sessions, agent, lock, deadline, home=Path('/owner')):
@@ -292,9 +292,9 @@ def discover_round(scopes, sessions, agent, lock, deadline, home=Path('/owner'))
             api = sessions.get(scope)
             if coord_scopes.trusted(api, home):
                 discover(api, agent, lock, deadline, home)
-        except Exception:
+        except Exception as exc:
             sessions.drop(scope)
-            print('owner-edit discovery unavailable', scope, agent, flush=True)
+            print('owner-edit discovery unavailable', scope, agent, type(exc).__name__, flush=True)
     try:
         coord_timing.review(lock, deadline)
     except Exception as exc:

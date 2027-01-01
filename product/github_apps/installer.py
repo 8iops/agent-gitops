@@ -1,7 +1,9 @@
 """Trusted 8i worker adapter. Bindings come from authorized private state only."""
 from dataclasses import dataclass
+from http.client import HTTPException
 import re
 import json
+import time
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.error import HTTPError
 
@@ -11,6 +13,15 @@ from product.github_apps.inspect_consumer import CATALOG, public_slug
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
+
+
+RETRY_SECONDS = (1, 3)
+
+
+def repeatable(method, path):
+    """Reads and installation tokens. Repeating any other write could apply it twice."""
+    return (method == "GET" or (method == "DELETE" and path == "/installation/token")
+            or (method == "POST" and re.fullmatch(r"/app/installations/[0-9]+/access_tokens", path) is not None))
 
 
 def github_api(token):
@@ -24,12 +35,17 @@ def github_api(token):
                                    "Authorization": "Bearer " + token,
                                    "Content-Type": "application/json",
                                    "X-GitHub-Api-Version": "2026-03-10"})
-        try:
-            with opener.open(request, timeout=20) as response:
-                if response.status != 204:
-                    return json.load(response)
-        except HTTPError as error:
-            raise RuntimeError(f"GitHub {method} failed ({error.code})") from None
+        for delay in (*(RETRY_SECONDS if repeatable(method, path) else ()), None):
+            try:
+                with opener.open(request, timeout=20) as response:
+                    return json.load(response) if response.status != 204 else None
+            except HTTPError as error:
+                raise RuntimeError(f"GitHub {method} failed ({error.code})") from None
+            except (OSError, HTTPException):
+                # No answer arrived. The link to GitHub drops single connections.
+                if delay is None:
+                    raise
+                time.sleep(delay)
 
     return call
 
