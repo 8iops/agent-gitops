@@ -125,3 +125,19 @@ def test_what_was_said_elsewhere_stays_there(repo, tmp_path):
     (home / owner_multi.SAID).write_text(rows)
     visit(repo, 'eclipse', tmp_path)
     assert [r['title'] for r in repo.turn.call_args.args[2]['lately']] == ['re8ch/product']
+
+
+def test_discussions_come_before_the_long_round(monkeypatch):
+    order, current = [], []
+
+    def rest(seconds):
+        if current:
+            raise KeyboardInterrupt
+        current.append('re8ch/id-1')  # the grants arrive after the start
+    monkeypatch.setattr(w, 'discover_round', lambda scopes, *a: order.append(('round', scopes)))
+    monkeypatch.setattr(d, 'visit', lambda scopes, *a: order.append(('visit', scopes)))
+    monkeypatch.setattr(w.time, 'sleep', rest)
+    monkeypatch.setitem(sys.modules, 'coord_discussion', d)
+    with pytest.raises(KeyboardInterrupt):
+        w.discover_forever(current, 'nebula', Lock(), Mock())
+    assert order == [('round', []), ('visit', ['re8ch/id-1']), ('round', ['re8ch/id-1'])]

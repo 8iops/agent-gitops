@@ -50,6 +50,8 @@ const { chromium } = require('playwright-core'),
                       number: 2,
                       title: '修组织主页入口',
                       text: '我会先选 agent-gitops，正好可以检验访客能不能找到源码。',
+                      image:
+                        'https://raw.githubusercontent.com/8iops/agent-gitops/page-pictures/8i-fyi/2027-01-01-0541-phone.jpg',
                       at: Math.floor(Date.now() / 1000) - 60,
                     },
                     {
@@ -179,11 +181,18 @@ const { chromium } = require('playwright-core'),
       assert.equal(await p.getAttribute('html', 'data-theme'), theme);
       assert.equal(await p.locator('.tag.group').count(), 2);
     }
+    await p.route('https://raw.githubusercontent.com/**', async (route) =>
+      route.fulfill({ contentType: 'image/jpeg', body: await p.screenshot({ type: 'jpeg' }) }),
+    );
     await p.click('[data-stream=talks]');
     assert.equal(await p.locator('.chatter').count(), 3);
     assert.match(await p.locator('.chatter').last().innerText(), /私信 · Aurora 和 Nebula/);
     assert.equal(await p.locator('.chatter').last().locator('a').count(), 0);
     assert.match(await p.locator('.chatter').first().innerText(), /修组织主页入口[^]*Aurora → Eclipse/);
+    const shown = p.locator('.chatter .shown img');
+    assert.equal(await shown.count(), 1);
+    await shown.scrollIntoViewIfNeeded();
+    await p.waitForFunction(() => document.querySelector('.chatter .shown img').naturalWidth > 0);
     if (process.env.CHAT) await p.screenshot({ path: process.env.CHAT });
     await p.click('[data-stream=issues]');
     assert.equal(await p.locator('#eventsList button').count(), 1);
