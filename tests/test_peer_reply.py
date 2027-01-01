@@ -67,11 +67,25 @@ def test_uncertain_turn_not_repeated(tmp_path, monkeypatch):
         raise peer.edits.Unconfirmed()
     monkeypatch.setattr(peer.edits, '_invoke', invoke)
     lock = threading.Lock()
-    for _ in range(2):
-        with pytest.raises(peer.edits.Unconfirmed):
-            peer.respond(Z, MESSAGE, tmp_path, lambda: None, lock)
-        assert not lock.locked()
+    def respond():
+        return peer.respond(Z, MESSAGE, tmp_path, lambda: None, lock)
+    with pytest.raises(peer.edits.Unconfirmed):
+        respond()
+    assert not lock.locked()
+    # A turn that may still run is left alone. An interrupted one is closed, so the inbox moves on.
+    with lock, pytest.raises(BlockingIOError):
+        respond()
+    closed = respond()
+    assert closed["publicReply"] == peer.PEER_CLOSED and closed["status"] == "completed"
+    assert respond() == closed and not lock.locked()
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("body", ["  ", "x" * 8193])
+def test_a_peer_message_that_can_never_be_answered_is_closed(tmp_path, monkeypatch, body):
+    monkeypatch.setattr(peer.edits, "_invoke", lambda *a, **kw: pytest.fail("no model call"))
+    result = peer.respond(Z, dict(MESSAGE, body=body), tmp_path, lambda: None, threading.Lock())
+    assert result["publicReply"] == peer.PEER_CLOSED
 
 
 def test_busy_skips_turn(tmp_path):
