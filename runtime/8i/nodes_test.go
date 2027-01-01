@@ -347,8 +347,16 @@ func testPluginNodes(t *testing.T, r *Runtime, owner, other, node, token string)
 	if w := post("/v1/node/sync", token, reading); w.Code != 200 || !strings.Contains(w.Body.String(), `"acceptsUsage":true`) {
 		t.Fatal(w.Code, w.Body)
 	}
-	if w := post("/v1/node/sync", token, strings.Replace(reading, "0123456789abcdef", "a@b.c", 1)); w.Code != 400 {
-		t.Fatal("accepted an account name", w.Code)
+
+	// A reading that cannot be right is dropped. The computer itself stays online.
+	if w := post("/v1/node/sync", token, strings.Replace(reading, "0123456789abcdef", "a@b.c", 1)); w.Code != 200 || strings.Contains(w.Body.String(), "a@b.c") {
+		t.Fatal(w.Code, w.Body)
+	}
+	if v := tool(owner, "list_capacity", map[string]any{}, "")["accounts"].([]any); len(v) != 0 {
+		t.Fatal("kept a bad reading", v)
+	}
+	if w := post("/v1/node/sync", token, reading); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
 	}
 	if v := tool(owner, "list_capacity", map[string]any{}, "")["accounts"].([]any); len(v) != 1 || v[0].(map[string]any)["leftPercent"] != 36.0 || v[0].(map[string]any)["agents"].([]any)[0].(map[string]any)["nodeRef"] != node {
 		t.Fatal(v)
