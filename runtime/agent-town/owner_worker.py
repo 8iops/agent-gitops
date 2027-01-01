@@ -349,12 +349,50 @@ def messages(api, issue, rows=None):
             and not edits.SENSITIVE.search(r['body']) and not edits.SENSITIVE.search(coord_message.decode(r['body']))]
 
 
-def reply_key(state, rows):
-    """Only a fresh, immutable peer reply to the current deferred claim can resume it."""
+def author_evidence(state, rows, issue):
+    """Bind an author's new observation to the consumed no-peer solution."""
+    import owner_peer as peer
+    author = (issue or {}).get('user') or {}
+    if (author.get('type') != 'User' or type(author.get('id')) is not int
+            or issue.get('html_url') != state['url'] or issue.get('number') != state['issue']
+            or str(issue.get('id')) != state['approval']):
+        return None
+    deferred_at = None
+    key = None
+    for row in rows:
+        created = row.get('created_at')
+        if (not created or created != row.get('updated_at') or type(row.get('id')) is not int
+                or row.get('html_url') != f"{state['url']}#issuecomment-{row['id']}"):
+            continue
+        user = row.get('user') or {}
+        body = row.get('body') or ''
+        if identity.worker(user, state['agent']):
+            decoded = coord_message.decode(body)
+            if not decoded.startswith(peer.SOLUTION):
+                continue
+            try:
+                reply = json.loads(decoded[len(peer.SOLUTION):], object_pairs_hook=edits._unique)
+            except (ValueError, RecursionError):
+                continue
+            if (isinstance(reply, dict) and all(reply.get(k) == state[k] for k in ('issue', 'agent', 'fence'))
+                    and peer.digest(reply.get('solution')) == state['consumed']):
+                deferred_at = created
+        elif (deferred_at and created > deferred_at and user.get('type') == 'User'
+              and user.get('id') == author['id'] and row.get('author_association') in ('OWNER', 'MEMBER', 'COLLABORATOR')
+              and body.strip() and not edits.SENSITIVE.search(body)
+              and coord_message.decode(body) == body and not body.startswith('8i-')):
+            key = peer.digest([state['url'], state['fence'], author['id'], row['id'], body])
+    return key
+
+
+def reply_key(state, rows, issue=None):
+    """A fresh observation permits reconsideration only by the original solver."""
     if (state.get('decision') != 'deferred' or not state.get('multi')
             or state.get('state') != 'unconfirmed' or not state.get('consumed')
             or state.get('agent') not in identity.WORKERS):
         return None
+    if state.get('evidencePeer') == '':
+        return author_evidence(state, rows, issue)
     for row in rows:
         body = coord_message.decode(row.get('body') or '')
         if (not body.startswith('8i-evidence-reply-v1\n')
@@ -657,7 +695,7 @@ def discover(api, agent, lock, deadline, home, chooses=True):
                     and state['url'] == item['html_url'] and state['task_sha256'] == task):
                 from coord_evidence import respond
                 respond(api, agent, lock, deadline, home, item, rows, state)
-                evidence = reply_key(state, rows)
+                evidence = reply_key(state, rows, item)
                 if evidence and state['agent'] == agent:
                     replies[n] = evidence
                     eligible_now = True
