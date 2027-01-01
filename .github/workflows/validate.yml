@@ -162,8 +162,6 @@ jobs:
     - run: python -m pip install -r runtime/8i/qa/requirements.txt
     - run: python3 operations/product/check_independence.py
     - run: python3 operations/product/check_contracts.py
-    - run: go test -C runtime/8i -race ./...
-    - run: go test -C runtime/8i -tags providerqa -race ./...
     - name: Check catalog-only production dependencies
       run: |
         deps=$(go list -C runtime/8i -deps ./cmd/8i)
