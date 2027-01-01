@@ -35,6 +35,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Without this font every Chinese character is an empty box.
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk fonts-noto-color-emoji
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" -q install 'playwright==1.66.1' 'pillow==13.0.0'
           "$RUNNER_TEMP/venv/bin/python" operations/pictures/pictures.py pictures
