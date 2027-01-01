@@ -20,6 +20,7 @@ Claude on the web, desktop or phone: add a custom connector with the URL `https:
 | In Hive | In Claude |
 | --- | --- |
 | Centurions and availability | `list_centurions`, `list_agents` |
+| Remaining subscription usage | `list_capacity` |
 | Send a message or task | `send_task` |
 | Conversation, state, reply and links | `get_task`, `list_tasks` |
 | Independent grade of a finished work order | `grade_task` |
@@ -29,6 +30,8 @@ Claude on the web, desktop or phone: add a custom connector with the URL `https:
 | Reviewed workflows | `search_workflows`, `load_workflow`, `submit_workflow` |
 | Check an uncertain operation | `get_operation` |
 | Local nodes | `list_local_nodes`, `send_local_task`, `get_local_task`, `cancel_local_task` |
+
+`list_capacity` counts by subscription account, because agents that share one account also share its limit. It shows what is used, when it resets, and whether to go on, slow down or wait. An agent that reports nothing is listed as unknown, never as free.
 
 Use `/8i:delegate` to hand over work and `/8i:team` to see what the team is doing, or just ask.
 

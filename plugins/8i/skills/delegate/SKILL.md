@@ -5,7 +5,7 @@ description: Hand work to an 8i Centurion agent and bring back the result. Use w
 
 # Delegate to a Centurion
 
-1. Call `list_centurions`. If the person named one, use it. Otherwise prefer one that is available and has no unfinished task, and say which you chose.
+1. Call `list_centurions`. If the person named one, use it. Otherwise call `list_capacity` and read its `guide`. Take the first account whose pace is `go`, and in it an agent that is available and has no unfinished task. That may be a local node: then use the `local-node` skill. Say which you chose and why. Agents in one account share its limit, so moving work between them saves nothing.
 2. Write the task so that it stands alone. The Centurion sees none of this conversation. Include the goal, repository and branch, links, limits, what counts as done, and what to report back. Ask for pull request links in the reply when code changes.
 3. Leave out passwords, tokens and private data that the task does not need. The text is stored in the workspace.
 4. Call `send_task` once. If the result is unknown, repeat the same message with the `requestKey` from the error, so it cannot be sent twice.

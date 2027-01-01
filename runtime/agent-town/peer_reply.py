@@ -86,6 +86,17 @@ def respond(agent, message, home, lease, lock):
 def handler(bridge, lease):
     """Expose the extra handler only on the owner socket, never on the TCP server."""
     class PeerHandler(bridge.Handler):
+        def do_GET(self):
+            if self.path != "/usage":
+                return super().do_GET()
+            read = getattr(lease, "usage", None)
+            data = json.dumps(read() if read else None).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def do_POST(self):
             if self.path != "/peer-reply":
                 return super().do_POST()

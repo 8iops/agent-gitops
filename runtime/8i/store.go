@@ -72,8 +72,9 @@ func Open(ctx context.Context, dsn string) (*Runtime, error) {
 	// During a rolling upgrade the old schema must still accept deliveries.
 	e = db.QueryRowContext(ctx, `SELECT
   count(*) FILTER (WHERE table_name='inbox_messages' AND column_name IN ('hive_protocol','hive_source'))=2,
-  count(*) FILTER (WHERE table_name='node_tasks' AND column_name='hive_protocol')=1
-  FROM information_schema.columns WHERE table_schema='eighti'`).Scan(&r.inboxOrigin, &r.nodeOrigin)
+  count(*) FILTER (WHERE table_name='node_tasks' AND column_name='hive_protocol')=1,
+  count(*) FILTER (WHERE table_name='hive_presence' AND column_name='usage')=1
+  FROM information_schema.columns WHERE table_schema='eighti'`).Scan(&r.inboxOrigin, &r.nodeOrigin, &r.usageColumn)
 	if e == nil {
 		e = db.QueryRowContext(ctx, `SELECT coalesce(has_function_privilege(to_regprocedure('eighti.renew_inbox(text,text)')::oid,'EXECUTE'),false)`).Scan(&r.inboxRenewal)
 	}
