@@ -198,6 +198,10 @@ def test_changes_never_touch_mail_calendars_money_or_deletion():
         assert not {'delete', 'email', 'calendar', 'ad', 'ads', 'checkout'} & set(name.replace('-', '_').split('_')), tool
 
 
+def test_a_figma_diagram_can_get_the_board_it_needs():
+    assert {'figma.whoami', 'figma.create_new_file', 'figma.generate_diagram'} <= tools.ALLOWED
+
+
 def test_nothing_is_published_after_private_data_was_read(monkeypatch):
     monkeypatch.setenv('CENTURION_OWNER_TOOLS', 'write')
     session = tools.Session('th', 'turn', tools.Used())
