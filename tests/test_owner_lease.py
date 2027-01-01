@@ -85,14 +85,21 @@ def test_no_parallel_credentials_no_repeat_invalid_login(setup):
     owner.probe.side_effect = ValueError()
     with pytest.raises(ValueError):
         lease()
-    clock.now += 3599
-    with pytest.raises(ValueError):
-        lease()
-    owner.probe.assert_called_once()
+    # One lost connection costs a minute. An invalid login is asked ever more rarely, down to hourly.
+    for attempt, wait in enumerate((60, 120, 240, 480, 960, 1920, 3600, 3600), 1):
+        clock.now += wait - 1
+        with pytest.raises(ValueError):
+            lease()
+        assert owner.probe.call_count == attempt
+        clock.now += 1
+        with pytest.raises(ValueError):
+            lease()
+        assert owner.probe.call_count == attempt + 1
     assert not lease.bridge.LOCK.locked() and lease.valid_until == 0
-    clock.now += 2
+    clock.now += 3600
     owner.probe.side_effect = None
     lease()
+    assert lease.wait == owner.FIRST_WAIT
     lease.bridge.chatgpt_account_ready.side_effect = ValueError()
     with pytest.raises(ValueError):
         lease()

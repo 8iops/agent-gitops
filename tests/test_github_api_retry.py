@@ -54,3 +54,19 @@ def test_http_answer_is_final(monkeypatch):
     with pytest.raises(RuntimeError, match="404"):
         call("GET", "/x", None)
     assert sent == ["GET"]
+
+
+@pytest.mark.parametrize("method,path", [
+    ("POST", "/app/installations/7/access_tokens"), ("DELETE", "/installation/token")])
+def test_token_request_is_sent_again(monkeypatch, method, path):
+    call, sent = api(monkeypatch, URLError("EOF"), Reply(b'{"ok": 1}'))
+    assert call(method, path, {}) == {"ok": 1}
+    assert len(sent) == 2
+
+
+@pytest.mark.parametrize("path", ["/graphql", "/repos/a/b/app/installations/7/access_tokens"])
+def test_other_posts_are_sent_once(monkeypatch, path):
+    call, sent = api(monkeypatch, URLError("EOF"), Reply(b"{}"))
+    with pytest.raises(URLError):
+        call("POST", path, {})
+    assert len(sent) == 1

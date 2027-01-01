@@ -15,6 +15,12 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def repeatable(method, path):
+    """After a dropped connection, a read or a token request may be sent again. Another write may already have happened."""
+    return (method == "GET" or (method == "DELETE" and path == "/installation/token")
+            or (method == "POST" and re.fullmatch(r"/app/installations/[0-9]+/access_tokens", path) is not None))
+
+
 def github_api(token):
     """Use a short-lived enterprise installation token only inside the worker."""
     opener = build_opener(NoRedirect())
@@ -26,8 +32,7 @@ def github_api(token):
                                    "Authorization": "Bearer " + token,
                                    "Content-Type": "application/json",
                                    "X-GitHub-Api-Version": "2026-03-10"})
-        # A read may be sent again after a dropped connection. A write may already have happened.
-        for pause in (1, 3, None) if method == "GET" else (None,):
+        for pause in (1, 3, None) if repeatable(method, path) else (None,):
             try:
                 with opener.open(request, timeout=20) as response:
                     return json.load(response) if response.status != 204 else None

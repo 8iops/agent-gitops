@@ -15,6 +15,7 @@ import owner_edits as edits
 
 DAY = 86400
 USAGE_AGE = 1800
+FIRST_WAIT, LAST_WAIT = 60, 3600
 MARGIN = 300  # An edit turn has a 180s upper bound.
 
 
@@ -94,6 +95,7 @@ class Lease:
                 and os.getenv("CENTURION_OWNER_RENEWAL") == "daily")
         self.valid_until = 0
         self.retry_at = 0
+        self.wait = FIRST_WAIT
         self.reading = None
         self.read_at = -math.inf
 
@@ -142,10 +144,13 @@ class Lease:
         # with a turn or refresh a nearly expired lease from inside a turn.
         require(time.monotonic() >= self.retry_at and self.bridge.LOCK.acquire(blocking=False))
         try:
-            self.retry_at = time.monotonic() + 3600
+            # One lost connection must not idle the worker for an hour. Repeated failures still slow down.
+            self.retry_at = time.monotonic() + self.wait
+            self.wait = min(self.wait * 2, LAST_WAIT)
             probe()
             self.check()
             self.valid_until = time.time() + DAY
+            self.wait = FIRST_WAIT
             print("owner-lease renewed", self.ref, int(self.valid_until), flush=True)
         finally:
             self.bridge.LOCK.release()
