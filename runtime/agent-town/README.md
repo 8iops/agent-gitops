@@ -283,8 +283,8 @@ twice a day and keeps those that look different. Nothing behind a sign-in is pho
 
 With `CENTURION_OWNER_TOOLS=read` on the `owner-work` container, a private message from the owner may read the
 apps connected to the shared ChatGPT account (mail, calendar, drive, Notion, Slack and others). `write` also lets
-it change Notion and HubSpot and publish posts and pages, which the owner allowed without asking each time. Mail,
+it change Notion, HubSpot and Canva, draw Figma diagrams and publish posts and pages, which the owner allowed without asking each time. Mail,
 calendars and payments are never changed. `coord_tools.py` names every tool and forwards only those; the model never
-sees the apps directly. A turn that has read mail, files or Slack can no longer publish to the public, and a turn
+sees the apps directly. A turn that has read mail, files, Slack, Zoom or Supabase can no longer publish to the public, and a turn
 that began a change is never repeated. Peers, guests and every turn that can post to GitHub get no apps. Remove the
 variable to turn this off.
