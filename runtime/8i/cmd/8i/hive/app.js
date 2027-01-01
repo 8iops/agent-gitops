@@ -331,9 +331,28 @@ function work(m) {
       rows.push(['最近在做', link]);
     }
   }
-  const week = usage.windows.reduce((a, b) => b.minutes > a.minutes ? b : a);
-  const left = week.resetsAt * 1000 <= Date.now() ? 100 : Math.max(0, 100 - week.usedPercent);
-  rows.push(['账号余量', Math.round(left) + '%，' + stamp(new Date(week.resetsAt * 1000)) + ' 重置']);
+  const now = Date.now() / 1000, windows = usage.windows;
+  let capacity;
+  // A reset time is not a new provider reading. Keep the account status unknown
+  // until all relevant windows have been observed again.
+  if (!Number.isFinite(usage.readAt) || usage.readAt <= 0 || usage.readAt > now + 300 ||
+      now - usage.readAt > 3600 || !Array.isArray(windows) || !windows.length ||
+      windows.some(w => !Number.isFinite(w.usedPercent) || !Number.isFinite(w.resetsAt))) {
+    capacity = '未知，等待读数刷新';
+  } else if (windows.some(w => w.resetsAt <= now)) {
+    capacity = '未知，重置后待读取';
+  } else {
+    const tight = windows.reduce((a, b) => b.usedPercent > a.usedPercent ||
+      (b.usedPercent === a.usedPercent && b.resetsAt < a.resetsAt) ? b : a);
+    const left = Math.max(0, 100 - tight.usedPercent);
+    if (usage.reached && left > 0) {
+      capacity = '已达限额，等待读数刷新';
+    } else {
+      capacity = (left === 0 ? '已达限额，' : '') + '最紧窗口 ' +
+        Math.round(left) + '%，' + stamp(new Date(tight.resetsAt * 1000)) + ' 重置';
+    }
+  }
+  rows.push(['账号余量', capacity]);
   return rows;
 }
 function renderDetail() {
