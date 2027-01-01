@@ -21,7 +21,7 @@ spec:
     metadata:
       labels: *id001
       annotations:
-        products.8iops.com/source-revision: 1cab1e555e139e4bab7ff7fb944cfdf7f894ed5d
+        products.8iops.com/source-revision: 9f70ae3b622a8d0da60c99701ccf61d994ec6d5d
         products.8iops.com/hive-schema: '011'
     spec:
       nodeSelector:
@@ -36,7 +36,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: runtime
-        image: ghcr.io/8iops/8i-runtime@sha256:7823714687d686323b2a15297e25b888d8a9801a39c20565e0ba311f5ccea0b4
+        image: ghcr.io/8iops/8i-runtime@sha256:191b25b58e9d9f5ea6873555afe08ddbab70923f2d29fbb55db0ded3c881240e
         ports:
         - name: http
           containerPort: 8080
