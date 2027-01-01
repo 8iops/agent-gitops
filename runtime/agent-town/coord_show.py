@@ -148,7 +148,9 @@ def _checks(api, slug, said):
     branch = quote(getattr(api, 'default_branch', 'main'), safe='')
     names = {}
     for run in api('GET', f'{api.root}/actions/runs?branch={branch}&status=completed&per_page=100', None)['workflow_runs']:
-        names.setdefault(run['name'] or '', []).append(run)
+        # GitHub can change the end of an old run months later.
+        if _seconds(run['updated_at']) - _seconds(run['run_started_at']) < 86400:
+            names.setdefault(run['name'] or '', []).append(run)
     rows = [[name, sum(r['conclusion'] in ('failure', 'timed_out') for r in runs), len(runs),
              round(median(_seconds(r['updated_at']) - _seconds(r['run_started_at']) for r in runs) / 60, 1)] for name, runs in names.items()]
     count = sum(len(r) for r in names.values())
