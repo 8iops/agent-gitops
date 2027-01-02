@@ -5,7 +5,6 @@ One directory is one environment an agent can open. The definition does not say 
 | Directory | For |
 | --- | --- |
 | `dev` | git, Python 3.13, Go, pytest, ruff, and symbol lookup for both languages |
-| `browser` | Chromium on a desktop, driven through MCP or `xdotool`, with a page to watch it |
 
 ## Open one
 
@@ -46,10 +45,4 @@ The `agent-environments` workflow starts by hand only. It runs the same check fo
 
 `code-lookup [DIRECTORY]` is an MCP server over stdio with three read-only tools: find a symbol, find its references, list a file's symbols. It reads the working copy, so uncommitted edits count. The first question about a whole repository is slow: about 40 seconds for this one on two CPUs.
 
-## Browser and desktop
-
-`browser` is an MCP server over stdio that drives Chromium. `desktop` starts the screen without it. Both use the same screen, so `xdotool` and `scrot` see what the browser shows.
-
-To watch or take over, forward port 6080 through your provider and open `/vnc.html`. The page has no password and listens on loopback only, so do not publish the port.
-
-Chromium runs without its own sandbox because most providers forbid what it needs. The environment is the boundary: do not put secrets in one that opens untrusted pages.
+For a browser, use the [Merchant workspace](https://github.com/re8ch/service-backend/wiki/Merchant-Workspaces) or [Steel Browser](https://github.com/steel-dev/steel-browser). It is a separate service and is not part of these images.

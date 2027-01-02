@@ -3,7 +3,7 @@ on:
   # Started by hand only. On a branch it builds and checks; on main it also publishes.
   workflow_dispatch:
     inputs:
-      environment: {type: choice, options: [dev, browser], required: true}
+      environment: {type: choice, options: [dev], required: true}
 permissions:
   contents: read
 concurrency:
