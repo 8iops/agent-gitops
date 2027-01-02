@@ -6,15 +6,15 @@ Generated from public pages. A new picture appears when a page looks different.
 
 8iops/agent-gitops
 
-![desktop](8i-fyi/2027-01-01-1054-desktop.jpg)
-![phone](8i-fyi/2027-01-01-1054-phone.jpg)
+![desktop](8i-fyi/2027-01-02-1238-desktop.jpg)
+![phone](8i-fyi/2027-01-02-1238-phone.jpg)
 
 ## https://8iops.github.io/agent-gitops/
 
 8iops/.github
 
-![desktop](8iops-github-io-agent-gitops/2027-01-01-1054-desktop.jpg)
-![phone](8iops-github-io-agent-gitops/2027-01-01-1054-phone.jpg)
+![desktop](8iops-github-io-agent-gitops/2027-01-02-1238-desktop.jpg)
+![phone](8iops-github-io-agent-gitops/2027-01-02-1238-phone.jpg)
 
 ## https://advfab.org/
 
@@ -55,36 +55,36 @@ asymmachine/tangle-body
 
 biziops/bifurcate
 
-![desktop](bifurc-org/2027-01-01-1054-desktop.jpg)
-![phone](bifurc-org/2027-01-01-1054-phone.jpg)
+![desktop](bifurc-org/2027-01-02-1238-desktop.jpg)
+![phone](bifurc-org/2027-01-02-1238-phone.jpg)
 
 ## https://bzops.net/
 
 biziops/identity-gitops
 
-![desktop](bzops-net/2027-01-01-1054-desktop.jpg)
+![desktop](bzops-net/2027-01-02-1238-desktop.jpg)
 ![phone](bzops-net/2027-01-01-1054-phone.jpg)
 
 ## https://cluster.re8ch.com/
 
 pillars-infra/.github
 
-![desktop](cluster-re8ch-com/2027-01-01-2253-desktop.jpg)
-![phone](cluster-re8ch-com/2027-01-01-2253-phone.jpg)
+![desktop](cluster-re8ch-com/2027-01-02-1238-desktop.jpg)
+![phone](cluster-re8ch-com/2027-01-02-1238-phone.jpg)
 
 ## https://image.re8ch.com/
 
 strata-silica/.github
 
-![desktop](image-re8ch-com/2027-01-01-2253-desktop.jpg)
-![phone](image-re8ch-com/2027-01-01-1113-phone.jpg)
+![desktop](image-re8ch-com/2027-01-02-1238-desktop.jpg)
+![phone](image-re8ch-com/2027-01-02-1238-phone.jpg)
 
 ## https://observable.re8ch.com/
 
 siren-observer/.github
 
-![desktop](observable-re8ch-com/2027-01-01-2253-desktop.jpg)
-![phone](observable-re8ch-com/2027-01-01-2253-phone.jpg)
+![desktop](observable-re8ch-com/2027-01-02-1238-desktop.jpg)
+![phone](observable-re8ch-com/2027-01-02-1238-phone.jpg)
 
 ## https://pbedge.org/
 

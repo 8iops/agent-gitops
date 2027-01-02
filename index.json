@@ -8,12 +8,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "8i-fyi/2027-01-02-1238-desktop.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.176
+     },
+     {
       "path": "8i-fyi/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "8i-fyi/2027-01-02-1238-phone.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.305
+     },
      {
       "path": "8i-fyi/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -30,12 +40,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "8iops-github-io-agent-gitops/2027-01-02-1238-desktop.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.186
+     },
+     {
       "path": "8iops-github-io-agent-gitops/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "8iops-github-io-agent-gitops/2027-01-02-1238-phone.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.305
+     },
      {
       "path": "8iops-github-io-agent-gitops/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -214,12 +234,22 @@
    "shots": {
     "desktop": [
      {
+      "path": "bifurc-org/2027-01-02-1238-desktop.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.132
+     },
+     {
       "path": "bifurc-org/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
       "changed": 1.0
      }
     ],
     "phone": [
+     {
+      "path": "bifurc-org/2027-01-02-1238-phone.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.156
+     },
      {
       "path": "bifurc-org/2027-01-01-1054-phone.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -235,6 +265,11 @@
    ],
    "shots": {
     "desktop": [
+     {
+      "path": "bzops-net/2027-01-02-1238-desktop.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.024
+     },
      {
       "path": "bzops-net/2027-01-01-1054-desktop.jpg",
       "at": "2027-01-01T10:54:28Z",
@@ -258,6 +293,11 @@
    "shots": {
     "desktop": [
      {
+      "path": "cluster-re8ch-com/2027-01-02-1238-desktop.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.018
+     },
+     {
       "path": "cluster-re8ch-com/2027-01-01-2253-desktop.jpg",
       "at": "2027-01-01T22:53:01Z",
       "changed": 0.021
@@ -274,6 +314,11 @@
      }
     ],
     "phone": [
+     {
+      "path": "cluster-re8ch-com/2027-01-02-1238-phone.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.041
+     },
      {
       "path": "cluster-re8ch-com/2027-01-01-2253-phone.jpg",
       "at": "2027-01-01T22:53:01Z",
@@ -300,6 +345,11 @@
    "shots": {
     "desktop": [
      {
+      "path": "image-re8ch-com/2027-01-02-1238-desktop.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.019
+     },
+     {
       "path": "image-re8ch-com/2027-01-01-2253-desktop.jpg",
       "at": "2027-01-01T22:53:01Z",
       "changed": 0.013
@@ -316,6 +366,11 @@
      }
     ],
     "phone": [
+     {
+      "path": "image-re8ch-com/2027-01-02-1238-phone.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.028
+     },
      {
       "path": "image-re8ch-com/2027-01-01-1113-phone.jpg",
       "at": "2027-01-01T11:13:36Z",
@@ -337,6 +392,11 @@
    "shots": {
     "desktop": [
      {
+      "path": "observable-re8ch-com/2027-01-02-1238-desktop.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.086
+     },
+     {
       "path": "observable-re8ch-com/2027-01-01-2253-desktop.jpg",
       "at": "2027-01-01T22:53:01Z",
       "changed": 0.084
@@ -353,6 +413,11 @@
      }
     ],
     "phone": [
+     {
+      "path": "observable-re8ch-com/2027-01-02-1238-phone.jpg",
+      "at": "2027-01-02T12:38:31Z",
+      "changed": 0.134
+     },
      {
       "path": "observable-re8ch-com/2027-01-01-2253-phone.jpg",
       "at": "2027-01-01T22:53:01Z",
