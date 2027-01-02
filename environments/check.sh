@@ -21,7 +21,7 @@ check() {
   harbor run -p "$environment" -a nop -e "$1" "${@:2}" -o "$work" --job-name "$1" -y > "$work/$1.log" 2>&1 || true
   reward=$(cat "$work/$1"/*/verifier/reward.txt 2>/dev/null || echo none)
   echo "$1: reward $reward"
-  if [ "$reward" != 1 ]; then tail -n 60 "$work/$1.log"; return 1; fi
+  if [ "$reward" != 1 ]; then tail -n 60 "$work/$1.log"; tail -n 60 "$work/$1"/*/verifier/test-stdout.txt || true; return 1; fi
 }
 check docker & docker=$!
 check opensandbox --ek protocol=http & opensandbox=$!
