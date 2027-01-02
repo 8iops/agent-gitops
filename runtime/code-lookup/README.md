@@ -14,7 +14,8 @@ offers anything else.
 Check it in the image, the way the workflow does:
 
     docker build -t code-lookup runtime/code-lookup
-    docker run --rm --user 0 --entrypoint sh -v "$PWD/runtime/code-lookup:/work:ro" -w /work code-lookup \
-      -c 'pip install -q pytest && python -m pytest -q -p no:cacheprovider check_server.py'
+    docker run --rm --read-only --tmpfs /tmp:mode=1777 --tmpfs /data:mode=1777,exec --cap-drop ALL --entrypoint sh \
+      -v "$PWD/runtime/code-lookup:/work:ro" -w /work code-lookup -c 'pip install -q --target /tmp/p pytest==8.4.2 &&
+      PYTHONPATH=/tmp/p python -m pytest -q -p no:cacheprovider --basetemp /data/check check_server.py'
 
 `revision.py` prints the document for the Catalog publisher.

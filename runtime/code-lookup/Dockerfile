@@ -6,10 +6,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=go /usr/local/go /usr/local/go
 COPY --from=go /go/bin/gopls /usr/local/bin/gopls
 COPY requirements.txt /app/
-ENV PATH=/usr/local/bin:/usr/local/go/bin:/usr/bin:/bin PYRIGHT_PYTHON_CACHE_DIR=/opt/pyright PYRIGHT_PYTHON_IGNORE_WARNINGS=1 PYTHONDONTWRITEBYTECODE=1 \
+ENV PATH=/usr/local/bin:/usr/local/go/bin:/usr/bin:/bin PYRIGHT_PYTHON_IGNORE_WARNINGS=1 PYTHONDONTWRITEBYTECODE=1 \
     HOME=/data GOPATH=/data/go GOCACHE=/data/go-build GOTOOLCHAIN=local GOFLAGS=-mod=readonly
-# The pyright wrapper fetches its JavaScript on first use. Do that here, because the root is read-only later.
-RUN pip install --no-cache-dir -r /app/requirements.txt && pyright --version && chmod -R a+rX /opt/pyright && rm -rf /data && mkdir /data && chown 65532:65532 /data
+RUN pip install --no-cache-dir -r /app/requirements.txt && pyright --version && rm -rf /data && mkdir /data && chown 65532:65532 /data
 COPY server.py /app/
 USER 65532:65532
 EXPOSE 8080
