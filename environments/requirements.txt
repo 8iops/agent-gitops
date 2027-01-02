@@ -1,0 +1,2 @@
+harbor[opensandbox]==0.32.0
+opensandbox-server==1.3.2
