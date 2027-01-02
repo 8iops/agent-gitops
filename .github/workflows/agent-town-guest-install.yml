@@ -1,10 +1,6 @@
 name: agent-town-guest-install-release
 'on':
   workflow_dispatch: null
-  pull_request:
-    paths:
-    - operations/agent-town/guest-install/**
-    - .github/workflows/agent-town-guest-install.yml
   push:
     branches:
     - main

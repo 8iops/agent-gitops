@@ -1,4 +1,3 @@
-import copy
 from pathlib import Path
 import sys
 
@@ -10,17 +9,18 @@ sys.path.insert(0, str(ROOT / "runtime/8i/qa"))
 from revision import JOBS, STEP, prior_success
 
 
-@pytest.mark.parametrize("condition", ["exact", "base", "head", "fork", "failed", "skipped", "current"])
+@pytest.mark.parametrize("condition", ["exact", "branch", "head", "fork", "failed", "skipped", "current"])
 def test_reuse_requires_an_actual_success_for_the_same_revision(condition):
     repo = "example/runtime"
-    pull = dict(number=7, base=dict(sha="base"), head=dict(sha="head"))
     run = dict(id=99, run_attempt=1, head_sha="head", head_repository=dict(full_name=repo),
-               event="pull_request", path=".github/workflows/validate.yml",
-               pull_requests=[copy.deepcopy(pull)])
-    job = dict(name="product-runtime", head_sha="head", conclusion="success", html_url="proof",
+               event="workflow_dispatch", path=".github/workflows/8i-runtime-release.yml",
+               head_branch="main")
+    job = dict(name="release", head_sha="head", conclusion="success", html_url="proof",
                steps=[dict(name=STEP, conclusion="success")])
-    if condition in ("base", "head"):
-        run["pull_requests"][0][condition]["sha"] = "changed"
+    if condition == "branch":
+        run["head_branch"] = "other"
+    if condition == "head":
+        run["head_sha"] = "changed"
     if condition == "fork":
         run["head_repository"]["full_name"] = "fork/runtime"
     if condition == "failed":
@@ -33,7 +33,7 @@ def test_reuse_requires_an_actual_success_for_the_same_revision(condition):
     def fetch(path):
         return {"workflow_runs": [run]} if "workflows" in path else {"jobs": [job]}
 
-    found = prior_success(fetch, repo, "pull_request", "merge", 100, 1, pull)
+    found = prior_success(fetch, repo, "workflow_dispatch", "head", 100, 1)
     assert found == ("proof" if condition == "exact" else None)
 
 

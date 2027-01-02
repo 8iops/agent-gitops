@@ -38,7 +38,7 @@ docker build -t ghcr.io/8iops/env-dev:latest environments/dev/environment
 environments/check.sh dev
 ```
 
-This starts the same image and manifest on plain Docker and on a local OpenSandbox server, then runs `tests/` on both.
+The release runs the same check before it publishes an image. This starts the same image and manifest on plain Docker and on a local OpenSandbox server, then runs `tests/` on both.
 
 ## Symbol lookup
 

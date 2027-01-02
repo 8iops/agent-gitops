@@ -1,44 +1,12 @@
 name: agent-environments
 on:
   workflow_dispatch:
-  pull_request:
-    paths: ['environments/**', '.github/workflows/agent-environments.yml']
 permissions:
   contents: read
 concurrency:
   group: agent-environments-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  check:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        persist-credentials: false
-    - name: Build the image and check it on Docker and OpenSandbox
-      shell: bash
-      run: |
-        set -euo pipefail
-        python3 -m venv "$RUNNER_TEMP/harbor"
-        export PATH="$RUNNER_TEMP/harbor/bin:$PATH"
-        pip install -q -r environments/requirements.txt &
-        docker build --platform linux/amd64 --provenance=false -t ghcr.io/8iops/env-dev:latest environments/dev/environment
-        wait $!
-        environments/check.sh dev
-    - name: Preserve workflow failure evidence
-      if: failure()
-      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
-
-        '
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      if: failure()
-      with:
-        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/workflow-failure.json
-        retention-days: 30
-        if-no-files-found: error
   release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04

@@ -63,15 +63,10 @@ def test_historical_jobs_are_not_added_to_delivery_or_handoff():
     assert "Do not replay" in readme and "already" in readme
     assert "operations/catalog-handoff/" in readme
 
-def test_real_postgres_job_is_required_by_existing_aggregate():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/validate.yml").read_text())
-    render = workflow["jobs"]["render"]
-    assert "catalog-migrations" in render["needs"]
-    gate = next(s for s in render["steps"] if s.get("env", {}).get("CATALOG_MIGRATIONS_RESULT"))
-    assert gate["env"]["CATALOG_MIGRATIONS_RESULT"] == "${{ needs.catalog-migrations.result }}"
-    assert gate["run"] == 'test "$CATALOG_MIGRATIONS_RESULT" = success'
-    job = workflow["jobs"]["catalog-migrations"]
-    assert job["permissions"] == {"contents": "read"}
+def test_real_postgres_runs_after_merge():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/post-check.yml").read_text())
+    job = workflow["jobs"]["check"]
+    assert workflow["permissions"] == {"contents": "read", "actions": "read"}
     commands = "\n".join(s.get("run", "") for s in job["steps"])
     for name in DIRECTORIES:
         assert f"python operations/migrations/{name}/verify_local.py" in commands
