@@ -1,0 +1,25 @@
+#!/bin/bash
+# The same checks run on every provider. Harbor reads the result from reward.txt.
+mkdir -p /logs/verifier
+echo 0 > /logs/verifier/reward.txt
+set -euo pipefail
+test "$(id -u)" != 0
+NODE_PATH="$(npm root -g)" node /tests/browser.cjs
+# Desktop input and pixels, without the browser protocol.
+xdotool search --onlyvisible --class chromium > /dev/null
+scrot --overwrite /tmp/desktop.png
+test "$(stat -c %s /tmp/desktop.png)" -gt 5000
+# A person can watch, and nothing listens beyond loopback.
+curl -fs http://127.0.0.1:6080/vnc.html | grep -q noVNC
+python3 - <<'P'
+import socket
+with socket.create_connection(('127.0.0.1', 5900), 5) as s:
+    assert s.recv(4) == b'RFB '
+for table in ('tcp', 'tcp6'):
+    for row in open('/proc/net/' + table).read().splitlines()[1:]:
+        address, state = row.split()[1], row.split()[3]
+        ip, port = address.split(':')
+        if state == '0A' and int(port, 16) in (5900, 6080, 9222):
+            assert ip == '0100007F', address
+P
+echo 1 > /logs/verifier/reward.txt
