@@ -21,6 +21,6 @@ for table in glob.glob('/proc/net/tcp*'):  # no tcp6 where IPv6 is off
         address, state = row.split()[1], row.split()[3]
         ip, port = address.split(':')
         if state == '0A' and int(port, 16) in (5900, 6080, 9222):
-            assert ip == '0100007F', address
+            assert ip in ('0100007F', '0' * 24 + '01000000'), address  # 127.0.0.1 and ::1
 P
 echo 1 > /logs/verifier/reward.txt

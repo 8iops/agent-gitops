@@ -26,6 +26,6 @@ run browser chromium --no-sandbox --test-type --no-first-run --no-default-browse
   --password-store=basic --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
   --user-data-dir="$HOME/.browser" --start-maximized about:blank
 await browser curl -fs http://127.0.0.1:9222/json/version
-run view x11vnc -display "$DISPLAY" -localhost -noipv6 -rfbport 5900 -forever -shared -nopw -quiet
+run view x11vnc -display "$DISPLAY" -localhost -rfbport 5900 -forever -shared -nopw -quiet
 run web websockify --web /usr/share/novnc 127.0.0.1:6080 127.0.0.1:5900
 await web curl -fs http://127.0.0.1:6080/vnc.html
