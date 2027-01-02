@@ -14,6 +14,7 @@ jobs:
     - catalog-migrations
     - product-runtime
     - native-cli
+    - repository-tests
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -34,6 +35,10 @@ jobs:
         PRODUCT_RUNTIME: ${{ needs.product-runtime.result }}
         NATIVE_CLI: ${{ needs.native-cli.result }}
       run: test "$PRODUCT_RUNTIME" = success && test "$NATIVE_CLI" = success
+    - name: Require repository tests
+      env:
+        REPOSITORY_TESTS: ${{ needs.repository-tests.result }}
+      run: test "$REPOSITORY_TESTS" = success
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
     - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
     - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112
@@ -51,14 +56,28 @@ jobs:
       run: python operations/releases/reconcile_gate.py
     - name: Validate native ToolHive operator bundle
       run: "python operations/releases/profile.py --contract contracts/agent-runtime-toolhive-operator.yaml\nkubectl kustomize releases/agent-runtime-toolhive-operator > \"$RUNNER_TEMP/toolhive-rendered.yaml\"\npython operations/releases/unified_bundle.py \\\n  --contract contracts/agent-runtime-toolhive-operator.yaml \\\n  --rendered \"$RUNNER_TEMP/toolhive-rendered.yaml\" \\\n  --output \"$RUNNER_TEMP/toolhive-release.bundle\"\n"
+    - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+      with:
+        go-version-file: operations/gitops-cli/go.mod
+        cache-dependency-path: operations/gitops-cli/go.sum
+    - name: Check complete native domain cohort
+      run: python operations/releases/compile_domain.py --check
+  repository-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+    - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
+    - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112
+      with:
+        version: v3.19.0
+    - run: python -m pip install -r operations/modules/requirements.txt 'PyYAML>=6.0.2' 'cryptography>=46,<51' 'jsonschema>=4.23' 'pytest>=8'
     - run: python -m pytest -q --ignore=api/tenant/qa --ignore=api/agent/qa --ignore=runtime/8i/qa
     - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
       with:
         go-version-file: operations/gitops-cli/go.mod
         cache-dependency-path: operations/gitops-cli/go.sum
     - run: go test -C operations/gitops-cli ./...
-    - name: Check complete native domain cohort
-      run: python operations/releases/compile_domain.py --check
   tenant-api:
     runs-on: ubuntu-24.04
     permissions:
@@ -199,6 +218,13 @@ jobs:
   native-cli:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        command:
+        - cargo +1.91.1 test --locked
+        - cargo +1.91.1 clippy --locked --all-targets -- -D warnings
+        - cargo +1.91.1 build --release --locked
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
@@ -209,13 +235,7 @@ jobs:
     - run: python -m pip install -r operations/modules/requirements.txt pytest PyYAML
     - run: python -m pytest tests/test_8i_installation_render.py tests/test_8i_customer_controller.py -q
     - working-directory: cli/8i
-      run: 'cargo +1.91.1 test --locked
-
-        cargo +1.91.1 clippy --locked --all-targets -- -D warnings
-
-        cargo +1.91.1 build --release --locked
-
-        '
+      run: ${{ matrix.command }}
     - name: Preserve workflow failure evidence
       if: failure()
       run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
@@ -224,7 +244,7 @@ jobs:
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: failure()
       with:
-        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        name: workflow-failure-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
         path: ${{ runner.temp }}/workflow-failure.json
         retention-days: 30
         if-no-files-found: error
