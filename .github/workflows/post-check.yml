@@ -1,0 +1,153 @@
+name: post-check
+# Runs after merge, on one machine, at most 12 minutes. While one run works, newer merges wait
+# and only the newest of them runs, covering everything since the last run that passed.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'site/**', 'journal/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: post-check
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+        fetch-depth: 200
+        filter: blob:none
+    - id: changed
+      name: Find what changed since the last run that passed
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/post-check.yml/runs?branch=main&status=success&per_page=1" -q '.workflow_runs[0].head_sha // ""')
+        changed() {
+          if [ -z "$base" ] || ! git merge-base --is-ancestor "$base" HEAD 2>/dev/null || ! git diff --quiet "$base" HEAD -- "${@:2}"; then
+            echo "$1=yes"
+          else
+            echo "$1=no"
+          fi | tee -a "$GITHUB_OUTPUT"
+        }
+        changed tenant api/tenant contracts tests/test_tenant_api_contract.py
+        changed agent api/agent api/tenant/qa tests/test_agent_api_contract.py
+        changed migrations operations/migrations operations/catalog-handoff tests/test_catalog_migration_custody.py
+        changed cli operations/gitops-cli
+        changed adapter runtime/stalwart-adapter api/product/stalwart
+        changed customer operations/customers/re8ch
+    - uses: azure/setup-kubectl@c0c8b32d33a5244f1e5947304550403b63930415
+    - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112
+      with:
+        version: v3.19.0
+    - run: python -m pip install -r operations/modules/requirements.txt 'PyYAML>=6.0.2' 'cryptography>=46,<51' 'jsonschema>=4.23' 'pytest>=8' pytest-xdist==3.8.0
+    - name: Run the repository tests
+      run: python -m pytest -q -n auto --ignore=api/tenant/qa --ignore=api/agent/qa --ignore=runtime/8i/qa
+    - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+      with:
+        go-version: 1.25.0
+        cache: false
+    - if: steps.changed.outputs.tenant == 'yes'
+      name: Install contract test dependencies
+      run: python -m pip install -r api/tenant/qa/requirements.txt
+    - if: steps.changed.outputs.tenant == 'yes'
+      name: Fetch exact public producer source
+      env:
+        TENANT_API_SOURCE: ${{ runner.temp }}/tenant-api-producer
+      run: 'revision=$(python -c ''import json; print(json.load(open("api/tenant/source-lock.json"))["revision"])'')
+
+        git init "$TENANT_API_SOURCE"
+
+        git -C "$TENANT_API_SOURCE" -c credential.helper= -c http.extraheader= fetch --depth=1 https://github.com/re8ch/service-backend.git "$revision"
+
+        git -C "$TENANT_API_SOURCE" checkout --detach FETCH_HEAD
+
+        '
+    - if: steps.changed.outputs.tenant == 'yes'
+      name: Verify contract and anonymous denial on real producer
+      env:
+        TENANT_API_SOURCE: ${{ runner.temp }}/tenant-api-producer
+      run: 'python api/tenant/generate.py --check
+
+        python -m pytest tests/test_tenant_api_contract.py api/tenant/qa -q
+
+        '
+    - if: steps.changed.outputs.agent == 'yes'
+      name: Install contract test dependencies
+      run: python -m pip install -r api/tenant/qa/requirements.txt
+    - if: steps.changed.outputs.agent == 'yes'
+      name: Fetch exact Agent interface producer
+      env:
+        AGENT_API_SOURCE: ${{ runner.temp }}/agent-api-producer
+      run: 'revision=$(python -c ''import json; print(json.load(open("api/agent/source-lock.json"))["revision"])'')
+
+        git init "$AGENT_API_SOURCE"
+
+        git -C "$AGENT_API_SOURCE" -c credential.helper= -c http.extraheader= fetch --depth=1 https://github.com/re8ch/service-backend.git "$revision"
+
+        git -C "$AGENT_API_SOURCE" checkout --detach FETCH_HEAD
+
+        '
+    - if: steps.changed.outputs.agent == 'yes'
+      name: Compare actual SDK export and verify real HTTP boundaries
+      env:
+        AGENT_API_SOURCE: ${{ runner.temp }}/agent-api-producer
+      run: 'python api/agent/generate.py --check
+
+        python -m pytest tests/test_agent_api_contract.py api/agent/qa -q
+
+        '
+    - if: steps.changed.outputs.migrations == 'yes'
+      name: Install local PostgreSQL regression dependencies
+      run: python -m pip install -r operations/migrations/requirements.txt
+    - if: steps.changed.outputs.migrations == 'yes'
+      name: Verify source custody and packaged SQL equality
+      run: python -m pytest tests/test_catalog_migration_custody.py -q
+    - if: steps.changed.outputs.migrations == 'yes'
+      name: Verify historical v2 upgrade on disposable PostgreSQL
+      run: python operations/migrations/catalog-audience-v3/verify_local.py
+    - if: steps.changed.outputs.migrations == 'yes'
+      name: Verify transaction notifications on disposable PostgreSQL
+      run: python operations/migrations/catalog-notifications-v1/verify_local.py
+    - if: steps.changed.outputs.migrations == 'yes'
+      name: Verify actual Catalog ownership handoff and rollback
+      run: 'python operations/catalog-handoff/verify_local.py
+
+        CATALOG_HANDOFF_PG_VERSION=16 python operations/catalog-handoff/verify_local.py
+
+        '
+    - if: steps.changed.outputs.cli == 'yes'
+      run: go test -C operations/gitops-cli ./...
+    - if: steps.changed.outputs.adapter == 'yes'
+      name: Verify the Stalwart adapter
+      run: |
+        go test -C runtime/stalwart-adapter -race ./...
+        python -m pip install -r runtime/8i/qa/requirements.txt
+        python api/product/stalwart/qa/contract.py
+    - if: steps.changed.outputs.customer == 'yes'
+      name: Verify the customer database on disposable PostgreSQL
+      run: |
+        python -m pip install -r runtime/8i/qa/requirements.txt
+        bash operations/customers/re8ch/test-database.sh
+        python3 operations/customers/re8ch/generate-catalog-plan.py --check
+        bash operations/customers/re8ch/test-catalog.sh
+        python3 operations/customers/re8ch/generate-presence-completion.py --check
+        bash operations/customers/re8ch/test-presence-completion.sh
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error

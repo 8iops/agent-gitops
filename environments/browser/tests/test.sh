@@ -10,13 +10,14 @@ xdotool search --onlyvisible --class chromium > /dev/null
 scrot --overwrite /tmp/desktop.png
 test "$(stat -c %s /tmp/desktop.png)" -gt 5000
 # A person can watch, and nothing listens beyond loopback.
-curl -fs http://127.0.0.1:6080/vnc.html | grep -q noVNC
+curl -fs -o /tmp/vnc.html http://127.0.0.1:6080/vnc.html
+grep -q noVNC /tmp/vnc.html
 python3 - <<'P'
-import socket
+import glob, socket
 with socket.create_connection(('127.0.0.1', 5900), 5) as s:
     assert s.recv(4) == b'RFB '
-for table in ('tcp', 'tcp6'):
-    for row in open('/proc/net/' + table).read().splitlines()[1:]:
+for table in glob.glob('/proc/net/tcp*'):  # no tcp6 where IPv6 is off
+    for row in open(table).read().splitlines()[1:]:
         address, state = row.split()[1], row.split()[3]
         ip, port = address.split(':')
         if state == '0A' and int(port, 16) in (5900, 6080, 9222):

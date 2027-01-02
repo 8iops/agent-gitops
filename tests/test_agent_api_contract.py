@@ -35,9 +35,8 @@ def test_export_binds_source_and_sdk_dependency():
     assert lock["sdk"] == {"module": "github.com/modelcontextprotocol/go-sdk", "version": "v1.7.0"}
     assert {"platform/apps/tenant-mcp/go.mod", "platform/apps/tenant-mcp/go.sum"} <= lock["sources"].keys()
     assert hashlib.sha256((API / "source-tools.json").read_bytes()).hexdigest() == lock["exportSHA256"]
-    workflow = yaml.safe_load((ROOT / ".github/workflows/validate.yml").read_text())
-    assert "agent-api" in workflow["jobs"]["render"]["needs"]
-    steps = workflow["jobs"]["agent-api"]["steps"]
+    workflow = yaml.safe_load((ROOT / ".github/workflows/post-check.yml").read_text())
+    steps = workflow["jobs"]["check"]["steps"]
     assert any("api/agent/qa" in step.get("run", "") for step in steps)
     assert "actual SDK" in (API / "qa/conftest.py").read_text()
     # Source export equality is executed inside that mandatory real-source fixture,

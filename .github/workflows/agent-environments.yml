@@ -1,58 +1,18 @@
 name: agent-environments
 on:
+  # Started by hand only. On a branch it builds and checks; on main it also publishes.
   workflow_dispatch:
-  pull_request:
-    paths: ['environments/**', '.github/workflows/agent-environments.yml']
+    inputs:
+      environment: {type: choice, options: [dev, browser], required: true}
 permissions:
   contents: read
 concurrency:
   group: agent-environments-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  check:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        environment: [dev, browser]
-    timeout-minutes: 20
-    steps:
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      with:
-        persist-credentials: false
-    - name: Build the image and check it on Docker and OpenSandbox
-      shell: bash
-      env:
-        ENVIRONMENT: ${{ matrix.environment }}
-      run: |
-        set -euo pipefail
-        python3 -m venv "$RUNNER_TEMP/harbor"
-        export PATH="$RUNNER_TEMP/harbor/bin:$PATH"
-        pip install -q -r environments/requirements.txt &
-        docker build --platform linux/amd64 --provenance=false -t "ghcr.io/8iops/env-$ENVIRONMENT:latest" "environments/$ENVIRONMENT/environment"
-        wait $!
-        environments/check.sh "$ENVIRONMENT"
-    - name: Preserve workflow failure evidence
-      if: failure()
-      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
-
-        '
-    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-      if: failure()
-      with:
-        name: workflow-failure-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/workflow-failure.json
-        retention-days: 30
-        if-no-files-found: error
   release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        environment: [dev, browser]
-    timeout-minutes: 25
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
@@ -65,7 +25,7 @@ jobs:
     - name: Build the image and check it on Docker and OpenSandbox
       shell: bash
       env:
-        ENVIRONMENT: ${{ matrix.environment }}
+        ENVIRONMENT: ${{ inputs.environment }}
       run: |
         set -euo pipefail
         python3 -m venv "$RUNNER_TEMP/harbor"
@@ -75,15 +35,17 @@ jobs:
         wait $!
         environments/check.sh "$ENVIRONMENT"
     - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+      if: github.ref == 'refs/heads/main'
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     - name: Publish the commit-addressed image
+      if: github.ref == 'refs/heads/main'
       id: image
       shell: bash
       env:
-        ENVIRONMENT: ${{ matrix.environment }}
+        ENVIRONMENT: ${{ inputs.environment }}
       run: |
         set -euo pipefail
         image="ghcr.io/8iops/env-$ENVIRONMENT:source-${GITHUB_SHA}"
@@ -96,13 +58,15 @@ jobs:
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
         printf '%s\n' "ghcr.io/8iops/env-$ENVIRONMENT@$digest" > environment.image
     - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+      if: github.ref == 'refs/heads/main'
       with:
-        subject-name: ghcr.io/8iops/env-${{ matrix.environment }}
+        subject-name: ghcr.io/8iops/env-${{ inputs.environment }}
         subject-digest: ${{ steps.image.outputs.digest }}
         push-to-registry: true
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: github.ref == 'refs/heads/main'
       with:
-        name: env-${{ matrix.environment }}-${{ github.sha }}
+        name: env-${{ inputs.environment }}-${{ github.sha }}
         path: |
           environment.image
         if-no-files-found: error
@@ -114,7 +78,7 @@ jobs:
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       if: failure()
       with:
-        name: workflow-failure-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_id }}-${{ github.run_attempt }}
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
         path: ${{ runner.temp }}/workflow-failure.json
         retention-days: 30
         if-no-files-found: error

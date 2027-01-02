@@ -7,8 +7,6 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '41 5,17 * * *'
-  pull_request:
-    paths: ['operations/pictures/**', '.github/workflows/page-pictures.yml']
 
 permissions:
   contents: read

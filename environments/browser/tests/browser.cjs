@@ -34,9 +34,14 @@ setTimeout(() => { console.error('timed out'); process.exit(1); }, 120000).unref
   const shown = await call('browser_navigate', { url: `http://127.0.0.1:${site.address().port}/` });
   const snapshot = shown.includes('确认') ? shown : await call('browser_snapshot', {});
   const ref = snapshot.match(/button "确认".*?\[ref=(\w+)\]/)[1];
-  // Keys sent to the desktop must reach the page the browser protocol opened.
+  // Click and type on the desktop, as a person would: a new window keeps the keyboard in its address bar.
   execFileSync('xdotool', ['search', '--sync', '--onlyvisible', '--class', 'chromium', 'windowactivate', '--sync']);
-  await call('browser_evaluate', { function: "() => document.querySelector('input').focus()" });
+  const where = await call('browser_evaluate', { function: `() => {
+    const box = document.querySelector('input').getBoundingClientRect();
+    return 'at ' + Math.round(screenX + box.x + box.width / 2) + ' ' + Math.round(screenY + outerHeight - innerHeight + box.y + box.height / 2);
+  }` });
+  const [, x, y] = where.match(/at (\d+) (\d+)/);
+  execFileSync('xdotool', ['mousemove', '--sync', x, y, 'click', '1']);
   execFileSync('xdotool', ['type', '--delay', '50', 'hello']);
   assert.match(await call('browser_evaluate', { function: '() => document.title' }), /typed hello/);
   console.log('desktop keys reached the page');

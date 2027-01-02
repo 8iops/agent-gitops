@@ -1,6 +1,5 @@
 name: Retired interfaces
 on:
-  pull_request:
   schedule:
     - cron: '43 3 * * *'
   workflow_dispatch:

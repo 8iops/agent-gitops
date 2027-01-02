@@ -40,7 +40,7 @@ docker build -t ghcr.io/8iops/env-dev:latest environments/dev/environment
 environments/check.sh dev
 ```
 
-This starts the same image and manifest on plain Docker and on a local OpenSandbox server, then runs `tests/` on both.
+The `agent-environments` workflow starts by hand only. It runs the same check for one environment, and on `main` it then publishes the image. This starts the same image and manifest on plain Docker and on a local OpenSandbox server, then runs `tests/` on both.
 
 ## Symbol lookup
 

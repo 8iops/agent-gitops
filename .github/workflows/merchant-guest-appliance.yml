@@ -1,6 +1,7 @@
 name: Merchant guest synthetic disk
 'on':
-  pull_request:
+  push:
+    branches: [main]
     paths:
       - runtime/merchant-chrome/**
       - .github/workflows/merchant-guest-appliance.yml

@@ -1,7 +1,5 @@
 name: Platform SQL hotcheck
 on:
-  pull_request:
-    paths: ['ci/platform-db/**', '.github/workflows/platform-db.yml', 'operations/agent-town/migrations/agent-directory-v2.sql']
   push:
     branches: [main]
     paths: ['ci/platform-db/**', '.github/workflows/platform-db.yml', 'operations/agent-town/migrations/agent-directory-v2.sql']
