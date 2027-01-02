@@ -70,6 +70,8 @@ jobs:
         run: python3 operations/mac/download.py site
       - name: Render public development journal
         run: python3 journal/journal.py site --refresh
+      - name: Version the shared assets
+        run: python3 operations/site/stamp.py site
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:

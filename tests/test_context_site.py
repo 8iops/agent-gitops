@@ -42,3 +42,20 @@ def test_every_page_has_the_same_frame():
 def test_the_install_page_names_the_permissions_of_the_app():
     granted = json.loads((ROOT / "product/github_apps/catalog.json").read_text())["apps"]["8i-agent"]["permissions"]
     assert {k for k, v in granted.items() if v == "write"} == {"issues"}, "the install pages say that only Issues are written"
+
+
+def test_a_changed_asset_gets_a_new_address(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('stamp', Path(__file__).resolve().parents[1] / 'operations/site/stamp.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    (tmp_path / 'assets').mkdir()
+    page, style = tmp_path / 'index.html', tmp_path / 'assets/style.css'
+    seen = []
+    for css in ('a{}', 'b{}'):
+        style.write_text(css)
+        page.write_text('<link href="/assets/style.css"><script src="/hive/theme.js"></script>')
+        module.stamp(tmp_path)
+        seen.append(page.read_text())
+    assert '/assets/style.css?v=' in seen[0] and '"/hive/theme.js"' in seen[0]
+    assert seen[0] != seen[1]

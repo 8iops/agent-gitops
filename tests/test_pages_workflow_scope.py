@@ -19,6 +19,8 @@ def test_pages_uses_verified_deploy_action_and_static_scope():
     assert 'python api/tenant/generate.py --check' in workflow
     assert 'python3 operations/centurion/render_pages.py site' in workflow
     assert 'python3 journal/journal.py site --refresh' in workflow
+    # After every step that writes a page, and before the upload.
+    assert workflow.index('journal.py site --refresh') < workflow.index('operations/site/stamp.py site') < workflow.index('upload-pages-artifact')
 
 
 def test_runtime_reconcile_has_no_push_trigger():
