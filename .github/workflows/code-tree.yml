@@ -7,8 +7,6 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '23 * * * *'
-  pull_request:
-    paths: ['operations/progress/**', '.github/workflows/code-tree.yml']
 
 permissions:
   contents: read

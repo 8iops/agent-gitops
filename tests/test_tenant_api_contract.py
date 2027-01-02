@@ -46,11 +46,21 @@ def test_scalar_assets_integrity_and_no_credential_persistence():
     assert "./openapi.json" in html
 
 
-def test_required_render_check_fails_if_contract_job_did_not_succeed():
-    workflow = yaml.safe_load((ROOT / ".github/workflows/validate.yml").read_text())
-    render = workflow["jobs"]["render"]
-    assert render["needs"] == ["tenant-api", "agent-api", "catalog-migrations", "product-runtime", "native-cli", "repository-tests"]
-    assert render["if"] == "always()"
-    gate = render["steps"][0]
-    assert gate["env"]["CONTRACT_RESULT"] == "${{ needs.tenant-api.result }}"
-    assert gate["run"] == 'test "$CONTRACT_RESULT" = success'
+def test_pull_requests_get_one_short_check_and_no_macos_runner():
+    for path in (ROOT / ".github/workflows").glob("*.yml"):
+        workflow = yaml.safe_load(path.read_text())
+        triggers = workflow.get("on", workflow.get(True))
+        if "pull_request" not in triggers or path.name == "cube-restricted-runtime-image.yml":
+            continue
+        assert path.name == "validate.yml", f"{path.name}: check after merge or in the release instead"
+        assert list(workflow["jobs"]) == ["render"]
+        assert workflow["jobs"]["render"]["timeout-minutes"] <= 2
+        assert "macos" not in path.read_text()
+
+
+def test_post_check_runs_the_contract_on_one_machine_within_a_limit():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/post-check.yml").read_text())
+    assert workflow["concurrency"] == {"group": "post-check", "cancel-in-progress": False}
+    job, = workflow["jobs"].values()
+    assert job["timeout-minutes"] <= 12 and "strategy" not in job
+    assert any("api/tenant/qa -q" in step.get("run", "") for step in job["steps"])
