@@ -1,0 +1,101 @@
+name: code-lookup-release
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['runtime/code-lookup/**', '.github/workflows/code-lookup-release.yml']
+permissions:
+  contents: read
+concurrency:
+  group: code-lookup-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - name: Build and check against the real language servers
+      shell: bash
+      run: |
+        set -euo pipefail
+        docker build --platform linux/amd64 --provenance=false -t code-lookup runtime/code-lookup
+        docker run --rm --read-only --tmpfs /tmp:mode=1777 --tmpfs /data:mode=1777,exec --cap-drop ALL --entrypoint sh \
+          -v "$PWD/runtime/code-lookup:/work:ro" -w /work code-lookup -c 'pip install -q --target /tmp/p pytest==8.4.2 &&
+          PYTHONPATH=/tmp/p python -m pytest -q -p no:cacheprovider --basetemp /data/check check_server.py'
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - name: Build and check against the real language servers
+      shell: bash
+      run: |
+        set -euo pipefail
+        docker build --platform linux/amd64 --provenance=false -t code-lookup runtime/code-lookup
+        docker run --rm --read-only --tmpfs /tmp:mode=1777 --tmpfs /data:mode=1777,exec --cap-drop ALL --entrypoint sh \
+          -v "$PWD/runtime/code-lookup:/work:ro" -w /work code-lookup -c 'pip install -q --target /tmp/p pytest==8.4.2 &&
+          PYTHONPATH=/tmp/p python -m pytest -q -p no:cacheprovider --basetemp /data/check check_server.py'
+    - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    - name: Publish the commit-addressed image
+      id: image
+      shell: bash
+      run: |
+        set -euo pipefail
+        image="ghcr.io/8iops/code-lookup:source-${GITHUB_SHA}"
+        docker tag code-lookup "$image"
+        docker push "$image"
+        digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$image")
+        digest=${digest#*@}
+        [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+        printf '%s\n' "ghcr.io/8iops/code-lookup@$digest" > code-lookup.image
+    - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+      with:
+        subject-name: ghcr.io/8iops/code-lookup
+        subject-digest: ${{ steps.image.outputs.digest }}
+        push-to-registry: true
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: code-lookup-release-${{ github.sha }}
+        path: |
+          code-lookup.image
+        if-no-files-found: error
+    - name: Preserve workflow failure evidence
+      if: failure()
+      run: 'python -c ''import datetime as dt,json,os; print(json.dumps({"apiVersion":"delivery.re8ch.com/workflow-failure/v1alpha1","outcome":"failed","finishedAt":dt.datetime.now(dt.timezone.utc).isoformat(),"runId":os.environ.get("GITHUB_RUN_ID"),"job":os.environ.get("GITHUB_JOB"),"health":{"status":"unknown","reason":"workflow step failed; inspect this run before trusting older accepted state"}}))'' > "$RUNNER_TEMP/workflow-failure.json"
+
+        '
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      if: failure()
+      with:
+        name: workflow-failure-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/workflow-failure.json
+        retention-days: 30
+        if-no-files-found: error
